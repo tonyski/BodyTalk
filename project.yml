@@ -11,6 +11,11 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
+    ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOL_EXTENSIONS: YES
+    DEVELOPMENT_TEAM: 5D7DFRZPJ7
 targets:
   BodyTalk:
     type: application
@@ -36,6 +41,8 @@ targets:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # 只用 HTTPS（系统加密），属于出口合规豁免；写上后上传 TestFlight 不再询问
+        ITSAppUsesNonExemptEncryption: false
         LSApplicationQueriesSchemes:
           - x-apple-health
         # 自建后台的地址（见 backend/README.md），必须是 https。留空 = 还没部署：AI 只在 Debug 构建里用本地 Key。
