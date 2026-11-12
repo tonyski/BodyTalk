@@ -96,6 +96,28 @@ npm run mock
 
 部署后，把地址填进 App 的 `project.yml`（`BackendBaseURL`），重新 `xcodegen generate`。
 
+### 现在的线上部署
+
+`https://bodytalk.twomoro.com`，腾讯云上海，域名已备案。Bun 运行 `src/bun.ts`，Caddy 自动签 HTTPS 并反代到 `127.0.0.1:8787`。配置文件在 `deploy/`：
+
+| 文件 | 服务器上的位置 |
+|---|---|
+| `deploy/bodytalk.service` | `/etc/systemd/system/bodytalk.service` |
+| `deploy/Caddyfile` | `/etc/caddy/Caddyfile` |
+
+代码在 `/opt/bodytalk-backend`，`.env` 和 Apple 根证书也在这里，设备记录在 `data/`。更新代码（在 `backend/` 目录下运行）：
+
+```bash
+rsync -az --exclude node_modules --exclude .env --exclude data --exclude test --exclude mock --exclude '*.pem' ./ ztonyski:/opt/bodytalk-backend/
+ssh ztonyski systemctl restart bodytalk
+```
+
+看日志：`ssh ztonyski journalctl -u bodytalk -f`。
+
+隐私政策页面 `https://bodytalk.twomoro.com/privacy` 由 Caddy 直接提供，内容来自仓库根目录的 `PRIVACY.md`。改完 `PRIVACY.md` 后运行 `python3 deploy/build-site.py` 重新生成 `deploy/site/privacy.html`，再用上面的 rsync 同步（不用重启）。
+
+国内服务器从 GitHub 下载很慢，Bun 是从 npmmirror 装的（`@oven/bun-linux-x64`）。
+
 ## 没有验证过的部分
 
 - **真机的 App Attest**：验证逻辑按 Apple 文档实现，测试用的是自己搭的证书链和按文档拼出来的数据。认证数据的字节布局、签名的具体算法还没有用真机产生的数据跑过，第一次接真机时要重点看这里。

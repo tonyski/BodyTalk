@@ -1,6 +1,6 @@
 # 偶人隐私政策（草稿）
 
-> 这是一份按 App 实际行为写的草稿，上架前需要补上运营者名称和联系方式，并请懂法律的人看一遍。它需要放在一个公开的网址上，填进 App Store Connect。
+> 这是一份按 App 实际行为写的草稿，上架前请懂法律的人看一遍。公开网址：https://bodytalk.twomoro.com/privacy（由 backend/deploy/build-site.py 生成），填进 App Store Connect。
 
 最后更新：2026 年 11 月 12 日
 
@@ -57,4 +57,4 @@
 
 ## 联系我们
 
-（待补充：运营者名称、联系邮箱）
+偶人由朱桉志运营。对本政策或你的数据有任何问题，请发邮件至 ztonyski@outlook.com。

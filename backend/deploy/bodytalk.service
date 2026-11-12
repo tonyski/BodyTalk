@@ -1,0 +1,23 @@
+# /etc/systemd/system/bodytalk.service
+[Unit]
+Description=BodyTalk backend (Bun)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bodytalk
+Group=bodytalk
+WorkingDirectory=/opt/bodytalk-backend
+EnvironmentFile=/opt/bodytalk-backend/.env
+ExecStart=/usr/local/bin/bun src/bun.ts
+Restart=always
+RestartSec=3
+# 只允许写数据目录
+ProtectSystem=strict
+ReadWritePaths=/opt/bodytalk-backend/data
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

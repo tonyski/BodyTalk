@@ -58,6 +58,7 @@ struct SettingsView: View {
                     Toggle("让 AI 帮我组织语言", isOn: $aiEnabled)
                     NavigationLink("AI 看到了什么") { RequestLogView() }
                     NavigationLink("隐私说明") { PrivacyView() }
+                    Link("完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)
                 } header: {
                     Text("AI 与隐私")
                 } footer: {

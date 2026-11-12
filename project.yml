@@ -46,7 +46,7 @@ targets:
         LSApplicationQueriesSchemes:
           - x-apple-health
         # 自建后台的地址（见 backend/README.md），必须是 https。留空 = 还没部署：AI 只在 Debug 构建里用本地 Key。
-        BackendBaseURL: ""
+        BackendBaseURL: "https://bodytalk.twomoro.com"
         # 只放行本机 / 局域网的 http，用于开发时连本地后台；公网仍然强制 https
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

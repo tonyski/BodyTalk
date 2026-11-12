@@ -1,0 +1,17 @@
+# /etc/caddy/Caddyfile
+bodytalk.twomoro.com {
+	# 隐私政策页面：由 deploy/build-site.py 从 PRIVACY.md 生成
+	@privacy path /privacy /privacy/
+	handle @privacy {
+		root * /opt/bodytalk-backend/deploy/site
+		rewrite * /privacy.html
+		file_server
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8787 {
+			# AI 回答是流式的，收到就转发，不要攒着
+			flush_interval -1
+		}
+	}
+}
