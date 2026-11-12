@@ -1,0 +1,166 @@
+import CryptoKit
+import DeviceCheck
+import Foundation
+
+/// 用 App Attest 向后台证明「这是一台真实设备上、未被篡改的偶人」。
+/// 没有账号、不用登录：后台只认设备，按设备限额。
+///
+/// 流程：第一次用时生成一把设备密钥并让 Apple 出具证明（attestation），后台验证后发一个会话令牌；
+/// 令牌过期后用这把密钥签一个 assertion 换新的。重装 App 后密钥会丢，届时自动重新注册。
+actor DeviceAuth {
+    static let shared = DeviceAuth()
+
+    private static let keyIDAccount = "attest.keyID"
+    private static let tokenAccount = "backend.sessionToken"
+
+    private var inFlight: Task<String, Error>?
+
+    /// 模拟器不支持 App Attest。Debug 构建在模拟器里走后台的免验证通道（后台要开 ALLOW_DEV_ATTEST）。
+    private static var usesDevAttestation: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    static var isSupported: Bool {
+        usesDevAttestation || DCAppAttestService.shared.isSupported
+    }
+
+    /// 取会话令牌；没有就向后台验证设备换一个。并发调用只会触发一次验证。
+    func session(baseURL: URL) async throws -> String {
+        if let token = Keychain.get(Self.tokenAccount) { return token }
+        if let inFlight { return try await inFlight.value }
+        let task = Task { try await Self.authenticate(baseURL: baseURL) }
+        inFlight = task
+        defer { inFlight = nil }
+        let token = try await task.value
+        Keychain.set(token, for: Self.tokenAccount)
+        return token
+    }
+
+    /// 后台说令牌无效（过期，或设备记录被清）时调用，下次请求会重新验证。
+    func invalidate() {
+        Keychain.set(nil, for: Self.tokenAccount)
+    }
+
+    /// 删除这台设备在后台的记录，并丢掉本机的密钥标识和令牌。
+    func deleteDevice(baseURL: URL?) async throws {
+        if let baseURL, let token = Keychain.get(Self.tokenAccount) {
+            var request = URLRequest(url: baseURL.appendingPathComponent("device"))
+            request.httpMethod = "DELETE"
+            request.timeoutInterval = AIConfig.requestTimeout
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let (_, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            // 401 说明令牌已失效，后台那边没有可删的会话，继续清本机
+            guard status == 204 || status == 200 || status == 401 else {
+                throw AIError.badResponse(status: status)
+            }
+        }
+        Keychain.set(nil, for: Self.tokenAccount)
+        Keychain.set(nil, for: Self.keyIDAccount)
+    }
+
+    // MARK: - 验证
+
+    private static func authenticate(baseURL: URL) async throws -> String {
+        if let keyID = Keychain.get(keyIDAccount) {
+            do {
+                return try await renew(keyID: keyID, baseURL: baseURL)
+            } catch Failure.mustRegister {
+                // 后台不认识这把密钥，或者密钥已经失效（重装、换机）：重新注册
+                Keychain.set(nil, for: keyIDAccount)
+            }
+        }
+        return try await register(baseURL: baseURL)
+    }
+
+    private enum Failure: Error { case mustRegister }
+
+    private struct ChallengeResponse: Decodable { let challenge: String }
+    private struct TokenResponse: Decodable { let token: String }
+
+    private static func challenge(baseURL: URL) async throws -> String {
+        var request = URLRequest(url: baseURL.appendingPathComponent("attest/challenge"))
+        request.timeoutInterval = AIConfig.requestTimeout
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw AIError.badResponse(status: status) }
+        return try JSONDecoder().decode(ChallengeResponse.self, from: data).challenge
+    }
+
+    private static func post(_ path: String, _ body: [String: String], baseURL: URL) async throws -> (Data, Int) {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = AIConfig.requestTimeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    private static func hash(_ challenge: String) -> Data {
+        Data(SHA256.hash(data: Data(challenge.utf8)))
+    }
+
+    private static func register(baseURL: URL) async throws -> String {
+        let challenge = try await challenge(baseURL: baseURL)
+        let keyID: String
+        let attestation: String
+        if usesDevAttestation {
+            keyID = "dev-" + UUID().uuidString
+            attestation = "dev"
+        } else {
+            let service = DCAppAttestService.shared
+            keyID = try await service.generateKey()
+            attestation = try await service.attestKey(keyID, clientDataHash: hash(challenge)).base64EncodedString()
+        }
+
+        let (data, status) = try await post(
+            "attest/register", ["keyId": keyID, "attestation": attestation, "challenge": challenge], baseURL: baseURL)
+        guard status == 200 else { throw AIError.badResponse(status: status) }
+        // 密钥标识要存下来：以后换令牌靠它，丢了就只能重新注册
+        Keychain.set(keyID, for: keyIDAccount)
+        return try JSONDecoder().decode(TokenResponse.self, from: data).token
+    }
+
+    private static func renew(keyID: String, baseURL: URL) async throws -> String {
+        let challenge = try await challenge(baseURL: baseURL)
+        let assertion: String
+        if usesDevAttestation {
+            assertion = "dev"
+        } else {
+            do {
+                assertion = try await DCAppAttestService.shared
+                    .generateAssertion(keyID, clientDataHash: hash(challenge)).base64EncodedString()
+            } catch let error as DCError where error.code == .invalidKey {
+                throw Failure.mustRegister
+            }
+        }
+
+        let (data, status) = try await post(
+            "attest/session", ["keyId": keyID, "assertion": assertion, "challenge": challenge], baseURL: baseURL)
+        switch status {
+        case 200: return try JSONDecoder().decode(TokenResponse.self, from: data).token
+        case 401, 404: throw Failure.mustRegister
+        default: throw AIError.badResponse(status: status)
+        }
+    }
+}
+
+/// 设置里的「删除全部数据」：后台的设备记录、本机的历史、信件、设置一起清空。
+enum AppData {
+    static func eraseAll() async throws {
+        try await DeviceAuth.shared.deleteDevice(baseURL: AIConfig.backendURL)
+        AIConfig.apiKey = nil
+        SharedStore.eraseAll()
+        // 同意状态、推送设置、运动偏好是否问过等，全部回到初始状态
+        if let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        await RequestLog.shared.clear()
+        await Outputs.clear()
+    }
+}

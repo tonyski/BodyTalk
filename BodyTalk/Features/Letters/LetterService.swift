@@ -1,0 +1,54 @@
+import Foundation
+
+/// 周日来信：每周日 18 点以后，第一次打开 App 时生成这一周的信并归档。
+enum LetterService {
+    /// 最近一个「已经过了周日 18:00」的周日（当天 0 点）。
+    static func dueWeekEnd(now: Date, calendar: Calendar = .current) -> Date? {
+        let today = calendar.startOfDay(for: now)
+        let daysSinceSunday = calendar.component(.weekday, from: today) - 1 // 周日 = 1
+        guard var sunday = calendar.date(byAdding: .day, value: -daysSinceSunday, to: today) else { return nil }
+        if let ready = calendar.date(byAdding: .hour, value: 18, to: sunday), ready > now {
+            guard let previous = calendar.date(byAdding: .day, value: -7, to: sunday) else { return nil }
+            sunday = previous
+        }
+        return sunday
+    }
+
+    /// 以 `weekEnd` 结尾的 7 天，从周一到周日；没有记录的天是 nil。
+    static func week(endingOn weekEnd: Date, from days: [DayRecord], calendar: Calendar = .current) -> [DayRecord?] {
+        (0 ..< 7).reversed().map { offset in
+            let date = calendar.date(byAdding: .day, value: -offset, to: weekEnd)
+            return days.first { $0.id == date }
+        }
+    }
+
+    /// 到期且还没写过就生成一封；返回新生成的信。`force` 用于调试时立刻生成。
+    @discardableResult
+    static func generateIfDue(days: [DayRecord], now: Date = Date(), force: Bool = false) async -> Letter? {
+        let demo = TodayPipeline.isDemo
+        var letters = SharedStore.loadLetters(demo: demo)
+        let calendar = Calendar.current
+        let weekEnd = force ? calendar.startOfDay(for: now) : dueWeekEnd(now: now)
+        guard let weekEnd, force || !letters.contains(where: { $0.weekEnd == weekEnd }) else { return nil }
+
+        let week = week(endingOn: weekEnd, from: days)
+        let summaries = week.compactMap { $0?.summary }
+        // 一周里至少有 3 天的记录才值得写
+        guard summaries.count >= 3 else { return nil }
+
+        var text = LocalTemplates.letter(for: summaries)
+        var isAI = false
+        if AIAccess.isReady, let written = try? await AIAccess.provider().weeklyLetter(for: summaries) {
+            text = written
+            isAI = true
+        }
+
+        let letter = Letter(
+            id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },
+            text: text, isAI: isAI, createdAt: now)
+        letters.removeAll { $0.weekEnd == weekEnd }
+        letters.append(letter)
+        SharedStore.saveLetters(letters, demo: demo)
+        return letter
+    }
+}

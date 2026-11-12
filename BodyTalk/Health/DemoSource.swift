@@ -1,0 +1,69 @@
+import Foundation
+
+/// 演示数据场景。模拟器里没有健康数据，用它来看四种天气的界面。
+/// 也可以用启动参数指定：`-debug.demoScenario sunny`
+enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
+    case off, sunny, cloudy, showers, storm, accumulating
+
+    static let defaultsKey = "debug.demoScenario"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: "关闭（用真实数据）"
+        case .sunny: "晴"
+        case .cloudy: "多云"
+        case .showers: "阵雨"
+        case .storm: "雷雨"
+        case .accumulating: "数据积累中"
+        }
+    }
+
+    static var current: DemoScenario {
+        get { UserDefaults.standard.string(forKey: defaultsKey).flatMap(DemoScenario.init) ?? .off }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey) }
+    }
+}
+
+struct DemoSource: HealthDataSource {
+    let scenario: DemoScenario
+
+    func fetch(now: Date) async throws -> RawHealthData {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
+
+        // 最近 3 天的状态：(HRV, 静息心率, 昨晚睡眠, 深睡)
+        let recent: (hrv: Double, rhr: Double, sleep: Double, deep: Double) = switch scenario {
+        case .sunny, .off, .accumulating: (57, 55, 7.8, 1.6)
+        case .cloudy: (50, 57, 7.0, 1.2)
+        case .showers: (44, 58, 5.4, 0.7)
+        case .storm: (42, 63, 5.0, 0.5)
+        }
+
+        var raw = RawHealthData()
+        let historyDays = scenario == .accumulating ? 6 : 31
+        for offset in -historyDays ... 0 {
+            let wobble = sin(Double(offset) * 1.3) * 2
+            let isRecent = offset >= -2
+            raw.hrvDaily[day(offset)] = isRecent ? recent.hrv : 52 + wobble
+            raw.restingHRDaily[day(offset)] = isRecent ? recent.rhr : 56 - wobble / 2
+            raw.sleepNights[day(offset)] = offset == 0
+                ? SleepNight(asleepHours: recent.sleep, deepHours: recent.deep)
+                : SleepNight(asleepHours: 7.2 + wobble / 5, deepHours: 1.3)
+        }
+
+        // 平时隔天练 45 分钟
+        for offset in stride(from: -min(historyDays, 27), through: 0, by: 2) {
+            raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 45, intensity: 1.5))
+        }
+        // 雷雨：最近 5 天每天加练，负荷突增
+        if scenario == .storm {
+            for offset in -4 ... 0 {
+                raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 60, intensity: 2))
+            }
+        }
+        return raw
+    }
+}

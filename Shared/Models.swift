@@ -1,0 +1,128 @@
+import Foundation
+
+enum Weather: String, Codable, CaseIterable, Sendable {
+    case sunny, cloudy, showers, storm
+}
+
+struct DailySummary: Codable, Sendable, Equatable {
+    let date: Date
+    let hrv3d: Double?, hrvBaseline: Double?            // ms
+    let restingHR: Double?, restingHRBaseline: Double?  // bpm
+    let sleepHours: Double?, deepSleepRatio: Double?
+    let load7d: Double?, load28dAvg: Double?
+    let weather: Weather?                               // nil = 数据积累中
+}
+
+struct WeatherCopy: Codable, Sendable, Equatable {
+    let headline: String
+    let action: String
+    let reasons: [String]
+}
+
+struct ChatMessage: Codable, Sendable, Equatable {
+    enum Role: String, Codable, Sendable { case user, assistant }
+    let role: Role
+    let content: String
+}
+
+// MARK: - 原始健康数据（HealthKit 或演示数据产出，SummaryBuilder 消费）
+
+struct SleepNight: Sendable, Equatable {
+    let asleepHours: Double
+    let deepHours: Double
+
+    var deepRatio: Double? {
+        asleepHours > 0 ? deepHours / asleepHours : nil
+    }
+}
+
+struct WorkoutEntry: Sendable, Equatable {
+    let date: Date
+    let minutes: Double
+    /// 强度系数，1 为中等强度
+    let intensity: Double
+
+    var load: Double { minutes * intensity }
+}
+
+/// 所有按天聚合的字典都以当天 0 点为 key。
+struct RawHealthData: Sendable, Equatable {
+    var hrvDaily: [Date: Double] = [:]        // ms
+    var restingHRDaily: [Date: Double] = [:]  // bpm
+    /// key 是醒来那天的 0 点
+    var sleepNights: [Date: SleepNight] = [:]
+    var workouts: [WorkoutEntry] = []
+
+    var isEmpty: Bool {
+        hrvDaily.isEmpty && restingHRDaily.isEmpty && sleepNights.isEmpty && workouts.isEmpty
+    }
+}
+
+struct TodaySnapshot: Codable, Sendable, Equatable {
+    let summary: DailySummary
+    let assessment: Assessment
+    let sleepBaselineHours: Double?
+    /// 基线窗口内有 HRV 数据的天数
+    let baselineDays: Int
+    /// 有没有来自 Apple Watch 的心率类数据（HRV 或静息心率）
+    let hasWatchData: Bool
+}
+
+// MARK: - 本地历史
+
+enum Feedback: String, Codable, Sendable {
+    case accurate, off
+}
+
+/// 每天存一条：当天摘要、偏离的信号、文案和体感反馈。阈值微调就靠它。
+struct DayRecord: Codable, Sendable, Equatable, Identifiable {
+    var summary: DailySummary
+    /// 偏离的信号（SignalKind 的 rawValue）
+    var abnormal: [String]
+    var copy: WeatherCopy?
+    var copyIsAI = false
+    var feedback: Feedback?
+
+    var id: Date { summary.date }
+}
+
+struct Letter: Codable, Sendable, Equatable, Identifiable {
+    let id: UUID
+    /// 这封信覆盖的 7 天里的最后一天（周日）
+    let weekEnd: Date
+    let weathers: [Weather?]
+    let text: String
+    let isAI: Bool
+    let createdAt: Date
+}
+
+/// 小组件和 Watch 读的那一份。
+struct WidgetSnapshot: Codable, Sendable, Equatable {
+    let date: Date
+    let weather: Weather?
+    let headline: String
+    let action: String
+    let updatedAt: Date
+}
+
+struct Profile: Codable, Sendable, Equatable {
+    enum Sport: String, Codable, CaseIterable, Sendable, Identifiable {
+        case running, strength, cycling, swimming, ball, mixed
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .running: "跑步"
+            case .strength: "力量训练"
+            case .cycling: "骑行"
+            case .swimming: "游泳"
+            case .ball: "球类"
+            case .mixed: "综合 / 其他"
+            }
+        }
+    }
+
+    var sport: Sport = .mixed
+    var daysPerWeek = 3
+}

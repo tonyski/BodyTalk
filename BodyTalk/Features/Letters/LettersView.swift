@@ -1,0 +1,117 @@
+import SwiftUI
+
+/// 信箱：按周排列的「周日来信」，封面是这一周 7 天的天气。
+struct LettersView: View {
+    @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if letters.isEmpty {
+                    ContentUnavailableView {
+                        Label("还没有信", systemImage: "envelope")
+                    } description: {
+                        Text("每周日晚上我给你写一封信：这周怎么样，一个表扬，一个提醒。")
+                    }
+                } else {
+                    List(letters) { letter in
+                        NavigationLink {
+                            LetterDetailView(letter: letter)
+                        } label: {
+                            LetterCover(letter: letter)
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("信箱")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .onAppear(perform: reload)
+    }
+
+    private func reload() {
+        letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
+    }
+}
+
+private func weekRange(_ letter: Letter) -> String {
+    let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
+    let style = Date.FormatStyle().month().day()
+    return "\(start.formatted(style)) – \(letter.weekEnd.formatted(style))"
+}
+
+private struct WeatherRow: View {
+    let weathers: [Weather?]
+    var size: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(weathers.enumerated()), id: \.offset) { _, weather in
+                Group {
+                    if let weather {
+                        Image(systemName: weather.symbol)
+                            .symbolRenderingMode(.multicolor)
+                    } else {
+                        Image(systemName: "minus")
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+                .font(.system(size: size))
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 8)
+        .background(
+            LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("这一周的天气：" + weathers.map { $0?.name ?? "无数据" }.joined(separator: "、"))
+    }
+}
+
+private struct LetterCover: View {
+    let letter: Letter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(weekRange(letter))
+                .font(.headline)
+            WeatherRow(weathers: letter.weathers)
+            Text(letter.text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+private struct LetterDetailView: View {
+    let letter: Letter
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                WeatherRow(weathers: letter.weathers, size: 22)
+                Text(letter.text)
+                    .font(.body)
+                    .lineSpacing(7)
+                    .textSelection(.enabled)
+                Text(letter.isAI ? "由 AI 根据这一周的摘要生成。" : "本地模板生成。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(20)
+        }
+        .navigationTitle(weekRange(letter))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

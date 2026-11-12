@@ -1,0 +1,237 @@
+import Foundation
+
+/// OpenAI 兼容的 /chat/completions 客户端。直连 DeepSeek 和走自建后台共用同一套逻辑，
+/// 只有地址和鉴权不同（见 AIAccess.Transport），所以换通道时界面和业务逻辑都不用改。
+struct ChatProvider: AIProvider {
+    var onEvidence: (@Sendable (Evidence) -> Void)?
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = AIConfig.requestTimeout
+        config.timeoutIntervalForResource = 90
+        return URLSession(configuration: config)
+    }()
+
+    // MARK: - AIProvider
+
+    func weatherCopy(for day: DailySummary) async throws -> WeatherCopy {
+        let content = try await complete(
+            [
+                Message(role: "system", content: Prompts.weatherCopy),
+                Message(role: "user", content: try Prompts.summaryJSON(for: day)),
+            ],
+            jsonMode: true, maxTokens: 400, purpose: "天气文案"
+        )
+        guard let data = content.data(using: .utf8),
+              let copy = try? JSONDecoder().decode(WeatherCopy.self, from: data),
+              !copy.headline.trimmingCharacters(in: .whitespaces).isEmpty,
+              !copy.action.trimmingCharacters(in: .whitespaces).isEmpty
+        else { throw AIError.unparsable }
+        return copy
+    }
+
+    func weeklyLetter(for week: [DailySummary]) async throws -> String {
+        let content = try await complete(
+            [
+                Message(role: "system", content: Prompts.weeklyLetter),
+                Message(role: "user", content: try Prompts.weekJSON(for: week)),
+            ],
+            jsonMode: false, maxTokens: 900, purpose: "周日来信"
+        )
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count > 40 else { throw AIError.unparsable }
+        return text
+    }
+
+    func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let demo = TodayPipeline.isDemo
+                    let today = SharedStore.loadDays(demo: demo).last?.summary
+                    let todayJSON = try today.map { try Prompts.summaryJSON(for: $0) } ?? "（今天还没有摘要）"
+
+                    var messages = [Message(role: "system", content: Prompts.ask(today: todayJSON))]
+                    // 只带最近几轮，控制 token
+                    messages += history.suffix(8).map { Message(role: $0.role.rawValue, content: $0.content) }
+                    messages.append(Message(role: "user", content: question))
+
+                    // 模型可能连续几轮调工具；最多 4 轮，防止绕圈
+                    for round in 0 ..< 4 {
+                        let calls = try await stream(messages, allowTools: round < 3, isFollowUp: round > 0) { continuation.yield($0) }
+                        guard !calls.isEmpty else { break }
+                        messages.append(Message(role: "assistant", content: "", tool_calls: calls))
+                        for call in calls {
+                            let output = await HealthToolbox.execute(
+                                name: call.function.name, arguments: call.function.arguments)
+                            if let evidence = output.evidence { onEvidence?(evidence) }
+                            messages.append(Message(role: "tool", content: output.json, tool_call_id: call.id))
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    // MARK: - 请求体
+
+    private struct Message: Codable, Sendable {
+        var role: String
+        var content: String?
+        var tool_calls: [ToolCall]?
+        var tool_call_id: String?
+    }
+
+    private struct ToolCall: Codable, Sendable {
+        struct Function: Codable, Sendable {
+            var name: String
+            var arguments: String
+        }
+
+        var id: String
+        var type = "function"
+        var function: Function
+    }
+
+    private func body(_ messages: [Message], jsonMode: Bool, maxTokens: Int, stream: Bool, tools: Bool) throws -> Data {
+        var object: [String: Any] = [
+            // 走后台时模型由后台决定，这里的值会被覆盖
+            "model": AIConfig.modelID,
+            "messages": try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages)),
+            "max_tokens": maxTokens,
+            "stream": stream,
+            // 日常短文本不需要思考模式，关掉更快更省
+            "thinking": ["type": "disabled"],
+        ]
+        if jsonMode { object["response_format"] = ["type": "json_object"] }
+        if tools { object["tools"] = try JSONSerialization.jsonObject(with: Data(Prompts.tools.utf8)) }
+        return try JSONSerialization.data(
+            withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    /// 发一次请求。`usage` 告诉后台记在哪个限额里：chat = 用户的一次提问，
+    /// chat-followup = 同一次提问里查完数据后的后续轮次，system = 天气文案和周日来信。
+    /// 走后台时如果会话过期（401），重新验证设备后自动再试一次。
+    private func perform<T>(
+        _ body: Data, purpose: String, usage: String = "system",
+        _ send: (URLRequest) async throws -> (T, URLResponse)
+    ) async throws -> T {
+        guard AIConsent.current == .granted, let transport = AIAccess.transport else {
+            throw AIError.notAvailable
+        }
+        // 发出去的每一个请求体都存一份，供「AI 看到了什么」面板展示
+        await RequestLog.shared.record(purpose: purpose, body: body)
+
+        for attempt in 0 ..< 2 {
+            var request: URLRequest
+            switch transport {
+            case let .direct(key):
+                request = URLRequest(url: URL(string: AIConfig.deepSeekBaseURL + "/chat/completions")!)
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            case let .proxy(baseURL):
+                let token = try await DeviceAuth.shared.session(baseURL: baseURL)
+                request = URLRequest(url: baseURL.appendingPathComponent("chat"))
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue(usage, forHTTPHeaderField: "X-BodyTalk-Purpose")
+            }
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+
+            let (value, response) = try await send(request)
+            switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+            case 200:
+                return value
+            case 401:
+                guard case .proxy = transport, attempt == 0 else { throw AIError.unauthorized }
+                await DeviceAuth.shared.invalidate()
+            case 429:
+                // 当天的次数或 token 预算用完了
+                throw AIError.rateLimited
+            case let status:
+                throw AIError.badResponse(status: status)
+            }
+        }
+        throw AIError.unauthorized
+    }
+
+    // MARK: - 非流式
+
+    private struct Completion: Decodable {
+        struct Choice: Decodable {
+            struct Message: Decodable { let content: String? }
+            let message: Message
+        }
+        let choices: [Choice]
+    }
+
+    private func complete(_ messages: [Message], jsonMode: Bool, maxTokens: Int, purpose: String) async throws -> String {
+        let data = try body(messages, jsonMode: jsonMode, maxTokens: maxTokens, stream: false, tools: false)
+        let responseData = try await perform(data, purpose: purpose) { try await Self.session.data(for: $0) }
+        guard let content = try JSONDecoder().decode(Completion.self, from: responseData)
+            .choices.first?.message.content
+        else { throw AIError.unparsable }
+        return content
+    }
+
+    // MARK: - 流式 + 工具调用
+
+    private struct Chunk: Decodable {
+        struct Choice: Decodable {
+            struct Delta: Decodable {
+                struct ToolCallDelta: Decodable {
+                    struct Function: Decodable {
+                        let name: String?
+                        let arguments: String?
+                    }
+
+                    let index: Int?
+                    let id: String?
+                    let function: Function?
+                }
+
+                let content: String?
+                let tool_calls: [ToolCallDelta]?
+            }
+
+            let delta: Delta?
+        }
+
+        let choices: [Choice]
+    }
+
+    /// 流式读一轮回答：文字增量交给 `onText`，返回这一轮模型要求的工具调用（没有就是空数组）。
+    private func stream(
+        _ messages: [Message], allowTools: Bool, isFollowUp: Bool, onText: (String) -> Void
+    ) async throws -> [ToolCall] {
+        let data = try body(messages, jsonMode: false, maxTokens: 600, stream: true, tools: allowTools)
+        let bytes = try await perform(data, purpose: "问问身体", usage: isFollowUp ? "chat-followup" : "chat") {
+            try await Self.session.bytes(for: $0)
+        }
+
+        var calls: [Int: ToolCall] = [:]
+        for try await line in bytes.lines {
+            guard line.hasPrefix("data:") else { continue }
+            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if payload == "[DONE]" { break }
+            guard let chunk = try? JSONDecoder().decode(Chunk.self, from: Data(payload.utf8)),
+                  let delta = chunk.choices.first?.delta
+            else { continue }
+
+            if let text = delta.content, !text.isEmpty { onText(text) }
+            for part in delta.tool_calls ?? [] {
+                let index = part.index ?? 0
+                var call = calls[index] ?? ToolCall(id: "", function: .init(name: "", arguments: ""))
+                if let id = part.id, !id.isEmpty { call.id = id }
+                if let name = part.function?.name { call.function.name += name }
+                if let arguments = part.function?.arguments { call.function.arguments += arguments }
+                calls[index] = call
+            }
+        }
+        return calls.sorted { $0.key < $1.key }.map(\.value).filter { !$0.function.name.isEmpty }
+    }
+}

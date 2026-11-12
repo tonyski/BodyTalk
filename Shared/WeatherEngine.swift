@@ -1,0 +1,129 @@
+import Foundation
+
+/// 天气判定的全部阈值集中在这里，方便按体感微调。
+struct WeatherConfig: Sendable, Equatable {
+    /// HRV 3 日均值低于基线这个比例以上算异常
+    var hrvDropRatio = 0.10
+    /// 静息心率高于基线多少 bpm 以上算异常
+    var restingHRRise = 5.0
+    /// 昨晚睡眠不足多少小时算异常（没有个人睡眠基线时用这个）
+    var minSleepHours = 6.0
+    /// 有个人基线时：比平时少睡这么多小时才算异常（但门槛不高于 minSleepHours）
+    var sleepDropHours = 1.0
+    /// 无论平时睡多少，低于这个小时数一定算异常
+    var sleepFloorHours = 5.0
+    /// 睡眠基线至少要有这么多晚才启用个人门槛
+    var minSleepBaselineNights = 7
+    /// 近 28 天训练少于这么多次时，不判断「负荷突增」
+    var minWorkoutsForLoad = 4
+    /// 近 7 天负荷高于 4 周均值这个比例以上算异常
+    var loadSpikeRatio = 0.30
+    /// 基线不足这么多天时不出天气
+    var minBaselineDays = 14
+    /// 基线窗口长度
+    var baselineWindowDays = 30
+
+    static let standard = WeatherConfig()
+}
+
+enum SignalKind: String, Codable, Sendable, CaseIterable {
+    case hrv, restingHR, sleep, load
+}
+
+struct Signal: Codable, Sendable, Equatable, Identifiable {
+    let kind: SignalKind
+    let hasData: Bool
+    let isAbnormal: Bool
+
+    var id: SignalKind { kind }
+}
+
+struct WeatherInput: Sendable, Equatable {
+    var hrv3d: Double?
+    var hrvBaseline: Double?
+    var restingHR: Double?
+    var restingHRBaseline: Double?
+    var sleepHours: Double?
+    /// 个人平时睡眠时长；nil 时用固定门槛
+    var sleepBaseline: Double?
+    var load7d: Double?
+    var load28dAvg: Double?
+    /// 近 28 天的训练次数
+    var workouts28d: Int = 0
+    var baselineDays: Int
+}
+
+struct Assessment: Codable, Sendable, Equatable {
+    /// nil = 数据积累中
+    let weather: Weather?
+    let signals: [Signal]
+
+    var abnormalCount: Int { signals.filter(\.isAbnormal).count }
+}
+
+/// 纯函数：只做比较，不碰 HealthKit、不碰网络。
+enum WeatherEngine {
+    static func assess(_ input: WeatherInput, config: WeatherConfig = .standard) -> Assessment {
+        let signals = [
+            hrvSignal(input, config),
+            restingHRSignal(input, config),
+            sleepSignal(input, config),
+            loadSignal(input, config),
+        ]
+
+        guard input.baselineDays >= config.minBaselineDays, input.hrvBaseline != nil else {
+            return Assessment(weather: nil, signals: signals)
+        }
+
+        let abnormal = signals.filter(\.isAbnormal).count
+        let weather: Weather
+        switch abnormal {
+        case 0:
+            // 晴天要求 HRV 确实不低于基线；HRV 缺数据时保守给多云
+            if let hrv = input.hrv3d, let base = input.hrvBaseline, hrv >= base {
+                weather = .sunny
+            } else {
+                weather = .cloudy
+            }
+        case 1: weather = .cloudy
+        case 2: weather = .showers
+        default: weather = .storm
+        }
+        return Assessment(weather: weather, signals: signals)
+    }
+
+    private static func hrvSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
+        guard let hrv = i.hrv3d, let base = i.hrvBaseline, base > 0 else {
+            return Signal(kind: .hrv, hasData: false, isAbnormal: false)
+        }
+        return Signal(kind: .hrv, hasData: true, isAbnormal: hrv < base * (1 - c.hrvDropRatio))
+    }
+
+    private static func restingHRSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
+        guard let hr = i.restingHR, let base = i.restingHRBaseline else {
+            return Signal(kind: .restingHR, hasData: false, isAbnormal: false)
+        }
+        return Signal(kind: .restingHR, hasData: true, isAbnormal: hr > base + c.restingHRRise)
+    }
+
+    private static func sleepSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
+        guard let sleep = i.sleepHours else {
+            return Signal(kind: .sleep, hasData: false, isAbnormal: false)
+        }
+        return Signal(kind: .sleep, hasData: true, isAbnormal: sleep < sleepThreshold(baseline: i.sleepBaseline, c))
+    }
+
+    /// 平时就睡得少的人不该天天被扣一项：门槛跟着个人基线走，但夹在 [floor, min] 之间。
+    static func sleepThreshold(baseline: Double?, _ c: WeatherConfig = .standard) -> Double {
+        guard let baseline else { return c.minSleepHours }
+        return max(min(baseline - c.sleepDropHours, c.minSleepHours), c.sleepFloorHours)
+    }
+
+    private static func loadSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
+        // 训练记录太少时，一周多练一次就会被当成「突增」，所以先不判断
+        guard let load = i.load7d, let avg = i.load28dAvg, avg > 0, i.workouts28d >= c.minWorkoutsForLoad else {
+            return Signal(kind: .load, hasData: false, isAbnormal: false)
+        }
+        return Signal(kind: .load, hasData: true, isAbnormal: load > avg * (1 + c.loadSpikeRatio))
+    }
+}

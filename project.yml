@@ -1,0 +1,98 @@
+name: BodyTalk
+options:
+  bundleIdPrefix: com.bodytalk
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: zh-Hans
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  BodyTalk:
+    type: application
+    platform: iOS
+    sources:
+      - BodyTalk
+      - Shared
+    dependencies:
+      - target: BodyTalkWidgets
+    info:
+      path: BodyTalk/Info.plist
+      properties:
+        CFBundleDisplayName: 偶人
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations:
+          - zh-Hans
+        NSHealthShareUsageDescription: 读取心率变异性、静息心率、睡眠和体能训练，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。
+        # 启动屏用和天空一致的底色，避免先闪一下白屏
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        LSApplicationQueriesSchemes:
+          - x-apple-health
+        # 自建后台的地址（见 backend/README.md），必须是 https。留空 = 还没部署：AI 只在 Debug 构建里用本地 Key。
+        BackendBaseURL: ""
+        # 只放行本机 / 局域网的 http，用于开发时连本地后台；公网仍然强制 https
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: BodyTalk/BodyTalk.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+        com.apple.security.application-groups:
+          - group.com.bodytalk.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  BodyTalkWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - BodyTalkWidgets
+      - Shared
+    info:
+      path: BodyTalkWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: 偶人
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: BodyTalkWidgets/BodyTalkWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.bodytalk.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+  BodyTalkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BodyTalkTests
+      - Shared
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  BodyTalk:
+    build:
+      targets:
+        BodyTalk: all
+        BodyTalkTests: [test]
+    test:
+      targets:
+        - BodyTalkTests

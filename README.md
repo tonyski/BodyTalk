@@ -1,0 +1,76 @@
+# 偶人（BodyTalk）
+
+把 Apple 健康里的数字翻译成一句人话，每天只回答一个问题：**今天我的身体适合做什么？**
+
+工程名 BodyTalk，App 显示名「偶人」。角色形象是原创的，不使用任何游戏的美术素材。
+
+## 怎么跑
+
+需要 Xcode 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。`.xcodeproj` 由 `project.yml` 生成，不进版本管理。
+
+```bash
+xcodegen generate && open BodyTalk.xcodeproj
+```
+
+真机运行要在 Xcode 里给 `BodyTalk` 和 `BodyTalkWidgets` 两个 target 选开发团队。App Group（`group.com.bodytalk.app`）和 Bundle ID 如果和你的账号冲突，在 `project.yml` 和 `Shared/SharedStore.swift` 里一起改。
+
+单元测试：
+
+```bash
+xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+## 目录
+
+| 目录 | 内容 |
+|---|---|
+| `Shared/` | 数据模型、基线计算、`WeatherEngine`（纯函数）、本地存储、偶人角色。App、小组件、测试共用 |
+| `BodyTalk/Health/` | HealthKit 封装、演示数据、`TodayPipeline`（读数据 → 算天气 → 存历史） |
+| `BodyTalk/AI/` | `AIProvider` 协议、`ChatProvider`（直连 / 走后台共用）、提示词、本地模板、工具执行 |
+| `BodyTalk/Features/` | 今天、问问身体、信箱、设置、引导页 |
+| `BodyTalkWidgets/` | 锁屏和桌面小组件 |
+| `backend/` | 转发后台（TypeScript，零运行时依赖），见 `backend/README.md` |
+| `Tools/` | App 图标生成脚本 |
+
+## 核心约定
+
+- **数字本地算，AI 只说人话。** 天气等级由 `WeatherEngine` 在手机上判定，模型改不了结论。
+- **原始健康数据不离开 iPhone。** 发给 AI 的只有聚合后的摘要，且必须先取得用户同意；每次请求体都记在「AI 看到了什么」里。
+- **没有 AI 也能用。** 没同意、没网、接口报错时，一句话和周日来信都回落到本地模板。
+- **阈值集中在 `WeatherConfig`。** 调规则只改这一处。
+
+## AI 走哪条路
+
+| 构建 | 通道 |
+|---|---|
+| Debug，设置里填了 DeepSeek Key | 直连 DeepSeek |
+| 任何构建，`BackendBaseURL` 已配置 | 走自建后台。后台用 App Attest 认设备，不需要登录 |
+| 其他 | 不调 AI，用本地模板 |
+
+`BackendBaseURL` 在 `project.yml` 里，默认留空；正式版只接受 https。偶人没有账号：后台按设备限额，设备身份由 App Attest 证明（见 `backend/README.md`）。
+
+## 调试用的启动参数（仅 Debug）
+
+| 参数 | 作用 |
+|---|---|
+| `-debug.demoScenario sunny\|cloudy\|showers\|storm\|accumulating` | 用演示数据看各种天气 |
+| `-debug.hour 22` | 看晚间的「明日预报」 |
+| `-debug.deepSeekBaseURL http://localhost:8788 -debug.apiKey x -ai.consent granted` | 直连本地的假 DeepSeek（`cd backend && npm run mock`） |
+| `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（后台要开 `ALLOW_DEV_ATTEST=1`） |
+
+## 还没在真实环境验证过的部分
+
+以下代码都已写完并能编译，但只在模拟器的演示数据或本地假上游上跑过：
+
+- HealthKit 真实数据读取、后台更新（Background Delivery）
+- DeepSeek 真实接口（模型 ID、`thinking` 参数、工具调用格式以官方文档为准）
+- 真机上的 App Attest（模拟器不支持，只走过后台的免验证通道）
+- 早安推送的实际送达、小组件在锁屏上的显示
+
+## 图标
+
+改了偶人的造型后重新生成：
+
+```bash
+./Tools/make-icon.sh
+```
