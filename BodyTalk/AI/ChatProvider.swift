@@ -20,7 +20,7 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.weatherCopy),
                 Message(role: "user", content: try Prompts.summaryJSON(for: day)),
             ],
-            jsonMode: true, maxTokens: 400, purpose: "天气文案"
+            jsonMode: true, maxTokens: 400, purpose: "今天的一句话"
         )
         guard let data = content.data(using: .utf8),
               let copy = try? JSONDecoder().decode(WeatherCopy.self, from: data),
@@ -209,7 +209,7 @@ struct ChatProvider: AIProvider {
         _ messages: [Message], allowTools: Bool, isFollowUp: Bool, onText: (String) -> Void
     ) async throws -> [ToolCall] {
         let data = try body(messages, jsonMode: false, maxTokens: 600, stream: true, tools: allowTools)
-        let bytes = try await perform(data, purpose: "问问身体", usage: isFollowUp ? "chat-followup" : "chat") {
+        let bytes = try await perform(data, purpose: "提问", usage: isFollowUp ? "chat-followup" : "chat") {
             try await Self.session.bytes(for: $0)
         }
 

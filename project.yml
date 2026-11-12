@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.bodytalk
   deploymentTarget:
     iOS: "18.0"
+    watchOS: "11.0"
   createIntermediateGroups: true
   developmentLanguage: zh-Hans
 settings:
@@ -19,6 +20,7 @@ targets:
       - Shared
     dependencies:
       - target: BodyTalkWidgets
+      - target: BodyTalkWatch
     info:
       path: BodyTalk/Info.plist
       properties:
@@ -77,6 +79,60 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app.widgets
         TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+  # Apple Watch：只做展示。数据由 iPhone 算好后同步过来。
+  BodyTalkWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - BodyTalkWatch
+      - Shared
+      - BodyTalk/Assets.xcassets
+    dependencies:
+      - target: BodyTalkWatchWidgets
+    info:
+      path: BodyTalkWatch/Info.plist
+      properties:
+        CFBundleDisplayName: 偶人
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.bodytalk.app
+    entitlements:
+      path: BodyTalkWatch/BodyTalkWatch.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.bodytalk.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+  # 表盘复杂功能：和 iPhone 小组件共用 WeatherWidget.swift
+  BodyTalkWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - BodyTalkWidgets/WeatherWidget.swift
+      - Shared
+    info:
+      path: BodyTalkWatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: 偶人
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: BodyTalkWatchWidgets/BodyTalkWatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.bodytalk.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app.watchkitapp.widgets
         SKIP_INSTALL: YES
   BodyTalkTests:
     type: bundle.unit-test

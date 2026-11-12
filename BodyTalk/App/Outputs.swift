@@ -14,6 +14,7 @@ enum Outputs {
         )
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
+        WatchSync.shared.send(widget)
         await MorningNotifier.reschedule(today: widget)
     }
 

@@ -1,7 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-/// 锁屏和桌面小组件：不用打开 App 就能看到今天的身体天气和偶人的一句话。
+/// iPhone 的锁屏和桌面小组件，以及 Apple Watch 的表盘复杂功能：同一份代码，两个平台各编译一次。
+/// 不用打开 App 就能看到今天的身体天气和偶人的一句话。
 /// 数据来自 App 写进 App Group 的那份 WidgetSnapshot，小组件自己不读 HealthKit、不联网。
 struct WeatherEntry: TimelineEntry {
     let date: Date
@@ -69,6 +70,14 @@ struct WeatherWidgetView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .containerBackground(.clear, for: .widget)
+        #if os(watchOS)
+        case .accessoryCorner:
+            Image(systemName: weather?.symbol ?? "figure.stand")
+                .font(.title2)
+                .widgetLabel(title)
+                .containerBackground(.clear, for: .widget)
+        #endif
+        #if os(iOS)
         case .systemMedium:
             HStack(spacing: 12) {
                 DollView(pose: .init(weather: weather), size: 92)
@@ -90,6 +99,7 @@ struct WeatherWidgetView: View {
             }
             .foregroundStyle(.white)
             .containerBackground(for: .widget) { sky }
+        #endif
         default:
             VStack(alignment: .leading, spacing: 6) {
                 header
@@ -128,13 +138,21 @@ struct WeatherWidgetView: View {
 }
 
 struct WeatherWidget: Widget {
+    private static var families: [WidgetFamily] {
+        #if os(watchOS)
+        [.accessoryInline, .accessoryCircular, .accessoryRectangular, .accessoryCorner]
+        #else
+        [.systemSmall, .systemMedium, .accessoryInline, .accessoryCircular, .accessoryRectangular]
+        #endif
+    }
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "BodyTalkWeather", provider: WeatherProvider()) { entry in
             WeatherWidgetView(entry: entry)
         }
         .configurationDisplayName("身体天气")
         .description("今天的身体天气，和偶人的一句话。")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryCircular, .accessoryRectangular])
+        .supportedFamilies(Self.families)
     }
 }
 

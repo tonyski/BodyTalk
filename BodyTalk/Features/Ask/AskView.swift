@@ -58,8 +58,8 @@ final class AskViewModel {
 
     private func message(for error: Error) -> String {
         switch error as? AIError {
-        case .rateLimited: "今天的额度用完了，明天再聊。"
-        case .unauthorized: "我没能通过设备验证，稍后再试。"
+        case .rateLimited: "今天问得够多了，明天再聊。"
+        case .unauthorized: "我这边出了点问题，稍后再试。"
         default: "网络不好，我没接上。稍后再问。"
         }
     }
@@ -162,7 +162,7 @@ struct AskView: View {
             case .consent:
                 Text("提问前需要你同意")
                     .font(.subheadline.weight(.semibold))
-                Text("健康摘要（只有聚合后的数字）和你的问题会发给第三方 AI 服务 DeepSeek。原始数据不离开手机，可随时在设置里关闭。")
+                Text("健康摘要（只有汇总后的数字）和你的问题会发给第三方 AI 服务。原始数据不离开手机，可随时在设置里关闭。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button {
@@ -176,7 +176,7 @@ struct AskView: View {
                 }
                 .buttonStyle(.borderedProminent)
             case .unavailable, .open:
-                Text("这个版本还没接上 AI，暂时不能提问。")
+                Text("我现在还不能回答提问。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

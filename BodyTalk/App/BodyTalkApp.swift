@@ -5,6 +5,7 @@ struct BodyTalkApp: App {
     @State private var today = TodayViewModel()
 
     init() {
+        WatchSync.shared.activate()
         // 手表同步了新的睡眠 / HRV 时，在后台重算天气、刷新小组件和早安推送
         if HealthKitSource.isAvailable, !TodayPipeline.isDemo {
             HealthKitSource().startBackgroundUpdates {

@@ -12,7 +12,7 @@
 xcodegen generate && open BodyTalk.xcodeproj
 ```
 
-真机运行要在 Xcode 里给 `BodyTalk` 和 `BodyTalkWidgets` 两个 target 选开发团队。App Group（`group.com.bodytalk.app`）和 Bundle ID 如果和你的账号冲突，在 `project.yml` 和 `Shared/SharedStore.swift` 里一起改。
+真机运行要在 Xcode 里给四个 target（`BodyTalk`、`BodyTalkWidgets`、`BodyTalkWatch`、`BodyTalkWatchWidgets`）选开发团队。App Group（`group.com.bodytalk.app`）和 Bundle ID 如果和你的账号冲突，在 `project.yml` 和 `Shared/SharedStore.swift` 里一起改。
 
 单元测试：
 
@@ -28,7 +28,8 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | `BodyTalk/Health/` | HealthKit 封装、演示数据、`TodayPipeline`（读数据 → 算天气 → 存历史） |
 | `BodyTalk/AI/` | `AIProvider` 协议、`ChatProvider`（直连 / 走后台共用）、提示词、本地模板、工具执行 |
 | `BodyTalk/Features/` | 今天、问问身体、信箱、设置、引导页 |
-| `BodyTalkWidgets/` | 锁屏和桌面小组件 |
+| `BodyTalkWidgets/` | 锁屏和桌面小组件；同一份代码也编译成 Apple Watch 的表盘复杂功能 |
+| `BodyTalkWatch/` | Apple Watch App，只做展示：今天的天气、偶人的一句话、建议动作。数据由 iPhone 算好后同步过来 |
 | `backend/` | 转发后台（TypeScript，零运行时依赖），见 `backend/README.md` |
 | `Tools/` | App 图标生成脚本 |
 
@@ -57,15 +58,17 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | `-debug.hour 22` | 看晚间的「明日预报」 |
 | `-debug.deepSeekBaseURL http://localhost:8788 -debug.apiKey x -ai.consent granted` | 直连本地的假 DeepSeek（`cd backend && npm run mock`） |
 | `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（后台要开 `ALLOW_DEV_ATTEST=1`） |
+| （手表）`-debug.sample sunny\|cloudy\|showers\|storm\|none` | 不连 iPhone，用示例数据看手表界面 |
 
 ## 还没在真实环境验证过的部分
 
 以下代码都已写完并能编译，但只在模拟器的演示数据或本地假上游上跑过：
 
 - HealthKit 真实数据读取、后台更新（Background Delivery）
-- DeepSeek 真实接口（模型 ID、`thinking` 参数、工具调用格式以官方文档为准）
+- 经后台转发的真实 DeepSeek 调用（直连已验证：模型 ID、关闭思考、JSON 输出、流式工具调用的格式都对得上）
 - 真机上的 App Attest（模拟器不支持，只走过后台的免验证通道）
 - 早安推送的实际送达、小组件在锁屏上的显示
+- iPhone 到 Apple Watch 的同步、表盘复杂功能（手表界面只用 `-debug.sample showers` 的示例数据在模拟器里看过）
 
 ## 图标
 

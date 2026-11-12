@@ -15,7 +15,6 @@ struct SettingsView: View {
     #if DEBUG
     @State private var apiKey = ""
     @State private var hasStoredKey = AIConfig.apiKey != nil
-    @State private var modelID = AIConfig.modelID
     @State private var scenario = DemoScenario.current
     #endif
 
@@ -61,7 +60,7 @@ struct SettingsView: View {
                 } header: {
                     Text("AI 与隐私")
                 } footer: {
-                    Text("打开后，每天的健康摘要（只有聚合后的数字）会发给第三方 AI 服务 DeepSeek。原始数据不离开手机。关闭后改用本地模板，也不能提问。")
+                    Text("打开后，每天的健康摘要（只有汇总后的数字）会发给第三方 AI 服务。原始数据不离开手机。关闭后我只会说几句固定的话，也不能回答提问。")
                 }
 
                 Section {
@@ -80,7 +79,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(deleteFailed
                         ? "删除失败，可能是网络问题。稍后再试。"
-                        : "偶人不需要账号。这里会清空这台手机上的历史、信件和设置，并删除服务器上这台设备的用量记录。「健康」里的数据不受影响。")
+                        : "偶人不需要账号。这里会清空这台手机上的历史、信件和设置，并删除服务器上的记录。「健康」里的数据不受影响。")
                 }
 
                 #if DEBUG
@@ -124,17 +123,14 @@ struct SettingsView: View {
     }
 
     #if DEBUG
-    /// 只在 Debug 构建里出现：开发期直连 Key、模型 ID、演示数据。正式版没有这一节。
+    /// 只在 Debug 构建里编译进来，正式版没有这一栏。
     private var debugSection: some View {
         Section {
-            SecureField(hasStoredKey ? "已保存（输入新 Key 可替换）" : "DeepSeek API Key", text: $apiKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            TextField("模型 ID", text: $modelID, prompt: Text(AIConfig.defaultModelID))
+            SecureField(hasStoredKey ? "密钥已保存（输入新的可替换）" : "AI 服务密钥", text: $apiKey)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             if hasStoredKey {
-                Button("删除已保存的 Key", role: .destructive) {
+                Button("删除已保存的密钥", role: .destructive) {
                     AIConfig.apiKey = nil
                     hasStoredKey = false
                 }
@@ -149,9 +145,9 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            Text("开发调试（仅 Debug 构建）")
+            Text("内部测试")
         } footer: {
-            Text("Key 只存在本机钥匙串，用于开发期直连 DeepSeek。")
+            Text("密钥只保存在这台手机上。")
         }
     }
     #endif
@@ -169,7 +165,6 @@ struct SettingsView: View {
         if !apiKey.trimmingCharacters(in: .whitespaces).isEmpty {
             AIConfig.apiKey = apiKey
         }
-        AIConfig.modelID = modelID
         DemoScenario.current = scenario
         #endif
     }
@@ -205,7 +200,7 @@ struct ProfileView: View {
                     Section {
                         Toggle("让 AI 帮我组织语言", isOn: $aiEnabled)
                     } footer: {
-                        Text("打开后，每天的健康摘要（只有聚合后的数字，如“HRV 3 日均值 48 ms”）会发给第三方 AI 服务 DeepSeek，我能说得更具体，也能回答提问。原始数据不离开手机。不打开也能用，以后可在设置里改。")
+                        Text("打开后，每天的健康摘要（只有汇总后的数字，如“HRV 3 日均值 48 ms”）会发给第三方 AI 服务，我能说得更具体，也能回答提问。原始数据不离开手机。不打开也能用，以后可在设置里改。")
                     }
                 }
             }
@@ -235,10 +230,10 @@ private struct PrivacyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发给 AI 的只有摘要", "你同意后，聚合后的数字（如“HRV 3 日均值 48 ms”）、运动偏好和你的提问会发给第三方 AI 服务 DeepSeek。不发逐条样本、姓名、位置。")
-                item("每次请求都能看到", "「AI 看到了什么」里是每次发出去的完整内容。")
-                item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的用量，用来限额。不存摘要和对话，日志不记正文。")
-                item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的设备记录并清空本机数据。")
+                item("发给 AI 的只有摘要", "你同意后，汇总后的数字（如“HRV 3 日均值 48 ms”）、运动偏好和你的提问会发给第三方 AI 服务。不发逐条记录、姓名、位置。")
+                item("每次发了什么都能看到", "「AI 看到了什么」里列出每次发出去的你的数据。")
+                item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存摘要和对话。")
+                item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
                 item("不是医疗产品", "偶人不做诊断。")
             }
             .padding(20)
@@ -266,17 +261,23 @@ private struct RequestLogView: View {
             if loaded?.isEmpty == true {
                 ContentUnavailableView(
                     "还没有发出过请求", systemImage: "eye.slash",
-                    description: Text("发给 AI 的内容都会记在这里。")
+                    description: Text("每次发给 AI 的你的数据，都会记在这里。")
                 )
             }
             ForEach(entries) { entry in
                 NavigationLink {
                     ScrollView {
-                        Text(entry.body)
-                            .font(.footnote.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(RequestSummary.render(entry.body))
+                                .font(.subheadline)
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                            Text("此外还附有一段固定的写作要求（语气、长度），其中不含你的数据。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
                     }
                     .navigationTitle(entry.purpose)
                     .navigationBarTitleDisplayMode(.inline)

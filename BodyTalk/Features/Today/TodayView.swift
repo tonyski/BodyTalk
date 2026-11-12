@@ -410,7 +410,7 @@ private struct DetailView: View {
                 } header: {
                     Text("判定依据")
                 } footer: {
-                    Text("\(snapshot.assessment.abnormalCount) 项偏离。都和你自己的 30 天基线比，由本机判定。")
+                    Text("\(snapshot.assessment.abnormalCount) 项偏离。都和你自己的 30 天基线比，在你的手机上判定。")
                 }
 
                 // 本地模板的依据和上面的信号行是同一句话，只有 AI 文案才单独列出
@@ -483,7 +483,7 @@ private struct DetailView: View {
         if snapshot.summary.sleepHours == nil {
             parts.append("昨晚的睡眠还没同步。")
         }
-        parts.append(model.copyIsAI ? "主屏文字由 AI 生成。" : "主屏文字是本地模板。")
+        if model.copyIsAI { parts.append("偶人的话由 AI 生成。") }
         parts.append("不是医疗建议。")
         return parts.joined()
     }

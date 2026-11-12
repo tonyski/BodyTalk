@@ -105,9 +105,11 @@ private struct LetterDetailView: View {
                     .font(.body)
                     .lineSpacing(7)
                     .textSelection(.enabled)
-                Text(letter.isAI ? "由 AI 根据这一周的摘要生成。" : "本地模板生成。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if letter.isAI {
+                    Text("由 AI 根据这一周的摘要生成。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(20)
         }
