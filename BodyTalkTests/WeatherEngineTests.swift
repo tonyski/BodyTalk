@@ -247,4 +247,28 @@ struct SummaryBuilderTests {
         // 摘要没变时什么都不动
         #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today) == merged)
     }
+
+    @Test func infersMainSportFromRecentWorkouts() {
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!
+        let today = calendar.startOfDay(for: now)
+        func workout(_ offset: Int, _ sport: Profile.Sport?) -> WorkoutEntry {
+            WorkoutEntry(date: day(offset, from: today), minutes: 40, intensity: 1, sport: sport)
+        }
+        func infer(_ workouts: [WorkoutEntry]) -> Profile.Sport {
+            SummaryBuilder.inferSport(from: workouts, now: now, calendar: calendar)
+        }
+
+        // 跑步占多数
+        #expect(infer([workout(-1, .running), workout(-3, .running), workout(-5, .running), workout(-7, .strength)]) == .running)
+        // 次数太少，不下结论
+        #expect(infer([workout(-1, .running), workout(-3, .running)]) == .mixed)
+        // 没有哪一类过半
+        #expect(infer([
+            workout(-1, .running), workout(-2, .running), workout(-3, .running),
+            workout(-4, .strength), workout(-5, .strength), workout(-6, .cycling), workout(-8, nil),
+        ]) == .mixed)
+        // 28 天以前的不算
+        #expect(infer([workout(-30, .swimming), workout(-31, .swimming), workout(-32, .swimming)]) == .mixed)
+        #expect(infer([]) == .mixed)
+    }
 }

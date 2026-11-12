@@ -27,6 +27,7 @@ enum TodayPipeline {
         let past = SummaryBuilder.history(from: raw, now: now, days: 6)
         let days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
         SharedStore.saveToday(today, demo: isDemo)
+        SharedStore.saveInferredSport(SummaryBuilder.inferSport(from: raw.workouts, now: now), demo: isDemo)
         return .ready(today, days)
     }
 

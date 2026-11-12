@@ -25,9 +25,10 @@ final class TodayViewModel {
     private(set) var isAskingAI = false
     private(set) var isDemo = false
     private(set) var updatedAt: Date?
-    /// 21 点以后主屏切成「明日预报」
+    /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
-    private(set) var needsProfile = false
+    /// 收到过信才显示信箱入口：第一封信要到周日晚上才有，在那之前不摆一个空信箱
+    private(set) var hasLetters = false
     /// 信箱里有没看过的信：顶栏的信封上显示一个小点
     private(set) var hasUnreadLetter = false
 
@@ -59,6 +60,7 @@ final class TodayViewModel {
             copy = todayRecord?.copy ?? LocalTemplates.copy(for: cached)
             copyIsAI = todayRecord?.copy != nil && todayRecord?.copyIsAI == true
         }
+        refreshLetters()
         phase = .ready
     }
 
@@ -102,8 +104,10 @@ final class TodayViewModel {
         return "和昨天差不多"
     }
 
-    var tonight: (headline: String, action: String)? {
-        snapshot.map(LocalTemplates.tonight)
+    /// 主屏上的建议动作：白天是今天能做的事，21 点以后换成今晚能做的事。主屏其余部分全天不变。
+    var action: String? {
+        guard let snapshot, snapshot.summary.weather != nil else { return nil }
+        return isEvening ? LocalTemplates.tonightAction(for: snapshot) : copy?.action
     }
 
     // MARK: - 加载
@@ -126,11 +130,10 @@ final class TodayViewModel {
             self.days = days
             updatedAt = Date()
             isEvening = Self.currentHour >= 21
-            needsProfile = SharedStore.loadProfile() == nil && !UserDefaults.standard.bool(forKey: "profile.asked")
             phase = .ready
             await refreshCopy()
             await LetterService.generateIfDue(days: days)
-            hasUnreadLetter = SharedStore.loadLetters(demo: isDemo).count > UserDefaults.standard.integer(forKey: Self.seenLettersKey)
+            refreshLetters()
         }
     }
 
@@ -160,27 +163,10 @@ final class TodayViewModel {
         hasUnreadLetter = false
     }
 
-    /// 首次使用时的那张表：运动偏好，以及是否同意把摘要发给第三方 AI（nil = 没问）。
-    func saveProfile(_ profile: Profile?, consent: Bool?) async {
-        UserDefaults.standard.set(true, forKey: "profile.asked")
-        needsProfile = false
-        if let consent {
-            AIConsent.current = consent ? .granted : .denied
-        }
-        guard let profile else {
-            await refreshCopy()
-            return
-        }
-        SharedStore.saveProfile(profile)
-        // 运动偏好变了，文案要重写
-        if let date = snapshot?.summary.date {
-            SharedStore.update(date, demo: isDemo) {
-                $0.copy = nil
-                $0.copyIsAI = false
-            }
-            days = SharedStore.loadDays(demo: isDemo)
-        }
-        await refreshCopy()
+    private func refreshLetters() {
+        let count = SharedStore.loadLetters(demo: isDemo).count
+        hasLetters = count > 0
+        hasUnreadLetter = count > UserDefaults.standard.integer(forKey: Self.seenLettersKey)
     }
 
     // MARK: - 文案：先本地模板，AI 成功了再替换

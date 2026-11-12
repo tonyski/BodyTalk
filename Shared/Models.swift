@@ -41,6 +41,8 @@ struct WorkoutEntry: Sendable, Equatable {
     let minutes: Double
     /// 强度系数，1 为中等强度
     let intensity: Double
+    /// 训练类型归到哪一类；认不出来的是 nil
+    var sport: Profile.Sport? = nil
 
     var load: Double { minutes * intensity }
 }
@@ -123,6 +125,6 @@ struct Profile: Codable, Sendable, Equatable {
         }
     }
 
+    /// 用户在设置里手动选的主要运动。没选过时用训练记录推断（见 SummaryBuilder.inferSport）。
     var sport: Sport = .mixed
-    var daysPerWeek = 3
 }

@@ -3,7 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
-    @State private var profile = SharedStore.loadProfile() ?? Profile()
+    /// nil = 自动（按训练记录判断）
+    @State private var sport: Profile.Sport? = SharedStore.loadProfile()?.sport
     @State private var aiEnabled = AIConsent.current == .granted
     @State private var notifyEnabled = MorningNotifier.isEnabled
     @State private var notifyTime = Calendar.current.date(from: MorningNotifier.time) ?? Date()
@@ -22,14 +23,14 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("主要运动", selection: $profile.sport) {
-                        ForEach(Profile.Sport.allCases) { Text($0.title).tag($0) }
+                    Picker("主要运动", selection: $sport) {
+                        Text("自动").tag(Profile.Sport?.none)
+                        ForEach(Profile.Sport.allCases) { Text($0.title).tag(Profile.Sport?.some($0)) }
                     }
-                    Stepper("每周练 \(profile.daysPerWeek) 天", value: $profile.daysPerWeek, in: 0 ... 7)
-                } header: {
-                    Text("关于你")
                 } footer: {
-                    Text("建议会按你的运动来说。")
+                    Text(sport == nil
+                        ? "我按你最近的训练记录判断，现在是：\(SharedStore.loadInferredSport(demo: TodayPipeline.isDemo).title)。建议会按它来说。"
+                        : "建议会按你选的运动来说。")
                 }
 
                 Section {
@@ -153,8 +154,18 @@ struct SettingsView: View {
     #endif
 
     private func save() async {
-        SharedStore.saveProfile(profile)
-        UserDefaults.standard.set(true, forKey: "profile.asked")
+        let previous = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+        SharedStore.saveProfile(sport.map { Profile(sport: $0) })
+        if SharedStore.effectiveSport(demo: TodayPipeline.isDemo) != previous {
+            // 主要运动变了：今天已经写好的那句话作废，回到主屏时按新的重写
+            let demo = TodayPipeline.isDemo
+            if let today = SharedStore.loadDays(demo: demo).last?.id {
+                SharedStore.update(today, demo: demo) {
+                    $0.copy = nil
+                    $0.copyIsAI = false
+                }
+            }
+        }
         AIConsent.current = aiEnabled ? .granted : .denied
 
         MorningNotifier.isEnabled = notifyEnabled
@@ -165,63 +176,11 @@ struct SettingsView: View {
         if !apiKey.trimmingCharacters(in: .whitespaces).isEmpty {
             AIConfig.apiKey = apiKey
         }
-        DemoScenario.current = scenario
-        #endif
-    }
-}
-
-/// 第一次进主屏时问一句：主要练什么、一周练几天。
-struct ProfileView: View {
-    /// 运动偏好（跳过为 nil）和是否同意使用 AI（没问为 nil）
-    let onDone: (Profile?, Bool?) -> Void
-
-    @State private var profile = Profile()
-    @State private var aiEnabled = false
-    /// 有可用的 AI 通道、且还没问过，才在这里一起问
-    private let askConsent = AIConsent.current == .unknown && AIAccess.transport != nil
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("主要运动", selection: $profile.sport) {
-                        ForEach(Profile.Sport.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    Text("你平时主要练什么？")
-                }
-                Section {
-                    Stepper("每周练 \(profile.daysPerWeek) 天", value: $profile.daysPerWeek, in: 0 ... 7)
-                }
-                if askConsent {
-                    Section {
-                        Toggle("让 AI 帮我组织语言", isOn: $aiEnabled)
-                    } footer: {
-                        Text("打开后，每天的健康摘要（只有汇总后的数字，如“HRV 3 日均值 48 ms”）会发给第三方 AI 服务，我能说得更具体，也能回答提问。原始数据不离开手机。不打开也能用，以后可在设置里改。")
-                    }
-                }
-            }
-            .navigationTitle("认识一下")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("跳过") {
-                        onDone(nil, nil)
-                        dismiss()
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("好了") {
-                        onDone(profile, askConsent ? aiEnabled : nil)
-                        dismiss()
-                    }
-                }
-            }
+        if DemoScenario.current != scenario {
+            SharedStore.eraseDemoData()
+            DemoScenario.current = scenario
         }
-        .interactiveDismissDisabled()
+        #endif
     }
 }
 

@@ -81,7 +81,6 @@ enum Prompts {
         let training_load_7d: Double?
         let training_load_weekly_avg_28d: Double?
         var main_sport: String?
-        var training_days_per_week: Int?
     }
 
     private static func payload(for day: DailySummary) -> Payload {
@@ -103,11 +102,13 @@ enum Prompts {
         )
     }
 
-    /// 发给模型的摘要：只有聚合后的数字和用户自己填的运动偏好，没有逐条样本、姓名、位置。
-    static func summaryJSON(for day: DailySummary, profile: Profile? = SharedStore.loadProfile()) throws -> String {
+    /// 发给模型的摘要：只有聚合后的数字和主要运动，没有逐条样本、姓名、位置。
+    static func summaryJSON(
+        for day: DailySummary, sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+    ) throws -> String {
         var payload = payload(for: day)
-        payload.main_sport = profile?.sport.title
-        payload.training_days_per_week = profile?.daysPerWeek
+        // 「综合」等于没有偏好，不用告诉模型
+        payload.main_sport = sport == .mixed ? nil : sport.title
         return try encode(payload)
     }
 

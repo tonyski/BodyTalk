@@ -2,7 +2,9 @@ import Foundation
 
 /// 离线降级：没网、没同意、或接口报错时，偶人的话用本地模板。
 enum LocalTemplates {
-    static func copy(for snapshot: TodaySnapshot, profile: Profile? = SharedStore.loadProfile()) -> WeatherCopy? {
+    static func copy(
+        for snapshot: TodaySnapshot, sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+    ) -> WeatherCopy? {
         guard let weather = snapshot.summary.weather else { return nil }
         let headline: String = switch weather {
         case .sunny: "恢复得很足，今天我不拦你。"
@@ -12,7 +14,7 @@ enum LocalTemplates {
         }
         return WeatherCopy(
             headline: headline,
-            action: action(for: weather, sport: profile?.sport ?? .mixed),
+            action: action(for: weather, sport: sport),
             // 本地模板不单独给依据：详情页的四行信号就是依据
             reasons: []
         )
@@ -41,22 +43,14 @@ enum LocalTemplates {
         }
     }
 
-    /// 21 点以后的「明日预报」：今晚能做的一件小事。这是按今天的信号给的经验判断，不是预测模型。
-    static func tonight(for snapshot: TodaySnapshot) -> (headline: String, action: String) {
+    /// 21 点以后，建议动作换成今晚能做的一件小事（今天已经过完了，再说「去跑间歇」没有意义）。
+    /// 这是按今天的信号给的经验建议，不是预测。
+    static func tonightAction(for snapshot: TodaySnapshot) -> String {
         let abnormal = Set(snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind))
-        if abnormal.contains(.sleep) {
-            return ("昨晚睡少了。今晚早睡 30 分钟，明天有望转好。", "今晚提前 30 分钟上床")
-        }
-        if abnormal.contains(.load) {
-            return ("这周练得猛。今晚好好放松，明天让身体缓一缓。", "睡前拉伸 10 分钟")
-        }
-        if abnormal.contains(.hrv) || abnormal.contains(.restingHR) {
-            return ("你的身体还在恢复。今晚别熬夜，明天再看。", "今晚不喝酒，按时睡")
-        }
-        if snapshot.summary.weather == nil {
-            return ("我还在认识你。今晚戴着手表睡，我能多攒一天数据。", "戴着 Apple Watch 睡觉")
-        }
-        return ("今天状态不错。今晚照常睡，明天大概率还是好天气。", "按平时的时间睡")
+        if abnormal.contains(.sleep) { return "今晚提前 30 分钟上床" }
+        if abnormal.contains(.load) { return "睡前拉伸 10 分钟" }
+        if abnormal.contains(.hrv) || abnormal.contains(.restingHR) { return "今晚不喝酒，按时睡" }
+        return "按平时的时间睡"
     }
 
     /// 没有 AI 时的周日来信。

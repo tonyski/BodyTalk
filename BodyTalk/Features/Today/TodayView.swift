@@ -8,7 +8,7 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private enum Sheet: String, Identifiable {
-        case settings, letters, ask, detail, profile
+        case settings, letters, ask, detail
         var id: String { rawValue }
     }
 
@@ -36,18 +36,11 @@ struct TodayView: View {
                 if let snapshot = model.snapshot {
                     DetailView(model: model, snapshot: snapshot)
                 }
-            case .profile:
-                ProfileView { profile, consent in
-                    Task { await model.saveProfile(profile, consent: consent) }
-                }
             }
         }
         .task { await model.load() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
-        }
-        .onChange(of: model.needsProfile) { _, needs in
-            if needs, sheet == nil { sheet = .profile }
         }
     }
 
@@ -66,22 +59,24 @@ struct TodayView: View {
                     .padding(.leading, 8)
             }
             Spacer()
-            Button {
-                model.markLettersSeen()
-                sheet = .letters
-            } label: {
-                Image(systemName: "envelope.fill")
-                    .frame(width: 44, height: 44)
-                    .overlay(alignment: .topTrailing) {
-                        if model.hasUnreadLetter {
-                            Circle()
-                                .fill(Color(red: 0.94, green: 0.44, blue: 0.29))
-                                .frame(width: 9, height: 9)
-                                .offset(x: -8, y: 10)
+            if model.hasLetters {
+                Button {
+                    model.markLettersSeen()
+                    sheet = .letters
+                } label: {
+                    Image(systemName: "envelope.fill")
+                        .frame(width: 44, height: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if model.hasUnreadLetter {
+                                Circle()
+                                    .fill(Color(red: 0.94, green: 0.44, blue: 0.29))
+                                    .frame(width: 9, height: 9)
+                                    .offset(x: -8, y: 10)
+                            }
                         }
-                    }
+                }
+                .accessibilityLabel(model.hasUnreadLetter ? "信箱，有新信" : "信箱")
             }
-            .accessibilityLabel(model.hasUnreadLetter ? "信箱，有新信" : "信箱")
             Button { sheet = .settings } label: {
                 Image(systemName: "gearshape.fill")
                     .frame(width: 44, height: 44)
@@ -158,7 +153,7 @@ struct TodayView: View {
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.isEvening ? "明日预报" : weather.name)
+                    Text(weather.name)
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     Text(subtitle(weather))
                         .font(.subheadline.weight(.medium))
@@ -168,13 +163,14 @@ struct TodayView: View {
             .accessibilityElement(children: .combine)
             .padding(.bottom, 6)
 
-            if let headline = model.isEvening ? model.tonight?.headline : model.copy?.headline {
+            if let headline = model.copy?.headline {
                 bubble(headline)
             }
-            AnimatedDoll(pose: model.isEvening ? .relaxed : .init(weather: weather))
+            AnimatedDoll(pose: .init(weather: weather))
                 .id(weather)
-            if let action = model.isEvening ? model.tonight?.action : model.copy?.action {
+            if let action = model.action {
                 Label(action, systemImage: actionSymbol(weather))
+                    .contentTransition(.opacity)
                     .font(.callout.weight(.semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -214,7 +210,6 @@ struct TodayView: View {
     }
 
     private func subtitle(_ weather: Weather) -> String {
-        if model.isEvening { return "今天：\(weather.name) · \(weather.stateText)" }
         guard let trend = model.trendText else { return weather.stateText }
         return "\(weather.stateText) · \(trend)"
     }
@@ -238,7 +233,7 @@ struct TodayView: View {
             .background(.black.opacity(0.2), in: SpeechBubble())
             // 等 AI 时的小转圈放在角上，不占位置：出现和消失都不会把下面的内容顶来顶去
             .overlay(alignment: .topTrailing) {
-                if model.isAskingAI, !model.isEvening {
+                if model.isAskingAI {
                     ProgressView()
                         .controlSize(.mini)
                         .tint(.white)

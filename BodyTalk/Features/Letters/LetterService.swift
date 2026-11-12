@@ -33,8 +33,8 @@ enum LetterService {
 
         let week = week(endingOn: weekEnd, from: days)
         let summaries = week.compactMap { $0?.summary }
-        // 一周里至少有 3 天的记录才值得写
-        guard summaries.count >= 3 else { return nil }
+        // 一周里至少有 3 天出了天气才值得写；数据还在积累的时候不寄一封没内容的信
+        guard summaries.filter({ $0.weather != nil }).count >= 3 else { return nil }
 
         var text = LocalTemplates.letter(for: summaries)
         var isAI = false

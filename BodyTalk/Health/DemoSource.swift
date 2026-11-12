@@ -56,12 +56,12 @@ struct DemoSource: HealthDataSource {
 
         // 平时隔天练 45 分钟
         for offset in stride(from: -min(historyDays, 27), through: 0, by: 2) {
-            raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 45, intensity: 1.5))
+            raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 45, intensity: 1.5, sport: .running))
         }
         // 雷雨：最近 5 天每天加练，负荷突增
         if scenario == .storm {
             for offset in -4 ... 0 {
-                raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 60, intensity: 2))
+                raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 60, intensity: 2, sport: .running))
             }
         }
         return raw

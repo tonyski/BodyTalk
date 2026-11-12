@@ -109,12 +109,40 @@ enum SharedStore {
 
     // MARK: - 个人资料
 
+    /// 用户手动选的主要运动；没选过是 nil。
     static func loadProfile() -> Profile? {
         load(Profile.self, from: "profile.json")
     }
 
-    static func saveProfile(_ profile: Profile) {
-        save(profile, to: "profile.json")
+    /// 传 nil 表示改回「自动」。
+    static func saveProfile(_ profile: Profile?) {
+        if let profile {
+            save(profile, to: "profile.json")
+        } else {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent("profile.json"))
+        }
+    }
+
+    private static func inferredFile(demo: Bool) -> String { demo ? "sport-demo.json" : "sport.json" }
+
+    static func loadInferredSport(demo: Bool = false) -> Profile.Sport {
+        load(Profile.Sport.self, from: inferredFile(demo: demo)) ?? .mixed
+    }
+
+    static func saveInferredSport(_ sport: Profile.Sport, demo: Bool = false) {
+        save(sport, to: inferredFile(demo: demo))
+    }
+
+    /// 实际使用的主要运动：手动选的优先，否则用推断的。
+    static func effectiveSport(demo: Bool = false) -> Profile.Sport {
+        loadProfile()?.sport ?? loadInferredSport(demo: demo)
+    }
+
+    /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。
+    static func eraseDemoData() {
+        for name in ["days-demo.json", "today-demo.json", "letters-demo.json", "sport-demo.json"] {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
     }
 
     /// 删除账号 / 重置时清空本地数据。

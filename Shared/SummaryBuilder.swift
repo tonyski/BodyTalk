@@ -106,6 +106,19 @@ enum SummaryBuilder {
         }
     }
 
+    /// 从近 28 天的训练记录推断主要运动：某一类至少 3 次、且占到一半以上才算，否则是「综合」。
+    /// 这样用户不用在第一次打开时回答「你主要练什么」。
+    static func inferSport(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Profile.Sport {
+        let today = calendar.startOfDay(for: now)
+        guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return .mixed }
+        let recent = workouts.filter { $0.date >= start }
+        let counts = Dictionary(grouping: recent.compactMap(\.sport), by: { $0 }).mapValues(\.count)
+        guard let top = counts.max(by: { $0.value < $1.value }),
+              top.key != .mixed, top.value >= 3, top.value * 2 >= recent.count
+        else { return .mixed }
+        return top.key
+    }
+
     private static func workoutCount(_ workouts: [WorkoutEntry], lastDays: Int, today: Date, calendar: Calendar) -> Int {
         guard let start = calendar.date(byAdding: .day, value: -(lastDays - 1), to: today) else { return 0 }
         return workouts.filter { $0.date >= start }.count

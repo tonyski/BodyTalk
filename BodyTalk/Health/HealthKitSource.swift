@@ -148,12 +148,25 @@ struct HealthKitSource: HealthDataSource {
             return WorkoutEntry(
                 date: workout.startDate,
                 minutes: minutes,
-                intensity: Self.intensity(kcal: kcal, minutes: minutes)
+                intensity: Self.intensity(kcal: kcal, minutes: minutes),
+                sport: Self.sport(for: workout.workoutActivityType)
             )
         }
     }
 
     // MARK: - 辅助
+
+    /// 把 HealthKit 的训练类型归成几大类，用来推断主要运动。
+    static func sport(for type: HKWorkoutActivityType) -> Profile.Sport? {
+        switch type {
+        case .running: .running
+        case .traditionalStrengthTraining, .functionalStrengthTraining, .coreTraining, .crossTraining: .strength
+        case .cycling: .cycling
+        case .swimming: .swimming
+        case .basketball, .soccer, .tennis, .badminton, .tableTennis, .volleyball, .pickleball, .squash: .ball
+        default: nil
+        }
+    }
 
     /// 用每分钟活动能量粗估强度：约 7 kcal/min 记为 1（中等），限制在 0.5–2.5。
     static func intensity(kcal: Double?, minutes: Double) -> Double {
