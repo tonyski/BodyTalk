@@ -14,11 +14,18 @@ struct ChatProvider: AIProvider {
 
     // MARK: - AIProvider
 
-    func weatherCopy(for day: DailySummary) async throws -> WeatherCopy {
+    func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy {
+        var user = try Prompts.summaryJSON(for: day)
+        if !recentHeadlines.isEmpty {
+            user += "\n最近几天说过的话：" + recentHeadlines.map { "「\($0)」" }.joined(separator: "")
+        }
+        if !highlights.isEmpty {
+            user += "\n值得夸的事：" + highlights.joined(separator: "；")
+        }
         let content = try await complete(
             [
                 Message(role: "system", content: Prompts.weatherCopy),
-                Message(role: "user", content: try Prompts.summaryJSON(for: day)),
+                Message(role: "user", content: user),
             ],
             jsonMode: true, maxTokens: 400, purpose: "今天的一句话"
         )

@@ -108,6 +108,15 @@ final class TodayViewModel {
         return streak
     }
 
+    /// 最近值得夸的事（本地算，只认真实数字）。
+    var highlights: [String] { Highlights.recent(days) }
+
+    /// 今天之前最近 3 天偶人说过的话：发给 AI，让它换个说法，别天天一个句式。
+    var recentHeadlines: [String] {
+        let today = snapshot?.summary.date
+        return days.filter { $0.id != today }.suffix(3).compactMap { $0.copy?.headline }
+    }
+
     /// 和昨天比：让连续几天同一种天气也有变化可看。
     var trendText: String? {
         let week = week
@@ -295,7 +304,12 @@ final class TodayViewModel {
                 isAskingAI = true
                 defer { isAskingAI = false }
                 let summary = snapshot.summary
-                let request = Task { try? await AIAccess.provider().weatherCopy(for: summary) }
+                let recentHeadlines = recentHeadlines
+                let highlights = highlights
+                let request = Task {
+                    try? await AIAccess.provider().weatherCopy(
+                        for: summary, recentHeadlines: recentHeadlines, highlights: highlights)
+                }
                 copyTask = request
                 let aiCopy = await request.value
                 copyTask = nil

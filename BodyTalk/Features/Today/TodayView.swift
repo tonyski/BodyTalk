@@ -481,6 +481,14 @@ private struct DetailView: View {
                             : "「平时」指你近 30 天的平均，都在你的手机上判定。"))
                 }
 
+                if !model.highlights.isEmpty {
+                    Section("最近做得好的") {
+                        ForEach(model.highlights, id: \.self) { line in
+                            Label(line, systemImage: "hand.thumbsup")
+                        }
+                    }
+                }
+
                 // 本地模板的依据和上面的信号行是同一句话，只有 AI 文案才单独列出
                 if model.copyIsAI, let reasons = model.copy?.reasons, !reasons.isEmpty {
                     Section("偶人怎么看") {
@@ -503,7 +511,7 @@ private struct DetailView: View {
                 }
 
                 Section {
-                    EmptyView()
+                    NavigationLink("天气是怎么算的") { WeatherRulesView() }
                 } footer: {
                     Text(footnote)
                 }

@@ -2,7 +2,8 @@ import Foundation
 import Security
 
 protocol AIProvider: Sendable {
-    func weatherCopy(for day: DailySummary) async throws -> WeatherCopy
+    /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
+    func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error>
     func weeklyLetter(for week: [DailySummary]) async throws -> String
 }

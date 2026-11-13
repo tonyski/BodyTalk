@@ -107,7 +107,7 @@ enum HealthToolbox {
             }
             let object: [String: Any] = [
                 "estimate": stress.level,
-                "note": "由恢复指标在本地推算的身体压力，不是心理压力的测量",
+                "note": "由恢复指标在本地推算的身体压力。工作和情绪压力也会影响这些指标，但分不出来源",
                 "factors": stress.factors.map { ["name": $0.name, "status": $0.status, "detail": $0.detail] },
                 "last_7_days_weather": recent,
             ]

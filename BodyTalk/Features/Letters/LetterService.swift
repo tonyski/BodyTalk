@@ -58,6 +58,9 @@ enum LetterService {
             isAI = true
         }
 
+        // 「本周之最」是本地算好的确定事实，接在署名前，不交给 AI 写
+        text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries), into: text)
+
         let letter = Letter(
             id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },
             text: text, isAI: isAI, createdAt: now)
