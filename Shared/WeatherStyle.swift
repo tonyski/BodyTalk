@@ -42,7 +42,7 @@ extension Weather {
 struct SkyBackground: View {
     let weather: Weather?
 
-    private static let neutral = [Color(red: 0.36, green: 0.42, blue: 0.55), Color(red: 0.62, green: 0.67, blue: 0.76)]
+    static let neutral = [Color(red: 0.36, green: 0.42, blue: 0.55), Color(red: 0.62, green: 0.67, blue: 0.76)]
 
     /// 第一次拿到天气时直接上色；之后天气变了才渐变过去。否则启动时会看到一次灰 → 彩色的闪动。
     @State private var animates = false

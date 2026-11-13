@@ -7,6 +7,15 @@ struct TodayView: View {
     @Bindable var model: TodayViewModel
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
+    /// 彩蛋：点偶人冒出的赞（每个元素一个「+1」），和连点后偶人临时说的一句话
+    @State private var likes: [UUID] = []
+    @State private var tapCount = 0
+    /// 一直往上加，只用来触发回弹和震动（likes 的数量会减少，拿它当触发器会在「+1」消失时也震一下）
+    @State private var dollTaps = 0
+    /// 全屏天空的高度，见 barFade
+    @State private var screenHeight: CGFloat = 0
+    @State private var eggLine: String?
+    @State private var eggReset: Task<Void, Never>?
 
     private enum Sheet: String, Identifiable {
         case settings, letters, ask, detail
@@ -16,13 +25,18 @@ struct TodayView: View {
     var body: some View {
         ZStack {
             SkyBackground(weather: model.phase == .ready ? model.snapshot?.summary.weather : nil)
+                // 天空铺满整屏，记下它的高度给顶栏 / 底栏截同一段渐变
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
             content
         }
         .foregroundStyle(.white)
-        .safeAreaInset(edge: .top) { topBar }
+        .safeAreaInset(edge: .top) {
+            topBar.background { barFade(.top) }
+        }
         .safeAreaInset(edge: .bottom) {
-            if model.phase == .ready, model.snapshot?.summary.weather != nil {
-                askButton
+            // 「要不要打开 AI」的卡片还在时先不放提问入口：没开 AI 也问不了，而且会压住卡片上的按钮
+            if model.phase == .ready, model.snapshot?.summary.weather != nil, model.nudge != .ai {
+                askButton.background { barFade(.bottom) }
             }
         }
         .sheet(item: $sheet, onDismiss: { Task { await model.load() } }) { sheet in
@@ -164,11 +178,24 @@ struct TodayView: View {
             .accessibilityElement(children: .combine)
             .padding(.bottom, 6)
 
-            if let headline = model.copy?.headline {
+            if let headline = eggLine ?? model.copy?.headline {
                 bubble(headline)
             }
             AnimatedDoll(pose: .init(weather: weather))
                 .id(weather)
+                // 被点到时缩一下再弹回来
+                .keyframeAnimator(initialValue: 1.0, trigger: dollTaps) { doll, scale in
+                    doll.scaleEffect(scale, anchor: .bottom)
+                } keyframes: { _ in
+                    SpringKeyframe(0.92, duration: 0.08)
+                    SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
+                }
+                .overlay(alignment: .top) {
+                    ForEach(likes, id: \.self) { _ in LikeBurst() }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { tapDoll(weather) }
+                .sensoryFeedback(.impact(weight: .light), trigger: dollTaps)
             if let action = model.action {
                 Label(action, systemImage: actionSymbol(weather))
                     .contentTransition(.opacity)
@@ -307,6 +334,60 @@ struct TodayView: View {
             }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("偶人说：\(text)")
+    }
+
+    // MARK: - 彩蛋：点偶人
+
+    private func tapDoll(_ weather: Weather) {
+        dollTaps += 1
+        let id = UUID()
+        likes.append(id)
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            likes.removeAll { $0 == id }
+        }
+        tapCount += 1
+        guard tapCount >= DollEasterEgg.tapsForLine else { return }
+        tapCount = 0
+        // 换得快一点：新旧两句长短不一，交叉淡入的时间越长，叠在一起越乱
+        withAnimation(.easeInOut(duration: 0.2)) { eggLine = DollEasterEgg.line(for: weather) }
+        eggReset?.cancel()
+        eggReset = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { eggLine = nil }
+        }
+    }
+
+    /// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
+    /// 再往栏外淡出一小截。滚动的内容从下面过去时不会和栏里的字叠在一起。
+    private func barFade(_ edge: VerticalEdge) -> some View {
+        let weather = model.phase == .ready ? model.snapshot?.summary.weather : nil
+        let fade: CGFloat = 20
+        return Color.clear
+            .overlay(alignment: edge == .top ? .top : .bottom) {
+                LinearGradient(
+                    colors: weather?.skyColors ?? SkyBackground.neutral, startPoint: .top, endPoint: .bottom)
+                    .frame(height: max(screenHeight, 1))
+                    .animation(.easeInOut(duration: 0.6), value: weather)
+            }
+            .clipped()
+            .mask {
+                VStack(spacing: 0) {
+                    if edge == .bottom {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: fade)
+                    }
+                    Color.black
+                    if edge == .top {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: fade)
+                    }
+                }
+            }
+            .padding(edge == .top ? .bottom : .top, -fade)
+            .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
+            .allowsHitTesting(false)
     }
 
     // MARK: - 问问偶人：主屏上只有一个入口，推荐问题在对话页里
