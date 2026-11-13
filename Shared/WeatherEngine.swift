@@ -27,7 +27,7 @@ struct WeatherConfig: Sendable, Equatable {
 }
 
 enum SignalKind: String, Codable, Sendable, CaseIterable {
-    case hrv, restingHR, sleep, load
+    case hrv, restingHR, sleep, load, feeling
 }
 
 struct Signal: Codable, Sendable, Equatable, Identifiable {
@@ -51,10 +51,12 @@ struct WeatherInput: Sendable, Equatable {
     /// 近 28 天的训练次数
     var workouts28d: Int = 0
     var baselineDays: Int
+    /// 用户今天自己说的体感
+    var feeling: Feeling? = nil
 }
 
 struct Assessment: Codable, Sendable, Equatable {
-    /// nil = 数据积累中
+    /// nil = 还出不了天气（简化判定下用户还没说体感）
     let weather: Weather?
     let signals: [Signal]
 
@@ -69,10 +71,11 @@ enum WeatherEngine {
             restingHRSignal(input, config),
             sleepSignal(input, config),
             loadSignal(input, config),
+            Signal(kind: .feeling, hasData: input.feeling != nil, isAbnormal: input.feeling == .tired),
         ]
 
         guard input.baselineDays >= config.minBaselineDays, input.hrvBaseline != nil else {
-            return Assessment(weather: nil, signals: signals)
+            return Assessment(weather: simplifiedWeather(input, signals), signals: signals)
         }
 
         let abnormal = signals.filter(\.isAbnormal).count
@@ -90,6 +93,21 @@ enum WeatherEngine {
         default: weather = .storm
         }
         return Assessment(weather: weather, signals: signals)
+    }
+
+    /// 简化判定：没有足够的 HRV 基线时（没有穿戴设备，或者刚戴上不久），
+    /// 以用户自己说的体感为底，睡眠、训练负荷、静息心率每偏离一项再差一级。
+    /// 用户还没说体感就不出天气。
+    private static func simplifiedWeather(_ input: WeatherInput, _ signals: [Signal]) -> Weather? {
+        guard let feeling = input.feeling else { return nil }
+        let base = switch feeling {
+        case .good: 0
+        case .ok: 1
+        case .tired: 2
+        }
+        // 体感已经算在 base 里；HRV 没有基线，本来就不会偏离
+        let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
+        return [Weather.sunny, .cloudy, .showers, .storm][min(base + others, 3)]
     }
 
     private static func hrvSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
@@ -121,7 +139,10 @@ enum WeatherEngine {
 
     private static func loadSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
         // 训练记录太少时，一周多练一次就会被当成「突增」，所以先不判断
-        guard let load = i.load7d, let avg = i.load28dAvg, avg > 0, i.workouts28d >= c.minWorkoutsForLoad else {
+        // 4 周里只有最近 7 天有训练（刚开始记录）时，「近 7 天」必然远高于均值，这不是突增
+        guard let load = i.load7d, let avg = i.load28dAvg, avg > 0, i.workouts28d >= c.minWorkoutsForLoad,
+              avg * 4 - load > 0.001
+        else {
             return Signal(kind: .load, hasData: false, isAbnormal: false)
         }
         return Signal(kind: .load, hasData: true, isAbnormal: load > avg * (1 + c.loadSpikeRatio))

@@ -10,7 +10,32 @@ struct DailySummary: Codable, Sendable, Equatable {
     let restingHR: Double?, restingHRBaseline: Double?  // bpm
     let sleepHours: Double?, deepSleepRatio: Double?
     let load7d: Double?, load28dAvg: Double?
-    let weather: Weather?                               // nil = 数据积累中
+    let weather: Weather?                               // nil = 还出不了天气
+    /// 用户今天自己说的体感；没说是 nil
+    var feeling: Feeling? = nil
+}
+
+/// 用户自己报的体感。没有 HRV 数据时靠它出天气；有 HRV 时，「累」算一项偏离。
+enum Feeling: String, Codable, Sendable, CaseIterable, Identifiable {
+    case good, ok, tired
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .good: "精神"
+        case .ok: "一般"
+        case .tired: "累"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .good: "bolt.fill"
+        case .ok: "equal"
+        case .tired: "battery.25percent"
+        }
+    }
 }
 
 struct WeatherCopy: Codable, Sendable, Equatable {
@@ -66,8 +91,21 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
     let sleepBaselineHours: Double?
     /// 基线窗口内有 HRV 数据的天数
     let baselineDays: Int
-    /// 有没有来自 Apple Watch 的心率类数据（HRV 或静息心率）
+    /// 有没有来自穿戴设备的心率类数据（HRV 或静息心率）
     let hasWatchData: Bool
+
+    /// 简化判定：HRV 基线不够，天气靠用户自己说的体感加上睡眠和训练来定。
+    var isSimplified: Bool {
+        summary.hrvBaseline == nil || baselineDays < WeatherConfig.standard.minBaselineDays
+    }
+
+    /// 「健康」里什么都读不到：没授权，或者没有任何设备在记录。
+    var lacksHealthData: Bool {
+        !hasWatchData && summary.sleepHours == nil && sleepBaselineHours == nil && summary.load28dAvg == nil
+    }
+
+    /// 简化判定下，还差用户说一句今天的体感。
+    var needsFeeling: Bool { isSimplified && summary.feeling == nil }
 }
 
 // MARK: - 本地历史

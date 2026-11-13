@@ -39,6 +39,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 - **原始健康数据不离开 iPhone。** 发给 AI 的只有聚合后的摘要，且必须先取得用户同意；每次请求体都记在「AI 看到了什么」里。
 - **没有 AI 也能用。** 没同意、没网、接口报错时，一句话和周日来信都回落到本地模板。
 - **阈值集中在 `WeatherConfig`。** 调规则只改这一处。
+- **没有穿戴设备也能用。** HRV 基线不足 14 天时走「简化判定」：用户每天说一句体感（精神 / 一般 / 累），再加上睡眠和训练出天气，界面上标明是简化判定。有 HRV 时，体感「累」算一项偏离。
 
 ## AI 走哪条路
 
@@ -55,7 +56,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | 参数 | 作用 |
 |---|---|
 | `-debug.demoScenario sunny\|cloudy\|showers\|storm\|accumulating` | 用演示数据看各种天气 |
-| `-debug.hour 22` | 看晚间的「明日预报」 |
+| `-debug.hour 22` | 看 21 点以后的建议动作（换成今晚能做的事） |
 | `-debug.deepSeekBaseURL http://localhost:8788 -debug.apiKey x -ai.consent granted` | 直连本地的假 DeepSeek（`cd backend && npm run mock`） |
 | `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（后台要开 `ALLOW_DEV_ATTEST=1`） |
 | （手表）`-debug.sample sunny\|cloudy\|showers\|storm\|none` | 不连 iPhone，用示例数据看手表界面 |

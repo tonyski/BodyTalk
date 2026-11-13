@@ -51,7 +51,9 @@ struct ChatProvider: AIProvider {
                     let today = SharedStore.loadDays(demo: demo).last?.summary
                     let todayJSON = try today.map { try Prompts.summaryJSON(for: $0) } ?? "（今天还没有摘要）"
 
-                    var messages = [Message(role: "system", content: Prompts.ask(today: todayJSON))]
+                    let system = Prompts.ask(
+                        today: todayJSON, calendar: Self.calendarLine(days: SharedStore.loadDays(demo: demo)))
+                    var messages = [Message(role: "system", content: system)]
                     // 只带最近几轮，控制 token
                     messages += history.suffix(8).map { Message(role: $0.role.rawValue, content: $0.content) }
                     messages.append(Message(role: "user", content: question))
@@ -75,6 +77,20 @@ struct ChatProvider: AIProvider {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
+    static func calendarLine(days: [DayRecord], now: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd EEEE"
+        var line = "今天是 \(formatter.string(from: now))。"
+        formatter.dateFormat = "M/d EEE"
+        let recent = days.suffix(7).compactMap { day in
+            day.summary.weather.map { "\(formatter.string(from: day.id)) \($0.name)" }
+        }
+        if !recent.isEmpty { line += "最近几天的身体天气：" + recent.joined(separator: "，") + "。" }
+        return line
     }
 
     // MARK: - 请求体
@@ -208,7 +224,8 @@ struct ChatProvider: AIProvider {
     private func stream(
         _ messages: [Message], allowTools: Bool, isFollowUp: Bool, onText: (String) -> Void
     ) async throws -> [ToolCall] {
-        let data = try body(messages, jsonMode: false, maxTokens: 600, stream: true, tools: allowTools)
+        // 一周计划按天分行，要比日常回答长；后台的上限是 1000
+        let data = try body(messages, jsonMode: false, maxTokens: 900, stream: true, tools: allowTools)
         let bytes = try await perform(data, purpose: "提问", usage: isFollowUp ? "chat-followup" : "chat") {
             try await Self.session.bytes(for: $0)
         }

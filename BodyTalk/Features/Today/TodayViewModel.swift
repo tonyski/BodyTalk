@@ -12,7 +12,15 @@ final class TodayViewModel {
 
     enum Guidance: Equatable {
         case unavailable
-        case noData
+    }
+
+    /// 主屏底部一次只出现一张的引导卡片：第一次出天气之后，问一次要不要开 AI、要不要早安推送。
+    enum Nudge: String, Equatable {
+        case ai, notify
+        /// 点了打开早安推送，但系统通知被拒：告诉用户去哪里打开，而不是让卡片默默消失
+        case notifyDenied
+
+        fileprivate var dismissedKey: String { "nudge.\(rawValue).dismissed" }
     }
 
     private(set) var phase: Phase = .loading
@@ -32,7 +40,16 @@ final class TodayViewModel {
     /// 信箱里有没看过的信：顶栏的信封上显示一个小点
     private(set) var hasUnreadLetter = false
 
-    private var isLoading = false
+    private(set) var nudge: Nudge?
+
+    /// 正在跑的那次刷新。刷新途中又有人要刷新（点了体感、下拉、回到前台），
+    /// 不直接丢掉，记一笔，等这次跑完立刻再跑一次，调用方也一直等到最新结果出来。
+    private var loadTask: Task<Void, Never>?
+    private var reloadRequested = false
+    /// 正在等 AI 写主屏文案的请求；要重新刷新时取消它，不让旧摘要的文案拖住新结果
+    private var copyTask: Task<WeatherCopy?, Never>?
+    /// 这次打开已经回应过一张引导卡片，就不紧接着再弹下一张
+    private var answeredNudge = false
     private var lastAIAttempt: (summary: DailySummary, at: Date)?
     private static let seenLettersKey = "letters.seenCount"
 
@@ -94,13 +111,14 @@ final class TodayViewModel {
     /// 和昨天比：让连续几天同一种天气也有变化可看。
     var trendText: String? {
         let week = week
-        guard week.count >= 2,
+        // 简化判定没有 HRV 可比
+        guard snapshot?.isSimplified == false, week.count >= 2,
               let today = week[week.count - 1].record?.summary.hrv3d,
               let yesterday = week[week.count - 2].record?.summary.hrv3d
         else { return nil }
         let diff = today - yesterday
-        if diff >= 2 { return "比昨天更好" }
-        if diff <= -2 { return "比昨天略差" }
+        if diff >= 2 { return "比昨天好一点" }
+        if diff <= -2 { return "比昨天差一点" }
         return "和昨天差不多"
     }
 
@@ -113,18 +131,31 @@ final class TodayViewModel {
     // MARK: - 加载
 
     func load() async {
-        guard !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
+        if let loadTask {
+            reloadRequested = true
+            copyTask?.cancel()
+            await loadTask.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                reloadRequested = false
+                await performLoad()
+            } while reloadRequested
+            loadTask = nil
+        }
+        loadTask = task
+        await task.value
+    }
 
+    private func performLoad() async {
         isDemo = TodayPipeline.isDemo
         switch await TodayPipeline.run() {
         case .unavailable:
             phase = .guidance(.unavailable)
         case .needsAuthorization:
             phase = .onboarding
-        case .noData:
-            phase = .guidance(.noData)
         case let .ready(snapshot, days):
             self.snapshot = snapshot
             self.days = days
@@ -134,6 +165,7 @@ final class TodayViewModel {
             await refreshCopy()
             await LetterService.generateIfDue(days: days)
             refreshLetters()
+            refreshNudge()
         }
     }
 
@@ -146,16 +178,86 @@ final class TodayViewModel {
     }
 
     func useDemoData() async {
+        // 每次进演示都从干净的演示数据开始，不带上一次演示里点过的体感
+        SharedStore.eraseDemoData()
         DemoScenario.current = .sunny
         await load()
     }
 
     // MARK: - 用户操作
 
-    func setFeedback(_ feedback: Feedback?) {
+    /// 用户说今天的体感。记进今天的摘要后重算天气；那句话也作废重写。
+    func setFeeling(_ feeling: Feeling?) async {
         guard let date = snapshot?.summary.date else { return }
-        SharedStore.update(date, demo: isDemo) { $0.feedback = feedback }
-        days = SharedStore.loadDays(demo: isDemo)
+        SharedStore.update(date, demo: isDemo) {
+            $0.summary.feeling = feeling
+            $0.copy = nil
+            $0.copyIsAI = false
+        }
+        await load()
+    }
+
+    /// 退出演示，回到真实数据（还没授权的话回到引导页）。
+    func exitDemo() async {
+        guard isDemo else { return }
+        SharedStore.eraseDemoData()
+        DemoScenario.current = .off
+        // 立刻收起「退出演示」按钮，免得连点两次
+        isDemo = false
+        snapshot = nil
+        copy = nil
+        days = []
+        nudge = nil
+        phase = .loading
+        // 小组件、手表和推送里还留着演示内容，先清掉；读到真实数据后会重新写入
+        await Outputs.clearPublished()
+        await load()
+    }
+
+    // MARK: - 引导卡片
+
+    private func refreshNudge() {
+        // 「通知没打开」是对用户刚才那一下的回应，等用户自己关掉；
+        // 系统弹窗收起时会回到前台触发刷新，不能在这里把它冲掉
+        if nudge == .notifyDenied { return }
+        guard !isDemo, !answeredNudge, snapshot?.summary.weather != nil else {
+            nudge = nil
+            return
+        }
+        let defaults = UserDefaults.standard
+        if AIAccess.transport != nil, AIConsent.current == .unknown, !defaults.bool(forKey: Nudge.ai.dismissedKey) {
+            nudge = .ai
+        } else if !MorningNotifier.isEnabled, !defaults.bool(forKey: Nudge.notify.dismissedKey) {
+            nudge = .notify
+        } else {
+            nudge = nil
+        }
+    }
+
+    func dismissNudge() {
+        guard let nudge else { return }
+        UserDefaults.standard.set(true, forKey: nudge.dismissedKey)
+        answeredNudge = true
+        self.nudge = nil
+    }
+
+    func acceptNudge() async {
+        guard let accepted = nudge else { return }
+        dismissNudge()
+        switch accepted {
+        case .ai:
+            AIConsent.current = .granted
+            await load()
+        case .notifyDenied:
+            break
+        case .notify:
+            guard await MorningNotifier.requestPermission() else {
+                nudge = .notifyDenied
+                return
+            }
+            MorningNotifier.isEnabled = true
+            await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
+        }
     }
 
     func markLettersSeen() {
@@ -187,12 +289,17 @@ final class TodayViewModel {
             copyIsAI = false
             // 同一份摘要 10 分钟内只问一次 AI：断网或限额时，每次回到前台都重试没有意义
             let recentlyTried = lastAIAttempt.map { $0.summary == snapshot.summary && Date().timeIntervalSince($0.at) < 600 } ?? false
-            if AIAccess.isReady, !recentlyTried {
+            // 已经有人要重新刷新了：这份摘要马上作废，不用再问 AI
+            if AIAccess.isReady, !recentlyTried, !reloadRequested {
                 lastAIAttempt = (snapshot.summary, Date())
                 isAskingAI = true
                 defer { isAskingAI = false }
-                if let aiCopy = try? await AIAccess.provider().weatherCopy(for: snapshot.summary),
-                   self.snapshot == snapshot {
+                let summary = snapshot.summary
+                let request = Task { try? await AIAccess.provider().weatherCopy(for: summary) }
+                copyTask = request
+                let aiCopy = await request.value
+                copyTask = nil
+                if let aiCopy, !request.isCancelled, self.snapshot == snapshot {
                     copy = aiCopy
                     copyIsAI = true
                 }
@@ -203,6 +310,8 @@ final class TodayViewModel {
         let isAI = copyIsAI
         let finalCopy = copy
         SharedStore.update(snapshot.summary.date, demo: isDemo) {
+            // 等 AI 的这段时间里用户可能改了体感：那份摘要已经不是这句话说的那份了，别把旧文案写回去
+            guard $0.summary == snapshot.summary else { return }
             $0.copy = finalCopy
             $0.copyIsAI = isAI
         }

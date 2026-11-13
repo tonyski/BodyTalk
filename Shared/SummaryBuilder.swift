@@ -26,7 +26,8 @@ enum SummaryBuilder {
         from raw: RawHealthData,
         now: Date,
         calendar: Calendar = .current,
-        config: WeatherConfig = .standard
+        config: WeatherConfig = .standard,
+        feeling: Feeling? = nil
     ) -> TodaySnapshot {
         let today = calendar.startOfDay(for: now)
         let window = config.baselineWindowDays
@@ -60,7 +61,8 @@ enum SummaryBuilder {
             load7d: load28d == nil ? nil : (load7d ?? 0),
             load28dAvg: load28dAvg,
             workouts28d: workoutCount(raw.workouts, lastDays: 28, today: today, calendar: calendar),
-            baselineDays: hrvBaselineValues.count
+            baselineDays: hrvBaselineValues.count,
+            feeling: feeling
         )
         let assessment = WeatherEngine.assess(input, config: config)
 
@@ -74,7 +76,8 @@ enum SummaryBuilder {
             deepSleepRatio: lastNight?.deepRatio,
             load7d: input.load7d,
             load28dAvg: input.load28dAvg,
-            weather: assessment.weather
+            weather: assessment.weather,
+            feeling: feeling
         )
         return TodaySnapshot(
             summary: summary,
@@ -88,7 +91,8 @@ enum SummaryBuilder {
     /// 今天之前 `days` 天（不含今天）每天的摘要，从旧到新。用来回填 7 天横条和周日来信。
     static func history(
         from raw: RawHealthData, now: Date, days: Int,
-        calendar: Calendar = .current, config: WeatherConfig = .standard
+        calendar: Calendar = .current, config: WeatherConfig = .standard,
+        feelings: [Date: Feeling] = [:]
     ) -> [TodaySnapshot] {
         let today = calendar.startOfDay(for: now)
         return (1 ... max(days, 1)).reversed().compactMap { offset in
@@ -102,7 +106,7 @@ enum SummaryBuilder {
             past.restingHRDaily = raw.restingHRDaily.filter { $0.key <= day }
             past.sleepNights = raw.sleepNights.filter { $0.key <= day }
             past.workouts = raw.workouts.filter { $0.date <= end }
-            return build(from: past, now: end, calendar: calendar, config: config)
+            return build(from: past, now: end, calendar: calendar, config: config, feeling: feelings[day])
         }
     }
 

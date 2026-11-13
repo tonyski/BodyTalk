@@ -60,6 +60,50 @@ struct WeatherEngineTests {
         #expect(all.abnormalCount == 4)
     }
 
+    @Test func tiredCountsAsOneAbnormalSignalWhenHRVIsAvailable() {
+        var input = healthy()
+        input.feeling = .good
+        #expect(WeatherEngine.assess(input).weather == .sunny)
+
+        input.feeling = .tired
+        let tired = WeatherEngine.assess(input)
+        #expect(tired.weather == .cloudy)
+        #expect(tired.signals.filter(\.isAbnormal).map(\.kind) == [.feeling])
+
+        input.sleepHours = 5.5
+        #expect(WeatherEngine.assess(input).weather == .showers)
+    }
+
+    /// 没有 HRV 基线（没有穿戴设备，或者刚戴上）：体感定底，其余每偏离一项差一级。
+    @Test func simplifiedWeatherFollowsFeelingWithoutHRVBaseline() {
+        var input = WeatherInput(sleepHours: 7.5, baselineDays: 0)
+        #expect(WeatherEngine.assess(input).weather == nil) // 还没说体感
+
+        input.feeling = .good
+        #expect(WeatherEngine.assess(input).weather == .sunny)
+        input.feeling = .ok
+        #expect(WeatherEngine.assess(input).weather == .cloudy)
+        input.feeling = .tired
+        #expect(WeatherEngine.assess(input).weather == .showers)
+
+        input.sleepHours = 5.0
+        #expect(WeatherEngine.assess(input).weather == .storm)
+        input.feeling = .good
+        #expect(WeatherEngine.assess(input).weather == .cloudy)
+
+        // 什么数据都没有，只有体感，也能出天气
+        #expect(WeatherEngine.assess(WeatherInput(baselineDays: 0, feeling: .ok)).weather == .cloudy)
+    }
+
+    @Test func loadSpikeIgnoredWhenAllTrainingIsInTheLastWeek() {
+        var input = healthy()
+        input.load7d = 400
+        input.load28dAvg = 100 // 400 / 4：4 周里的训练全在最近 7 天
+        let signal = WeatherEngine.assess(input).signals.first { $0.kind == .load }
+        #expect(signal?.hasData == false)
+        #expect(signal?.isAbnormal == false)
+    }
+
     @Test func accumulatingWhenBaselineIsShort() {
         var input = healthy()
         input.baselineDays = 13

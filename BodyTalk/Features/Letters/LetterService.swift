@@ -14,6 +14,21 @@ enum LetterService {
         return sunday
     }
 
+    /// 一周里至少要有这么多天出了天气才写信
+    static let minDaysForLetter = 3
+
+    /// 今天所在这一周的周日（当天 0 点）；今天就是周日时返回今天。
+    static func upcomingWeekEnd(now: Date, calendar: Calendar = .current) -> Date? {
+        let today = calendar.startOfDay(for: now)
+        let daysUntilSunday = (8 - calendar.component(.weekday, from: today)) % 7 // 周日 = 1
+        return calendar.date(byAdding: .day, value: daysUntilSunday, to: today)
+    }
+
+    static func hasEnoughDays(endingOn weekEnd: Date, in days: [DayRecord], calendar: Calendar = .current) -> Bool {
+        week(endingOn: weekEnd, from: days, calendar: calendar)
+            .filter { $0?.summary.weather != nil }.count >= minDaysForLetter
+    }
+
     /// 以 `weekEnd` 结尾的 7 天，从周一到周日；没有记录的天是 nil。
     static func week(endingOn weekEnd: Date, from days: [DayRecord], calendar: Calendar = .current) -> [DayRecord?] {
         (0 ..< 7).reversed().map { offset in
@@ -34,7 +49,7 @@ enum LetterService {
         let week = week(endingOn: weekEnd, from: days)
         let summaries = week.compactMap { $0?.summary }
         // 一周里至少有 3 天出了天气才值得写；数据还在积累的时候不寄一封没内容的信
-        guard summaries.filter({ $0.weather != nil }).count >= 3 else { return nil }
+        guard summaries.filter({ $0.weather != nil }).count >= minDaysForLetter else { return nil }
 
         var text = LocalTemplates.letter(for: summaries)
         var isAI = false

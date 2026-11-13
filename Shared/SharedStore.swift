@@ -107,6 +107,10 @@ enum SharedStore {
         save(snapshot, to: "widget.json")
     }
 
+    static func removeWidgetSnapshot() {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("widget.json"))
+    }
+
     // MARK: - 个人资料
 
     /// 用户手动选的主要运动；没选过是 nil。

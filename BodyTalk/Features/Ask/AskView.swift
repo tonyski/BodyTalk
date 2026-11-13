@@ -13,8 +13,25 @@ final class AskViewModel {
 
     private(set) var turns: [Turn] = []
     private(set) var isAnswering = false
+    private var answering: Task<Void, Never>?
 
-    func send(_ question: String) async {
+    /// 发出一个问题。回答在 answering 里跑，页面关掉时可以取消。
+    func submit(_ question: String) {
+        // 看 answering 而不只看 isAnswering：任务起跑前的那一瞬间 isAnswering 还是 false，连点会发两次
+        guard answering == nil, !isAnswering else { return }
+        answering = Task { [weak self] in
+            await self?.send(question)
+            self?.answering = nil
+        }
+    }
+
+    /// 页面关掉了：停掉还在进行的回答，用户看不到它，也不该再占提问次数
+    func cancel() {
+        answering?.cancel()
+        answering = nil
+    }
+
+    private func send(_ question: String) async {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isAnswering else { return }
 
@@ -26,7 +43,7 @@ final class AskViewModel {
 
         guard AIAccess.isReady else {
             // 正常情况下到不了这里：没同意时，对话页不显示输入框
-            turns[index].text = "现在还不能提问。"
+            turns[index].text = "这个版本还没开通提问。"
             turns[index].failed = true
             return
         }
@@ -58,9 +75,9 @@ final class AskViewModel {
 
     private func message(for error: Error) -> String {
         switch error as? AIError {
-        case .rateLimited: "今天问得够多了，明天再聊。"
+        case .rateLimited: "今天的提问次数用完了，明天再聊。"
         case .unauthorized: "我这边出了点问题，稍后再试。"
-        default: "网络不好，我没接上。稍后再问。"
+        default: "没连上，稍后再问。"
         }
     }
 }
@@ -100,6 +117,9 @@ struct AskView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            // 内容不满一屏时滚不动，下拉收键盘不起作用；点对话区任意空白处也能收起。
+            // 用 simultaneousGesture，不挡推荐问题按钮和长按选字。
+            .simultaneousGesture(TapGesture().onEnded { focused = false })
             // 内容不满一屏时贴着顶部；超过一屏后，回答变长时自动跟到底部。
             // 交给系统处理，不手动滚动：手动滚动在内容不满一屏时会把整段对话顶偏。
             .defaultScrollAnchor(.top, for: .alignment)
@@ -107,6 +127,7 @@ struct AskView: View {
             .safeAreaInset(edge: .bottom) {
                 if gate == .open { inputBar } else { gateCard }
             }
+            .onDisappear { model.cancel() }
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -134,7 +155,7 @@ struct AskView: View {
                 VStack(spacing: 8) {
                     ForEach(suggestions, id: \.self) { suggestion in
                         Button {
-                            Task { await model.send(suggestion) }
+                            ask(suggestion)
                         } label: {
                             Text(suggestion)
                                 .font(.subheadline.weight(.medium))
@@ -162,7 +183,7 @@ struct AskView: View {
             case .consent:
                 Text("提问前需要你同意")
                     .font(.subheadline.weight(.semibold))
-                Text("健康摘要（只有汇总后的数字）和你的问题会发给第三方 AI 服务。原始数据不离开手机，可随时在设置里关闭。")
+                Text("汇总后的数字和你的问题会发给第三方 AI 服务。原始数据不离开手机，可随时在设置里关闭。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button {
@@ -176,7 +197,7 @@ struct AskView: View {
                 }
                 .buttonStyle(.borderedProminent)
             case .unavailable, .open:
-                Text("我现在还不能回答提问。")
+                Text("这个版本还没开通提问。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -194,20 +215,37 @@ struct AskView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-            Button {
-                let text = draft
-                draft = ""
-                Task { await model.send(text) }
-            } label: {
+            Button(action: submit) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title)
             }
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || model.isAnswering)
+            .disabled(!canSubmit)
             .accessibilityLabel("发送")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private var canSubmit: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.isAnswering
+    }
+
+    private func submit() {
+        guard canSubmit else { return }
+        let text = draft
+        // 多行 TextField 背后是 UITextView。中文输入法还有未上屏的拼音（marked text）时，
+        // 在获得焦点的状态下直接把 draft 置空，会被输入法随后提交的文字写回来。
+        // 先收起键盘让输入法把字提交完，再到下一轮把输入框清空。
+        focused = false
+        draft = ""
+        DispatchQueue.main.async { draft = "" }
+        model.submit(text)
+    }
+
+    private func ask(_ suggestion: String) {
+        focused = false
+        model.submit(suggestion)
     }
 }
 

@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// 设置页只放三件每天会影响体验的事：主要运动、早安推送、AI。
+/// 其余（隐私说明、发过什么、删除数据）收进「隐私与数据」。每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -9,15 +11,7 @@ struct SettingsView: View {
     @State private var notifyEnabled = MorningNotifier.isEnabled
     @State private var notifyTime = Calendar.current.date(from: MorningNotifier.time) ?? Date()
     @State private var notifyDenied = false
-    @State private var confirmDelete = false
-    @State private var deleteFailed = false
-    @State private var isDeleting = false
-
-    #if DEBUG
-    @State private var apiKey = ""
-    @State private var hasStoredKey = AIConfig.apiKey != nil
-    @State private var scenario = DemoScenario.current
-    #endif
+    private let aiAvailable = AIAccess.transport != nil
 
     var body: some View {
         NavigationStack {
@@ -28,9 +22,9 @@ struct SettingsView: View {
                         ForEach(Profile.Sport.allCases) { Text($0.title).tag(Profile.Sport?.some($0)) }
                     }
                 } footer: {
-                    Text(sport == nil
-                        ? "我按你最近的训练记录判断，现在是：\(SharedStore.loadInferredSport(demo: TodayPipeline.isDemo).title)。建议会按它来说。"
-                        : "建议会按你选的运动来说。")
+                    if sport == nil {
+                        Text("按最近的训练记录判断，现在是：\(SharedStore.loadInferredSport(demo: TodayPipeline.isDemo).title)。")
+                    }
                 }
 
                 Section {
@@ -38,161 +32,199 @@ struct SettingsView: View {
                     if notifyEnabled {
                         DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
                     }
-                } header: {
-                    Text("提醒")
                 } footer: {
-                    Text(notifyDenied
-                        ? "通知没打开。请在 系统设置 → 通知 → 偶人 里允许。"
-                        : "早上报今天的天气，周日晚上提醒看信。")
-                }
-                .onChange(of: notifyEnabled) { _, enabled in
-                    guard enabled else { return }
-                    Task {
-                        let granted = await MorningNotifier.requestPermission()
-                        notifyDenied = !granted
-                        if !granted { notifyEnabled = false }
+                    if notifyDenied {
+                        Text("通知没打开。请在 系统设置 → 通知 → 偶人 里允许。")
                     }
                 }
 
                 Section {
-                    Toggle("让 AI 帮我组织语言", isOn: $aiEnabled)
-                    NavigationLink("AI 看到了什么") { RequestLogView() }
-                    NavigationLink("隐私说明") { PrivacyView() }
-                    Link("完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)
-                } header: {
-                    Text("AI 与隐私")
+                    Toggle("AI 功能", isOn: $aiEnabled)
+                        .disabled(!aiAvailable)
                 } footer: {
-                    Text("打开后，每天的健康摘要（只有汇总后的数字）会发给第三方 AI 服务。原始数据不离开手机。关闭后我只会说几句固定的话，也不能回答提问。")
+                    // 没有可用的 AI 通道时开关打开了也没用，和提问页的说法保持一致
+                    Text(aiAvailable
+                        ? "打开后，偶人每天的话会结合你的数据来说，也能回答你的提问。汇总后的数字会发给第三方 AI 服务。"
+                        : "这个版本还没开通 AI 功能。")
                 }
 
                 Section {
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        HStack {
-                            Text(isDeleting ? "正在删除…" : "删除全部数据")
-                            if isDeleting {
-                                Spacer()
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .disabled(isDeleting)
+                    NavigationLink("隐私与数据") { PrivacyDataView(onErased: { dismiss() }) }
+                    #if DEBUG
+                    NavigationLink("内部测试") { DebugSettingsView() }
+                    #endif
                 } footer: {
-                    Text(deleteFailed
-                        ? "删除失败，可能是网络问题。稍后再试。"
-                        : "偶人不需要账号。这里会清空这台手机上的历史、信件和设置，并删除服务器上的记录。「健康」里的数据不受影响。")
-                }
-
-                #if DEBUG
-                debugSection
-                #endif
-
-                Section {
-                    LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
-                } footer: {
-                    Text("偶人不是医疗产品。如有不适，请咨询医生。")
+                    Text("偶人 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · 不是医疗产品，如有不适请咨询医生。")
                 }
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
-                        Task {
-                            await save()
-                            dismiss()
-                        }
-                    }
+                    Button("完成") { dismiss() }
                 }
             }
-            .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("删除", role: .destructive) {
-                    Task {
-                        isDeleting = true
-                        defer { isDeleting = false }
-                        do {
-                            try await AppData.eraseAll()
-                            dismiss()
-                        } catch {
-                            deleteFailed = true
-                        }
-                    }
-                }
-                Button("取消", role: .cancel) {}
+            .onChange(of: sport) { _, sport in saveSport(sport) }
+            .onChange(of: aiEnabled) { _, enabled in
+                AIConsent.current = enabled ? .granted : .denied
+            }
+            .onChange(of: notifyEnabled) { _, enabled in
+                Task { await setNotify(enabled) }
+            }
+            .onChange(of: notifyTime) { _, time in
+                MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
+                Task { await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot()) }
             }
         }
     }
 
-    #if DEBUG
-    /// 只在 Debug 构建里编译进来，正式版没有这一栏。
-    private var debugSection: some View {
-        Section {
-            SecureField(hasStoredKey ? "密钥已保存（输入新的可替换）" : "AI 服务密钥", text: $apiKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if hasStoredKey {
-                Button("删除已保存的密钥", role: .destructive) {
-                    AIConfig.apiKey = nil
-                    hasStoredKey = false
-                }
-            }
-            Picker("演示数据", selection: $scenario) {
-                ForEach(DemoScenario.allCases) { Text($0.title).tag($0) }
-            }
-            Button("立刻生成一封来信") {
-                Task {
-                    let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
-                    await LetterService.generateIfDue(days: days, force: true)
-                }
-            }
-        } header: {
-            Text("内部测试")
-        } footer: {
-            Text("密钥只保存在这台手机上。")
-        }
-    }
-    #endif
-
-    private func save() async {
-        let previous = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+    private func saveSport(_ sport: Profile.Sport?) {
+        let demo = TodayPipeline.isDemo
+        let previous = SharedStore.effectiveSport(demo: demo)
         SharedStore.saveProfile(sport.map { Profile(sport: $0) })
-        if SharedStore.effectiveSport(demo: TodayPipeline.isDemo) != previous {
-            // 主要运动变了：今天已经写好的那句话作废，回到主屏时按新的重写
-            let demo = TodayPipeline.isDemo
-            if let today = SharedStore.loadDays(demo: demo).last?.id {
-                SharedStore.update(today, demo: demo) {
-                    $0.copy = nil
-                    $0.copyIsAI = false
+        guard SharedStore.effectiveSport(demo: demo) != previous,
+              let today = SharedStore.loadDays(demo: demo).last?.id
+        else { return }
+        // 主要运动变了：今天已经写好的那句话作废，回到主屏时按新的重写
+        SharedStore.update(today, demo: demo) {
+            $0.copy = nil
+            $0.copyIsAI = false
+        }
+    }
+
+    private func setNotify(_ enabled: Bool) async {
+        if enabled {
+            let granted = await MorningNotifier.requestPermission()
+            notifyDenied = !granted
+            if !granted {
+                notifyEnabled = false
+                return
+            }
+        }
+        MorningNotifier.isEnabled = enabled
+        await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
+    }
+}
+
+// MARK: - 隐私与数据
+
+private struct PrivacyDataView: View {
+    /// 数据删完后关掉整个设置页
+    let onErased: () -> Void
+
+    @State private var confirmDelete = false
+    @State private var deleteFailed = false
+    @State private var isDeleting = false
+
+    var body: some View {
+        Form {
+            Section {
+                NavigationLink("AI 看到了什么") { RequestLogView() }
+                NavigationLink("隐私说明") { PrivacyView() }
+                Link("完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    confirmDelete = true
+                } label: {
+                    HStack {
+                        Text(isDeleting ? "正在删除…" : "删除全部数据")
+                        if isDeleting {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isDeleting)
+            } footer: {
+                Text(deleteFailed
+                    ? "删除失败，可能是网络问题。稍后再试。"
+                    : "清空这台手机上的历史、信件和设置，并删除服务器上的记录。「健康」里的数据不受影响。")
+            }
+        }
+        .navigationTitle("隐私与数据")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                Task {
+                    isDeleting = true
+                    defer { isDeleting = false }
+                    do {
+                        try await AppData.eraseAll()
+                        onErased()
+                    } catch {
+                        deleteFailed = true
+                    }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+}
+
+#if DEBUG
+/// 只在 Debug 构建里编译进来，正式版没有这一页。
+private struct DebugSettingsView: View {
+    @State private var apiKey = ""
+    @State private var hasStoredKey = AIConfig.apiKey != nil
+    @State private var scenario = DemoScenario.current
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField(hasStoredKey ? "密钥已保存（输入新的可替换）" : "AI 服务密钥", text: $apiKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit(saveKey)
+                if hasStoredKey {
+                    Button("删除已保存的密钥", role: .destructive) {
+                        AIConfig.apiKey = nil
+                        hasStoredKey = false
+                    }
+                }
+            } footer: {
+                Text("输入后按回车保存。密钥只保存在这台手机上。")
+            }
+
+            Section {
+                Picker("演示数据", selection: $scenario) {
+                    ForEach(DemoScenario.allCases) { Text($0.title).tag($0) }
+                }
+                Button("立刻生成一封来信") {
+                    Task {
+                        let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
+                        await LetterService.generateIfDue(days: days, force: true)
+                    }
                 }
             }
         }
-        AIConsent.current = aiEnabled ? .granted : .denied
-
-        MorningNotifier.isEnabled = notifyEnabled
-        MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: notifyTime)
-        await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
-
-        #if DEBUG
-        if !apiKey.trimmingCharacters(in: .whitespaces).isEmpty {
-            AIConfig.apiKey = apiKey
-        }
-        if DemoScenario.current != scenario {
+        .navigationTitle("内部测试")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: scenario) { _, scenario in
             SharedStore.eraseDemoData()
             DemoScenario.current = scenario
         }
-        #endif
+        .onDisappear(perform: saveKey)
+    }
+
+    private func saveKey() {
+        guard !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        AIConfig.apiKey = apiKey
+        apiKey = ""
+        hasStoredKey = true
     }
 }
+#endif
 
 private struct PrivacyView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发给 AI 的只有摘要", "你同意后，汇总后的数字（如“HRV 3 日均值 48 ms”）、运动偏好和你的提问会发给第三方 AI 服务。不发逐条记录、姓名、位置。")
-                item("每次发了什么都能看到", "「AI 看到了什么」里列出每次发出去的你的数据。")
-                item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存摘要和对话。")
+                item("发给 AI 的只有汇总后的数字", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」）、你选的体感、运动偏好和你的提问会发给第三方 AI 服务。不发逐条记录、姓名、位置。")
+                item("每次发了什么都能看到", "每次发出去的内容，都列在「AI 看到了什么」里。")
+                item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
                 item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
                 item("不是医疗产品", "偶人不做诊断。")
             }
@@ -221,7 +253,7 @@ private struct RequestLogView: View {
             if loaded?.isEmpty == true {
                 ContentUnavailableView(
                     "还没有发出过请求", systemImage: "eye.slash",
-                    description: Text("每次发给 AI 的你的数据，都会记在这里。")
+                    description: Text("发给 AI 的内容，每一次都会记在这里。")
                 )
             }
             ForEach(entries) { entry in

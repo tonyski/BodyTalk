@@ -30,8 +30,8 @@ final class WatchModel {
     }
 
     /// 只有今天的才算数：隔夜的不能当成今天的天气显示。
-    var today: WidgetSnapshot? {
-        guard let snapshot, Calendar.current.isDateInToday(snapshot.date) else { return nil }
+    func today(at now: Date) -> WidgetSnapshot? {
+        guard let snapshot, Calendar.current.isDate(snapshot.date, inSameDayAs: now) else { return nil }
         return snapshot
     }
 
@@ -42,7 +42,7 @@ final class WatchModel {
         let weather = Weather(rawValue: raw)
         return WidgetSnapshot(
             date: Calendar.current.startOfDay(for: Date()), weather: weather,
-            headline: weather == nil ? "我还在认识你，再戴几晚手表。" : "昨晚睡少了，HRV 也掉了，今天别硬上。",
+            headline: weather == nil ? "告诉我今天感觉怎么样，我来报天气。" : "昨晚睡少了，HRV 也掉了，今天别硬上。",
             action: weather == nil ? "" : "轻松跑 30 分钟", updatedAt: Date())
         #else
         return nil
@@ -83,11 +83,25 @@ struct WatchTodayView: View {
     let model: WatchModel
 
     var body: some View {
+        // App 一直开着跨过零点时，到点重算一次，不继续显示昨天的天气
+        // 第一个零点之前 context.date 不一定是现在，所以取当前时间；时间线只负责到点触发重算
+        TimelineView(.explicit(Self.upcomingMidnights())) { _ in
+            content(today: model.today(at: Date()))
+        }
+    }
+
+    private static func upcomingMidnights() -> [Date] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: Date())
+        return (1 ... 7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    private func content(today: WidgetSnapshot?) -> some View {
         ZStack {
-            SkyBackground(weather: model.today?.weather)
+            SkyBackground(weather: today?.weather)
             ScrollView {
                 VStack(spacing: 8) {
-                    if let today = model.today, let weather = today.weather {
+                    if let today, let weather = today.weather {
                         HStack(spacing: 6) {
                             Image(systemName: weather.symbol)
                                 .symbolRenderingMode(.multicolor)
@@ -113,7 +127,7 @@ struct WatchTodayView: View {
                     } else {
                         DollView(pose: .waving, size: 64)
                         // 有今天的快照但没有天气 = 数据还在积累；没有快照 = iPhone 今天还没算过
-                        Text(model.today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
+                        Text(today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
                             .font(.footnote.weight(.medium))
                             .multilineTextAlignment(.center)
                     }

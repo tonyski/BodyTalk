@@ -10,8 +10,13 @@ struct HealthPermissionView: View {
     let pose: DollView.Pose
     let title: String
     let message: String
+    /// 按钮上方的一行小字提示（比如下一步该怎么点）
+    var hint: String? = nil
     /// 第一个是主按钮，其余是文字按钮
     var actions: [Action] = []
+
+    /// 正在执行的按钮。执行期间所有按钮变灰，免得连点触发两次授权或两次进演示
+    @State private var running: Int?
 
     var body: some View {
         VStack(spacing: 18) {
@@ -26,13 +31,28 @@ struct HealthPermissionView: View {
                 .lineSpacing(3)
                 .opacity(0.9)
             Spacer()
+            if let hint {
+                Text(hint)
+                    .font(.footnote.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .opacity(0.85)
+            }
             VStack(spacing: 6) {
                 ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
                     Button {
-                        Task { await action.run() }
+                        guard running == nil else { return }
+                        running = index
+                        Task {
+                            await action.run()
+                            running = nil
+                        }
                     } label: {
                         if index == 0 {
                             Text(action.title)
+                                .opacity(running == 0 ? 0 : 1)
+                                .overlay {
+                                    if running == 0 { ProgressView() }
+                                }
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
@@ -46,6 +66,8 @@ struct HealthPermissionView: View {
                                 .padding(.vertical, 11)
                         }
                     }
+                    .disabled(running != nil)
+                    .opacity(running != nil && running != index ? 0.5 : 1)
                 }
             }
         }

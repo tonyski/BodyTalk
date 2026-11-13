@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 主屏只回答一个问题：今天我的身体适合做什么？
 /// 屏幕上只有结论（天气、偶人的一句话、建议动作、三个数字），其余都在一次点击之后。
+/// 没有足够的 HRV 数据时，先问一句今天的体感，再出天气。
 struct TodayView: View {
     @Bindable var model: TodayViewModel
     @State private var sheet: Sheet?
@@ -51,12 +52,21 @@ struct TodayView: View {
             Text(Date.now, format: .dateTime.month().day().weekday(.wide))
                 .font(.subheadline.weight(.medium))
             if model.isDemo {
-                Text("演示")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(.black.opacity(0.18), in: Capsule())
-                    .padding(.leading, 8)
+                // 演示能进也要能出：点一下回到真实数据
+                Button {
+                    Task { await model.exitDemo() }
+                } label: {
+                    Text("退出演示")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.black.opacity(0.22), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 8)
+                .accessibilityLabel("退出演示，使用真实数据")
             }
             Spacer()
             if model.hasLetters {
@@ -99,7 +109,9 @@ struct TodayView: View {
             HealthPermissionView(
                 pose: .waving,
                 title: "我是偶人，先让我认识你的身体",
-                message: "我会读取心率变异性、静息心率、睡眠和训练记录，在手机上算出今天的「身体天气」。数据不离开手机。",
+                message: "我会读取心率变异性（HRV）、静息心率、睡眠和训练记录，在手机上算出今天的「身体天气」。数据不离开手机。\n\n没有手表或手环也能用：每天告诉我一句感觉怎么样就行。",
+                // 系统授权页的开关默认全关，直接点完成的话什么都读不到
+                hint: "下一页请把各项都打开，不然我读不到。",
                 actions: [
                     .init(title: "允许读取") { await model.requestAuthorization() },
                     .init(title: "先看演示") { await model.useDemoData() },
@@ -112,17 +124,6 @@ struct TodayView: View {
                 message: "请在 iPhone 上使用偶人。",
                 actions: [.init(title: "先看演示") { await model.useDemoData() }]
             )
-        case .guidance(.noData):
-            HealthPermissionView(
-                pose: .umbrella,
-                title: "读不到健康数据",
-                message: "可能没授权，也可能还没有数据。\n\n在「健康」App → 头像 → App → 偶人 里打开全部类别，并确认 Apple Watch 在记录睡眠和心率。",
-                actions: [
-                    .init(title: "打开「健康」") { await openHealthApp() },
-                    .init(title: "重新读取") { await model.load() },
-                    .init(title: "先看演示") { await model.useDemoData() },
-                ]
-            )
         case .ready:
             if let snapshot = model.snapshot {
                 ScrollView {
@@ -130,7 +131,7 @@ struct TodayView: View {
                         if let weather = snapshot.summary.weather {
                             forecast(weather, snapshot: snapshot)
                         } else {
-                            accumulating(snapshot)
+                            checkIn(snapshot)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -177,39 +178,102 @@ struct TodayView: View {
                     .background(.black.opacity(0.2), in: Capsule())
             }
             if model.stormStreak >= 3 {
-                Text("连续 \(model.stormStreak) 天雷雨。如有不适，请咨询医生。")
+                Text("已经连着 \(model.stormStreak) 天雷雨了。身体不舒服的话，去看看医生。")
                     .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
                     .opacity(0.9)
             }
 
-            MetricsCard(snapshot: snapshot) { sheet = .detail }
+            if snapshot.lacksHealthData {
+                // 三个数字都是空的时候不摆一张空卡片，换成可以改的体感
+                VStack(spacing: 8) {
+                    Text("今天的体感（点一下可以改）")
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.8)
+                    FeelingPicker(selected: snapshot.summary.feeling) { feeling in
+                        Task { await model.setFeeling(feeling) }
+                    }
+                }
                 .padding(.top, 10)
+            } else {
+                MetricsCard(snapshot: snapshot) { sheet = .detail }
+                    .padding(.top, 10)
+            }
+
+            if let nudge = model.nudge {
+                NudgeCard(
+                    nudge: nudge,
+                    accept: {
+                        if nudge == .notifyDenied {
+                            openNotificationSettings()
+                            withAnimation { model.dismissNudge() }
+                        } else {
+                            Task { await model.acceptNudge() }
+                        }
+                    },
+                    dismiss: { withAnimation { model.dismissNudge() } })
+                    .transition(.opacity)
+            }
         }
         .animation(.easeInOut, value: model.copy)
+        .animation(.easeInOut, value: model.nudge)
     }
 
-    private func accumulating(_ snapshot: TodaySnapshot) -> some View {
-        VStack(spacing: 14) {
-            Text(snapshot.hasWatchData ? "数据积累中" : "需要 Apple Watch")
+    /// HRV 基线还不够（没有穿戴设备，或者刚戴上不久）：先问一句体感，答完就出天气。
+    private func checkIn(_ snapshot: TodaySnapshot) -> some View {
+        let needed = WeatherConfig.standard.minBaselineDays
+        let message = if snapshot.lacksHealthData {
+            "我读不到你的健康数据，今天就先听你的。"
+        } else if snapshot.hasWatchData {
+            "我还在认识你，今天先听你的。"
+        } else {
+            "没有心率数据，我就按你的体感、睡眠和训练来判断。"
+        }
+        return VStack(spacing: 14) {
+            Text("今天感觉怎么样？")
                 .font(.system(.title, design: .rounded).weight(.bold))
                 .padding(.bottom, 4)
-            bubble(snapshot.hasWatchData
-                ? "我还在认识你。已有 \(snapshot.baselineDays) 天数据，满 \(WeatherConfig.standard.minBaselineDays) 天开始预报。"
-                : "我读不到心率和 HRV。戴着 Apple Watch 睡几晚，我就能开始预报。")
+            bubble(message)
             AnimatedDoll(pose: .waving)
+            FeelingPicker(selected: nil) { feeling in
+                Task { await model.setFeeling(feeling) }
+            }
             if snapshot.hasWatchData {
-                ProgressView(
-                    value: Double(min(snapshot.baselineDays, WeatherConfig.standard.minBaselineDays)),
-                    total: Double(WeatherConfig.standard.minBaselineDays)
-                )
-                .tint(.white)
+                // 攒够了就不用每天问体感，直接看数据
+                VStack(spacing: 6) {
+                    ProgressView(value: Double(min(snapshot.baselineDays, needed)), total: Double(needed))
+                        .tint(.white)
+                    Text("心率数据 \(min(snapshot.baselineDays, needed)) / \(needed) 天，攒够后我直接看数据")
+                        .font(.footnote)
+                        .opacity(0.85)
+                }
                 .padding(.horizontal, 40)
+                .padding(.top, 6)
+                .accessibilityElement(children: .combine)
+            } else {
+                VStack(spacing: 4) {
+                    Text("戴上能记录 HRV 的手表或手环睡觉，我会判断得更准。")
+                    if snapshot.lacksHealthData, !model.isDemo {
+                        Button {
+                            Task { await openHealthApp() }
+                        } label: {
+                            Text("已经有设备？去「健康」里检查权限")
+                                .underline()
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .opacity(0.85)
+                .padding(.top, 6)
             }
         }
     }
 
     private func subtitle(_ weather: Weather) -> String {
+        if model.snapshot?.isSimplified == true { return "\(weather.stateText) · 简化判定" }
         guard let trend = model.trendText else { return weather.stateText }
         return "\(weather.stateText) · \(trend)"
     }
@@ -271,11 +335,17 @@ struct TodayView: View {
     /// 根据当天天气给 3 个推荐问题。
     private var suggestions: [String] {
         switch model.snapshot?.summary.weather {
-        case .sunny: ["今晚适合跑 10 公里吗？", "这周睡得怎么样？", "最近练得多吗？"]
-        case .cloudy: ["今天适合练什么？", "这周睡得怎么样？", "我的 HRV 最近稳吗？"]
-        case .showers: ["我为什么没恢复好？", "今天还能练吗？", "这周睡得怎么样？"]
-        case .storm: ["哪几项不对劲？", "我要休息几天？", "最近是不是练多了？"]
+        case .sunny: ["帮我排这周的训练", "今晚适合跑 10 公里吗？", "这周睡得怎么样？"]
+        case .cloudy: ["今天适合练什么？", "帮我排这周的训练", "我最近身体压力大吗？"]
+        case .showers: ["我为什么没恢复好？", "我最近身体压力大吗？", "今天还能练吗？"]
+        case .storm: ["哪几项不对劲？", "我要休息几天？", "我最近身体压力大吗？"]
         case nil: []
+        }
+    }
+
+    private func openNotificationSettings() {
+        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            UIApplication.shared.open(url)
         }
     }
 
@@ -367,9 +437,9 @@ private struct MetricsCard: View {
 
         var label: String {
             switch self {
-            case .up: "高于基线"
-            case .down: "低于基线"
-            case .flat: "和基线持平"
+            case .up: "比平时高"
+            case .down: "比平时低"
+            case .flat: "和平时持平"
             }
         }
     }
@@ -405,7 +475,10 @@ private struct DetailView: View {
                 } header: {
                     Text("判定依据")
                 } footer: {
-                    Text("\(snapshot.assessment.abnormalCount) 项偏离。都和你自己的 30 天基线比，在你的手机上判定。")
+                    Text("\(snapshot.assessment.abnormalCount) 项不在平时水平。"
+                        + (snapshot.isSimplified
+                            ? "HRV 数据还不够，今天按你的体感、睡眠和训练判定。"
+                            : "「平时」指你近 30 天的平均，都在你的手机上判定。"))
                 }
 
                 // 本地模板的依据和上面的信号行是同一句话，只有 AI 文案才单独列出
@@ -415,14 +488,18 @@ private struct DetailView: View {
                     }
                 }
 
-                if snapshot.summary.weather != nil {
-                    Section {
-                        feedback
-                    } header: {
-                        Text("和你的体感对得上吗？")
-                    } footer: {
-                        Text("反馈只存在手机上，用来校准规则。")
+                Section {
+                    FeelingPicker(selected: snapshot.summary.feeling, onSky: false) { feeling in
+                        Task { await model.setFeeling(feeling) }
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                } header: {
+                    Text("你自己感觉怎么样？")
+                } footer: {
+                    Text(snapshot.isSimplified
+                        ? "现在天气主要按你说的体感来定。"
+                        : "选「累」会让今天的判定更保守。再点一次可以取消。")
                 }
 
                 Section {
@@ -440,34 +517,6 @@ private struct DetailView: View {
             }
         }
         .presentationDetents([.large])
-    }
-
-    private var feedback: some View {
-        let current = model.todayRecord?.feedback
-        return HStack(spacing: 12) {
-            feedbackButton("对得上", "hand.thumbsup.fill", .accurate, current)
-            feedbackButton("不太准", "hand.thumbsdown.fill", .off, current)
-        }
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets())
-    }
-
-    private func feedbackButton(_ title: String, _ symbol: String, _ value: Feedback, _ current: Feedback?) -> some View {
-        Button {
-            model.setFeedback(current == value ? nil : value)
-        } label: {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(current == value ? Color.white : Color.primary)
-                .background(
-                    current == value ? Color.accentColor : Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: current)
-        .accessibilityAddTraits(current == value ? .isSelected : [])
     }
 
     private var footnote: String {
@@ -536,7 +585,7 @@ private struct SignalRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                Text(LocalTemplates.detail(for: signal, in: snapshot) ?? "暂无数据")
+                Text(detail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -554,17 +603,151 @@ private struct SignalRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var detail: String {
+        // 训练记录太少时不摆一个算出来也不作数的百分比
+        if signal.kind == .load, !signal.hasData { return "训练记录还不够，先不判断" }
+        return LocalTemplates.detail(for: signal, in: snapshot)
+            ?? (signal.kind == .feeling ? "在下面选一个，我会算进去" : "暂无数据")
+    }
+
     private var status: String {
-        guard signal.hasData else { return signal.kind == .load ? "记录太少" : "无数据" }
-        return signal.isAbnormal ? "偏离" : "正常"
+        guard signal.hasData else {
+            return switch signal.kind {
+            case .load: "记录太少"
+            case .feeling: "没说"
+            default: "无数据"
+            }
+        }
+        guard signal.isAbnormal else { return "正常" }
+        // 说清楚是往哪边偏，而不是笼统的「偏离」
+        return switch signal.kind {
+        case .hrv: "偏低"
+        case .restingHR: "偏高"
+        case .sleep: "偏少"
+        case .load: "偏多"
+        case .feeling: "累"
+        }
     }
 
     private var title: String {
         switch signal.kind {
-        case .hrv: "心率变异性"
+        case .hrv: "心率变异性（HRV）"
         case .restingHR: "静息心率"
         case .sleep: "昨晚睡眠"
         case .load: "训练负荷"
+        case .feeling: "你的体感"
+        }
+    }
+}
+
+// MARK: - 体感：精神 / 一般 / 累
+
+/// 三选一。主屏上用半透明的深色底（onSky），详情页里用系统的分组底色。
+private struct FeelingPicker: View {
+    let selected: Feeling?
+    var onSky = true
+    let onSelect: (Feeling?) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(Feeling.allCases) { feeling in
+                let isSelected = selected == feeling
+                Button {
+                    // 再点一次已选的 = 取消
+                    onSelect(isSelected ? nil : feeling)
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: feeling.symbol)
+                            .font(.body.weight(.semibold))
+                            .frame(height: 22)
+                        Text(feeling.title)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundStyle(foreground(isSelected))
+                    .background(background(isSelected), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("今天感觉\(feeling.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    private func foreground(_ isSelected: Bool) -> Color {
+        if onSky { return isSelected ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white }
+        return isSelected ? .white : .primary
+    }
+
+    private func background(_ isSelected: Bool) -> Color {
+        if onSky { return isSelected ? .white : .black.opacity(0.2) }
+        return isSelected ? .accentColor : Color(.secondarySystemGroupedBackground)
+    }
+}
+
+// MARK: - 引导卡片：第一次出天气后，问一次要不要开 AI / 早安推送
+
+private struct NudgeCard: View {
+    let nudge: TodayViewModel.Nudge
+    let accept: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Text(message)
+                .font(.footnote)
+                .opacity(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button(action: accept) {
+                    Text(acceptTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(Color(red: 0.2, green: 0.27, blue: 0.4))
+                }
+                Button(action: dismiss) {
+                    Text(nudge == .notifyDenied ? "知道了" : "不用")
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 11)
+                        .background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var title: String {
+        switch nudge {
+        case .ai: "想让我说得更具体吗？"
+        case .notify: "每天早上把天气送到锁屏？"
+        case .notifyDenied: "通知没打开"
+        }
+    }
+
+    private var message: String {
+        switch nudge {
+        case .ai: "打开后，汇总后的数字（不是原始记录）会发给第三方 AI 服务，我就能结合你的数据说话、回答提问。随时能在设置里关。"
+        case .notify: "不用点开就能看到今天适合做什么。时间可以在设置里改。"
+        case .notifyDenied: "想收到早安推送的话，在 系统设置 → 通知 → 偶人 里允许，再到偶人的设置里打开。"
+        }
+    }
+
+    private var acceptTitle: String {
+        switch nudge {
+        case .ai: "同意并打开"
+        case .notify: "打开早安推送"
+        case .notifyDenied: "去系统设置"
         }
     }
 }

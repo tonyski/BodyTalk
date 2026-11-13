@@ -46,7 +46,7 @@ struct WeatherWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     private var weather: Weather? { entry.today?.weather }
-    private var title: String { weather?.name ?? (entry.today == nil ? "偶人" : "积累中") }
+    private var title: String { weather?.name ?? (entry.today == nil ? "偶人" : "等你一句话") }
     private var headline: String { entry.today?.headline ?? "点开看今天的身体天气。" }
 
     var body: some View {

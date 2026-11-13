@@ -38,7 +38,7 @@ enum HealthToolbox {
             }
             if let baseline {
                 object["baseline_30d"] = round1(baseline)
-                lines.append("30 天基线 \(fmt(baseline)) \(unit)")
+                lines.append("平时（近 30 天）\(fmt(baseline)) \(unit)")
             }
             return Output(json: json(object), evidence: Evidence(title: "\(label) · 近 \(days) 天", lines: lines))
 
@@ -71,17 +71,49 @@ enum HealthToolbox {
             let workouts = raw.workouts.filter { $0.date >= start }
             let minutes = workouts.reduce(0) { $0 + $1.minutes }
             let load = workouts.reduce(0) { $0 + $1.load }
+            // 各项目练了几次：排计划要知道用户平时练什么，而不只是练了多少
+            let bySport = Dictionary(grouping: workouts, by: { $0.sport?.title ?? "其他" }).mapValues(\.count)
             let object: [String: Any] = [
                 "days": days, "count": workouts.count,
+                "training_days": Set(workouts.map { calendar.startOfDay(for: $0.date) }).count,
                 "total_minutes": minutes.rounded(), "training_load": load.rounded(),
-                "sessions": workouts.suffix(14).map {
-                    ["date": dayLabel($0.date), "minutes": $0.minutes.rounded(), "intensity": round1($0.intensity)]
+                "by_sport": bySport,
+                "sessions": workouts.suffix(20).map {
+                    [
+                        "date": dayLabel($0.date), "sport": $0.sport?.title ?? "其他",
+                        "minutes": $0.minutes.rounded(), "intensity": round1($0.intensity),
+                    ]
                 },
             ]
-            let lines = workouts.isEmpty
+            var lines = workouts.isEmpty
                 ? ["这段时间没有训练记录"]
                 : ["练了 \(workouts.count) 次，共 \(fmt(minutes)) 分钟", "训练负荷 \(fmt(load))"]
+            if !bySport.isEmpty {
+                lines.append(bySport.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) 次" }.joined(separator: "，"))
+            }
             return Output(json: json(object), evidence: Evidence(title: "训练 · 近 \(days) 天", lines: lines))
+
+        case "get_body_stress":
+            let demo = TodayPipeline.isDemo
+            guard let snapshot = SharedStore.loadToday(demo: demo) else {
+                return Output(json: #"{"estimate":"无法估计","reason":"今天还没有摘要"}"#, evidence: nil)
+            }
+            let stress = BodyStress.estimate(snapshot)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "zh_CN")
+            formatter.dateFormat = "M/d EEE"
+            let recent = SharedStore.loadDays(demo: demo).suffix(7).compactMap { day in
+                day.summary.weather.map { ["date": formatter.string(from: day.id), "weather": $0.name] }
+            }
+            let object: [String: Any] = [
+                "estimate": stress.level,
+                "note": "由恢复指标在本地推算的身体压力，不是心理压力的测量",
+                "factors": stress.factors.map { ["name": $0.name, "status": $0.status, "detail": $0.detail] },
+                "last_7_days_weather": recent,
+            ]
+            let lines = ["估计：\(stress.level)"]
+                + stress.factors.filter { $0.status != "无数据" }.map { "\($0.name)（\($0.status)）：\($0.detail)" }
+            return Output(json: json(object), evidence: Evidence(title: "身体压力 · 估计", lines: lines))
 
         default:
             return Output(json: #"{"error":"unknown tool"}"#, evidence: nil)
@@ -121,5 +153,85 @@ enum HealthToolbox {
         NSDecimalNumber(string: String(format: "%.1f", value))
     }
     private static func fmt(_ value: Double) -> String { String(Int(value.rounded())) }
-    private static func fmt1(_ value: Double) -> String { String(format: "%.1f", value) }
+    private static func fmt1(_ value: Double) -> String { LocalTemplates.fmt1(value) }
+}
+
+/// 「身体压力」的本地估计：和天气判定用同一批数字，但分得更细（略偏也算分），
+/// 用来回答「我最近压力大吗」。健康数据里没有压力值，这是从恢复指标推出来的，不是心理压力的测量。
+enum BodyStress {
+    struct Factor: Sendable, Equatable {
+        let name: String
+        /// 偏差明显 / 略有偏差 / 正常 / 无数据
+        let status: String
+        let detail: String
+        let points: Int
+    }
+
+    struct Estimate: Sendable, Equatable {
+        /// 低 / 中 / 高 / 无法估计
+        let level: String
+        let factors: [Factor]
+    }
+
+    static func estimate(_ snapshot: TodaySnapshot, config: WeatherConfig = .standard) -> Estimate {
+        let s = snapshot.summary
+        var factors: [Factor] = []
+
+        func add(_ name: String, _ points: Int?, _ detail: String) {
+            guard let points else {
+                factors.append(Factor(name: name, status: "无数据", detail: "", points: 0))
+                return
+            }
+            factors.append(Factor(name: name, status: ["正常", "略有偏差", "偏差明显"][points], detail: detail, points: points))
+        }
+
+        if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0 {
+            let drop = 1 - hrv / base
+            add("HRV", drop >= config.hrvDropRatio ? 2 : drop >= config.hrvDropRatio / 2 ? 1 : 0,
+                "3 日均值 \(fmt(hrv)) ms，平时 \(fmt(base)) ms")
+        } else {
+            add("HRV", nil, "")
+        }
+
+        if let hr = s.restingHR, let base = s.restingHRBaseline {
+            let rise = hr - base
+            add("静息心率", rise > config.restingHRRise ? 2 : rise >= config.restingHRRise / 2 ? 1 : 0,
+                "\(fmt(hr)) bpm，平时 \(fmt(base)) bpm")
+        } else {
+            add("静息心率", nil, "")
+        }
+
+        if let sleep = s.sleepHours {
+            let threshold = WeatherEngine.sleepThreshold(baseline: snapshot.sleepBaselineHours, config)
+            let usual = snapshot.sleepBaselineHours
+            let short = usual.map { sleep < $0 - 0.5 } ?? (sleep < threshold + 0.5)
+            add("睡眠", sleep < threshold ? 2 : short ? 1 : 0,
+                "昨晚 \(fmt1(sleep)) 小时" + (usual.map { "，平时 \(fmt1($0))" } ?? ""))
+        } else {
+            add("睡眠", nil, "")
+        }
+
+        if let load = s.load7d, let average = s.load28dAvg, average > 0 {
+            let ratio = load / average - 1
+            add("训练负荷", ratio > config.loadSpikeRatio ? 2 : ratio > config.loadSpikeRatio / 2 ? 1 : 0,
+                "近 7 天比 4 周均值\(ratio >= 0 ? "高" : "低") \(Int((abs(ratio) * 100).rounded()))%")
+        } else {
+            add("训练负荷", nil, "")
+        }
+
+        if let feeling = s.feeling {
+            add("你说的体感", feeling == .tired ? 2 : feeling == .ok ? 1 : 0, "你说今天「\(feeling.title)」")
+        } else {
+            add("你说的体感", nil, "")
+        }
+
+        guard factors.contains(where: { $0.status != "无数据" }) else {
+            return Estimate(level: "无法估计", factors: factors)
+        }
+        let total = factors.reduce(0) { $0 + $1.points }
+        return Estimate(level: total >= 4 ? "高" : total >= 2 ? "中" : "低", factors: factors)
+    }
+
+    private static func fmt(_ value: Double) -> String { String(Int(value.rounded())) }
+    private static func fmt1(_ value: Double) -> String { LocalTemplates.fmt1(value) }
 }

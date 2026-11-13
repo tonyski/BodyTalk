@@ -7,8 +7,6 @@ enum TodayPipeline {
         case unavailable
         /// 还没弹过 HealthKit 授权框
         case needsAuthorization
-        /// 读不到任何数据：授权被拒，或者确实还没有数据
-        case noData
         /// 今天的快照 + 最近的每日记录（从旧到新，最后一条是今天）
         case ready(TodaySnapshot, [DayRecord])
     }
@@ -20,11 +18,18 @@ enum TodayPipeline {
             guard HealthKitSource.isAvailable else { return .unavailable }
             if await HealthKitSource().shouldRequestAuthorization() { return .needsAuthorization }
         }
+        // 读不到任何数据（没授权，或者没有穿戴设备）也照常往下走：
+        // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
         let raw = await rawData(now: now)
-        guard isDemo || !raw.isEmpty else { return .noData }
 
-        let today = SummaryBuilder.build(from: raw, now: now)
-        let past = SummaryBuilder.history(from: raw, now: now, days: 6)
+        // 用户说过的体感记在每天的摘要里，重算时带回去
+        let stored = SharedStore.loadDays(demo: isDemo)
+        let feelings = Dictionary(
+            stored.compactMap { day in day.summary.feeling.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        let startOfToday = Calendar.current.startOfDay(for: now)
+
+        let today = SummaryBuilder.build(from: raw, now: now, feeling: feelings[startOfToday])
+        let past = SummaryBuilder.history(from: raw, now: now, days: 6, feelings: feelings)
         let days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
         SharedStore.saveToday(today, demo: isDemo)
         SharedStore.saveInferredSport(SummaryBuilder.inferSport(from: raw.workouts, now: now), demo: isDemo)

@@ -8,7 +8,7 @@ enum Outputs {
         let widget = WidgetSnapshot(
             date: snapshot.summary.date,
             weather: snapshot.summary.weather,
-            headline: (TodayPipeline.isDemo ? "（演示）" : "") + (copy?.headline ?? "我还在认识你，再戴几晚手表。"),
+            headline: (TodayPipeline.isDemo ? "（演示）" : "") + (copy?.headline ?? "告诉我今天感觉怎么样，我来报天气。"),
             action: copy?.action ?? "",
             updatedAt: Date()
         )
@@ -23,6 +23,13 @@ enum Outputs {
         guard case let .ready(snapshot, days) = await TodayPipeline.run() else { return }
         let stored = days.last { $0.id == snapshot.summary.date }?.copy
         await publish(snapshot: snapshot, copy: stored ?? LocalTemplates.copy(for: snapshot))
+    }
+
+    /// 撤掉已经发到小组件、手表和推送里的内容（退出演示时用），不动用户的推送开关。
+    static func clearPublished() async {
+        SharedStore.removeWidgetSnapshot()
+        WidgetCenter.shared.reloadAllTimelines()
+        await MorningNotifier.reschedule(today: nil)
     }
 
     static func clear() async {
@@ -83,8 +90,9 @@ enum MorningNotifier {
                 content.title = "今天：\(weather.name)"
                 content.body = today.headline
             } else {
-                content.title = "早，我看过你昨晚的数据了"
-                content.body = "点开看今天的身体天气。"
+                // 这时还没算出那天的结果，不说「我看过了」这种没发生的事
+                content.title = "今天的身体天气"
+                content.body = "点开看看今天适合做什么。"
             }
             content.sound = .default
             try? await center.add(UNNotificationRequest(
@@ -92,14 +100,21 @@ enum MorningNotifier {
                 trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)))
         }
 
-        // 周日 20:00：这周的信
+        // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
+        // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
+        guard let sunday = LetterService.upcomingWeekEnd(now: now),
+              let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
+              LetterService.hasEnoughDays(
+                  endingOn: sunday, in: SharedStore.loadDays(demo: TodayPipeline.isDemo))
+        else { return }
         let letter = UNMutableNotificationContent()
         letter.title = "周日来信"
-        letter.body = "这周的信写好了。"
+        letter.body = "这周的信到了，点开看看。"
         letter.sound = .default
         try? await center.add(UNNotificationRequest(
             identifier: letterID, content: letter,
             trigger: UNCalendarNotificationTrigger(
-                dateMatching: DateComponents(hour: 20, minute: 0, weekday: 1), repeats: true)))
+                dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate),
+                repeats: false)))
     }
 }
