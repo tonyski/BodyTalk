@@ -35,7 +35,9 @@ struct TodayView: View {
         }
         .safeAreaInset(edge: .bottom) {
             // 「要不要打开 AI」的卡片还在时先不放提问入口：没开 AI 也问不了，而且会压住卡片上的按钮
-            if model.phase == .ready, model.snapshot?.summary.weather != nil, model.nudge != .ai {
+            // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」
+            if model.phase == .ready, model.snapshot?.summary.weather != nil, model.nudge != .ai,
+               AIAccess.transport != nil {
                 askButton.background { barFade(.bottom) }
             }
         }
@@ -44,7 +46,7 @@ struct TodayView: View {
             case .settings:
                 SettingsView()
             case .letters:
-                LettersView()
+                LettersView(week: model.week, highlights: model.highlights)
             case .ask:
                 AskView(suggestions: suggestions)
             case .detail:
@@ -83,7 +85,8 @@ struct TodayView: View {
                 .accessibilityLabel("退出演示，使用真实数据")
             }
             Spacer()
-            if model.hasLetters {
+            // 信箱里还有「这一周」，没收到信也有东西看，所以一直显示
+            if model.phase == .ready {
                 Button {
                     model.markLettersSeen()
                     sheet = .letters
@@ -225,6 +228,17 @@ struct TodayView: View {
             } else {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
                     .padding(.top, 10)
+                // 体感是用户自己填的输入，放在明处；选「累」会让判定更保守
+                HStack {
+                    Text("今天感觉")
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.85)
+                    Spacer(minLength: 8)
+                    CompactFeelingPicker(selected: snapshot.summary.feeling) { feeling in
+                        Task { await model.setFeeling(feeling) }
+                    }
+                }
+                .padding(.horizontal, 6)
             }
 
             if let nudge = model.nudge {
@@ -300,7 +314,7 @@ struct TodayView: View {
     }
 
     private func subtitle(_ weather: Weather) -> String {
-        if model.snapshot?.isSimplified == true { return "\(weather.stateText) · 简化判定" }
+        if model.snapshot?.isSimplified == true { return "\(weather.stateText) · 按你的体感" }
         guard let trend = model.trendText else { return weather.stateText }
         return "\(weather.stateText) · \(trend)"
     }
@@ -450,13 +464,13 @@ private struct MetricsCard: View {
             VStack(spacing: 12) {
                 HStack(spacing: 0) {
                     metric("HRV", summary.hrv3d.map { String(Int($0.rounded())) }, "ms",
-                           delta(summary.hrv3d, summary.hrvBaseline, 1))
+                           delta(summary.hrv3d, summary.hrvBaseline, 1), alert: alert(.hrv, "偏低"))
                     divider
                     metric("静息心率", summary.restingHR.map { String(Int($0.rounded())) }, "bpm",
-                           delta(summary.restingHR, summary.restingHRBaseline, 1))
+                           delta(summary.restingHR, summary.restingHRBaseline, 1), alert: alert(.restingHR, "偏高"))
                     divider
                     metric("睡眠", summary.sleepHours.map { String(format: "%.1f", $0) }, "小时",
-                           delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25))
+                           delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25), alert: alert(.sleep, "偏少"))
                 }
                 HStack(spacing: 4) {
                     Text("为什么？")
@@ -481,7 +495,14 @@ private struct MetricsCard: View {
             .frame(width: 1, height: 34)
     }
 
-    private func metric(_ title: String, _ value: String?, _ unit: String, _ delta: Delta?) -> some View {
+    /// 这一项不在平时水平时返回要读出来的词（「偏低」等），否则 nil。
+    private func alert(_ kind: SignalKind, _ word: String) -> String? {
+        snapshot.assessment.signals.first { $0.kind == kind }?.isAbnormal == true ? word : nil
+    }
+
+    /// 箭头只说往哪边变；不在平时水平的那一项，箭头染成橙色，和详情页的「偏低／偏高」同一个色系。
+    /// 静息心率升高是坏事、睡眠变长是好事，光看箭头分不出来。
+    private func metric(_ title: String, _ value: String?, _ unit: String, _ delta: Delta?, alert: String?) -> some View {
         VStack(spacing: 3) {
             Text(title)
                 .font(.caption.weight(.medium))
@@ -497,7 +518,10 @@ private struct MetricsCard: View {
                 if let delta {
                     Image(systemName: delta.symbol)
                         .font(.caption2.weight(.bold))
-                        .accessibilityLabel(delta.label)
+                        // 只给箭头本身着色，不加底：提示到了就行，不抢数字的风头。
+                        // 比详情页的橙色浅一点，在深色的阵雨、雷雨天空上也看得清
+                        .foregroundStyle(alert == nil ? Color.white : Color(red: 1, green: 0.6, blue: 0.45))
+                        .accessibilityLabel(alert ?? delta.label)
                 }
             }
         }
@@ -535,6 +559,8 @@ private struct MetricsCard: View {
 
 // MARK: - 详情页：为什么是这个天气
 
+/// 只回答一件事：今天为什么是这个天气。顶上一句结论，下面逐项列依据。
+/// 体感主要在主屏上选，这里那一行也能改；最近几天的天气和值得夸的事在信箱的「这一周」里。
 private struct DetailView: View {
     let model: TodayViewModel
     let snapshot: TodaySnapshot
@@ -544,57 +570,43 @@ private struct DetailView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("最近 7 天") {
-                    WeekStrip(week: model.week)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-                }
-
                 Section {
-                    ForEach(snapshot.assessment.signals) { signal in
-                        SignalRow(signal: signal, snapshot: snapshot)
-                    }
-                } header: {
-                    Text("判定依据")
-                } footer: {
-                    Text("\(snapshot.assessment.abnormalCount) 项不在平时水平。"
-                        + (snapshot.isSimplified
-                            ? "HRV 数据还不够，今天按你的体感、睡眠和训练判定。"
-                            : "「平时」指你近 30 天的平均，都在你的手机上判定。"))
-                }
-
-                if !model.highlights.isEmpty {
-                    Section("最近做得好的") {
-                        ForEach(model.highlights, id: \.self) { line in
-                            Label(line, systemImage: "hand.thumbsup")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(conclusion)
+                            .font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        // AI 挑出的重点：数字和下面的信号行一样，多的是「哪几项最要紧」
+                        if model.copyIsAI, let reasons = model.copy?.reasons, !reasons.isEmpty {
+                            Text("偶人最在意：" + reasons.joined(separator: "；"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("由 AI 生成")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
                         }
                     }
+                    .padding(.vertical, 4)
                 }
 
-                // 本地模板的依据和上面的信号行是同一句话，只有 AI 文案才单独列出
-                if model.copyIsAI, let reasons = model.copy?.reasons, !reasons.isEmpty {
-                    Section("偶人怎么看") {
-                        ForEach(reasons, id: \.self) { Text($0) }
+                Section("判定依据") {
+                    ForEach(orderedSignals) { signal in
+                        if signal.kind == .feeling {
+                            FeelingRow(selected: snapshot.summary.feeling) { feeling in
+                                Task { await model.setFeeling(feeling) }
+                            }
+                        } else {
+                            SignalRow(signal: signal, snapshot: snapshot)
+                        }
                     }
-                }
-
-                Section {
-                    FeelingPicker(selected: snapshot.summary.feeling, onSky: false) { feeling in
-                        Task { await model.setFeeling(feeling) }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                } header: {
-                    Text("你自己感觉怎么样？")
-                } footer: {
-                    Text(snapshot.isSimplified
-                        ? "现在天气主要按你说的体感来定。"
-                        : "选「累」会让今天的判定更保守。再点一次可以取消。")
                 }
 
                 Section {
                     NavigationLink("天气是怎么算的") { WeatherRulesView() }
                 } footer: {
-                    Text(footnote)
+                    if let updatedAt = model.updatedAt {
+                        Text("更新于 \(updatedAt.formatted(date: .omitted, time: .shortened))")
+                    }
                 }
             }
             .navigationTitle(snapshot.summary.weather.map { "为什么是\($0.name)" } ?? "详情")
@@ -608,60 +620,33 @@ private struct DetailView: View {
         .presentationDetents([.large])
     }
 
-    private var footnote: String {
-        var parts: [String] = []
-        if let updatedAt = model.updatedAt {
-            parts.append("更新于 \(updatedAt.formatted(date: .omitted, time: .shortened))。")
+    /// 一句话的结论，和规则页「怎么出天气」一一对应。
+    private var conclusion: String {
+        guard let weather = snapshot.summary.weather else { return "" }
+        let signals = snapshot.assessment.signals
+        if snapshot.isSimplified {
+            // 简化判定以体感为底，其余每偏离一项再差一级
+            let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
+            let feeling = snapshot.summary.feeling.map { "「\($0.title)」" } ?? "体感"
+            let extra = others > 0 ? "，另有 \(others) 项不在平时水平" : ""
+            return "HRV 数据还不够，今天按你说的\(feeling)来定\(extra)，所以是\(weather.name)。"
         }
-        if snapshot.summary.sleepHours == nil {
-            parts.append("昨晚的睡眠还没同步。")
-        }
-        if model.copyIsAI { parts.append("偶人的话由 AI 生成。") }
-        parts.append("不是医疗建议。")
-        return parts.joined()
-    }
-}
-
-private struct WeekStrip: View {
-    let week: [(date: Date, record: DayRecord?)]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(week.enumerated()), id: \.offset) { index, item in
-                let isToday = index == week.count - 1
-                VStack(spacing: 6) {
-                    Text(isToday ? "今天" : item.date.formatted(.dateTime.weekday(.narrow)))
-                        .font(.caption2.weight(isToday ? .bold : .medium))
-                        .opacity(isToday ? 1 : 0.8)
-                    Group {
-                        if let weather = item.record?.summary.weather {
-                            Image(systemName: weather.symbol)
-                                .symbolRenderingMode(.multicolor)
-                        } else {
-                            Image(systemName: "minus")
-                                .opacity(0.5)
-                        }
-                    }
-                    .font(.system(size: 18))
-                    .frame(height: 22)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(isToday ? .black.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(label(for: item, isToday: isToday))
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(4)
-        .background(
-            LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        let count = snapshot.assessment.abnormalCount
+        if count > 0 { return "\(count) 项不在平时水平，所以是\(weather.name)。" }
+        if weather == .sunny { return "各项都在平时水平，所以是晴。" }
+        let hrvMissing = signals.first { $0.kind == .hrv }?.hasData == false
+        return "没有一项偏离，但 HRV \(hrvMissing ? "没有数据" : "略低于平时")，保守算\(weather.name)。"
     }
 
-    private func label(for item: (date: Date, record: DayRecord?), isToday: Bool) -> String {
-        let day = isToday ? "今天" : item.date.formatted(.dateTime.weekday(.wide))
-        return "\(day)：\(item.record?.summary.weather?.name ?? "没有数据")"
+    /// 不在平时水平的排前面，没数据的排后面；体感是你自己填的，固定放最后。
+    private var orderedSignals: [Signal] {
+        let rank: (Signal) -> Int = { $0.isAbnormal ? 0 : $0.hasData ? 1 : 2 }
+        let measured = snapshot.assessment.signals
+            .filter { $0.kind != .feeling }
+            .enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
+        return measured + snapshot.assessment.signals.filter { $0.kind == .feeling }
     }
 }
 
@@ -674,6 +659,8 @@ private struct SignalRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
+                    // 没数据的行不参与判定，压低一点，让眼睛先落在有结论的行上
+                    .foregroundStyle(signal.hasData ? .primary : .secondary)
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -695,8 +682,8 @@ private struct SignalRow: View {
     private var detail: String {
         // 训练记录太少时不摆一个算出来也不作数的百分比
         if signal.kind == .load, !signal.hasData { return "训练记录还不够，先不判断" }
-        return LocalTemplates.detail(for: signal, in: snapshot)
-            ?? (signal.kind == .feeling ? "在下面选一个，我会算进去" : "暂无数据")
+        if signal.kind == .sleep, !signal.hasData { return "昨晚的还没同步过来，晚点下拉刷新看看" }
+        return LocalTemplates.detail(for: signal, in: snapshot) ?? "暂无数据"
     }
 
     private var status: String {
@@ -729,12 +716,31 @@ private struct SignalRow: View {
     }
 }
 
+/// 判定依据里的体感一行：直接在行里改，不用另找地方。
+private struct FeelingRow: View {
+    let selected: Feeling?
+    let onSelect: (Feeling?) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("你的体感")
+                    .font(.subheadline.weight(.semibold))
+                Text(selected == nil ? "还没说" : "再点一次取消")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            CompactFeelingPicker(selected: selected, style: .list, onSelect: onSelect)
+        }
+    }
+}
+
 // MARK: - 体感：精神 / 一般 / 累
 
-/// 三选一。主屏上用半透明的深色底（onSky），详情页里用系统的分组底色。
+/// 三选一的大按钮：还没出天气时问体感用（主屏，半透明深色底）。
 private struct FeelingPicker: View {
     let selected: Feeling?
-    var onSky = true
     let onSelect: (Feeling?) -> Void
 
     var body: some View {
@@ -754,8 +760,9 @@ private struct FeelingPicker: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .foregroundStyle(foreground(isSelected))
-                    .background(background(isSelected), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .foregroundStyle(isSelected ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white)
+                    .background(isSelected ? .white : .black.opacity(0.2),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
@@ -765,15 +772,62 @@ private struct FeelingPicker: View {
         }
         .sensoryFeedback(.selection, trigger: selected)
     }
+}
 
-    private func foreground(_ isSelected: Bool) -> Color {
-        if onSky { return isSelected ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white }
-        return isSelected ? .white : .primary
+/// 三个小胶囊：出了天气以后改体感用。主屏上是天空配色（sky），详情页里是系统配色（list）。
+private struct CompactFeelingPicker: View {
+    enum Style { case sky, list }
+
+    let selected: Feeling?
+    var style: Style = .sky
+    let onSelect: (Feeling?) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Feeling.allCases) { feeling in
+                let isSelected = selected == feeling
+                Button {
+                    onSelect(isSelected ? nil : feeling)
+                } label: {
+                    // 不用 Label：放进 List 行里会被改成只剩图标
+                    HStack(spacing: 4) {
+                        Image(systemName: feeling.symbol)
+                        Text(feeling.title)
+                    }
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(foreground(feeling, isSelected))
+                        .background(background(feeling, isSelected), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("今天感觉\(feeling.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selected)
     }
 
-    private func background(_ isSelected: Bool) -> Color {
-        if onSky { return isSelected ? .white : .black.opacity(0.2) }
-        return isSelected ? .accentColor : Color(.secondarySystemGroupedBackground)
+    private func foreground(_ feeling: Feeling, _ isSelected: Bool) -> Color {
+        switch style {
+        case .sky: isSelected ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white
+        case .list: isSelected ? .white : .primary
+        }
+    }
+
+    private func background(_ feeling: Feeling, _ isSelected: Bool) -> Color {
+        switch style {
+        case .sky:
+            return isSelected ? .white : .black.opacity(0.2)
+        case .list:
+            guard isSelected else { return Color(.tertiarySystemFill) }
+            // 「累」会算进判定，和不在平时水平的信号同一个颜色
+            return feeling == .tired ? Color(red: 0.94, green: 0.44, blue: 0.29) : .accentColor
+        }
     }
 }
 

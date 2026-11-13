@@ -35,8 +35,6 @@ final class TodayViewModel {
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
-    /// 收到过信才显示信箱入口：第一封信要到周日晚上才有，在那之前不摆一个空信箱
-    private(set) var hasLetters = false
     /// 信箱里有没看过的信：顶栏的信封上显示一个小点
     private(set) var hasUnreadLetter = false
 
@@ -276,7 +274,6 @@ final class TodayViewModel {
 
     private func refreshLetters() {
         let count = SharedStore.loadLetters(demo: isDemo).count
-        hasLetters = count > 0
         hasUnreadLetter = count > UserDefaults.standard.integer(forKey: Self.seenLettersKey)
     }
 

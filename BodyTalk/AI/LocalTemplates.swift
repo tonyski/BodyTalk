@@ -148,18 +148,21 @@ enum LocalTemplates {
         case .restingHR:
             guard let hr = s.restingHR, let base = s.restingHRBaseline else { return nil }
             let diff = hr - base
-            let relation = abs(diff) < 1 ? "和平时持平" : "比平时\(diff > 0 ? "高" : "低") \(fmt(abs(diff)))"
+            let relation = abs(diff) < 1 ? "和平时持平" : "比平时\(diff > 0 ? "高" : "低") \(fmt(abs(diff))) bpm"
             return "\(fmt(hr)) bpm，\(relation)"
         case .sleep:
             guard let sleep = s.sleepHours else { return nil }
             var text = "\(fmt1(sleep)) 小时"
-            if let usual = snapshot.sleepBaselineHours { text += "，平时 \(fmt1(usual))" }
+            if let usual = snapshot.sleepBaselineHours { text += "，平时 \(fmt1(usual)) 小时" }
             if let ratio = s.deepSleepRatio { text += "，深睡 \(Int((ratio * 100).rounded()))%" }
             return text
         case .load:
             guard let load = s.load7d, let avg = s.load28dAvg, avg > 0 else { return nil }
-            let percent = Int(((load / avg - 1) * 100).rounded())
-            return percent == 0 ? "近 7 天和 4 周均值持平" : "近 7 天比 4 周均值\(percent > 0 ? "高" : "低") \(abs(percent))%"
+            // 「平时」= 近 4 周的每周平均。多出一半以上时说倍数，比百分比好懂（「2.1 倍」而不是「高 108%」）
+            let ratio = load / avg
+            if ratio >= 1.5 { return "近 7 天的训练量是平时一周的 \(fmt1(ratio)) 倍" }
+            let percent = Int(((ratio - 1) * 100).rounded())
+            return percent == 0 ? "近 7 天和平时一周差不多" : "近 7 天比平时一周\(percent > 0 ? "多" : "少") \(abs(percent))%"
         case .feeling:
             return s.feeling.map { "你说今天「\($0.title)」" }
         }

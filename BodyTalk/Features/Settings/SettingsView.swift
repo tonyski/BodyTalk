@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 设置页只放三件每天会影响体验的事：主要运动、早安推送、AI。
-/// 其余（隐私说明、发过什么、删除数据）收进「隐私与数据」。每一项改了就立刻生效，不需要点保存。
+/// 其余（隐私说明、发过什么、删除数据）收进「隐私与数据」，判定规则在「天气是怎么算的」。每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -32,24 +32,34 @@ struct SettingsView: View {
                     if notifyEnabled {
                         DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
                     }
-                } footer: {
                     if notifyDenied {
-                        Text("通知没打开。请在 系统设置 → 通知 → 偶人 里允许。")
+                        // 和主屏「通知没打开」卡片一样，直接带用户过去，而不是让人自己找
+                        Button("去系统设置打开通知") {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text(notifyDenied
+                        ? "系统通知没打开，偶人发不了推送。"
+                        : "每天早上把今天的天气送到锁屏，不用点开就能看到。")
+                }
+
+                // 这台设备用不了 AI 时整项不显示：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
+                if aiAvailable {
+                    Section {
+                        Toggle("AI 功能", isOn: $aiEnabled)
+                    } footer: {
+                        Text("打开后，偶人每天的话会结合你的数据来说，也能回答你的提问。汇总后的数字会发给第三方 AI 服务。")
                     }
                 }
 
                 Section {
-                    Toggle("AI 功能", isOn: $aiEnabled)
-                        .disabled(!aiAvailable)
-                } footer: {
-                    // 没有可用的 AI 通道时开关打开了也没用，和提问页的说法保持一致
-                    Text(aiAvailable
-                        ? "打开后，偶人每天的话会结合你的数据来说，也能回答你的提问。汇总后的数字会发给第三方 AI 服务。"
-                        : "这个版本还没开通 AI 功能。")
-                }
-
-                Section {
+                    // 想主动弄懂规则的人从这里进；详情页底部也有同一个入口
+                    NavigationLink("天气是怎么算的") { WeatherRulesView() }
                     NavigationLink("隐私与数据") { PrivacyDataView(onErased: { dismiss() }) }
+                    Link("反馈与支持", destination: URL(string: "https://bodytalk.twomoro.com/support")!)
                     #if DEBUG
                     NavigationLink("内部测试") { DebugSettingsView() }
                     #endif
@@ -121,7 +131,6 @@ private struct PrivacyDataView: View {
             Section {
                 NavigationLink("AI 看到了什么") { RequestLogView() }
                 NavigationLink("隐私说明") { PrivacyView() }
-                Link("完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)
             }
 
             Section {
@@ -227,6 +236,10 @@ private struct PrivacyView: View {
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
                 item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
                 item("不是医疗产品", "偶人不做诊断。")
+                // 这里是摘要；完整条款放在网页上，从这里进，不在列表里另占一行
+                Link("查看完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.top, 4)
             }
             .padding(20)
         }
