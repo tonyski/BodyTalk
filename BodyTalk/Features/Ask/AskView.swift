@@ -68,7 +68,12 @@ final class AskViewModel {
                 turns[index].failed = true
             }
         } catch {
-            turns[index].text = message(for: error)
+            // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
+            if turns[index].text.isEmpty {
+                turns[index].text = message(for: error)
+            } else {
+                turns[index].text += "\n\n（" + message(for: error) + "）"
+            }
             turns[index].failed = true
         }
     }
@@ -89,6 +94,7 @@ struct AskView: View {
     @State private var model = AskViewModel()
     @State private var draft = ""
     @State private var gate = Gate.current
+    @State private var position = ScrollPosition(edge: .top)
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -108,7 +114,8 @@ struct AskView: View {
                 if model.turns.isEmpty {
                     emptyState
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
+                    VStack(alignment: .leading, spacing: 14) {
                         ForEach(model.turns) { turn in
                             TurnView(turn: turn, isLast: turn.id == model.turns.last?.id, isAnswering: model.isAnswering)
                         }
@@ -120,14 +127,34 @@ struct AskView: View {
             // 内容不满一屏时滚不动，下拉收键盘不起作用；点对话区任意空白处也能收起。
             // 用 simultaneousGesture，不挡推荐问题按钮和长按选字。
             .simultaneousGesture(TapGesture().onEnded { focused = false })
-            // 内容不满一屏时贴着顶部；超过一屏后，回答变长时自动跟到底部。
-            // 交给系统处理，不手动滚动：手动滚动在内容不满一屏时会把整段对话顶偏。
+            // 内容不满一屏时贴着顶部；超过一屏后，回答变长时自动跟到底部（交给系统）。
+            // 下面几处手动滚动只用 scrollTo(edge:)，它会被限制在合法范围里，不会把短对话顶偏。
+            .scrollPosition($position)
             .defaultScrollAnchor(.top, for: .alignment)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // sizeChanges 只在"本来就停在底部"时才跟着走。提交时用户可能往上翻过，
+            // 或者键盘收起改了可视高度，系统就不认为停在底部，新问题落到屏幕外。
+            // 所以每发一个问题（turns 只在提交时增加）主动滚到底一次；回答流式变长仍交给 sizeChanges。
+            .onChange(of: model.turns.count) { old, new in
+                guard new > old else { return }
+                withAnimation(.easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+            }
+            // 点输入框时键盘把可视区压矮：内容原本刚好一屏时，最后一段回答会被键盘盖住。
+            // 要打字就是要接着最新的内容说，所以跟到底部。
+            // 看可视高度真的变小了再滚，而不是一获得焦点就滚：那时键盘还没升起来，滚了也白滚。
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+            } action: { old, new in
+                guard focused, new < old, !model.turns.isEmpty else { return }
+                position.scrollTo(edge: .bottom)
+            }
             .safeAreaInset(edge: .bottom) {
                 if gate == .open { inputBar } else { gateCard }
             }
             .onDisappear { model.cancel() }
+            // 对话只存在这一页里，关掉就没了。往上翻看前面的回答时一个猛划会顺势把整页拉下去，
+            // 所以有了对话之后不让下拉关闭，只能点「完成」。
+            .interactiveDismissDisabled(!model.turns.isEmpty)
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

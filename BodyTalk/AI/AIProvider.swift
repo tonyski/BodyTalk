@@ -114,7 +114,13 @@ enum AIAccess {
     static var isReady: Bool { AIConsent.current == .granted && transport != nil }
 
     static func provider(onEvidence: (@Sendable (Evidence) -> Void)? = nil) -> any AIProvider {
-        ChatProvider(onEvidence: onEvidence)
+        #if DEBUG
+        // 启动参数 `-debug.fakeAsk YES`：对话页用本地假回答，模拟器上不用钥匙也能测滚动和流式显示
+        if UserDefaults.standard.bool(forKey: "debug.fakeAsk") {
+            return FakeAskProvider(onEvidence: onEvidence)
+        }
+        #endif
+        return ChatProvider(onEvidence: onEvidence)
     }
 }
 
@@ -158,3 +164,41 @@ enum Keychain {
         SecItemAdd(item as CFDictionary, nil)
     }
 }
+
+#if DEBUG
+/// 只在调试时用：先给两张依据卡片，再一段段吐出一段长回答。问题里带 fail 时说到一半断掉。
+struct FakeAskProvider: AIProvider {
+    let onEvidence: (@Sendable (Evidence) -> Void)?
+
+    func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy {
+        try await ChatProvider(onEvidence: nil).weatherCopy(for: day, recentHeadlines: recentHeadlines, highlights: highlights)
+    }
+
+    func weeklyLetter(for week: [DailySummary]) async throws -> String {
+        try await ChatProvider(onEvidence: nil).weeklyLetter(for: week)
+    }
+
+    func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await Task.sleep(for: .milliseconds(600))
+                    onEvidence?(Evidence(title: "最近 7 天睡眠", lines: ["平均 6 小时 12 分", "比上周少 40 分钟"]))
+                    try await Task.sleep(for: .milliseconds(400))
+                    onEvidence?(Evidence(title: "静息心率", lines: ["今天 64，平时 58"]))
+                    let sentence = "这是第 \(history.count / 2 + 1) 个回答。你最近睡得比平时少，静息心率也偏高一点，身体还在消化前几天的累。"
+                    for i in 0 ..< 6 {
+                        try await Task.sleep(for: .milliseconds(150))
+                        if question.contains("fail"), i == 3 { throw URLError(.networkConnectionLost) }
+                        continuation.yield(sentence)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+#endif
