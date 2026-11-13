@@ -39,6 +39,8 @@
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
 	<string>读取心率变异性、静息心率、睡眠和体能训练，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>偶人只读取健康数据，不会向「健康」App 写入任何内容。</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

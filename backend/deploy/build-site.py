@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""把仓库根目录的 PRIVACY.md 转成公开的隐私政策网页 deploy/site/privacy.html。
+"""把仓库根目录的 PRIVACY.md、SUPPORT.md 转成公开网页 deploy/site/privacy.html、support.html。
 
-只处理 PRIVACY.md 用到的写法：# 标题、段落、- 列表。开头写给自己看的 > 引用块（草稿说明）不会出现在网页上。
-改完 PRIVACY.md 后运行：python3 backend/deploy/build-site.py，再按 README 同步到服务器。
+只处理用到的写法：# / ## / ### 标题、段落、- 列表。写给自己看的 > 引用块（草稿说明）不会出现在网页上。
+改完后运行：python3 backend/deploy/build-site.py，再按 README 同步到服务器。
 """
 import html
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "PRIVACY.md"
-TARGET = Path(__file__).resolve().parent / "site" / "privacy.html"
+SITE = Path(__file__).resolve().parent / "site"
+PAGES = {"privacy.html": ROOT / "PRIVACY.md", "support.html": ROOT / "SUPPORT.md"}
 
 
 def inline(text: str) -> str:
@@ -18,7 +18,7 @@ def inline(text: str) -> str:
 
 
 def render(markdown: str) -> tuple[str, str]:
-    title = "偶人隐私政策"
+    title = "偶人"
     out: list[str] = []
     paragraph: list[str] = []
     in_list = False
@@ -41,6 +41,9 @@ def render(markdown: str) -> tuple[str, str]:
             flush()
             title = re.sub(r"[（(]草稿[)）]", "", stripped[2:]).strip()
             out.append(f"<h1>{inline(title)}</h1>")
+        elif stripped.startswith("### "):
+            flush()
+            out.append(f"<h3>{inline(stripped[4:])}</h3>")
         elif stripped.startswith("## "):
             flush()
             out.append(f"<h2>{inline(stripped[3:])}</h2>")
@@ -72,6 +75,7 @@ PAGE = """<!doctype html>
   main {{ max-width: 680px; margin: 0 auto; padding: 48px 20px 80px; }}
   h1 {{ font-size: 28px; line-height: 1.3; margin: 0 0 8px; }}
   h2 {{ font-size: 20px; margin: 36px 0 8px; }}
+  h3 {{ font-size: 17px; margin: 24px 0 4px; }}
   p, li {{ color: var(--fg); }}
   h1 + p {{ color: var(--muted); font-size: 15px; }}
   ul {{ padding-left: 1.3em; }}
@@ -87,10 +91,12 @@ PAGE = """<!doctype html>
 
 
 def main() -> None:
-    title, body = render(SOURCE.read_text(encoding="utf-8"))
-    TARGET.parent.mkdir(parents=True, exist_ok=True)
-    TARGET.write_text(PAGE.format(title=html.escape(title), body=body), encoding="utf-8")
-    print(f"已生成 {TARGET.relative_to(ROOT)}")
+    SITE.mkdir(parents=True, exist_ok=True)
+    for name, source in PAGES.items():
+        title, body = render(source.read_text(encoding="utf-8"))
+        target = SITE / name
+        target.write_text(PAGE.format(title=html.escape(title), body=body), encoding="utf-8")
+        print(f"已生成 {target.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.4.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEAD_CODE_STRIPPING: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -36,6 +36,8 @@ targets:
         CFBundleLocalizations:
           - zh-Hans
         NSHealthShareUsageDescription: 读取心率变异性、静息心率、睡眠和体能训练，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。
+        # 偶人不写入健康数据；有 HealthKit 权限的 App 上传时必须带这一项
+        NSHealthUpdateUsageDescription: 偶人只读取健康数据，不会向「健康」App 写入任何内容。
         # 启动屏用和天空一致的底色，避免先闪一下白屏
         UILaunchScreen:
           UIColorName: LaunchBackground
