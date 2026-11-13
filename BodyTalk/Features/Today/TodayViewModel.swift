@@ -299,6 +299,8 @@ final class TodayViewModel {
                 copyTask = request
                 let aiCopy = await request.value
                 copyTask = nil
+                // 是被新的刷新取消的，不算问过：重跑时摘要要是没变（比如只是回到前台），还得接着问
+                if request.isCancelled { lastAIAttempt = nil }
                 if let aiCopy, !request.isCancelled, self.snapshot == snapshot {
                     copy = aiCopy
                     copyIsAI = true
