@@ -1,0 +1,231 @@
+import Foundation
+
+// MARK: - 偶人记得的事
+
+/// 用户在对话里说过的长期信息：目标、一周能练几天、伤病和限制。
+/// 由 AI 在对话里调 `remember` 记下来，用户可以在设置里看和改。只存在这台手机上。
+struct UserMemory: Codable, Sendable, Equatable {
+    /// 例如「减脂」「备赛半马，明年 4 月」「保持状态」
+    var goal: String?
+    /// 一周能练几天，1...7
+    var daysPerWeek: Int?
+    /// 伤病和限制，例如「右膝旧伤，不跳」
+    var limits: String?
+
+    var isEmpty: Bool { goal == nil && daysPerWeek == nil && limits == nil }
+
+    /// 合并一次 `remember`：只覆盖这次说到的项，空字符串表示清除这一项。
+    func merging(goal: String?, daysPerWeek: Int?, limits: String?) -> UserMemory {
+        var next = self
+        if let goal { next.goal = Self.clean(goal) }
+        if let daysPerWeek { next.daysPerWeek = (1 ... 7).contains(daysPerWeek) ? daysPerWeek : next.daysPerWeek }
+        if let limits { next.limits = Self.clean(limits) }
+        return next
+    }
+
+    /// 给模型和界面看的几行，没有的项不写。
+    var lines: [String] {
+        var lines: [String] = []
+        if let goal { lines.append("目标：\(goal)") }
+        if let daysPerWeek { lines.append("一周能练 \(daysPerWeek) 天") }
+        if let limits { lines.append("限制：\(limits)") }
+        return lines
+    }
+
+    /// 去掉首尾空白，太长的截掉：这是要发给模型的，不能让一句话撑满上下文
+    static func clean(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(60))
+    }
+}
+
+// MARK: - 本周安排
+
+/// 一天安排的强度。按天气调整时只看它，不去理解标题里写了什么。
+enum PlanIntensity: String, Codable, Sendable, CaseIterable {
+    case rest, easy, moderate, hard
+
+    var title: String {
+        switch self {
+        case .rest: "休息"
+        case .easy: "轻松"
+        case .moderate: "中等"
+        case .hard: "高强度"
+        }
+    }
+}
+
+struct PlanItem: Codable, Sendable, Equatable, Identifiable {
+    /// 当天 0 点
+    let date: Date
+    /// 例如「间歇跑」「上肢力量」「休息」
+    let title: String
+    let minutes: Int?
+    let intensity: PlanIntensity
+    /// 这天「健康」里记到的训练分钟数；还没练或者还没到这天是 nil
+    var doneMinutes: Int? = nil
+
+    var id: Date { date }
+
+    /// 「间歇跑 40 分钟」
+    var text: String {
+        guard intensity != .rest, let minutes, minutes > 0 else { return title }
+        return "\(title) \(minutes) 分钟"
+    }
+}
+
+struct WeekPlan: Codable, Sendable, Equatable {
+    /// 按日期从早到晚，一天最多一条
+    let items: [PlanItem]
+    let createdAt: Date
+
+    func item(on date: Date, calendar: Calendar = .current) -> PlanItem? {
+        let day = calendar.startOfDay(for: date)
+        return items.first { $0.date == day }
+    }
+
+    /// 最后一天已经过去：这份安排过完了
+    func isOver(today: Date, calendar: Calendar = .current) -> Bool {
+        guard let last = items.last?.date else { return true }
+        return last < calendar.startOfDay(for: today)
+    }
+
+    /// 用「健康」里的训练记录标出哪几天练过。只看到今天为止的日子。
+    func updatingProgress(with workouts: [WorkoutEntry], today: Date, calendar: Calendar = .current) -> WeekPlan {
+        let end = calendar.startOfDay(for: today)
+        var minutesByDay: [Date: Double] = [:]
+        for workout in workouts {
+            minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
+        }
+        let items = items.map { item -> PlanItem in
+            var item = item
+            if item.date <= end, let minutes = minutesByDay[item.date], minutes > 0 {
+                item.doneMinutes = Int(minutes.rounded())
+            } else {
+                item.doneMinutes = nil
+            }
+            return item
+        }
+        return WeekPlan(items: items, createdAt: createdAt)
+    }
+
+    /// 到今天为止该练的天里练了几天。今天还没练不算没完成；
+    /// 被身体天气改成休息的日子（`weathers` 里那天是雷雨）没练是对的，也不算进「该练」。
+    func progress(today: Date, weathers: [Date: Weather] = [:], calendar: Calendar = .current) -> (done: Int, due: Int) {
+        let day = calendar.startOfDay(for: today)
+        let due = items.filter { item in
+            guard item.intensity != .rest else { return false }
+            if item.doneMinutes != nil { return item.date <= day }
+            return item.date < day && !(weathers[item.date].map(PlanAdjuster.restsOn) ?? false)
+        }
+        return (due.filter { $0.doneMinutes != nil }.count, due.count)
+    }
+
+    // MARK: 解析模型给的安排
+
+    enum ParseError: Error, Equatable {
+        case empty
+        case badDate(String)
+        case outOfRange(String)
+        case badIntensity(String)
+    }
+
+    /// 解析 `save_week_plan` 的参数。日期必须落在今天起的 7 天里，同一天只留最后一条。
+    /// 不合规就整份拒收：存一份缺斤少两的安排，比不存更糟。
+    static func parse(arguments: [String: Any], today: Date, calendar: Calendar = .current) throws -> WeekPlan {
+        guard let days = arguments["days"] as? [[String: Any]], !days.isEmpty else { throw ParseError.empty }
+        let start = calendar.startOfDay(for: today)
+        guard let end = calendar.date(byAdding: .day, value: 6, to: start) else { throw ParseError.empty }
+
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        var byDate: [Date: PlanItem] = [:]
+        for day in days {
+            let raw = day["date"] as? String ?? ""
+            guard let parsed = formatter.date(from: raw) else { throw ParseError.badDate(raw) }
+            let date = calendar.startOfDay(for: parsed)
+            guard date >= start, date <= end else { throw ParseError.outOfRange(raw) }
+            let rawIntensity = day["intensity"] as? String ?? ""
+            guard let intensity = PlanIntensity(rawValue: rawIntensity) else { throw ParseError.badIntensity(rawIntensity) }
+            let title = UserMemory.clean(day["title"] as? String ?? "") ?? intensity.title
+            let minutes = (day["minutes"] as? Int).flatMap { (1 ... 300).contains($0) ? $0 : nil }
+            byDate[date] = PlanItem(
+                date: date, title: String(title.prefix(20)),
+                minutes: intensity == .rest ? nil : minutes, intensity: intensity)
+        }
+        return WeekPlan(items: byDate.values.sorted { $0.date < $1.date }, createdAt: Date())
+    }
+}
+
+// MARK: - 按天气调整今天的安排
+
+/// 纯函数：今天到底建议做什么。天气说了算，模型改不了。
+/// - 晴、多云：照原计划。
+/// - 阵雨：中等和高强度降成轻松，时长不超过 30 分钟。
+/// - 雷雨：除了休息，一律改成休息。
+/// - 心情低落（用户自己说的）：不改天气，但当天不上高强度，高强度换成轻松的。
+///   情绪低的时候恢复也差，轻松到中等的运动对心情最友好；中等强度照旧。
+enum PlanAdjuster {
+    /// 为什么改了安排
+    enum Reason: Sendable, Equatable {
+        case weather, mood
+    }
+
+    struct Today: Sendable, Equatable {
+        let planned: PlanItem
+        /// 今天实际建议做的
+        let action: String
+        /// 没改是 nil
+        var reason: Reason? = nil
+        var changed: Bool { action != planned.text }
+
+        /// 有安排时，建议动作以安排为准：话还是那句话，动作换成今天调整后的安排。
+        func applied(to copy: WeatherCopy) -> WeatherCopy {
+            WeatherCopy(headline: copy.headline, action: action, reasons: copy.reasons)
+        }
+    }
+
+    /// 这种天气下，除了已经是休息的，一律改成休息。
+    static func restsOn(_ weather: Weather) -> Bool { weather == .storm }
+
+    static func adjust(_ item: PlanItem, weather: Weather, mood: Mood? = nil, sport: Profile.Sport) -> Today {
+        if restsOn(weather), item.intensity != .rest {
+            return Today(planned: item, action: "今天休息，早点睡", reason: .weather)
+        }
+        let easy = easyVersion(sport: sport, minutes: min(item.minutes ?? 30, 30))
+        switch (weather, item.intensity) {
+        case (.showers, .moderate), (.showers, .hard):
+            return Today(planned: item, action: easy, reason: .weather)
+        // where 只管紧挨着它的那个模式，所以两个模式各写一遍
+        case (.sunny, .hard) where mood == .low, (.cloudy, .hard) where mood == .low:
+            return Today(planned: item, action: easy, reason: .mood)
+        default:
+            return Today(planned: item, action: item.text)
+        }
+    }
+
+    /// 主屏、小组件、推送最终用的文案：有安排按安排（已经按天气和心情调过）；
+    /// 没安排时，心情低落的晴天不按「上强度」的建议来，换成轻松的。阵雨、雷雨的建议本来就不高。
+    static func finalCopy(
+        _ copy: WeatherCopy, plan: Today?, weather: Weather?, mood: Mood?, sport: Profile.Sport
+    ) -> WeatherCopy {
+        if let plan { return plan.applied(to: copy) }
+        guard mood == .low, weather == .sunny else { return copy }
+        return WeatherCopy(headline: copy.headline, action: easyVersion(sport: sport, minutes: 30), reasons: copy.reasons)
+    }
+
+    /// 降成轻松时说什么：按主要运动说具体一点。
+    static func easyVersion(sport: Profile.Sport, minutes: Int) -> String {
+        switch sport {
+        case .running: "轻松跑 \(minutes) 分钟"
+        case .cycling: "轻松骑 \(minutes) 分钟"
+        case .swimming: "轻松游 \(min(minutes, 20)) 分钟"
+        case .strength: "减量练技术，或者拉伸"
+        case .ball, .mixed: "轻松有氧 \(minutes) 分钟"
+        }
+    }
+}

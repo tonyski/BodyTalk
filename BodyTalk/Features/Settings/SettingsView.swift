@@ -1,68 +1,82 @@
 import SwiftUI
 
-/// 设置页只放三件每天会影响体验的事：主要运动、早安推送、AI。
-/// 其余（隐私说明、发过什么、删除数据）收进「隐私与数据」，判定规则在「天气是怎么算的」。每一项改了就立刻生效，不需要点保存。
+/// 设置页分四组：关于你（训练）、提醒、AI 与隐私、帮助。每组只放几行，说明写在行内的副标题里，不靠一段段脚注。
+/// 每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
-    /// nil = 自动（按训练记录判断）
-    @State private var sport: Profile.Sport? = SharedStore.loadProfile()?.sport
     @State private var aiEnabled = AIConsent.current == .granted
     @State private var notifyEnabled = MorningNotifier.isEnabled
     @State private var notifyTime = Calendar.current.date(from: MorningNotifier.time) ?? Date()
     @State private var notifyDenied = false
+    @State private var trainingSummary = TrainingView.summary()
     private let aiAvailable = AIAccess.transport != nil
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Picker("主要运动", selection: $sport) {
-                        Text("自动").tag(Profile.Sport?.none)
-                        ForEach(Profile.Sport.allCases) { Text($0.title).tag(Profile.Sport?.some($0)) }
-                    }
-                } footer: {
-                    if sport == nil {
-                        Text("按最近的训练记录判断，现在是：\(SharedStore.loadInferredSport(demo: TodayPipeline.isDemo).title)。")
+                Section("关于你") {
+                    NavigationLink {
+                        TrainingView()
+                    } label: {
+                        LabeledContent("你的训练", value: trainingSummary)
                     }
                 }
 
                 Section {
-                    Toggle("早安推送", isOn: $notifyEnabled)
+                    Toggle(isOn: $notifyEnabled) {
+                        Text("早安推送")
+                        Text("每天早上把今天的天气送到锁屏")
+                    }
                     if notifyEnabled {
                         DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
                     }
                     if notifyDenied {
                         // 和主屏「通知没打开」卡片一样，直接带用户过去，而不是让人自己找
-                        Button("去系统设置打开通知") {
+                        Button("系统通知没打开，去设置里打开") {
                             if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
                         }
                     }
-                } footer: {
-                    Text(notifyDenied
-                        ? "系统通知没打开，偶人发不了推送。"
-                        : "每天早上把今天的天气送到锁屏，不用点开就能看到。")
+                } header: {
+                    Text("提醒")
                 }
 
-                // 这台设备用不了 AI 时整项不显示：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
-                if aiAvailable {
-                    Section {
-                        Toggle("AI 功能", isOn: $aiEnabled)
-                    } footer: {
-                        Text("打开后，偶人每天的话会结合你的数据来说，也能回答你的提问。汇总后的数字会发给第三方 AI 服务。")
+                Section {
+                    // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
+                    if aiAvailable {
+                        Toggle(isOn: $aiEnabled) {
+                            Text("AI 功能")
+                            Text("结合你的数据说话、回答提问")
+                        }
+                    }
+                    NavigationLink("隐私与数据") { PrivacyDataView(onErased: { dismiss() }) }
+                } header: {
+                    Text(aiAvailable ? "AI 与隐私" : "隐私")
+                } footer: {
+                    if aiAvailable {
+                        Text("AI 收到的是汇总后的数字和你自己说的事，原始健康数据不离开手机。")
                     }
                 }
 
                 Section {
                     // 想主动弄懂规则的人从这里进；详情页底部也有同一个入口
                     NavigationLink("天气是怎么算的") { WeatherRulesView() }
-                    NavigationLink("隐私与数据") { PrivacyDataView(onErased: { dismiss() }) }
-                    Link("反馈与支持", destination: URL(string: "https://bodytalk.twomoro.com/support")!)
+                    // 外链和其他行同色，用右侧的箭头说明会跳出 App
+                    Link(destination: URL(string: "https://bodytalk.twomoro.com/support")!) {
+                        LabeledContent("反馈与支持") {
+                            Image(systemName: "arrow.up.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
                     #if DEBUG
                     NavigationLink("内部测试") { DebugSettingsView() }
                     #endif
+                } header: {
+                    Text("帮助")
                 } footer: {
                     Text("偶人 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · 不是医疗产品，如有不适请咨询医生。")
                 }
@@ -74,7 +88,8 @@ struct SettingsView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .onChange(of: sport) { _, sport in saveSport(sport) }
+            // 从「你的训练」改完回来，摘要跟着变
+            .onAppear { trainingSummary = TrainingView.summary() }
             .onChange(of: aiEnabled) { _, enabled in
                 AIConsent.current = enabled ? .granted : .denied
             }
@@ -85,20 +100,6 @@ struct SettingsView: View {
                 MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
                 Task { await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot()) }
             }
-        }
-    }
-
-    private func saveSport(_ sport: Profile.Sport?) {
-        let demo = TodayPipeline.isDemo
-        let previous = SharedStore.effectiveSport(demo: demo)
-        SharedStore.saveProfile(sport.map { Profile(sport: $0) })
-        guard SharedStore.effectiveSport(demo: demo) != previous,
-              let today = SharedStore.loadDays(demo: demo).last?.id
-        else { return }
-        // 主要运动变了：今天已经写好的那句话作废，回到主屏时按新的重写
-        SharedStore.update(today, demo: demo) {
-            $0.copy = nil
-            $0.copyIsAI = false
         }
     }
 
@@ -113,6 +114,89 @@ struct SettingsView: View {
         }
         MorningNotifier.isEnabled = enabled
         await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
+    }
+}
+
+// MARK: - 你的训练
+
+/// 主要运动和偶人记得的事（目标、每周天数、伤病限制）放在一页：都是「偶人怎么理解你的训练」。
+/// 后三项多半是在「问问偶人」里说过、由 AI 记下的，这里可以看和改。
+private struct TrainingView: View {
+    /// nil = 自动（按训练记录判断）
+    @State private var sport: Profile.Sport? = SharedStore.loadProfile()?.sport
+    @State private var goal = SharedStore.loadMemory().goal ?? ""
+    @State private var days = SharedStore.loadMemory().daysPerWeek ?? 0
+    @State private var limits = SharedStore.loadMemory().limits ?? ""
+
+    /// 设置首页那一行右边的摘要：「跑步 · 备赛半马」
+    static func summary() -> String {
+        let demo = TodayPipeline.isDemo
+        let sport = SharedStore.effectiveSport(demo: demo)
+        let parts = [sport == .mixed ? nil : sport.title, SharedStore.loadMemory().goal].compactMap { $0 }
+        return parts.isEmpty ? "还没设" : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("主要运动", selection: $sport) {
+                    Text("自动").tag(Profile.Sport?.none)
+                    ForEach(Profile.Sport.allCases) { Text($0.title).tag(Profile.Sport?.some($0)) }
+                }
+                Picker("一周能练", selection: $days) {
+                    Text("没说过").tag(0)
+                    ForEach(1 ... 7, id: \.self) { Text("\($0) 天").tag($0) }
+                }
+            } footer: {
+                if sport == nil {
+                    Text("主要运动按最近的训练记录判断，现在是：\(SharedStore.loadInferredSport(demo: TodayPipeline.isDemo).title)。")
+                }
+            }
+            Section("目标") {
+                TextField("例如：减脂、备赛半马", text: $goal)
+            }
+            Section {
+                TextField("例如：右膝旧伤，不做跳跃", text: $limits, axis: .vertical)
+            } header: {
+                Text("伤病和限制")
+            } footer: {
+                Text("在「问问偶人」里说过的目标和限制也会记在这里，只存在这台手机上。")
+            }
+            if !goal.isEmpty || days > 0 || !limits.isEmpty {
+                Section {
+                    Button("清空目标、天数和限制", role: .destructive) {
+                        goal = ""
+                        days = 0
+                        limits = ""
+                    }
+                }
+            }
+        }
+        .navigationTitle("你的训练")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: sport) { _, sport in saveSport(sport) }
+        .onChange(of: goal) { saveMemory() }
+        .onChange(of: days) { saveMemory() }
+        .onChange(of: limits) { saveMemory() }
+    }
+
+    private func saveMemory() {
+        SharedStore.saveMemory(UserMemory(
+            goal: UserMemory.clean(goal), daysPerWeek: days > 0 ? days : nil, limits: UserMemory.clean(limits)))
+    }
+
+    private func saveSport(_ sport: Profile.Sport?) {
+        let demo = TodayPipeline.isDemo
+        let previous = SharedStore.effectiveSport(demo: demo)
+        SharedStore.saveProfile(sport.map { Profile(sport: $0) })
+        guard SharedStore.effectiveSport(demo: demo) != previous,
+              let today = SharedStore.loadDays(demo: demo).last?.id
+        else { return }
+        // 主要运动变了：今天已经写好的那句话作废，回到主屏时按新的重写
+        SharedStore.update(today, demo: demo) {
+            $0.copy = nil
+            $0.copyIsAI = false
+        }
     }
 }
 
@@ -231,7 +315,7 @@ private struct PrivacyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发给 AI 的只有汇总后的数字", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」）、你选的体感、运动偏好和你的提问会发给第三方 AI 服务。不发逐条记录、姓名、位置。")
+                item("发给 AI 的是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你的提问，会发给第三方 AI 服务。不发逐条记录、姓名、位置。危机求助类的话只留在手机上，不发送。")
                 item("每次发了什么都能看到", "每次发出去的内容，都列在「AI 看到了什么」里。")
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
                 item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
@@ -271,18 +355,17 @@ private struct RequestLogView: View {
             }
             ForEach(entries) { entry in
                 NavigationLink {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
+                    // 和信、「为什么」一样：长文字放在分组卡片里
+                    List {
+                        Section {
                             Text(RequestSummary.render(entry.body))
                                 .font(.subheadline)
                                 .lineSpacing(4)
                                 .textSelection(.enabled)
+                                .padding(.vertical, 6)
+                        } footer: {
                             Text("此外还附有一段固定的写作要求（语气、长度），其中不含你的数据。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
                     }
                     .navigationTitle(entry.purpose)
                     .navigationBarTitleDisplayMode(.inline)

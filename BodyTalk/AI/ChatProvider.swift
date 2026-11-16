@@ -22,6 +22,9 @@ struct ChatProvider: AIProvider {
         if !highlights.isEmpty {
             user += "\n值得夸的事：" + highlights.joined(separator: "；")
         }
+        if let plan = PlanService.copyHint(for: day) {
+            user += "\n" + plan
+        }
         let content = try await complete(
             [
                 Message(role: "system", content: Prompts.weatherCopy),
@@ -59,7 +62,8 @@ struct ChatProvider: AIProvider {
                     let todayJSON = try today.map { try Prompts.summaryJSON(for: $0) } ?? "（今天还没有摘要）"
 
                     let system = Prompts.ask(
-                        today: todayJSON, calendar: Self.calendarLine(days: SharedStore.loadDays(demo: demo)))
+                        today: todayJSON, calendar: Self.calendarLine(days: SharedStore.loadDays(demo: demo)),
+                        context: PlanService.askContext())
                     var messages = [Message(role: "system", content: system)]
                     // 只带最近几轮，控制 token
                     messages += history.suffix(8).map { Message(role: $0.role.rawValue, content: $0.content) }

@@ -16,9 +16,21 @@ struct TodayView: View {
     @State private var screenHeight: CGFloat = 0
     @State private var eggLine: String?
     @State private var eggReset: Task<Void, Never>?
+    /// 刚点了体感或心情、还在等重算的那一下，见 explainCheckIn
+    @State private var pendingCheckIn: PendingCheckIn?
+    /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
+    @State private var dollSize: CGFloat = Self.maxDollSize
+    /// 第一次量完直接到位，不播缩放动画；之后内容变化（选了低落、话变长）才动画过渡
+    @State private var dollFitted = false
+    private static let maxDollSize: CGFloat = 170
+    private static let minDollSize: CGFloat = 96
+    /// 从「这一周」点了「让偶人排」：关掉那一页后带着这个问题打开对话
+    @State private var pendingQuestion: String?
+    /// 这次打开对话时自动发出的问题
+    @State private var askQuestion: String?
 
     private enum Sheet: String, Identifiable {
-        case settings, letters, ask, detail
+        case settings, week, letters, ask, detail, breathe
         var id: String { rawValue }
     }
 
@@ -27,6 +39,12 @@ struct TodayView: View {
             SkyBackground(weather: model.phase == .ready ? model.snapshot?.summary.weather : nil)
                 // 天空铺满整屏，记下它的高度给顶栏 / 底栏截同一段渐变
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+            // 天空里的天气动画，压在偶人和卡片后面；换天气时淡入淡出
+            if model.phase == .ready, let weather = model.snapshot?.summary.weather {
+                WeatherAmbience(weather: weather, paused: sheet != nil)
+                    .id(weather)
+                    .transition(.opacity)
+            }
             content
         }
         .foregroundStyle(.white)
@@ -41,27 +59,63 @@ struct TodayView: View {
                 askButton.background { barFade(.bottom) }
             }
         }
-        .sheet(item: $sheet, onDismiss: { Task { await model.load() } }) { sheet in
+        .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
             switch sheet {
             case .settings:
                 SettingsView()
             case .letters:
-                LettersView(week: model.week, highlights: model.highlights)
+                LettersView()
+            case .week:
+                WeekView(week: model.week, highlights: model.highlights, plan: model.plan) { question in
+                    // 先关掉「这一周」，关好以后再打开对话（见 onDismiss）
+                    pendingQuestion = question
+                }
             case .ask:
-                AskView(suggestions: suggestions)
+                AskView(suggestions: suggestions, initialQuestion: askQuestion)
             case .detail:
                 if let snapshot = model.snapshot {
                     DetailView(model: model, snapshot: snapshot)
                 }
+            case .breathe:
+                BreatheView()
             }
         }
         .task { await model.load() }
+        .onChange(of: model.snapshot?.summary) { explainCheckIn() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
         }
     }
 
-    // MARK: - 顶栏：日期 + 信箱 + 设置
+    /// 首页不滚动：其余内容（话、动作、数字、体感心情、引导卡片）要多少就给多少，偶人用剩下的空间。
+    /// 剩余空间不随偶人大小变化（偶人多大就会把它多占的那部分算回来），所以一次算准，不会来回抖。
+    /// 偶人缩到最小还放不下（小屏、大字号、引导卡片在时）才允许滚动。
+    private func fitDoll(spare: CGFloat) {
+        // 偶人高度 = size × 1.12（见 DollView）
+        let target = min(max(dollSize + spare / 1.12, Self.minDollSize), Self.maxDollSize)
+        guard abs(target - dollSize) > 2 else {
+            dollFitted = true
+            return
+        }
+        if dollFitted {
+            withAnimation(.easeInOut(duration: 0.25)) { dollSize = target }
+        } else {
+            dollSize = target
+            dollFitted = true
+        }
+    }
+
+    private func sheetDismissed() {
+        askQuestion = nil
+        if let question = pendingQuestion {
+            pendingQuestion = nil
+            askQuestion = question
+            sheet = .ask
+        }
+        Task { await model.load() }
+    }
+
+    // MARK: - 顶栏：日期 + 这一周 + 信箱 + 设置
 
     private var topBar: some View {
         HStack(spacing: 0) {
@@ -85,24 +139,35 @@ struct TodayView: View {
                 .accessibilityLabel("退出演示，使用真实数据")
             }
             Spacer()
-            // 信箱里还有「这一周」，没收到信也有东西看，所以一直显示
             if model.phase == .ready {
-                Button {
-                    model.markLettersSeen()
-                    sheet = .letters
-                } label: {
-                    Image(systemName: "envelope.fill")
+                // 这一周：安排和最近 7 天，一直有东西看，所以一直显示
+                Button { sheet = .week } label: {
+                    // calendar 没有实心版本：加粗、放大一档，和旁边实心的信封、齿轮看起来一样重
+                    Image(systemName: "calendar")
+                        .fontWeight(.semibold)
+                        .imageScale(.large)
                         .frame(width: 44, height: 44)
-                        .overlay(alignment: .topTrailing) {
-                            if model.hasUnreadLetter {
-                                Circle()
-                                    .fill(Color(red: 0.94, green: 0.44, blue: 0.29))
-                                    .frame(width: 9, height: 9)
-                                    .offset(x: -8, y: 10)
-                            }
-                        }
                 }
-                .accessibilityLabel(model.hasUnreadLetter ? "信箱，有新信" : "信箱")
+                .accessibilityLabel("这一周")
+                // 信箱：只有周日来信，收到第一封信之前不显示
+                if model.hasLetters {
+                    Button {
+                        model.markLettersSeen()
+                        sheet = .letters
+                    } label: {
+                        Image(systemName: "envelope.fill")
+                            .frame(width: 44, height: 44)
+                            .overlay(alignment: .topTrailing) {
+                                if model.hasUnreadLetter {
+                                    Circle()
+                                        .fill(Color(red: 0.94, green: 0.44, blue: 0.29))
+                                        .frame(width: 9, height: 9)
+                                        .offset(x: -6, y: 10)
+                                }
+                            }
+                    }
+                    .accessibilityLabel(model.hasUnreadLetter ? "信箱，有新信" : "信箱")
+                }
             }
             Button { sheet = .settings } label: {
                 Image(systemName: "gearshape.fill")
@@ -157,6 +222,13 @@ struct TodayView: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                // 可视高度减内容高度 = 还空着（正）或超出（负）多少。
+                // containerSize 已经扣掉了顶栏和底部提问栏（它们是 safeAreaInset），不要再减 contentInsets
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.containerSize.height - geometry.contentSize.height
+                } action: { _, spare in
+                    fitDoll(spare: spare)
+                }
                 .refreshable { await model.load() }
             }
         }
@@ -184,7 +256,7 @@ struct TodayView: View {
             if let headline = eggLine ?? model.copy?.headline {
                 bubble(headline)
             }
-            AnimatedDoll(pose: .init(weather: weather))
+            AnimatedDoll(pose: .init(weather: weather), size: dollSize)
                 .id(weather)
                 // 被点到时缩一下再弹回来
                 .keyframeAnimator(initialValue: 1.0, trigger: dollTaps) { doll, scale in
@@ -200,12 +272,42 @@ struct TodayView: View {
                 .onTapGesture { tapDoll(weather) }
                 .sensoryFeedback(.impact(weight: .light), trigger: dollTaps)
             if let action = model.action {
-                Label(action, systemImage: actionSymbol(weather))
+                Label(action, systemImage: planDone ? "checkmark.circle.fill" : actionSymbol(weather))
                     .contentTransition(.opacity)
                     .font(.callout.weight(.semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(.black.opacity(0.2), in: Capsule())
+                // 只在有话要说时提安排：被天气改过、或者已经练完。照计划的日子不多一行字。
+                // 晚上建议换成了今晚的事，也不提
+                if !model.isEvening, let plan = model.planToday, let note = planNote(plan) {
+                    Button { sheet = .week } label: {
+                        Text(note)
+                            .font(.footnote.weight(.medium))
+                            .multilineTextAlignment(.center)
+                            .opacity(0.85)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("打开这一周的安排")
+                }
+            }
+            // 心情低落时，建议动作下面多一件马上能做的小事（一行小字，不和建议动作抢）
+            if snapshot.summary.mood == .low {
+                Button { sheet = .breathe } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "wind")
+                        Text("心情低落？跟我呼吸 1 分钟")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .opacity(0.9)
+                    .frame(minHeight: 30)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, -6)
+                .transition(.opacity)
             }
             if model.stormStreak >= 3 {
                 Text("已经连着 \(model.stormStreak) 天雷雨了。身体不舒服的话，去看看医生。")
@@ -214,32 +316,18 @@ struct TodayView: View {
                     .opacity(0.9)
             }
 
-            if snapshot.lacksHealthData {
-                // 三个数字都是空的时候不摆一张空卡片，换成可以改的体感
-                VStack(spacing: 8) {
-                    Text("今天的体感（点一下可以改）")
-                        .font(.footnote.weight(.medium))
-                        .opacity(0.8)
-                    FeelingPicker(selected: snapshot.summary.feeling) { feeling in
-                        Task { await model.setFeeling(feeling) }
-                    }
-                }
-                .padding(.top, 10)
-            } else {
+            // 三个数字都是空的（没授权或没有设备）就不摆一张空卡片
+            if !snapshot.lacksHealthData {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
                     .padding(.top, 10)
-                // 体感是用户自己填的输入，放在明处；选「累」会让判定更保守
-                HStack {
-                    Text("今天感觉")
-                        .font(.footnote.weight(.medium))
-                        .opacity(0.85)
-                    Spacer(minLength: 8)
-                    CompactFeelingPicker(selected: snapshot.summary.feeling) { feeling in
-                        Task { await model.setFeeling(feeling) }
-                    }
-                }
-                .padding(.horizontal, 6)
             }
+
+            // 用户自己说的都收在这一张卡片里，也只在这里改：体感会让判定更保守，心情只影响偶人怎么说话
+            CheckInCard(
+                feeling: snapshot.summary.feeling,
+                mood: snapshot.summary.mood,
+                onFeeling: { feeling in changeFeeling(feeling) },
+                onMood: { mood in changeMood(mood) })
 
             if let nudge = model.nudge {
                 NudgeCard(
@@ -352,6 +440,77 @@ struct TodayView: View {
 
     // MARK: - 彩蛋：点偶人
 
+    // MARK: - 说了体感 / 心情之后，偶人用一句话交代结果
+
+    /// 点了却看不出变化，最容易让人以为没生效。所以每次都说清楚：天气变没变、为什么。
+    /// 不等整次刷新：刷新里还要等 AI 重写那句话（可能好几秒），天气在那之前就算好了。
+    /// 所以先记下「点之前」的样子，等今天的摘要一更新（onChange）就说。
+    private struct PendingCheckIn {
+        enum Change { case feeling(Feeling?), mood(Mood?) }
+        let change: Change
+        let weatherBefore: Weather?
+        let actionBefore: String?
+        let at = Date()
+    }
+
+    private func changeFeeling(_ feeling: Feeling?) {
+        pendingCheckIn = .init(change: .feeling(feeling), weatherBefore: model.snapshot?.summary.weather, actionBefore: model.action)
+        Task { await model.setFeeling(feeling) }
+    }
+
+    private func changeMood(_ mood: Mood?) {
+        pendingCheckIn = .init(change: .mood(mood), weatherBefore: model.snapshot?.summary.weather, actionBefore: model.action)
+        Task { await model.setMood(mood) }
+    }
+
+    /// 今天的摘要更新了：如果是刚才点的那一下带来的，交代结果
+    private func explainCheckIn() {
+        guard let pending = pendingCheckIn else { return }
+        pendingCheckIn = nil
+        // 太久以前的不算：那是后台刷新之类别的原因
+        guard Date().timeIntervalSince(pending.at) < 5,
+              let snapshot = model.snapshot, let after = snapshot.summary.weather
+        else { return }
+        switch pending.change {
+        case let .feeling(feeling):
+            guard let feeling else { return }
+            if let before = pending.weatherBefore, before != after {
+                say(feeling == .tired
+                    ? "你说累，我判得保守点：从\(before.name)变成\(after.name)。"
+                    : "按你说的，天气从\(before.name)变成\(after.name)。")
+            } else if snapshot.isSimplified {
+                say("按你说的体感，今天是\(after.name)。")
+            } else if feeling == .tired {
+                say("记下了你说累。今天已经是\(after.name)，照这个来。")
+            } else {
+                // 有数据时「精神」「一般」不加分：数据说还没缓过来，感觉好也不放开练
+                say("天气看身体数据，只有说「累」才会让我判得更保守。")
+            }
+        case let .mood(mood):
+            switch mood {
+            case .low:
+                say(model.action != pending.actionBefore
+                    ? "心情不改天气。今天不上强度，换成轻松的，动一动会好受些。"
+                    : "心情不改天气。今天对自己好一点。")
+            case .good, .calm:
+                say("心情不改天气，我记下了。")
+            case nil:
+                break
+            }
+        }
+    }
+
+    /// 偶人临时说一句（和点偶人的彩蛋共用那个气泡），4 秒后换回今天的话
+    private func say(_ line: String) {
+        withAnimation(.easeInOut(duration: 0.2)) { eggLine = line }
+        eggReset?.cancel()
+        eggReset = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { eggLine = nil }
+        }
+    }
+
     private func tapDoll(_ weather: Weather) {
         dollTaps += 1
         let id = UUID()
@@ -363,14 +522,8 @@ struct TodayView: View {
         tapCount += 1
         guard tapCount >= DollEasterEgg.tapsForLine else { return }
         tapCount = 0
-        // 换得快一点：新旧两句长短不一，交叉淡入的时间越长，叠在一起越乱
-        withAnimation(.easeInOut(duration: 0.2)) { eggLine = DollEasterEgg.line(for: weather) }
-        eggReset?.cancel()
-        eggReset = Task {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { eggLine = nil }
-        }
+        // 换得快一点：新旧两句长短不一，交叉淡入的时间越长，叠在一起越乱（say 里是 0.2 秒）
+        say(DollEasterEgg.line(for: weather))
     }
 
     /// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
@@ -407,7 +560,10 @@ struct TodayView: View {
     // MARK: - 问问偶人：主屏上只有一个入口，推荐问题在对话页里
 
     private var askButton: some View {
-        Button { sheet = .ask } label: {
+        Button {
+            askQuestion = nil
+            sheet = .ask
+        } label: {
             HStack {
                 Text("问问偶人…")
                     .opacity(0.8)
@@ -427,11 +583,26 @@ struct TodayView: View {
         .accessibilityLabel("问问偶人")
     }
 
-    /// 根据当天天气给 3 个推荐问题。
+    /// 今天的安排已经练完。晚上建议动作换成了今晚的事，那时不算，免得给「早点睡」打上对勾
+    private var planDone: Bool {
+        !model.isEvening && model.planToday?.planned.doneMinutes != nil
+    }
+
+    private func planNote(_ plan: PlanAdjuster.Today) -> String? {
+        if let done = plan.planned.doneMinutes { return "今天的安排练完了，\(done) 分钟" }
+        return switch plan.reason {
+        case .weather: "原定「\(plan.planned.text)」，按身体调轻了"
+        case .mood: "原定「\(plan.planned.text)」，心情低落，换成轻松的"
+        case nil: nil
+        }
+    }
+
+    /// 根据当天天气给 3 个推荐问题。有安排时，「排」换成「调」。
     private var suggestions: [String] {
-        switch model.snapshot?.summary.weather {
-        case .sunny: ["帮我排这周的训练", "今晚适合跑 10 公里吗？", "这周睡得怎么样？"]
-        case .cloudy: ["今天适合练什么？", "帮我排这周的训练", "我最近身体压力大吗？"]
+        let plan = model.plan == nil ? "帮我排这周的训练" : "帮我调一下这周的安排"
+        return switch model.snapshot?.summary.weather {
+        case .sunny: [plan, "今晚适合跑 10 公里吗？", "这周睡得怎么样？"]
+        case .cloudy: ["今天适合练什么？", plan, "我最近身体压力大吗？"]
         case .showers: ["我为什么没恢复好？", "我最近身体压力大吗？", "今天还能练吗？"]
         case .storm: ["哪几项不对劲？", "我要休息几天？", "我最近身体压力大吗？"]
         case nil: []
@@ -461,8 +632,7 @@ private struct MetricsCard: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(spacing: 12) {
-                HStack(spacing: 0) {
+            HStack(spacing: 0) {
                     metric("HRV", summary.hrv3d.map { String(Int($0.rounded())) }, "ms",
                            delta(summary.hrv3d, summary.hrvBaseline, 1), alert: alert(.hrv, "偏低"))
                     divider
@@ -471,22 +641,22 @@ private struct MetricsCard: View {
                     divider
                     metric("睡眠", summary.sleepHours.map { String(format: "%.1f", $0) }, "小时",
                            delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25), alert: alert(.sleep, "偏少"))
-                }
-                HStack(spacing: 4) {
-                    Text("为什么？")
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
-                }
-                .font(.footnote.weight(.semibold))
-                .opacity(0.85)
             }
+            // 首页要一屏放下：「为什么？」不再单占一行，用右侧的箭头表示整张卡片可以点开
+            .padding(.trailing, 14)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.bold))
+                    .opacity(0.6)
+                    .padding(.trailing, 12)
+            }
             .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)
-        .accessibilityHint("查看判定依据")
+        .accessibilityHint("查看为什么是这个天气")
     }
 
     private var divider: some View {
@@ -557,280 +727,6 @@ private struct MetricsCard: View {
     }
 }
 
-// MARK: - 详情页：为什么是这个天气
-
-/// 只回答一件事：今天为什么是这个天气。顶上一句结论，下面逐项列依据。
-/// 体感主要在主屏上选，这里那一行也能改；最近几天的天气和值得夸的事在信箱的「这一周」里。
-private struct DetailView: View {
-    let model: TodayViewModel
-    let snapshot: TodaySnapshot
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(conclusion)
-                            .font(.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // AI 挑出的重点：数字和下面的信号行一样，多的是「哪几项最要紧」
-                        if model.copyIsAI, let reasons = model.copy?.reasons, !reasons.isEmpty {
-                            Text("偶人最在意：" + reasons.joined(separator: "；"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text("由 AI 生成")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("判定依据") {
-                    ForEach(orderedSignals) { signal in
-                        if signal.kind == .feeling {
-                            FeelingRow(selected: snapshot.summary.feeling) { feeling in
-                                Task { await model.setFeeling(feeling) }
-                            }
-                        } else {
-                            SignalRow(signal: signal, snapshot: snapshot)
-                        }
-                    }
-                }
-
-                Section {
-                    NavigationLink("天气是怎么算的") { WeatherRulesView() }
-                } footer: {
-                    if let updatedAt = model.updatedAt {
-                        Text("更新于 \(updatedAt.formatted(date: .omitted, time: .shortened))")
-                    }
-                }
-            }
-            .navigationTitle(snapshot.summary.weather.map { "为什么是\($0.name)" } ?? "详情")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.large])
-    }
-
-    /// 一句话的结论，和规则页「怎么出天气」一一对应。
-    private var conclusion: String {
-        guard let weather = snapshot.summary.weather else { return "" }
-        let signals = snapshot.assessment.signals
-        if snapshot.isSimplified {
-            // 简化判定以体感为底，其余每偏离一项再差一级
-            let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
-            let feeling = snapshot.summary.feeling.map { "「\($0.title)」" } ?? "体感"
-            let extra = others > 0 ? "，另有 \(others) 项不在平时水平" : ""
-            return "HRV 数据还不够，今天按你说的\(feeling)来定\(extra)，所以是\(weather.name)。"
-        }
-        let count = snapshot.assessment.abnormalCount
-        if count > 0 { return "\(count) 项不在平时水平，所以是\(weather.name)。" }
-        if weather == .sunny { return "各项都在平时水平，所以是晴。" }
-        let hrvMissing = signals.first { $0.kind == .hrv }?.hasData == false
-        return "没有一项偏离，但 HRV \(hrvMissing ? "没有数据" : "略低于平时")，保守算\(weather.name)。"
-    }
-
-    /// 不在平时水平的排前面，没数据的排后面；体感是你自己填的，固定放最后。
-    private var orderedSignals: [Signal] {
-        let rank: (Signal) -> Int = { $0.isAbnormal ? 0 : $0.hasData ? 1 : 2 }
-        let measured = snapshot.assessment.signals
-            .filter { $0.kind != .feeling }
-            .enumerated()
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
-            .map(\.element)
-        return measured + snapshot.assessment.signals.filter { $0.kind == .feeling }
-    }
-}
-
-private struct SignalRow: View {
-    let signal: Signal
-    let snapshot: TodaySnapshot
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    // 没数据的行不参与判定，压低一点，让眼睛先落在有结论的行上
-                    .foregroundStyle(signal.hasData ? .primary : .secondary)
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Text(status)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .foregroundStyle(signal.isAbnormal ? Color.white : Color.secondary)
-                .background(
-                    signal.isAbnormal ? Color(red: 0.94, green: 0.44, blue: 0.29) : Color(.tertiarySystemFill),
-                    in: Capsule())
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var detail: String {
-        // 训练记录太少时不摆一个算出来也不作数的百分比
-        if signal.kind == .load, !signal.hasData { return "训练记录还不够，先不判断" }
-        if signal.kind == .sleep, !signal.hasData { return "昨晚的还没同步过来，晚点下拉刷新看看" }
-        return LocalTemplates.detail(for: signal, in: snapshot) ?? "暂无数据"
-    }
-
-    private var status: String {
-        guard signal.hasData else {
-            return switch signal.kind {
-            case .load: "记录太少"
-            case .feeling: "没说"
-            default: "无数据"
-            }
-        }
-        guard signal.isAbnormal else { return "正常" }
-        // 说清楚是往哪边偏，而不是笼统的「偏离」
-        return switch signal.kind {
-        case .hrv: "偏低"
-        case .restingHR: "偏高"
-        case .sleep: "偏少"
-        case .load: "偏多"
-        case .feeling: "累"
-        }
-    }
-
-    private var title: String {
-        switch signal.kind {
-        case .hrv: "心率变异性（HRV）"
-        case .restingHR: "静息心率"
-        case .sleep: "昨晚睡眠"
-        case .load: "训练负荷"
-        case .feeling: "你的体感"
-        }
-    }
-}
-
-/// 判定依据里的体感一行：直接在行里改，不用另找地方。
-private struct FeelingRow: View {
-    let selected: Feeling?
-    let onSelect: (Feeling?) -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("你的体感")
-                    .font(.subheadline.weight(.semibold))
-                Text(selected == nil ? "还没说" : "再点一次取消")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 4)
-            CompactFeelingPicker(selected: selected, style: .list, onSelect: onSelect)
-        }
-    }
-}
-
-// MARK: - 体感：精神 / 一般 / 累
-
-/// 三选一的大按钮：还没出天气时问体感用（主屏，半透明深色底）。
-private struct FeelingPicker: View {
-    let selected: Feeling?
-    let onSelect: (Feeling?) -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(Feeling.allCases) { feeling in
-                let isSelected = selected == feeling
-                Button {
-                    // 再点一次已选的 = 取消
-                    onSelect(isSelected ? nil : feeling)
-                } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: feeling.symbol)
-                            .font(.body.weight(.semibold))
-                            .frame(height: 22)
-                        Text(feeling.title)
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(isSelected ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white)
-                    .background(isSelected ? .white : .black.opacity(0.2),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("今天感觉\(feeling.title)")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selected)
-    }
-}
-
-/// 三个小胶囊：出了天气以后改体感用。主屏上是天空配色（sky），详情页里是系统配色（list）。
-private struct CompactFeelingPicker: View {
-    enum Style { case sky, list }
-
-    let selected: Feeling?
-    var style: Style = .sky
-    let onSelect: (Feeling?) -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Feeling.allCases) { feeling in
-                let isSelected = selected == feeling
-                Button {
-                    onSelect(isSelected ? nil : feeling)
-                } label: {
-                    // 不用 Label：放进 List 行里会被改成只剩图标
-                    HStack(spacing: 4) {
-                        Image(systemName: feeling.symbol)
-                        Text(feeling.title)
-                    }
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .foregroundStyle(foreground(feeling, isSelected))
-                        .background(background(feeling, isSelected), in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("今天感觉\(feeling.title)")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selected)
-    }
-
-    private func foreground(_ feeling: Feeling, _ isSelected: Bool) -> Color {
-        switch style {
-        case .sky: isSelected ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white
-        case .list: isSelected ? .white : .primary
-        }
-    }
-
-    private func background(_ feeling: Feeling, _ isSelected: Bool) -> Color {
-        switch style {
-        case .sky:
-            return isSelected ? .white : .black.opacity(0.2)
-        case .list:
-            guard isSelected else { return Color(.tertiarySystemFill) }
-            // 「累」会算进判定，和不在平时水平的信号同一个颜色
-            return feeling == .tired ? Color(red: 0.94, green: 0.44, blue: 0.29) : .accentColor
-        }
-    }
-}
-
 // MARK: - 引导卡片：第一次出天气后，问一次要不要开 AI / 早安推送
 
 private struct NudgeCard: View {
@@ -880,7 +776,7 @@ private struct NudgeCard: View {
 
     private var message: String {
         switch nudge {
-        case .ai: "打开后，汇总后的数字（不是原始记录）会发给第三方 AI 服务，我就能结合你的数据说话、回答提问。随时能在设置里关。"
+        case .ai: "打开后，汇总后的数字（不是原始记录）和你自己说的体感、心情会发给第三方 AI 服务，我就能结合你的数据说话、回答提问。随时能在设置里关。"
         case .notify: "不用点开就能看到今天适合做什么。时间可以在设置里改。"
         case .notifyDenied: "想收到早安推送的话，在 系统设置 → 通知 → 偶人 里允许，再到偶人的设置里打开。"
         }

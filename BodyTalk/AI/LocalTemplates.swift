@@ -6,7 +6,13 @@ enum LocalTemplates {
         for snapshot: TodaySnapshot, sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
     ) -> WeatherCopy? {
         guard let weather = snapshot.summary.weather else { return nil }
-        let headline = headline(for: weather, in: snapshot)
+        var headline = headline(for: weather, in: snapshot)
+        // 心情低落：先接住心情，不夸、不催练
+        if snapshot.summary.mood == .low {
+            headline = weather == .sunny || weather == .cloudy
+                ? "心情不太好的话，今天先对自己好一点，动一动也行，不勉强。"
+                : "心情不太好，身体也还没缓过来，今天就好好歇着。"
+        }
         return WeatherCopy(
             headline: headline,
             action: action(for: weather, sport: sport),

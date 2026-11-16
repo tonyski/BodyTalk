@@ -9,6 +9,13 @@ enum HealthToolbox {
 
     static func execute(name: String, arguments: String, now: Date = Date()) async -> Output {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+        // 这两个是「写」：存用户说的事和排好的安排，不用读健康数据
+        switch name {
+        case "remember": return remember(args)
+        case "save_week_plan": return saveWeekPlan(args, now: now)
+        default: break
+        }
+
         let days = min(max((args["days"] as? Int) ?? 7, 1), 30)
         let raw = await TodayPipeline.rawData(now: now)
         let calendar = Calendar.current
@@ -118,6 +125,48 @@ enum HealthToolbox {
         default:
             return Output(json: #"{"error":"unknown tool"}"#, evidence: nil)
         }
+    }
+
+    // MARK: - 记住、存安排
+
+    private static func remember(_ args: [String: Any]) -> Output {
+        let before = SharedStore.loadMemory()
+        let after = before.merging(
+            goal: args["goal"] as? String,
+            daysPerWeek: args["days_per_week"] as? Int,
+            limits: args["limits"] as? String)
+        SharedStore.saveMemory(after)
+        let lines = after.lines.isEmpty ? ["已清空"] : after.lines
+        return Output(
+            json: json(["saved": true, "memory": lines]),
+            evidence: after == before ? nil : Evidence(title: "记下了 · 可以在设置的「你的训练」里改", lines: lines))
+    }
+
+    private static func saveWeekPlan(_ args: [String: Any], now: Date) -> Output {
+        let demo = TodayPipeline.isDemo
+        let plan: WeekPlan
+        do {
+            plan = try WeekPlan.parse(arguments: args, today: now)
+        } catch {
+            // 告诉模型哪里不对，它会改了再存；用户这边不出卡片
+            return Output(json: json(["saved": false, "error": "\(error)",
+                                      "rule": "date 用 yyyy-MM-dd，落在今天起的 7 天内；intensity 只能是 rest/easy/moderate/hard"]),
+                          evidence: nil)
+        }
+        // 哪天练过不在这里标：回到主屏刷新时 TodayPipeline 会用训练记录标上，这里不必再读一遍健康数据
+        SharedStore.savePlan(plan, demo: demo)
+        // 今天那句话是照旧安排（或没有安排）写的，作废，回到主屏时重写
+        SharedStore.update(Calendar.current.startOfDay(for: now), demo: demo) {
+            $0.copy = nil
+            $0.copyIsAI = false
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "EEE"
+        let lines = plan.items.map { "\(formatter.string(from: $0.date))：\($0.text)" }
+        return Output(
+            json: json(["saved": true, "days": plan.items.count]),
+            evidence: Evidence(title: "存进了本周安排 · 每天按天气调整", lines: lines))
     }
 
     // MARK: - 辅助

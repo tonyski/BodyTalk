@@ -142,9 +142,40 @@ enum SharedStore {
         loadProfile()?.sport ?? loadInferredSport(demo: demo)
     }
 
+    // MARK: - 偶人记得的事（不分演示和真实：这是用户亲口说的）
+
+    static func loadMemory() -> UserMemory {
+        load(UserMemory.self, from: "memory.json") ?? UserMemory()
+    }
+
+    static func saveMemory(_ memory: UserMemory) {
+        if memory.isEmpty {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent("memory.json"))
+        } else {
+            save(memory, to: "memory.json")
+        }
+    }
+
+    // MARK: - 本周安排
+
+    private static func planFile(demo: Bool) -> String { demo ? "plan-demo.json" : "plan.json" }
+
+    static func loadPlan(demo: Bool = false) -> WeekPlan? {
+        load(WeekPlan.self, from: planFile(demo: demo))
+    }
+
+    /// 传 nil 表示删掉这份安排。
+    static func savePlan(_ plan: WeekPlan?, demo: Bool = false) {
+        if let plan {
+            save(plan, to: planFile(demo: demo))
+        } else {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(planFile(demo: demo)))
+        }
+    }
+
     /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。
     static func eraseDemoData() {
-        for name in ["days-demo.json", "today-demo.json", "letters-demo.json", "sport-demo.json"] {
+        for name in ["days-demo.json", "today-demo.json", "letters-demo.json", "sport-demo.json", "plan-demo.json"] {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }

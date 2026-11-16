@@ -13,6 +13,31 @@ struct DailySummary: Codable, Sendable, Equatable {
     let weather: Weather?                               // nil = 还出不了天气
     /// 用户今天自己说的体感；没说是 nil
     var feeling: Feeling? = nil
+    /// 用户今天自己说的心情；没说是 nil。不参与天气判定，只影响偶人怎么说话
+    var mood: Mood? = nil
+}
+
+/// 用户自己报的心情。身体数据看不出心情，所以只认用户自己说的。
+enum Mood: String, Codable, Sendable, CaseIterable, Identifiable {
+    case good, calm, low
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .good: "不错"
+        case .calm: "平静"
+        case .low: "低落"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .good: "sun.max.fill"
+        case .calm: "leaf.fill"
+        case .low: "cloud.drizzle.fill"
+        }
+    }
 }
 
 /// 用户自己报的体感。没有 HRV 数据时靠它出天气；有 HRV 时，「累」算一项偏离。

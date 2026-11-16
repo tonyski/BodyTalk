@@ -74,7 +74,7 @@ enum RequestSummary {
             case "user": lines.count == 1 && parseJSON(content) == nil ? "你的提问" : "你的数据"
             case "tool": "查到的数据"
             case "assistant": "我之前的回答"
-            default: "今天汇总后的数字"
+            default: "今天汇总后的数字和你说过的事"
             }
             sections.append("【\(title)】\n" + lines.joined(separator: "\n"))
         }

@@ -27,7 +27,8 @@ enum SummaryBuilder {
         now: Date,
         calendar: Calendar = .current,
         config: WeatherConfig = .standard,
-        feeling: Feeling? = nil
+        feeling: Feeling? = nil,
+        mood: Mood? = nil
     ) -> TodaySnapshot {
         let today = calendar.startOfDay(for: now)
         let window = config.baselineWindowDays
@@ -77,7 +78,8 @@ enum SummaryBuilder {
             load7d: input.load7d,
             load28dAvg: input.load28dAvg,
             weather: assessment.weather,
-            feeling: feeling
+            feeling: feeling,
+            mood: mood
         )
         return TodaySnapshot(
             summary: summary,
@@ -92,7 +94,8 @@ enum SummaryBuilder {
     static func history(
         from raw: RawHealthData, now: Date, days: Int,
         calendar: Calendar = .current, config: WeatherConfig = .standard,
-        feelings: [Date: Feeling] = [:]
+        feelings: [Date: Feeling] = [:],
+        moods: [Date: Mood] = [:]
     ) -> [TodaySnapshot] {
         let today = calendar.startOfDay(for: now)
         return (1 ... max(days, 1)).reversed().compactMap { offset in
@@ -106,7 +109,7 @@ enum SummaryBuilder {
             past.restingHRDaily = raw.restingHRDaily.filter { $0.key <= day }
             past.sleepNights = raw.sleepNights.filter { $0.key <= day }
             past.workouts = raw.workouts.filter { $0.date <= end }
-            return build(from: past, now: end, calendar: calendar, config: config, feeling: feelings[day])
+            return build(from: past, now: end, calendar: calendar, config: config, feeling: feelings[day], mood: moods[day])
         }
     }
 

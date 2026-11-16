@@ -9,6 +9,8 @@ final class AskViewModel {
         var text: String
         var evidence: [Evidence] = []
         var failed = false
+        /// 只留在这台手机上的一问一答（危机兜底）：之后提问时不作为历史发给 AI
+        var localOnly = false
     }
 
     private(set) var turns: [Turn] = []
@@ -35,11 +37,19 @@ final class AskViewModel {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isAnswering else { return }
 
-        let history = turns.filter { !$0.failed && !$0.text.isEmpty }
+        let history = turns.filter { !$0.failed && !$0.localOnly && !$0.text.isEmpty }
             .map { ChatMessage(role: $0.role, content: $0.text) }
         turns.append(Turn(role: .user, text: question))
         turns.append(Turn(role: .assistant, text: ""))
         let index = turns.count - 1
+
+        // 危机兜底：不发给模型，直接给本地写死的回应和求助方式
+        if CrisisGuard.matches(question) {
+            turns[index].text = CrisisGuard.reply
+            turns[index - 1].localOnly = true
+            turns[index].localOnly = true
+            return
+        }
 
         guard AIAccess.isReady else {
             // 正常情况下到不了这里：没同意时，对话页不显示输入框
@@ -90,6 +100,8 @@ final class AskViewModel {
 struct AskView: View {
     /// 根据当天天气给的推荐问题，在还没开始对话时显示
     let suggestions: [String]
+    /// 从别处带过来的问题（例如「这一周」里的「让偶人排」）：能提问时打开就发出，否则先填进输入框
+    var initialQuestion: String? = nil
 
     @State private var model = AskViewModel()
     @State private var draft = ""
@@ -152,6 +164,10 @@ struct AskView: View {
                 if gate == .open { inputBar } else { gateCard }
             }
             .onDisappear { model.cancel() }
+            .task {
+                guard let question = initialQuestion, model.turns.isEmpty else { return }
+                if gate == .open { model.submit(question) } else { draft = question }
+            }
             // 对话只存在这一页里，关掉就没了。往上翻看前面的回答时一个猛划会顺势把整页拉下去，
             // 所以有了对话之后不让下拉关闭，只能点「完成」。
             .interactiveDismissDisabled(!model.turns.isEmpty)
@@ -210,7 +226,7 @@ struct AskView: View {
             case .consent:
                 Text("提问前需要你同意")
                     .font(.subheadline.weight(.semibold))
-                Text("汇总后的数字和你的问题会发给第三方 AI 服务。原始数据不离开手机，可随时在设置里关闭。")
+                Text("汇总后的数字、你说过的目标和心情、你的问题会发给第三方 AI 服务。原始健康数据不离开手机，可随时在设置里关闭。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button {

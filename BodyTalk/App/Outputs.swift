@@ -22,7 +22,7 @@ enum Outputs {
     static func refreshInBackground() async {
         guard case let .ready(snapshot, days) = await TodayPipeline.run() else { return }
         let stored = days.last { $0.id == snapshot.summary.date }?.copy
-        await publish(snapshot: snapshot, copy: stored ?? LocalTemplates.copy(for: snapshot))
+        await publish(snapshot: snapshot, copy: PlanService.applied(stored ?? LocalTemplates.copy(for: snapshot), for: snapshot.summary))
     }
 
     /// 撤掉已经发到小组件、手表和推送里的内容（退出演示时用），不动用户的推送开关。

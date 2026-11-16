@@ -27,7 +27,14 @@ final class TodayViewModel {
     private(set) var snapshot: TodaySnapshot?
     /// 本地历史，从旧到新
     private(set) var days: [DayRecord] = []
-    private(set) var copy: WeatherCopy?
+    /// AI 写的或本地模板给的那份文案，原样存进历史
+    private var baseCopy: WeatherCopy?
+    /// 主屏、小组件、推送用的文案：有本周安排时，建议动作换成今天调整后的安排。只在这里套一次
+    var copy: WeatherCopy? {
+        guard let baseCopy else { return nil }
+        let summary = snapshot?.summary
+        return PlanAdjuster.finalCopy(baseCopy, plan: planToday, weather: summary?.weather, mood: summary?.mood, sport: sport)
+    }
     /// 主屏文字是不是 AI 写的（否则是本地模板）
     private(set) var copyIsAI = false
     private(set) var isAskingAI = false
@@ -35,10 +42,18 @@ final class TodayViewModel {
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
+    /// 信箱里有没有信：没有时顶栏不放信封
+    private(set) var hasLetters = false
     /// 信箱里有没看过的信：顶栏的信封上显示一个小点
     private(set) var hasUnreadLetter = false
 
     private(set) var nudge: Nudge?
+    /// 还没过完的本周安排
+    private(set) var plan: WeekPlan?
+    /// 今天按天气调整后的安排（没有安排时 nil）。每次加载算一次，界面重画时不再读盘
+    private(set) var planToday: PlanAdjuster.Today?
+    /// 主要运动（降成轻松时说得具体些），和安排一起每次加载读一次
+    private var sport: Profile.Sport = .mixed
 
     /// 正在跑的那次刷新。刷新途中又有人要刷新（点了体感、下拉、回到前台），
     /// 不直接丢掉，记一笔，等这次跑完立刻再跑一次，调用方也一直等到最新结果出来。
@@ -71,8 +86,9 @@ final class TodayViewModel {
         snapshot = cached
         days = SharedStore.loadDays(demo: isDemo)
         isEvening = Self.currentHour >= 21
+        refreshPlan()
         if cached.summary.weather != nil {
-            copy = todayRecord?.copy ?? LocalTemplates.copy(for: cached)
+            baseCopy = todayRecord?.copy ?? LocalTemplates.copy(for: cached)
             copyIsAI = todayRecord?.copy != nil && todayRecord?.copyIsAI == true
         }
         refreshLetters()
@@ -166,6 +182,7 @@ final class TodayViewModel {
         case let .ready(snapshot, days):
             self.snapshot = snapshot
             self.days = days
+            refreshPlan()
             updatedAt = Date()
             isEvening = Self.currentHour >= 21
             phase = .ready
@@ -204,6 +221,17 @@ final class TodayViewModel {
         await load()
     }
 
+    /// 用户说今天的心情。不改天气，但那句话要重写：心情低落时偶人换个说法。
+    func setMood(_ mood: Mood?) async {
+        guard let date = snapshot?.summary.date else { return }
+        SharedStore.update(date, demo: isDemo) {
+            $0.summary.mood = mood
+            $0.copy = nil
+            $0.copyIsAI = false
+        }
+        await load()
+    }
+
     /// 退出演示，回到真实数据（还没授权的话回到引导页）。
     func exitDemo() async {
         guard isDemo else { return }
@@ -212,7 +240,7 @@ final class TodayViewModel {
         // 立刻收起「退出演示」按钮，免得连点两次
         isDemo = false
         snapshot = nil
-        copy = nil
+        baseCopy = nil
         days = []
         nudge = nil
         phase = .loading
@@ -272,8 +300,15 @@ final class TodayViewModel {
         hasUnreadLetter = false
     }
 
+    private func refreshPlan() {
+        plan = PlanService.current()
+        sport = SharedStore.effectiveSport(demo: isDemo)
+        planToday = snapshot.flatMap { PlanService.today(for: $0.summary) }
+    }
+
     private func refreshLetters() {
         let count = SharedStore.loadLetters(demo: isDemo).count
+        hasLetters = count > 0
         hasUnreadLetter = count > UserDefaults.standard.integer(forKey: Self.seenLettersKey)
     }
 
@@ -282,16 +317,16 @@ final class TodayViewModel {
     private func refreshCopy() async {
         guard let snapshot else { return }
         guard snapshot.summary.weather != nil else {
-            copy = nil
+            baseCopy = nil
             await Outputs.publish(snapshot: snapshot, copy: nil)
             return
         }
 
         if let record = todayRecord, record.copyIsAI, let stored = record.copy {
-            copy = stored
+            baseCopy = stored
             copyIsAI = true
         } else {
-            copy = LocalTemplates.copy(for: snapshot)
+            baseCopy = LocalTemplates.copy(for: snapshot)
             copyIsAI = false
             // 同一份摘要 10 分钟内只问一次 AI：断网或限额时，每次回到前台都重试没有意义
             let recentlyTried = lastAIAttempt.map { $0.summary == snapshot.summary && Date().timeIntervalSince($0.at) < 600 } ?? false
@@ -313,7 +348,7 @@ final class TodayViewModel {
                 // 是被新的刷新取消的，不算问过：重跑时摘要要是没变（比如只是回到前台），还得接着问
                 if request.isCancelled { lastAIAttempt = nil }
                 if let aiCopy, !request.isCancelled, self.snapshot == snapshot {
-                    copy = aiCopy
+                    baseCopy = aiCopy
                     copyIsAI = true
                 }
                 // 断网、超时、限额、解析失败：保留本地模板
@@ -321,7 +356,7 @@ final class TodayViewModel {
         }
 
         let isAI = copyIsAI
-        let finalCopy = copy
+        let finalCopy = baseCopy
         SharedStore.update(snapshot.summary.date, demo: isDemo) {
             // 等 AI 的这段时间里用户可能改了体感：那份摘要已经不是这句话说的那份了，别把旧文案写回去
             guard $0.summary == snapshot.summary else { return }

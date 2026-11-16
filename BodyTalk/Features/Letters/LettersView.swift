@@ -1,44 +1,27 @@
 import SwiftUI
 
-/// 信箱：回顾的地方。顶上是「这一周」（最近 7 天的天气、最近做得好的），下面按周排列「周日来信」。
+/// 信箱：只放「周日来信」，按周从新到旧。没有信时首页不显示信箱图标。
 struct LettersView: View {
-    /// 最近 7 天（含今天），从旧到新
-    let week: [(date: Date, record: DayRecord?)]
-    /// 最近值得夸的事
-    let highlights: [String]
-
     @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
-                Section("这一周") {
-                    WeekStrip(week: week)
-                        .listRowSeparator(.hidden)
-                    ForEach(highlights, id: \.self) { line in
-                        Label(line, systemImage: "hand.thumbsup")
-                            .font(.subheadline)
-                    }
-                }
-
-                Section("来信") {
-                    if letters.isEmpty {
-                        Text("每周日晚上我给你写一封信：这周怎么样，一个表扬，一个提醒。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(letters) { letter in
-                            NavigationLink {
-                                LetterDetailView(letter: letter)
-                            } label: {
-                                LetterCover(letter: letter)
-                            }
+                Section {
+                    ForEach(letters) { letter in
+                        NavigationLink {
+                            LetterDetailView(letter: letter)
+                        } label: {
+                            LetterCover(letter: letter)
                         }
                     }
+                } footer: {
+                    Text("每周日晚上我给你写一封信：这周怎么样，一个表扬，一个提醒。")
                 }
             }
-            .listStyle(.plain)
+            // 和「这一周」「设置」「为什么」一样用分组卡片
+            .listStyle(.insetGrouped)
             .navigationTitle("信箱")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -47,55 +30,7 @@ struct LettersView: View {
                 }
             }
         }
-        .onAppear(perform: reload)
-    }
-
-    private func reload() {
-        letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
-    }
-}
-
-/// 最近 7 天的天气，今天在最右边。
-private struct WeekStrip: View {
-    let week: [(date: Date, record: DayRecord?)]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(week.enumerated()), id: \.offset) { index, item in
-                let isToday = index == week.count - 1
-                VStack(spacing: 6) {
-                    Text(isToday ? "今天" : item.date.formatted(.dateTime.weekday(.narrow)))
-                        .font(.caption2.weight(isToday ? .bold : .medium))
-                        .opacity(isToday ? 1 : 0.8)
-                    Group {
-                        if let weather = item.record?.summary.weather {
-                            Image(systemName: weather.symbol)
-                                .symbolRenderingMode(.multicolor)
-                        } else {
-                            Image(systemName: "minus")
-                                .opacity(0.5)
-                        }
-                    }
-                    .font(.system(size: 18))
-                    .frame(height: 22)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(isToday ? .black.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(label(for: item, isToday: isToday))
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(4)
-        .background(
-            LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func label(for item: (date: Date, record: DayRecord?), isToday: Bool) -> String {
-        let day = isToday ? "今天" : item.date.formatted(.dateTime.weekday(.wide))
-        return "\(day)：\(item.record?.summary.weather?.name ?? "没有数据")"
+        .onAppear { letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo) }
     }
 }
 
@@ -105,72 +40,89 @@ private func weekRange(_ letter: Letter) -> String {
     return "\(start.formatted(style)) – \(letter.weekEnd.formatted(style))"
 }
 
-private struct WeatherRow: View {
-    let weathers: [Weather?]
-    var size: CGFloat = 18
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(weathers.enumerated()), id: \.offset) { _, weather in
-                Group {
-                    if let weather {
-                        Image(systemName: weather.symbol)
-                            .symbolRenderingMode(.multicolor)
-                    } else {
-                        Image(systemName: "minus")
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                }
-                .font(.system(size: size))
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 8)
-        .background(
-            LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("这一周的天气：" + weathers.map { $0?.name ?? "无数据" }.joined(separator: "、"))
+/// 这封信那一周（周一到周日）每天的天气
+private func weatherDays(_ letter: Letter) -> [WeatherStrip.Day] {
+    letter.weathers.enumerated().map { index, weather in
+        let date = Calendar.current.date(byAdding: .day, value: index - (letter.weathers.count - 1), to: letter.weekEnd) ?? letter.weekEnd
+        return .init(date: date, weather: weather)
     }
 }
 
+/// 信箱里的一封信：左边是这一周最多的天气，右边是日期和开头两行。整条七天天气留到信里再看。
 private struct LetterCover: View {
     let letter: Letter
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(weekRange(letter))
-                .font(.headline)
-            WeatherRow(weathers: letter.weathers)
-            Text(letter.text)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+        HStack(alignment: .top, spacing: 12) {
+            WeatherBadge(weather: mainWeather, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(weekRange(letter))
+                    .font(.subheadline.weight(.semibold))
+                Text(preview)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
+    }
+
+    /// 这一周出现最多的天气；一样多时取更差的那种，不把一周说得比实际轻松
+    private var mainWeather: Weather? {
+        let counts = Dictionary(grouping: letter.weathers.compactMap { $0 }, by: { $0 }).mapValues(\.count)
+        return counts.max { a, b in
+            a.value != b.value ? a.value < b.value : Weather.allCases.firstIndex(of: a.key)! < Weather.allCases.firstIndex(of: b.key)!
+        }?.key
+    }
+
+    /// 信的开头：去掉换行，两行里能多放点字。中文段落之间直接接上，不加空格（「雨。 值得」读着别扭）
+    private var preview: String {
+        letter.text.replacingOccurrences(of: "\n", with: "")
     }
 }
 
+/// 一封信：上面是那一周的天气，下面是信。和其他页面一样是分组卡片。
 private struct LetterDetailView: View {
     let letter: Letter
 
+    /// 正文和署名分开：信都以单独一行「—— 偶人」结尾（本地模板和 AI 的写作要求都这样约定）
+    private var letterBody: (text: String, signature: String?) {
+        let trimmed = letter.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let range = trimmed.range(of: "\n", options: .backwards) else { return (trimmed, nil) }
+        let last = trimmed[range.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard last.hasPrefix("——") else { return (trimmed, nil) }
+        return (String(trimmed[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), last)
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                WeatherRow(weathers: letter.weathers, size: 22)
-                Text(letter.text)
-                    .font(.body)
-                    .lineSpacing(7)
-                    .textSelection(.enabled)
+        List {
+            Section {
+                // 天气条自己就是一张卡片，不再套一层白卡
+                WeatherStrip(days: weatherDays(letter), iconSize: 20)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            Section {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(letterBody.text)
+                        .font(.body)
+                        .lineSpacing(7)
+                        .textSelection(.enabled)
+                    // 署名像信一样靠右
+                    if let signature = letterBody.signature {
+                        Text(signature)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+                .padding(.vertical, 8)
+            } footer: {
                 if letter.isAI {
-                    Text("由 AI 根据这一周汇总后的数字生成。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("由 AI 根据这一周汇总后的数字和你说过的感受生成。")
                 }
             }
-            .padding(20)
         }
+        .listStyle(.insetGrouped)
         .navigationTitle(weekRange(letter))
         .navigationBarTitleDisplayMode(.inline)
     }

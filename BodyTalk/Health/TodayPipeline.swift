@@ -22,17 +22,24 @@ enum TodayPipeline {
         // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
         let raw = await rawData(now: now)
 
-        // 用户说过的体感记在每天的摘要里，重算时带回去
+        // 用户说过的体感和心情记在每天的摘要里，重算时带回去
         let stored = SharedStore.loadDays(demo: isDemo)
         let feelings = Dictionary(
             stored.compactMap { day in day.summary.feeling.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        let moods = Dictionary(
+            stored.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
         let startOfToday = Calendar.current.startOfDay(for: now)
 
-        let today = SummaryBuilder.build(from: raw, now: now, feeling: feelings[startOfToday])
-        let past = SummaryBuilder.history(from: raw, now: now, days: 6, feelings: feelings)
+        let today = SummaryBuilder.build(from: raw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday])
+        let past = SummaryBuilder.history(from: raw, now: now, days: 6, feelings: feelings, moods: moods)
         let days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
         SharedStore.saveToday(today, demo: isDemo)
         SharedStore.saveInferredSport(SummaryBuilder.inferSport(from: raw.workouts, now: now), demo: isDemo)
+        // 本周安排：用训练记录标出哪几天练过
+        if let plan = SharedStore.loadPlan(demo: isDemo) {
+            let updated = plan.updatingProgress(with: raw.workouts, today: now)
+            if updated != plan { SharedStore.savePlan(updated, demo: isDemo) }
+        }
         return .ready(today, days)
     }
 
