@@ -33,6 +33,28 @@ struct HighlightsTests {
         #expect(Highlights.recent(alwaysFine, calendar: calendar).isEmpty)
     }
 
+    @Test func hrvBestNeedsEnoughHistory() {
+        let history = (1...14).map { record($0, hrv: 50) }
+        #expect(Highlights.moments(history + [record(0, hrv: 58)], calendar: calendar).contains(.hrvBest(58)))
+        // 只有 13 天：不算
+        #expect(!Highlights.moments(Array(history.prefix(13)) + [record(0, hrv: 58)], calendar: calendar)
+            .contains(.hrvBest(58)))
+        // 和以前最高的一样：不算
+        #expect(!Highlights.moments(history + [record(0, hrv: 50)], calendar: calendar).contains(.hrvBest(50)))
+        // 只给偶人说，不进「这一周」
+        #expect(Highlights.recent(history + [record(0, hrv: 58)], calendar: calendar).isEmpty)
+    }
+
+    @Test func clearedUpAfterARainyDay() {
+        #expect(Highlights.moments([record(1, weather: .storm), record(0, weather: .sunny)], calendar: calendar)
+            == [.clearedUp])
+        #expect(Highlights.moments([record(1, weather: .storm), record(0, weather: .cloudy)], calendar: calendar)
+            .isEmpty)
+        // 中间断了一天：接不上
+        #expect(Highlights.moments([record(2, weather: .storm), record(0, weather: .sunny)], calendar: calendar)
+            .isEmpty)
+    }
+
     @Test func bestOfWeekGoesBeforeTheSignature() {
         let letter = "这周不错。\n\n—— 偶人"
         let merged = Highlights.insertBestOf("本周之最：X。", into: letter)

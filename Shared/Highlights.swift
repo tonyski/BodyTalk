@@ -8,12 +8,43 @@ enum Highlights {
     static let minSleepStreak = 3
     /// 连续几天晴或多云才值得说
     static let minSteadyStreak = 5
+    /// 至少有多少天的 HRV 记录，「认识你以来最高」才算数
+    static let minDaysForBest = 14
+
+    /// 值得说的一件事。前三种也写进「这一周」和给 AI 的提示；后两种只有偶人打开首页时主动说
+    enum Moment: Equatable, Sendable {
+        /// HRV 回到平时（ms）
+        case hrvBack(Int)
+        /// 连续几晚睡够
+        case sleepStreak(Int)
+        /// 连续几天晴或多云
+        case steady(Int)
+        /// 今天的 HRV（3 天均值）是有记录以来最高（ms）
+        case hrvBest(Int)
+        /// 昨天阵雨或雷雨，今天晴
+        case clearedUp
+
+        /// 「这一周」里的写法；只给偶人说的是 nil
+        var text: String? {
+            switch self {
+            case let .hrvBack(ms): "HRV 回到平时水平了（\(ms) ms）"
+            case let .sleepStreak(n): "连续 \(n) 晚睡够 \(Int(Highlights.enoughSleepHours)) 小时"
+            case let .steady(n): "连续 \(n) 天状态在线"
+            case .hrvBest, .clearedUp: nil
+            }
+        }
+    }
 
     /// 最近值得夸的事，最多两条，按「最难得」排在前面。`days` 从旧到新。
     static func recent(_ days: [DayRecord], calendar: Calendar = .current) -> [String] {
+        Array(moments(days, calendar: calendar).compactMap(\.text).prefix(2))
+    }
+
+    /// 最后一天（通常是今天）值得说的所有事，按「最难得」排。`days` 从旧到新。
+    static func moments(_ days: [DayRecord], calendar: Calendar = .current) -> [Moment] {
         guard let last = days.last else { return [] }
         let chain = consecutive(days, endingOn: last.id, calendar: calendar).map(\.summary)
-        var result: [String] = []
+        var result: [Moment] = []
 
         // HRV 回到平时：今天不低于平时，而之前 7 天里有一天低了一成以上
         if let today = chain.last, let hrv = today.hrv3d, let base = today.hrvBaseline, hrv >= base {
@@ -21,19 +52,29 @@ enum Highlights {
                 guard let h = day.hrv3d, let b = day.hrvBaseline else { return false }
                 return h < b * (1 - WeatherConfig.standard.hrvDropRatio)
             }
-            if dipped { result.append("HRV 回到平时水平了（\(Int(hrv.rounded())) ms）") }
+            if dipped { result.append(.hrvBack(Int(hrv.rounded()))) }
         }
 
         let sleepStreak = streak(chain) { ($0.sleepHours ?? 0) >= enoughSleepHours }
-        if sleepStreak >= minSleepStreak {
-            result.append("连续 \(sleepStreak) 晚睡够 \(Int(enoughSleepHours)) 小时")
-        }
+        if sleepStreak >= minSleepStreak { result.append(.sleepStreak(sleepStreak)) }
 
         let steady = streak(chain) { $0.weather == .sunny || $0.weather == .cloudy }
-        if steady >= minSteadyStreak {
-            result.append("连续 \(steady) 天状态在线")
+        if steady >= minSteadyStreak { result.append(.steady(steady)) }
+
+        // 认识你以来 HRV 最高：要攒够天数，不然头几天天天都是「最高」
+        if let hrv = last.summary.hrv3d {
+            let earlier = days.dropLast().compactMap(\.summary.hrv3d)
+            if earlier.count >= minDaysForBest, hrv > earlier.max()! {
+                result.append(.hrvBest(Int(hrv.rounded())))
+            }
         }
-        return Array(result.prefix(2))
+
+        // 雨过天晴：昨天歇着，今天晴
+        if chain.count >= 2, chain.last?.weather == .sunny,
+           let yesterday = chain[chain.count - 2].weather, yesterday == .showers || yesterday == .storm {
+            result.append(.clearedUp)
+        }
+        return result
     }
 
     /// 周日来信末尾的「本周之最」：一条确定的事实，本地算好，不交给 AI 写。

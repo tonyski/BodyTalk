@@ -7,19 +7,21 @@ struct TodayView: View {
     @Bindable var model: TodayViewModel
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
-    /// 彩蛋：点偶人弹一下，连点几下偶人临时说一句话。不冒「+1」：会被当成给今天的判定点赞
-    @State private var tapCount = 0
-    /// 一直往上加，只用来触发回弹和震动
-    @State private var dollTaps = 0
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
     @State private var editingCheckIn = false
     /// 第一次看到天气时解释过这种天气是什么意思（演示里只在这次打开内记）
     @State private var introducedThisSession = false
     private static let introducedKey = "intro.weatherExplained"
+    /// 第一次见到偶人的那天，用来说「认识第几天」
+    private static let firstMetKey = "doll.firstMet"
     /// 全屏天空的高度，见 barFade
     @State private var screenHeight: CGFloat = 0
     @State private var eggLine: String?
     @State private var eggReset: Task<Void, Never>?
+    /// 演示里说过的今天的事只记在这次打开里：不写进本机，免得换成真实数据后当天同样的话不说了
+    @State private var newsToldInDemo: Set<String> = []
+    /// 偶人正在说正事（第一次解释天气、交代体感改了什么、今天值得说的事）：这时点偶人只冒点赞，不插嘴
+    @State private var sayingSomethingImportant = false
     /// 刚点了体感或心情、还在等重算的那一下，见 explainCheckIn
     @State private var pendingCheckIn: PendingCheckIn?
     /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
@@ -86,14 +88,20 @@ struct TodayView: View {
         }
         .task {
             await model.load()
+            if !model.isDemo, UserDefaults.standard.object(forKey: Self.firstMetKey) == nil {
+                UserDefaults.standard.set(Date.now, forKey: Self.firstMetKey)
+            }
             introduceWeatherIfNeeded()
+            tellNewsIfNeeded()
         }
         .onChange(of: model.snapshot?.summary) {
             explainCheckIn()
             introduceWeatherIfNeeded()
+            tellNewsIfNeeded()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.load() } }
+            // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
+            if phase == .active { Task { await model.load(); tellNewsIfNeeded() } }
         }
     }
 
@@ -122,7 +130,11 @@ struct TodayView: View {
             askQuestion = question
             sheet = .ask
         }
-        Task { await model.load() }
+        Task {
+            await model.load()
+            // 关掉一页回到首页：看看有没有下一件事要说（接着又打开了对话就不说）
+            if sheet == nil { tellNewsIfNeeded() }
+        }
     }
 
     // MARK: - 顶栏：日期 + 这一周 + 设置
@@ -276,21 +288,13 @@ struct TodayView: View {
                 questionBubble(snapshot)
                     .transition(.opacity)
             } else if let headline = eggLine ?? model.copy?.headline {
-                bubble(headline)
+                // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
+                // 连点时偶人会从手指底下跑开
+                bubble(headline, reserving: eggLine == nil ? nil : model.copy?.headline)
                     .transition(.opacity)
             }
-            AnimatedDoll(pose: .init(weather: weather), size: dollSize)
+            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { say($0, important: false) }
                 .id(weather)
-                // 被点到时缩一下再弹回来
-                .keyframeAnimator(initialValue: 1.0, trigger: dollTaps) { doll, scale in
-                    doll.scaleEffect(scale, anchor: .bottom)
-                } keyframes: { _ in
-                    SpringKeyframe(0.92, duration: 0.08)
-                    SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { tapDoll(weather) }
-                .sensoryFeedback(.impact(weight: .light), trigger: dollTaps)
             if let action = model.action {
                 Label(action, systemImage: planDone ? "checkmark.circle.fill" : actionSymbol(weather))
                     .contentTransition(.opacity)
@@ -542,13 +546,15 @@ struct TodayView: View {
         return weather == .storm ? "bed.double.fill" : "figure.run"
     }
 
-    private func bubble(_ text: String) -> some View {
-        Text(text)
-            .font(.title3.weight(.medium))
-            .multilineTextAlignment(.center)
-            .lineSpacing(4)
-            .fixedSize(horizontal: false, vertical: true)
-            .contentTransition(.opacity)
+    /// `reserving`：按这句话占的高度留位置（取两句里高的那个），见偶人临时说话的地方
+    private func bubble(_ text: String, reserving: String? = nil) -> some View {
+        ZStack {
+            if let reserving {
+                bubbleText(reserving).hidden()
+            }
+            bubbleText(text)
+                .contentTransition(.opacity)
+        }
             .padding(.horizontal, 20)
             .padding(.top, 16)
             .padding(.bottom, 26)
@@ -564,11 +570,17 @@ struct TodayView: View {
                         .accessibilityLabel("正在请 AI 组织语言")
                 }
             }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
     }
 
-    // MARK: - 彩蛋：点偶人
+    private func bubbleText(_ text: String) -> some View {
+        Text(text)
+            .font(.title3.weight(.medium))
+            .multilineTextAlignment(.center)
+            .lineSpacing(4)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 
     // MARK: - 说了体感 / 心情之后，偶人用一句话交代结果
 
@@ -629,26 +641,46 @@ struct TodayView: View {
         }
     }
 
-    /// 偶人临时说一句（和点偶人的彩蛋共用那个气泡），4 秒后换回今天的话
-    private func say(_ line: String, seconds: Double = 4) {
+    /// 偶人临时说一句（和点偶人的彩蛋共用那个气泡），4 秒后换回今天的话。
+    /// 彩蛋的话传 `important: false`：正事还没说完时不说，见 eggCanSpeak
+    private func say(_ line: String, seconds: Double = 4, important: Bool = true) {
+        if !important, !eggCanSpeak { return }
+        sayingSomethingImportant = important
         withAnimation(.easeInOut(duration: 0.2)) { eggLine = line }
         eggReset?.cancel()
         eggReset = Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
+            sayingSomethingImportant = false
             withAnimation(.easeInOut(duration: 0.2)) { eggLine = nil }
-            // 刚答完第一次的问题：交代完结果，再说说今天这种天气是什么意思
+            // 刚答完第一次的问题：交代完结果，再说说今天这种天气是什么意思；然后是今天值得说的事
             introduceWeatherIfNeeded()
+            tellNewsIfNeeded()
         }
     }
 
-    private func tapDoll(_ weather: Weather) {
-        dollTaps += 1
-        tapCount += 1
-        guard tapCount >= DollEasterEgg.tapsForLine else { return }
-        tapCount = 0
-        // 换得快一点：新旧两句长短不一，交叉淡入的时间越长，叠在一起越乱（say 里是 0.2 秒）
-        say(DollEasterEgg.line(for: weather))
+    /// 彩蛋能不能开口：偶人在问体感（气泡里是问题，说了也看不见），或者正事还没说完，都不插嘴
+    private var eggCanSpeak: Bool {
+        guard let snapshot = model.snapshot else { return false }
+        return !showsQuestion(snapshot) && !sayingSomethingImportant
+    }
+
+    // MARK: - 今天值得说的事：打开首页时偶人主动说
+
+    /// 特别的日子、纪念日、身体数据里的好消息（见 DollEasterEgg.news）。等偶人不在问问题、
+    /// 也没在说别的时候说一件，每件事一天只说一遍；下次回到首页再说下一件
+    private func tellNewsIfNeeded() {
+        guard model.phase == .ready, let snapshot = model.snapshot, snapshot.summary.weather != nil,
+              !showsQuestion(snapshot), eggLine == nil
+        else { return }
+        let firstMet = model.isDemo ? nil : UserDefaults.standard.object(forKey: Self.firstMetKey) as? Date
+        // 只看今天的记录：不拿前几天的事当今天说
+        let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
+        let told = model.isDemo ? newsToldInDemo : DollEasterEgg.toldToday()
+        guard let news = DollEasterEgg.news(highlights, firstMet: firstMet).first(where: { !told.contains($0) })
+        else { return }
+        if model.isDemo { newsToldInDemo.insert(news) } else { DollEasterEgg.markTold(news) }
+        say(news, seconds: 5)
     }
 
     /// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），

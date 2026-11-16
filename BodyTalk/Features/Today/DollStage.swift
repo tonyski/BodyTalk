@@ -1,0 +1,244 @@
+import SwiftUI
+
+/// 首页上可以玩的偶人：点一下点赞、连点说话或晕、按住抱一下、拖着荡（AnimatedDoll 里）。
+/// 偶人的互动状态都在这里，首页只告诉它现在能不能开口，听它要说的话（见 DollEasterEgg）。
+/// 互动只牵动这个视图，不会让整个首页跟着刷新。
+struct DollStage: View {
+    let weather: Weather
+    let size: CGFloat
+    /// 偶人现在能不能开口：在问体感、在说正事时不插嘴（这时连点只冒点赞，不抽台词）
+    let canSpeak: Bool
+    /// 偶人要说一句彩蛋的话
+    let say: (String) -> Void
+
+    @State private var bag = DollEasterEgg.Bag()
+    /// 一直往上加的触发器：点一下（回弹、轻震）、晕了（转两圈、重震）、抱一下（压扁、软震）
+    @State private var taps = 0
+    @State private var spins = 0
+    @State private var hugs = 0
+    /// 一时的表情（被点赞眯眼笑、晕了 × ×、深夜打哈欠），nil = 平时，自己眨眼
+    @State private var face: DollView.Expression?
+    @State private var faceReset: Task<Void, Never>?
+    @State private var floaters: [DollFloater] = []
+    /// 按住还没到「抱一下」时，偶人慢慢往下压，让人知道按住有用
+    @State private var pressed = false
+    /// 这一次按在偶人身上的手指，和按住的计时
+    @State private var touch: DollTouch?
+    @State private var holdTimer: Task<Void, Never>?
+    /// 手指还按着：手势被滚动抢走、取消时，它会自己变回 false（onEnded 不一定来），用来收尾
+    @GestureState private var touching = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 按住多久算「抱一下」，从手指按下开始算
+    private static let holdForHug = 0.45
+    /// 按下多久之后偶人开始往下压：太快的话，点一下也会先压一下
+    private static let pressDelay = 0.1
+
+    private var pose: DollView.Pose { .init(weather: weather) }
+
+    var body: some View {
+        AnimatedDoll(
+            pose: pose, size: size, expression: face,
+            // 只在晴和多云时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
+            canSwing: weather == .sunny || weather == .cloudy,
+            onSwingStart: { if face == nil { face = .happy } },
+            onSwingEnd: { _ in showFace(.happy, for: 1.2) })
+            // 减弱动态效果时下面这些动画幅度都是 0，只留震动
+            // 被点到时缩一下再弹回来
+            .keyframeAnimator(initialValue: 1.0, trigger: taps) { doll, scale in
+                doll.scaleEffect(reduceMotion ? 1 : scale, anchor: .bottom)
+            } keyframes: { _ in
+                SpringKeyframe(0.92, duration: 0.08)
+                SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
+            }
+            // 晕了：转两圈，越转越慢，最后晃一下站住
+            .keyframeAnimator(initialValue: 0.0, trigger: spins) { doll, angle in
+                doll.rotationEffect(.degrees(reduceMotion ? 0 : angle))
+            } keyframes: { _ in
+                CubicKeyframe(740, duration: 1.3)
+                SpringKeyframe(720, duration: 0.6, spring: .bouncy)
+                // 回到 0 不要动画：720 和 0 看起来一样
+                MoveKeyframe(0)
+            }
+            // 抱一下：左右压扁一点再弹回来
+            .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: hugs) { doll, squash in
+                doll.scaleEffect(reduceMotion ? CGSize(width: 1, height: 1) : squash, anchor: .bottom)
+            } keyframes: { _ in
+                SpringKeyframe(CGSize(width: 1.1, height: 0.9), duration: 0.18)
+                SpringKeyframe(CGSize(width: 1, height: 1), duration: 0.5, spring: .bouncy)
+            }
+            // 按住时往下压一点，压到底正好抱到
+            .scaleEffect(pressed && !reduceMotion ? 0.93 : 1, anchor: .bottom)
+            .animation(.easeInOut(duration: pressed ? Self.holdForHug - Self.pressDelay : 0.2), value: pressed)
+            .overlay(alignment: .top) {
+                ZStack {
+                    ForEach(floaters) { FloatingIcon(floater: $0) }
+                }
+                .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            // 点一下和按住自己判断，不用 onTapGesture + onLongPressGesture：
+            // 那样在滚动页面里，长按要等松手才算，按着的时候没有任何反馈
+            .simultaneousGesture(touchGesture)
+            .onChange(of: touching) { _, touching in
+                guard !touching else { return }
+                // 不管是松手还是被取消：停掉计时；是不是点一下由 onEnded 判断（它可能晚一点才来）
+                holdTimer?.cancel()
+                pressed = false
+                touch?.ended = true
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: taps)
+            .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
+            // 偶人的画对旁白是隐藏的，这里给它一个能摸到的元素：点一下点赞，「抱一下」是自定义操作
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("偶人")
+            .accessibilityHint("连点几下偶人会说话")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { tap() }
+            .accessibilityAction(named: "抱一下") { hug() }
+    }
+
+    // MARK: - 点、抱
+
+    private func tap() {
+        taps += 1
+        // 晕着的时候接着点，× × 不换回笑脸
+        if face != .dizzy { showFace(.happy, for: 0.5) }
+        float(.thumbsUp)
+        switch bag.tap(weather: weather, canSpeak: canSpeak) {
+        case let .line(line):
+            // 深夜被戳醒：打个哈欠再说话
+            if Calendar.current.component(.hour, from: .now) < 5 { showFace(.yawn, for: 1.6) }
+            say(line)
+        case let .dizzy(line):
+            spins += 1
+            showFace(.dizzy, for: 3.5)
+            say(line)
+        case nil:
+            break
+        }
+    }
+
+    private func hug() {
+        bag.resetTaps()
+        hugs += 1
+        showFace(.happy, for: 1.5)
+        float(.hearts)
+        say(DollEasterEgg.hug(for: weather))
+    }
+
+    /// 按在偶人身上：手指一按下就开始计时（DragGesture 一碰就有回调，不受滚动页面的延迟影响）
+    /// - 按着没怎么动，到 holdForHug：立刻抱一下，不等松手；0.1 秒后偶人开始往下压，压到底正好抱到
+    /// - 没到时间就松手：点一下
+    /// - 手指移开超过 10pt（在滚页面，或者在拖着偶人荡）：都不算
+    private var touchGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($touching) { _, touching, _ in touching = true }
+            .onChanged { value in
+                // 新的一次按下（上一次被取消时没有 onEnded，留下的记录已经标了 ended）
+                if touch == nil || touch?.ended == true {
+                    touch = DollTouch()
+                    holdTimer?.cancel()
+                    holdTimer = Task {
+                        try? await Task.sleep(for: .seconds(Self.pressDelay))
+                        guard !Task.isCancelled else { return }
+                        pressed = true
+                        try? await Task.sleep(for: .seconds(Self.holdForHug - Self.pressDelay))
+                        guard !Task.isCancelled else { return }
+                        pressed = false
+                        touch?.hugged = true
+                        hug()
+                    }
+                }
+                let t = value.translation
+                if touch?.moved == false, hypot(t.width, t.height) > 10 {
+                    touch?.moved = true
+                    holdTimer?.cancel()
+                    pressed = false
+                }
+            }
+            .onEnded { _ in
+                holdTimer?.cancel()
+                pressed = false
+                let ended = touch
+                touch = nil
+                if let ended, !ended.moved, !ended.hugged { tap() }
+            }
+    }
+
+    // MARK: - 表情、点赞和小心心
+
+    /// 换一会儿表情，到时间换回平时（期间又换了别的就以新的为准）
+    private func showFace(_ expression: DollView.Expression, for seconds: Double) {
+        face = expression
+        faceReset?.cancel()
+        faceReset = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            face = nil
+        }
+    }
+
+    private enum Floating { case thumbsUp, hearts }
+
+    /// 点赞从手边、小心心从头上冒出来，往上飘一小段就淡掉，飘完就删掉。位置见 DollView.floatSpots
+    private func float(_ kind: Floating) {
+        let spots = DollView.floatSpots(pose)
+        let points = kind == .thumbsUp
+            ? [spots.thumbs.randomElement()!].map { CGPoint(x: $0.x + .random(in: -4...4), y: $0.y) }
+            : spots.hearts
+        let symbol = kind == .thumbsUp ? "hand.thumbsup.fill" : "heart.fill"
+        // 单位坐标 → 点：画布宽 100 = 偶人的宽
+        let unit = size / 100
+        for point in points {
+            let floater = DollFloater(
+                symbol: symbol, dx: (point.x - 50) * unit, startY: point.y * unit, rise: spots.rise * unit)
+            floaters.append(floater)
+            Task {
+                try? await Task.sleep(for: .seconds(1.1))
+                floaters.removeAll { $0.id == floater.id }
+            }
+        }
+    }
+}
+
+private struct DollTouch {
+    var moved = false
+    var hugged = false
+    /// 手指已经离开（松手或手势被取消）
+    var ended = false
+}
+
+private struct DollFloater: Identifiable {
+    let id = UUID()
+    let symbol: String
+    let dx: Double
+    /// 离偶人顶端多远出现，往上飘多少
+    let startY: Double
+    let rise: Double
+}
+
+/// 点赞 / 小心心：冒出来，边放大边往上飘、淡掉。减弱动态效果时只原地淡出
+private struct FloatingIcon: View {
+    let floater: DollFloater
+    @State private var gone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: floater.symbol)
+            .font(.title2)
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+            // 先看得清，快飘到顶才淡掉
+            .opacity(gone ? 0 : 1)
+            .animation(.easeIn(duration: 1), value: gone)
+            .scaleEffect(reduceMotion ? 1 : (gone ? 1.15 : 0.5))
+            .offset(
+                x: floater.dx,
+                y: floater.startY - (reduceMotion || !gone ? 0 : floater.rise))
+            .onAppear {
+                withAnimation(.easeOut(duration: 1)) { gone = true }
+            }
+    }
+}
