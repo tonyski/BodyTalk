@@ -37,6 +37,8 @@ struct DollStage: View {
     private var pose: DollView.Pose { .init(weather: weather) }
 
     var body: some View {
+        // 动画的回调不在主线程上跑，不能直接读环境里的 reduceMotion：先读出来
+        let still = reduceMotion
         AnimatedDoll(
             pose: pose, size: size, expression: face,
             // 只在晴和多云时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
@@ -46,14 +48,14 @@ struct DollStage: View {
             // 减弱动态效果时下面这些动画幅度都是 0，只留震动
             // 被点到时缩一下再弹回来
             .keyframeAnimator(initialValue: 1.0, trigger: taps) { doll, scale in
-                doll.scaleEffect(reduceMotion ? 1 : scale, anchor: .bottom)
+                doll.scaleEffect(still ? 1 : scale, anchor: .bottom)
             } keyframes: { _ in
                 SpringKeyframe(0.92, duration: 0.08)
                 SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
             }
             // 晕了：转两圈，越转越慢，最后晃一下站住
             .keyframeAnimator(initialValue: 0.0, trigger: spins) { doll, angle in
-                doll.rotationEffect(.degrees(reduceMotion ? 0 : angle))
+                doll.rotationEffect(.degrees(still ? 0 : angle))
             } keyframes: { _ in
                 CubicKeyframe(740, duration: 1.3)
                 SpringKeyframe(720, duration: 0.6, spring: .bouncy)
@@ -62,7 +64,7 @@ struct DollStage: View {
             }
             // 抱一下：左右压扁一点再弹回来
             .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: hugs) { doll, squash in
-                doll.scaleEffect(reduceMotion ? CGSize(width: 1, height: 1) : squash, anchor: .bottom)
+                doll.scaleEffect(still ? CGSize(width: 1, height: 1) : squash, anchor: .bottom)
             } keyframes: { _ in
                 SpringKeyframe(CGSize(width: 1.1, height: 0.9), duration: 0.18)
                 SpringKeyframe(CGSize(width: 1, height: 1), duration: 0.5, spring: .bouncy)
