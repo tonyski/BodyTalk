@@ -15,9 +15,7 @@ enum LocalTemplates {
         }
         return WeatherCopy(
             headline: headline,
-            action: action(for: weather, sport: sport),
-            // 本地模板不单独给依据：详情页的四行信号就是依据
-            reasons: []
+            action: action(for: weather, sport: sport)
         )
     }
 
@@ -104,14 +102,15 @@ enum LocalTemplates {
     }
 
     /// 21 点以后，建议动作换成今晚能做的一件小事（今天已经过完了，再说「去跑间歇」没有意义）。
+    /// 每句都以「今晚」开头：建议是悄悄换的，得让人一眼看出这是晚上的建议。
     /// 这是按今天的信号给的经验建议，不是预测。
     static func tonightAction(for snapshot: TodaySnapshot) -> String {
         let abnormal = Set(snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind))
         if abnormal.contains(.sleep) { return "今晚提前 30 分钟上床" }
-        if abnormal.contains(.load) { return "睡前拉伸 10 分钟" }
+        if abnormal.contains(.load) { return "今晚睡前拉伸 10 分钟" }
         if abnormal.contains(.hrv) || abnormal.contains(.restingHR) { return "今晚别熬夜，按时睡" }
         if abnormal.contains(.feeling) { return "今晚早点躺下" }
-        return "按平时的时间睡"
+        return "今晚按平时的时间睡"
     }
 
     /// 没有 AI 时的周日来信。

@@ -224,16 +224,16 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch gate {
             case .consent:
-                Text("提问前需要你同意")
+                Text("打开 AI 前需要你同意")
                     .font(.subheadline.weight(.semibold))
-                Text("汇总后的数字、你说过的目标和心情、你的问题会发给第三方 AI 服务。原始健康数据不离开手机，可随时在设置里关闭。")
+                Text("打开后，我能回答提问，每天的那句话也会结合你的数据来写。汇总后的数字、你说过的体感、心情和目标、你的问题会发给第三方 AI 服务；原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button {
                     AIConsent.current = .granted
                     gate = .current
                 } label: {
-                    Text("同意")
+                    Text("同意并打开")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)

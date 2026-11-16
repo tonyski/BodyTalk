@@ -265,7 +265,7 @@ struct SummaryBuilderTests {
             }
             return SummaryBuilder.build(from: raw, now: date.addingTimeInterval(3600), calendar: calendar)
         }
-        let copy = WeatherCopy(headline: "h", action: "a", reasons: [])
+        let copy = WeatherCopy(headline: "h", action: "a")
 
         // 昨天和今天各有一条带文案和反馈的记录
         var stored = SharedStore.merged([], with: [snapshot(on: yesterday, hrv: 50), snapshot(on: today, hrv: 50)], today: today)
@@ -290,6 +290,17 @@ struct SummaryBuilderTests {
 
         // 摘要没变时什么都不动
         #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today) == merged)
+
+        // 今天的天气变了：「准不准」说的是旧天气，清掉
+        var dropped = RawHealthData()
+        for offset in -30 ... 0 {
+            dropped.hrvDaily[calendar.date(byAdding: .day, value: offset, to: today)!] = offset > -3 ? 30 : 40
+        }
+        let worse = SummaryBuilder.build(from: dropped, now: today.addingTimeInterval(3600), calendar: calendar)
+        #expect(worse.summary.weather != merged[1].summary.weather)
+        let rerated = SharedStore.merged(merged, with: [worse], today: today)
+        #expect(rerated[1].feedback == nil)
+        #expect(rerated[0].feedback == .accurate)
     }
 
     @Test func infersMainSportFromRecentWorkouts() {

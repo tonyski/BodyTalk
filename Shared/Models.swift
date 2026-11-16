@@ -2,6 +2,15 @@ import Foundation
 
 enum Weather: String, Codable, CaseIterable, Sendable {
     case sunny, cloudy, showers, storm
+
+    /// 和昨天比：变好、变差才说，一样就不说（副标题本身已经写了状态）。
+    func trend(since yesterday: Weather) -> String? {
+        let order = Weather.allCases
+        guard let now = order.firstIndex(of: self), let before = order.firstIndex(of: yesterday), now != before else {
+            return nil
+        }
+        return now < before ? "比昨天好" : "比昨天差"
+    }
 }
 
 struct DailySummary: Codable, Sendable, Equatable {
@@ -18,10 +27,9 @@ struct DailySummary: Codable, Sendable, Equatable {
 }
 
 /// 用户自己报的心情。身体数据看不出心情，所以只认用户自己说的。
-enum Mood: String, Codable, Sendable, CaseIterable, Identifiable {
+/// 界面上只有一个开关「今天心情不太好」（= low）；good / calm 是早期版本存下的，保留只为能读旧数据。
+enum Mood: String, Codable, Sendable {
     case good, calm, low
-
-    var id: String { rawValue }
 
     var title: String {
         switch self {
@@ -31,13 +39,6 @@ enum Mood: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .good: "sun.max.fill"
-        case .calm: "leaf.fill"
-        case .low: "cloud.drizzle.fill"
-        }
-    }
 }
 
 /// 用户自己报的体感。没有 HRV 数据时靠它出天气；有 HRV 时，「累」算一项偏离。
@@ -54,19 +55,12 @@ enum Feeling: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .good: "bolt.fill"
-        case .ok: "equal"
-        case .tired: "battery.25percent"
-        }
-    }
 }
 
+/// 偶人今天的一句话和建议动作。依据不在这里：详情页按本地算出的信号逐项列。
 struct WeatherCopy: Codable, Sendable, Equatable {
     let headline: String
     let action: String
-    let reasons: [String]
 }
 
 struct ChatMessage: Codable, Sendable, Equatable {
@@ -135,11 +129,12 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
 
 // MARK: - 本地历史
 
+/// 用户在详情页点的「今天判得准吗」。只存在手机上，攒起来调 WeatherConfig 的阈值用。
 enum Feedback: String, Codable, Sendable {
     case accurate, off
 }
 
-/// 每天存一条：当天摘要、偏离的信号、文案和体感反馈。阈值微调就靠它。
+/// 每天存一条：当天摘要、偏离的信号、文案和「准不准」的反馈。阈值微调就靠它。
 struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var summary: DailySummary
     /// 偏离的信号（SignalKind 的 rawValue）
@@ -149,6 +144,12 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var feedback: Feedback?
 
     var id: Date { summary.date }
+
+    /// 那句话作废：摘要、体感、心情、安排或主要运动变了，回到主屏时按新的重写
+    mutating func discardCopy() {
+        copy = nil
+        copyIsAI = false
+    }
 }
 
 struct Letter: Codable, Sendable, Equatable, Identifiable {

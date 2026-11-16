@@ -185,7 +185,7 @@ enum PlanAdjuster {
 
         /// 有安排时，建议动作以安排为准：话还是那句话，动作换成今天调整后的安排。
         func applied(to copy: WeatherCopy) -> WeatherCopy {
-            WeatherCopy(headline: copy.headline, action: action, reasons: copy.reasons)
+            WeatherCopy(headline: copy.headline, action: action)
         }
     }
 
@@ -215,7 +215,7 @@ enum PlanAdjuster {
     ) -> WeatherCopy {
         if let plan { return plan.applied(to: copy) }
         guard mood == .low, weather == .sunny else { return copy }
-        return WeatherCopy(headline: copy.headline, action: easyVersion(sport: sport, minutes: 30), reasons: copy.reasons)
+        return WeatherCopy(headline: copy.headline, action: easyVersion(sport: sport, minutes: 30))
     }
 
     /// 降成轻松时说什么：按主要运动说具体一点。
@@ -226,6 +226,54 @@ enum PlanAdjuster {
         case .swimming: "轻松游 \(min(minutes, 20)) 分钟"
         case .strength: "减量练技术，或者拉伸"
         case .ball, .mixed: "轻松有氧 \(minutes) 分钟"
+        }
+    }
+}
+
+// MARK: - 没有 AI 时的通用安排
+
+/// 不开 AI 也能有一份本周安排：按一周能练几天，从今天起排 7 天。
+/// 训练日尽量隔开，强度轻重交替，一周最多一次高强度。之后每天照样由 PlanAdjuster 按天气调。
+enum PlanTemplate {
+    static let dayOptions = 2 ... 6
+
+    static func make(daysPerWeek: Int, sport: Profile.Sport, today: Date, calendar: Calendar = .current) -> WeekPlan {
+        let count = min(max(daysPerWeek, dayOptions.lowerBound), dayOptions.upperBound)
+        let start = calendar.startOfDay(for: today)
+        // 7 天里均匀挑 count 天：3 天是第 1、3、5 天，4 天是第 1、2、4、6 天
+        let trainingDays = (0 ..< count).map { Int(Double($0) * 7 / Double(count)) }
+        let intensities: [PlanIntensity] = count == 2
+            ? [.moderate, .moderate]
+            : Array([PlanIntensity.moderate, .easy, .hard, .easy, .moderate, .easy].prefix(count))
+        let items = (0 ..< 7).compactMap { offset -> PlanItem? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            guard let index = trainingDays.firstIndex(of: offset) else {
+                return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest)
+            }
+            let intensity = intensities[index]
+            let session = session(sport: sport, intensity: intensity)
+            return PlanItem(date: date, title: session.title, minutes: session.minutes, intensity: intensity)
+        }
+        return WeekPlan(items: items, createdAt: Date())
+    }
+
+    private static func session(sport: Profile.Sport, intensity: PlanIntensity) -> (title: String, minutes: Int) {
+        switch (sport, intensity) {
+        case (.running, .hard): ("间歇跑", 40)
+        case (.running, .easy): ("轻松跑", 30)
+        case (.running, _): ("节奏跑", 40)
+        case (.cycling, .hard): ("间歇骑", 60)
+        case (.cycling, .easy): ("轻松骑", 45)
+        case (.cycling, _): ("节奏骑", 60)
+        case (.swimming, .hard): ("间歇游", 40)
+        case (.swimming, .easy): ("轻松游", 30)
+        case (.swimming, _): ("中等配速游", 40)
+        case (.strength, .hard): ("大重量力量", 50)
+        case (.strength, .easy): ("拉伸和灵活性", 30)
+        case (.strength, _): ("全身力量", 50)
+        case (_, .hard): ("高强度间歇", 30)
+        case (_, .easy): ("轻松有氧", 30)
+        case (_, _): ("中等有氧", 40)
         }
     }
 }

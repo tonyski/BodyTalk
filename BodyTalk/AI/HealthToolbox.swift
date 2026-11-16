@@ -156,10 +156,7 @@ enum HealthToolbox {
         // 哪天练过不在这里标：回到主屏刷新时 TodayPipeline 会用训练记录标上，这里不必再读一遍健康数据
         SharedStore.savePlan(plan, demo: demo)
         // 今天那句话是照旧安排（或没有安排）写的，作废，回到主屏时重写
-        SharedStore.update(Calendar.current.startOfDay(for: now), demo: demo) {
-            $0.copy = nil
-            $0.copyIsAI = false
-        }
+        SharedStore.discardCopy(on: Calendar.current.startOfDay(for: now), demo: demo)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "EEE"

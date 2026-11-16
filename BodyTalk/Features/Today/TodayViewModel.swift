@@ -6,17 +6,15 @@ final class TodayViewModel {
     enum Phase: Equatable {
         case loading
         case onboarding
-        case guidance(Guidance)
+        /// 设备不支持「健康」
+        case unavailable
         case ready
     }
 
-    enum Guidance: Equatable {
-        case unavailable
-    }
-
-    /// 主屏底部一次只出现一张的引导卡片：第一次出天气之后，问一次要不要开 AI、要不要早安推送。
+    /// 主屏底部的引导卡片：第一次出天气之后，问一次要不要早安推送。
+    /// 要不要开 AI 不在这里问：第一次点「问问偶人」时在对话页里问，同一件事只问一个地方。
     enum Nudge: String, Equatable {
-        case ai, notify
+        case notify
         /// 点了打开早安推送，但系统通知被拒：告诉用户去哪里打开，而不是让卡片默默消失
         case notifyDenied
 
@@ -36,15 +34,13 @@ final class TodayViewModel {
         return PlanAdjuster.finalCopy(baseCopy, plan: planToday, weather: summary?.weather, mood: summary?.mood, sport: sport)
     }
     /// 主屏文字是不是 AI 写的（否则是本地模板）
-    private(set) var copyIsAI = false
+    private var copyIsAI = false
     private(set) var isAskingAI = false
     private(set) var isDemo = false
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
-    /// 信箱里有没有信：没有时顶栏不放信封
-    private(set) var hasLetters = false
-    /// 信箱里有没看过的信：顶栏的信封上显示一个小点
+    /// 有没看过的周日来信：顶栏「这一周」的日历上显示一个小点
     private(set) var hasUnreadLetter = false
 
     private(set) var nudge: Nudge?
@@ -61,8 +57,6 @@ final class TodayViewModel {
     private var reloadRequested = false
     /// 正在等 AI 写主屏文案的请求；要重新刷新时取消它，不让旧摘要的文案拖住新结果
     private var copyTask: Task<WeatherCopy?, Never>?
-    /// 这次打开已经回应过一张引导卡片，就不紧接着再弹下一张
-    private var answeredNudge = false
     private var lastAIAttempt: (summary: DailySummary, at: Date)?
     private static let seenLettersKey = "letters.seenCount"
 
@@ -131,18 +125,14 @@ final class TodayViewModel {
         return days.filter { $0.id != today }.suffix(3).compactMap { $0.copy?.headline }
     }
 
-    /// 和昨天比：让连续几天同一种天气也有变化可看。
+    /// 和昨天的天气比，只在天气变了时说。不拿单日 HRV 几毫秒的波动说事：那在噪声里，
+    /// 还会出现「阵雨 · 比昨天好一点」而昨天其实是晴这种自相矛盾。
     var trendText: String? {
         let week = week
-        // 简化判定没有 HRV 可比
-        guard snapshot?.isSimplified == false, week.count >= 2,
-              let today = week[week.count - 1].record?.summary.hrv3d,
-              let yesterday = week[week.count - 2].record?.summary.hrv3d
+        guard week.count >= 2, let today = snapshot?.summary.weather,
+              let yesterday = week[week.count - 2].record?.summary.weather
         else { return nil }
-        let diff = today - yesterday
-        if diff >= 2 { return "比昨天好一点" }
-        if diff <= -2 { return "比昨天差一点" }
-        return "和昨天差不多"
+        return today.trend(since: yesterday)
     }
 
     /// 主屏上的建议动作：白天是今天能做的事，21 点以后换成今晚能做的事。主屏其余部分全天不变。
@@ -176,7 +166,7 @@ final class TodayViewModel {
         isDemo = TodayPipeline.isDemo
         switch await TodayPipeline.run() {
         case .unavailable:
-            phase = .guidance(.unavailable)
+            phase = .unavailable
         case .needsAuthorization:
             phase = .onboarding
         case let .ready(snapshot, days):
@@ -215,8 +205,7 @@ final class TodayViewModel {
         guard let date = snapshot?.summary.date else { return }
         SharedStore.update(date, demo: isDemo) {
             $0.summary.feeling = feeling
-            $0.copy = nil
-            $0.copyIsAI = false
+            $0.discardCopy()
         }
         await load()
     }
@@ -226,8 +215,7 @@ final class TodayViewModel {
         guard let date = snapshot?.summary.date else { return }
         SharedStore.update(date, demo: isDemo) {
             $0.summary.mood = mood
-            $0.copy = nil
-            $0.copyIsAI = false
+            $0.discardCopy()
         }
         await load()
     }
@@ -255,24 +243,17 @@ final class TodayViewModel {
         // 「通知没打开」是对用户刚才那一下的回应，等用户自己关掉；
         // 系统弹窗收起时会回到前台触发刷新，不能在这里把它冲掉
         if nudge == .notifyDenied { return }
-        guard !isDemo, !answeredNudge, snapshot?.summary.weather != nil else {
+        guard !isDemo, snapshot?.summary.weather != nil else {
             nudge = nil
             return
         }
-        let defaults = UserDefaults.standard
-        if AIAccess.transport != nil, AIConsent.current == .unknown, !defaults.bool(forKey: Nudge.ai.dismissedKey) {
-            nudge = .ai
-        } else if !MorningNotifier.isEnabled, !defaults.bool(forKey: Nudge.notify.dismissedKey) {
-            nudge = .notify
-        } else {
-            nudge = nil
-        }
+        let wantsNotify = !MorningNotifier.isEnabled && !UserDefaults.standard.bool(forKey: Nudge.notify.dismissedKey)
+        nudge = wantsNotify ? .notify : nil
     }
 
     func dismissNudge() {
         guard let nudge else { return }
         UserDefaults.standard.set(true, forKey: nudge.dismissedKey)
-        answeredNudge = true
         self.nudge = nil
     }
 
@@ -280,9 +261,6 @@ final class TodayViewModel {
         guard let accepted = nudge else { return }
         dismissNudge()
         switch accepted {
-        case .ai:
-            AIConsent.current = .granted
-            await load()
         case .notifyDenied:
             break
         case .notify:
@@ -293,6 +271,35 @@ final class TodayViewModel {
             MorningNotifier.isEnabled = true
             await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
         }
+    }
+
+    // MARK: - 偶人问的「今天身体感觉怎么样」
+
+    private static let skippedCheckInKey = "checkIn.skippedDay"
+
+    /// 今天点过「先不说」：偶人今天不再追着问，标题下留一个「说说今天的感觉」可以随时补
+    var skippedCheckInToday: Bool {
+        _ = skippedCheckInChanged
+        guard let date = snapshot?.summary.date,
+              let skipped = UserDefaults.standard.object(forKey: Self.skippedCheckInKey) as? Date
+        else { return false }
+        return skipped == date
+    }
+
+    func skipCheckIn() {
+        guard let date = snapshot?.summary.date else { return }
+        UserDefaults.standard.set(date, forKey: Self.skippedCheckInKey)
+        skippedCheckInChanged.toggle()
+    }
+
+    /// 只用来让界面在点了「先不说」之后重画（skippedCheckInToday 读的是 UserDefaults，观察不到）
+    private(set) var skippedCheckInChanged = false
+
+    /// 今天判得准不准（详情页里点的）。再点一次同一个 = 取消。只存在手机上，调阈值时看。
+    func setFeedback(_ feedback: Feedback?) {
+        guard let date = snapshot?.summary.date else { return }
+        SharedStore.update(date, demo: isDemo) { $0.feedback = feedback }
+        days = SharedStore.loadDays(demo: isDemo)
     }
 
     func markLettersSeen() {
@@ -308,7 +315,6 @@ final class TodayViewModel {
 
     private func refreshLetters() {
         let count = SharedStore.loadLetters(demo: isDemo).count
-        hasLetters = count > 0
         hasUnreadLetter = count > UserDefaults.standard.integer(forKey: Self.seenLettersKey)
     }
 

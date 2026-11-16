@@ -7,11 +7,15 @@ struct TodayView: View {
     @Bindable var model: TodayViewModel
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
-    /// 彩蛋：点偶人冒出的赞（每个元素一个「+1」），和连点后偶人临时说的一句话
-    @State private var likes: [UUID] = []
+    /// 彩蛋：点偶人弹一下，连点几下偶人临时说一句话。不冒「+1」：会被当成给今天的判定点赞
     @State private var tapCount = 0
-    /// 一直往上加，只用来触发回弹和震动（likes 的数量会减少，拿它当触发器会在「+1」消失时也震一下）
+    /// 一直往上加，只用来触发回弹和震动
     @State private var dollTaps = 0
+    /// 点了「你说：……」要改今天的感觉：气泡换回问题
+    @State private var editingCheckIn = false
+    /// 第一次看到天气时解释过这种天气是什么意思（演示里只在这次打开内记）
+    @State private var introducedThisSession = false
+    private static let introducedKey = "intro.weatherExplained"
     /// 全屏天空的高度，见 barFade
     @State private var screenHeight: CGFloat = 0
     @State private var eggLine: String?
@@ -28,9 +32,11 @@ struct TodayView: View {
     @State private var pendingQuestion: String?
     /// 这次打开对话时自动发出的问题
     @State private var askQuestion: String?
+    /// 打开「这一周」时有没有新信（打开时就标成已读，所以先记下来给那一页用）
+    @State private var weekHasNewLetter = false
 
     private enum Sheet: String, Identifiable {
-        case settings, week, letters, ask, detail, breathe
+        case settings, week, ask, detail, breathe
         var id: String { rawValue }
     }
 
@@ -52,10 +58,9 @@ struct TodayView: View {
             topBar.background { barFade(.top) }
         }
         .safeAreaInset(edge: .bottom) {
-            // 「要不要打开 AI」的卡片还在时先不放提问入口：没开 AI 也问不了，而且会压住卡片上的按钮
-            // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」
-            if model.phase == .ready, model.snapshot?.summary.weather != nil, model.nudge != .ai,
-               AIAccess.transport != nil {
+            // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」。
+            // 还没同意过也放：第一次点进去时在对话页里问
+            if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.transport != nil {
                 askButton.background { barFade(.bottom) }
             }
         }
@@ -63,10 +68,9 @@ struct TodayView: View {
             switch sheet {
             case .settings:
                 SettingsView()
-            case .letters:
-                LettersView()
             case .week:
-                WeekView(week: model.week, highlights: model.highlights, plan: model.plan) { question in
+                WeekView(week: model.week, highlights: model.highlights, plan: model.plan,
+                         hasUnreadLetter: weekHasNewLetter) { question in
                     // 先关掉「这一周」，关好以后再打开对话（见 onDismiss）
                     pendingQuestion = question
                 }
@@ -80,8 +84,14 @@ struct TodayView: View {
                 BreatheView()
             }
         }
-        .task { await model.load() }
-        .onChange(of: model.snapshot?.summary) { explainCheckIn() }
+        .task {
+            await model.load()
+            introduceWeatherIfNeeded()
+        }
+        .onChange(of: model.snapshot?.summary) {
+            explainCheckIn()
+            introduceWeatherIfNeeded()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
         }
@@ -115,7 +125,7 @@ struct TodayView: View {
         Task { await model.load() }
     }
 
-    // MARK: - 顶栏：日期 + 这一周 + 信箱 + 设置
+    // MARK: - 顶栏：日期 + 这一周 + 设置
 
     private var topBar: some View {
         HStack(spacing: 0) {
@@ -140,34 +150,31 @@ struct TodayView: View {
             }
             Spacer()
             if model.phase == .ready {
-                // 这一周：安排和最近 7 天，一直有东西看，所以一直显示
-                Button { sheet = .week } label: {
-                    // calendar 没有实心版本：加粗、放大一档，和旁边实心的信封、齿轮看起来一样重
-                    Image(systemName: "calendar")
-                        .fontWeight(.semibold)
-                        .imageScale(.large)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("这一周")
-                // 信箱：只有周日来信，收到第一封信之前不显示
-                if model.hasLetters {
-                    Button {
-                        model.markLettersSeen()
-                        sheet = .letters
-                    } label: {
-                        Image(systemName: "envelope.fill")
-                            .frame(width: 44, height: 44)
-                            .overlay(alignment: .topTrailing) {
-                                if model.hasUnreadLetter {
-                                    Circle()
-                                        .fill(Color(red: 0.94, green: 0.44, blue: 0.29))
-                                        .frame(width: 9, height: 9)
-                                        .offset(x: -6, y: 10)
-                                }
+                // 这一周：安排、最近做得好的、周日来信，一直有东西看，所以一直显示。
+                // 来了新信时日历上有个小点
+                Button {
+                    weekHasNewLetter = model.hasUnreadLetter
+                    if weekHasNewLetter { model.markLettersSeen() }
+                    sheet = .week
+                } label: {
+                    // 写字而不是放日历图标：里面是安排、来信和表扬，不是日历，图标让人猜不到
+                    Text("这一周")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.black.opacity(0.22), in: Capsule())
+                        .overlay(alignment: .topTrailing) {
+                            if model.hasUnreadLetter {
+                                Circle()
+                                    .fill(Color.alert)
+                                    .frame(width: 9, height: 9)
+                                    .offset(x: 2, y: -2)
                             }
-                    }
-                    .accessibilityLabel(model.hasUnreadLetter ? "信箱，有新信" : "信箱")
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel(model.hasUnreadLetter ? "这一周，有新的周日来信" : "这一周")
             }
             Button { sheet = .settings } label: {
                 Image(systemName: "gearshape.fill")
@@ -191,7 +198,7 @@ struct TodayView: View {
             HealthPermissionView(
                 pose: .waving,
                 title: "我是偶人，先让我认识你的身体",
-                message: "我会读取心率变异性（HRV）、静息心率、睡眠和训练记录，在手机上算出今天的「身体天气」。数据不离开手机。\n\n没有手表或手环也能用：每天告诉我一句感觉怎么样就行。",
+                message: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。数据不离开手机。\n\n没有手表也能用。",
                 // 系统授权页的开关默认全关，直接点完成的话什么都读不到
                 hint: "下一页请把各项都打开，不然我读不到。",
                 actions: [
@@ -199,7 +206,7 @@ struct TodayView: View {
                     .init(title: "先看演示") { await model.useDemoData() },
                 ]
             )
-        case .guidance(.unavailable):
+        case .unavailable:
             HealthPermissionView(
                 pose: .umbrella,
                 title: "这台设备不支持「健康」",
@@ -236,25 +243,41 @@ struct TodayView: View {
 
     private func forecast(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         VStack(spacing: 14) {
-            HStack(spacing: 14) {
-                Image(systemName: weather.symbol)
-                    .symbolRenderingMode(.multicolor)
-                    .font(.system(size: 48))
-                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(weather.name)
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                    Text(subtitle(weather))
-                        .font(.subheadline.weight(.medium))
-                        .opacity(0.85)
+            // 左边是数据给的天气，右边是你自己说的体感：像天气预报里「气温」和「体感温度」并排
+            // 左边上大下小、右边上小下大，按中线对齐
+            HStack(alignment: .center, spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: weather.symbol)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.system(size: 44))
+                        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(weather.name)
+                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                        Text(subtitle(weather))
+                            .font(.subheadline.weight(.medium))
+                            .opacity(0.85)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                if !showsQuestion(snapshot) {
+                    feelingTile(snapshot)
+                        .transition(.opacity)
                 }
             }
-            .accessibilityElement(children: .combine)
-            .padding(.bottom, 6)
+            .padding(.bottom, 4)
 
-            if let headline = eggLine ?? model.copy?.headline {
+            // 偶人先问今天的感觉，答完（或说先不说）再说今天的话
+            if showsQuestion(snapshot) {
+                questionBubble(snapshot)
+                    .transition(.opacity)
+            } else if let headline = eggLine ?? model.copy?.headline {
                 bubble(headline)
+                    .transition(.opacity)
             }
             AnimatedDoll(pose: .init(weather: weather), size: dollSize)
                 .id(weather)
@@ -264,9 +287,6 @@ struct TodayView: View {
                 } keyframes: { _ in
                     SpringKeyframe(0.92, duration: 0.08)
                     SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
-                }
-                .overlay(alignment: .top) {
-                    ForEach(likes, id: \.self) { _ in LikeBurst() }
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { tapDoll(weather) }
@@ -296,7 +316,7 @@ struct TodayView: View {
                 Button { sheet = .breathe } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "wind")
-                        Text("心情低落？跟我呼吸 1 分钟")
+                        Text("跟我呼吸 1 分钟")
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.bold))
                     }
@@ -322,13 +342,6 @@ struct TodayView: View {
                     .padding(.top, 10)
             }
 
-            // 用户自己说的都收在这一张卡片里，也只在这里改：体感会让判定更保守，心情只影响偶人怎么说话
-            CheckInCard(
-                feeling: snapshot.summary.feeling,
-                mood: snapshot.summary.mood,
-                onFeeling: { feeling in changeFeeling(feeling) },
-                onMood: { mood in changeMood(mood) })
-
             if let nudge = model.nudge {
                 NudgeCard(
                     nudge: nudge,
@@ -346,6 +359,7 @@ struct TodayView: View {
         }
         .animation(.easeInOut, value: model.copy)
         .animation(.easeInOut, value: model.nudge)
+        .animation(.easeInOut(duration: 0.25), value: showsQuestion(snapshot))
     }
 
     /// HRV 基线还不够（没有穿戴设备，或者刚戴上不久）：先问一句体感，答完就出天气。
@@ -401,8 +415,124 @@ struct TodayView: View {
         }
     }
 
+    // MARK: - 偶人问：今天身体感觉怎么样
+
+    /// 有数据的人：今天还没说、也没点「先不说」时问；点了右上角的「体感」要说或要改时也问。
+    /// 没数据的人（简化判定）在出天气之前就答过了，这里只在要改时才问。
+    private func showsQuestion(_ snapshot: TodaySnapshot) -> Bool {
+        editingCheckIn || (snapshot.summary.feeling == nil && !model.skippedCheckInToday)
+    }
+
+    /// 问题直接放在偶人的气泡里：是偶人在问你，答案也是说给它听的。
+    private func questionBubble(_ snapshot: TodaySnapshot) -> some View {
+        let isLow = snapshot.summary.mood == .low
+        return VStack(spacing: 12) {
+            Text("今天身体感觉怎么样？")
+                .font(.title3.weight(.medium))
+            FeelingPicker(selected: snapshot.summary.feeling) { feeling in
+                withAnimation { editingCheckIn = false }
+                changeFeeling(feeling)
+            }
+            HStack {
+                // 心情是附带的一问。第一次问时点了不关：身体还没答。已经答过身体（在改）时，点了就算改完，收起问题
+                Button {
+                    changeMood(isLow ? nil : .low)
+                    if snapshot.summary.feeling != nil {
+                        withAnimation { editingCheckIn = false }
+                    }
+                } label: {
+                    Label("心情也不太好", systemImage: isLow ? "heart.fill" : "heart")
+                        .font(.footnote.weight(.semibold))
+                        .opacity(isLow ? 1 : 0.8)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isLow ? .isSelected : [])
+                Spacer()
+                // 已经说过（在改）时是「不改了」；还没说过（第一次问，或先不说之后又点开）都是「先不说」
+                let answered = snapshot.summary.feeling != nil
+                Button {
+                    withAnimation {
+                        editingCheckIn = false
+                        if !answered { model.skipCheckIn() }
+                    }
+                    introduceWeatherIfNeeded()
+                } label: {
+                    Text(answered ? "不改了" : "先不说")
+                        .font(.footnote.weight(.semibold))
+                        .opacity(0.8)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 22)
+        .frame(maxWidth: .infinity)
+        .background(.black.opacity(0.2), in: SpeechBubble())
+    }
+
+    /// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
+    /// 状态的字号比左边的天气小一档：天气是结论，体感是你补充的。
+    /// 心情不在这里显示：记下就行，偶人说话和当天的建议会照顾到。
+    /// 还没说时只放一个大字「体感」。点一下偶人问（或重新问）。正在问的时候不显示。
+    private func feelingTile(_ snapshot: TodaySnapshot) -> some View {
+        let summary = snapshot.summary
+        let isLow = summary.mood == .low
+        return Button {
+            withAnimation { editingCheckIn = true }
+        } label: {
+            VStack(alignment: .trailing, spacing: 0) {
+                if let feeling = summary.feeling {
+                    // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
+                    Text("体感")
+                        .font(.subheadline.weight(.medium))
+                        .opacity(0.75)
+                    Text(feeling.title)
+                        .font(.system(.title, design: .rounded).weight(.bold))
+                } else {
+                    // 还没说：只放大字「体感」，调淡一些表示还空着，点它就是去说
+                    Text("体感")
+                        .font(.system(.title, design: .rounded).weight(.bold))
+                        .opacity(0.55)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(summary.feeling.map { "体感\($0.title)\(isLow ? "，心情不太好" : "")" } ?? "还没说今天的体感")
+        .accessibilityHint("点按修改")
+    }
+
+    // MARK: - 第一次看到天气：说说这种天气是什么意思
+
+    /// 只说一次（演示里每次打开说一次）：今天这种天气是什么意思，四种天气从好到差。
+    /// 等偶人不在问问题、也没在说别的时候再说，免得盖掉。
+    private func introduceWeatherIfNeeded() {
+        guard model.phase == .ready, let snapshot = model.snapshot, let weather = snapshot.summary.weather,
+              !showsQuestion(snapshot), eggLine == nil, !introducedThisSession,
+              model.isDemo || !UserDefaults.standard.bool(forKey: Self.introducedKey)
+        else { return }
+        introducedThisSession = true
+        if !model.isDemo { UserDefaults.standard.set(true, forKey: Self.introducedKey) }
+        let meaning = switch weather {
+        case .sunny: "恢复得好，可以上强度"
+        case .cloudy: "状态正常，照常练"
+        case .showers: "还没缓过来，练轻松的"
+        case .storm: "身体在报警，今天休息"
+        }
+        say("「\(weather.name)」是说你\(meaning)。天气从好到差是晴、多云、阵雨、雷雨。", seconds: 8)
+    }
+
     private func subtitle(_ weather: Weather) -> String {
-        if model.snapshot?.isSimplified == true { return "\(weather.stateText) · 按你的体感" }
+        // 简化判定时右边的「体感」就是依据，这里不再重复说「按你的体感」
+        if model.snapshot?.isSimplified == true { return weather.stateText }
         guard let trend = model.trendText else { return weather.stateText }
         return "\(weather.stateText) · \(trend)"
     }
@@ -492,33 +622,28 @@ struct TodayView: View {
                 say(model.action != pending.actionBefore
                     ? "心情不改天气。今天不上强度，换成轻松的，动一动会好受些。"
                     : "心情不改天气。今天对自己好一点。")
-            case .good, .calm:
-                say("心情不改天气，我记下了。")
-            case nil:
-                break
+            case .good, .calm, nil:
+                // 关掉「心情不太好」：建议动作恢复了就说一声
+                say(model.action != pending.actionBefore ? "好，那就按身体来。" : "好，记下了。")
             }
         }
     }
 
     /// 偶人临时说一句（和点偶人的彩蛋共用那个气泡），4 秒后换回今天的话
-    private func say(_ line: String) {
+    private func say(_ line: String, seconds: Double = 4) {
         withAnimation(.easeInOut(duration: 0.2)) { eggLine = line }
         eggReset?.cancel()
         eggReset = Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.2)) { eggLine = nil }
+            // 刚答完第一次的问题：交代完结果，再说说今天这种天气是什么意思
+            introduceWeatherIfNeeded()
         }
     }
 
     private func tapDoll(_ weather: Weather) {
         dollTaps += 1
-        let id = UUID()
-        likes.append(id)
-        Task {
-            try? await Task.sleep(for: .seconds(1))
-            likes.removeAll { $0 == id }
-        }
         tapCount += 1
         guard tapCount >= DollEasterEgg.tapsForLine else { return }
         tapCount = 0
@@ -592,7 +717,7 @@ struct TodayView: View {
         if let done = plan.planned.doneMinutes { return "今天的安排练完了，\(done) 分钟" }
         return switch plan.reason {
         case .weather: "原定「\(plan.planned.text)」，按身体调轻了"
-        case .mood: "原定「\(plan.planned.text)」，心情低落，换成轻松的"
+        case .mood: "原定「\(plan.planned.text)」，心情不太好，换成轻松的"
         case nil: nil
         }
     }
@@ -632,6 +757,7 @@ private struct MetricsCard: View {
 
     var body: some View {
         Button(action: onTap) {
+            VStack(spacing: 10) {
             HStack(spacing: 0) {
                     metric("HRV", summary.hrv3d.map { String(Int($0.rounded())) }, "ms",
                            delta(summary.hrv3d, summary.hrvBaseline, 1), alert: alert(.hrv, "偏低"))
@@ -642,17 +768,18 @@ private struct MetricsCard: View {
                     metric("睡眠", summary.sleepHours.map { String(format: "%.1f", $0) }, "小时",
                            delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25), alert: alert(.sleep, "偏少"))
             }
-            // 首页要一屏放下：「为什么？」不再单占一行，用右侧的箭头表示整张卡片可以点开
-            .padding(.trailing, 14)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .trailing) {
+            // 写明能点开看什么：只放一个箭头时，很少有人发现这张卡片能点
+            HStack(spacing: 3) {
+                Text(summary.weather.map { "为什么是\($0.name)" } ?? "为什么")
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
-                    .opacity(0.6)
-                    .padding(.trailing, 12)
+                    .font(.caption2.weight(.bold))
             }
-            .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .font(.caption.weight(.semibold))
+            .opacity(0.75)
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)
@@ -727,7 +854,7 @@ private struct MetricsCard: View {
     }
 }
 
-// MARK: - 引导卡片：第一次出天气后，问一次要不要开 AI / 早安推送
+// MARK: - 引导卡片：第一次出天气后，问一次要不要早安推送
 
 private struct NudgeCard: View {
     let nudge: TodayViewModel.Nudge
@@ -749,7 +876,7 @@ private struct NudgeCard: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
                         .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(Color(red: 0.2, green: 0.27, blue: 0.4))
+                        .foregroundStyle(Color.ink)
                 }
                 Button(action: dismiss) {
                     Text(nudge == .notifyDenied ? "知道了" : "不用")
@@ -763,12 +890,11 @@ private struct NudgeCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var title: String {
         switch nudge {
-        case .ai: "想让我说得更具体吗？"
         case .notify: "每天早上把天气送到锁屏？"
         case .notifyDenied: "通知没打开"
         }
@@ -776,7 +902,6 @@ private struct NudgeCard: View {
 
     private var message: String {
         switch nudge {
-        case .ai: "打开后，汇总后的数字（不是原始记录）和你自己说的体感、心情会发给第三方 AI 服务，我就能结合你的数据说话、回答提问。随时能在设置里关。"
         case .notify: "不用点开就能看到今天适合做什么。时间可以在设置里改。"
         case .notifyDenied: "想收到早安推送的话，在 系统设置 → 通知 → 偶人 里允许，再到偶人的设置里打开。"
         }
@@ -784,7 +909,6 @@ private struct NudgeCard: View {
 
     private var acceptTitle: String {
         switch nudge {
-        case .ai: "同意并打开"
         case .notify: "打开早安推送"
         case .notifyDenied: "去系统设置"
         }

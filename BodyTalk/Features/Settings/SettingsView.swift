@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 设置页分四组：关于你（训练）、提醒、AI 与隐私、帮助。每组只放几行，说明写在行内的副标题里，不靠一段段脚注。
+/// 设置页四组：你的训练、早安推送、AI 与隐私、反馈。都是一层，行名自己说得清的不加副标题和脚注。
+/// 「天气是怎么算的」只放在详情页里：想知道为什么的人是从那里来的。
 /// 每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -10,12 +11,15 @@ struct SettingsView: View {
     @State private var notifyTime = Calendar.current.date(from: MorningNotifier.time) ?? Date()
     @State private var notifyDenied = false
     @State private var trainingSummary = TrainingView.summary()
+    @State private var confirmDelete = false
+    @State private var deleteFailed = false
+    @State private var isDeleting = false
     private let aiAvailable = AIAccess.transport != nil
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("关于你") {
+                Section {
                     NavigationLink {
                         TrainingView()
                     } label: {
@@ -24,10 +28,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle(isOn: $notifyEnabled) {
-                        Text("早安推送")
-                        Text("每天早上把今天的天气送到锁屏")
-                    }
+                    Toggle("早安推送", isOn: $notifyEnabled)
                     if notifyEnabled {
                         DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
                     }
@@ -39,30 +40,36 @@ struct SettingsView: View {
                             }
                         }
                     }
-                } header: {
-                    Text("提醒")
                 }
 
                 Section {
                     // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
                     if aiAvailable {
-                        Toggle(isOn: $aiEnabled) {
-                            Text("AI 功能")
-                            Text("结合你的数据说话、回答提问")
+                        Toggle("AI 功能", isOn: $aiEnabled)
+                        NavigationLink("AI 看到了什么") { RequestLogView() }
+                    }
+                    NavigationLink("隐私说明") { PrivacyView() }
+                    Button(role: .destructive) {
+                        confirmDelete = true
+                    } label: {
+                        HStack {
+                            Text(isDeleting ? "正在删除…" : "删除全部数据")
+                            if isDeleting {
+                                Spacer()
+                                ProgressView()
+                            }
                         }
                     }
-                    NavigationLink("隐私与数据") { PrivacyDataView(onErased: { dismiss() }) }
+                    .disabled(isDeleting)
                 } header: {
                     Text(aiAvailable ? "AI 与隐私" : "隐私")
                 } footer: {
-                    if aiAvailable {
-                        Text("AI 收到的是汇总后的数字和你自己说的事，原始健康数据不离开手机。")
+                    if deleteFailed {
+                        Text("删除失败，可能是网络问题。稍后再试。")
                     }
                 }
 
                 Section {
-                    // 想主动弄懂规则的人从这里进；详情页底部也有同一个入口
-                    NavigationLink("天气是怎么算的") { WeatherRulesView() }
                     // 外链和其他行同色，用右侧的箭头说明会跳出 App
                     Link(destination: URL(string: "https://bodytalk.twomoro.com/support")!) {
                         LabeledContent("反馈与支持") {
@@ -75,8 +82,6 @@ struct SettingsView: View {
                     #if DEBUG
                     NavigationLink("内部测试") { DebugSettingsView() }
                     #endif
-                } header: {
-                    Text("帮助")
                 } footer: {
                     Text("偶人 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · 不是医疗产品，如有不适请咨询医生。")
                 }
@@ -90,6 +95,14 @@ struct SettingsView: View {
             }
             // 从「你的训练」改完回来，摘要跟着变
             .onAppear { trainingSummary = TrainingView.summary() }
+            .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("删除", role: .destructive) {
+                    Task { await eraseAll() }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("清空这台手机上的历史、信件和设置，并删除服务器上的记录。「健康」里的数据不受影响。")
+            }
             .onChange(of: aiEnabled) { _, enabled in
                 AIConsent.current = enabled ? .granted : .denied
             }
@@ -100,6 +113,17 @@ struct SettingsView: View {
                 MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
                 Task { await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot()) }
             }
+        }
+    }
+
+    private func eraseAll() async {
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await AppData.eraseAll()
+            dismiss()
+        } catch {
+            deleteFailed = true
         }
     }
 
@@ -160,16 +184,7 @@ private struct TrainingView: View {
             } header: {
                 Text("伤病和限制")
             } footer: {
-                Text("在「问问偶人」里说过的目标和限制也会记在这里，只存在这台手机上。")
-            }
-            if !goal.isEmpty || days > 0 || !limits.isEmpty {
-                Section {
-                    Button("清空目标、天数和限制", role: .destructive) {
-                        goal = ""
-                        days = 0
-                        limits = ""
-                    }
-                }
+                Text("在「问问偶人」里说过的也会记在这里。")
             }
         }
         .navigationTitle("你的训练")
@@ -193,66 +208,7 @@ private struct TrainingView: View {
               let today = SharedStore.loadDays(demo: demo).last?.id
         else { return }
         // 主要运动变了：今天已经写好的那句话作废，回到主屏时按新的重写
-        SharedStore.update(today, demo: demo) {
-            $0.copy = nil
-            $0.copyIsAI = false
-        }
-    }
-}
-
-// MARK: - 隐私与数据
-
-private struct PrivacyDataView: View {
-    /// 数据删完后关掉整个设置页
-    let onErased: () -> Void
-
-    @State private var confirmDelete = false
-    @State private var deleteFailed = false
-    @State private var isDeleting = false
-
-    var body: some View {
-        Form {
-            Section {
-                NavigationLink("AI 看到了什么") { RequestLogView() }
-                NavigationLink("隐私说明") { PrivacyView() }
-            }
-
-            Section {
-                Button(role: .destructive) {
-                    confirmDelete = true
-                } label: {
-                    HStack {
-                        Text(isDeleting ? "正在删除…" : "删除全部数据")
-                        if isDeleting {
-                            Spacer()
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(isDeleting)
-            } footer: {
-                Text(deleteFailed
-                    ? "删除失败，可能是网络问题。稍后再试。"
-                    : "清空这台手机上的历史、信件和设置，并删除服务器上的记录。「健康」里的数据不受影响。")
-            }
-        }
-        .navigationTitle("隐私与数据")
-        .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除", role: .destructive) {
-                Task {
-                    isDeleting = true
-                    defer { isDeleting = false }
-                    do {
-                        try await AppData.eraseAll()
-                        onErased()
-                    } catch {
-                        deleteFailed = true
-                    }
-                }
-            }
-            Button("取消", role: .cancel) {}
-        }
+        SharedStore.discardCopy(on: today, demo: demo)
     }
 }
 
@@ -290,6 +246,20 @@ private struct DebugSettingsView: View {
                         await LetterService.generateIfDue(days: days, force: true)
                     }
                 }
+            }
+
+            // 详情页「准不准」攒下来的反馈：调 WeatherConfig 阈值时看哪几天判错了
+            Section {
+                let rated = SharedStore.loadDays(demo: TodayPipeline.isDemo).filter { $0.feedback != nil }
+                LabeledContent("准 / 不太准",
+                               value: "\(rated.filter { $0.feedback == .accurate }.count) / \(rated.filter { $0.feedback == .off }.count)")
+                ForEach(rated.filter { $0.feedback == .off }.reversed()) { day in
+                    LabeledContent(
+                        day.id.formatted(.dateTime.month().day()),
+                        value: "\(day.summary.weather?.name ?? "–") · 偏离：\(day.abnormal.isEmpty ? "无" : day.abnormal.joined(separator: ","))")
+                }
+            } header: {
+                Text("判定反馈")
             }
         }
         .navigationTitle("内部测试")

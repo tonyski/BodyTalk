@@ -207,11 +207,55 @@ struct MoodRuleTests {
     }
 
     @Test func withoutPlanOnlySunnyActionIsSoftenedForLowMood() {
-        let copy = WeatherCopy(headline: "放开练。", action: "可以跑间歇或节奏跑", reasons: [])
+        let copy = WeatherCopy(headline: "放开练。", action: "可以跑间歇或节奏跑")
         let sunnyLow = PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: .low, sport: .running)
         #expect(sunnyLow.action == "轻松跑 30 分钟")
         #expect(sunnyLow.headline == copy.headline)
         #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: .good, sport: .running) == copy)
         #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .cloudy, mood: .low, sport: .running) == copy)
+    }
+}
+
+struct PlanTemplateTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private var today: Date { calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) }
+
+    @Test func coversSevenDaysFromTodayWithTheRightNumberOfTrainingDays() {
+        for days in PlanTemplate.dayOptions {
+            let plan = PlanTemplate.make(daysPerWeek: days, sport: .running, today: today, calendar: calendar)
+            #expect(plan.items.count == 7)
+            #expect(plan.items.first?.date == today)
+            #expect(plan.items.filter { $0.intensity != .rest }.count == days)
+            // 一周最多一次高强度
+            #expect(plan.items.filter { $0.intensity == .hard }.count <= 1)
+        }
+    }
+
+    @Test func spreadsTrainingDaysOut() {
+        let plan = PlanTemplate.make(daysPerWeek: 3, sport: .running, today: today, calendar: calendar)
+        #expect(plan.items.map { $0.intensity != .rest } == [true, false, true, false, true, false, false])
+        #expect(plan.items[4].text == "间歇跑 40 分钟")
+    }
+
+    @Test func clampsOutOfRangeDays() {
+        #expect(PlanTemplate.make(daysPerWeek: 7, sport: .mixed, today: today, calendar: calendar)
+            .items.filter { $0.intensity != .rest }.count == 6)
+        #expect(PlanTemplate.make(daysPerWeek: 0, sport: .mixed, today: today, calendar: calendar)
+            .items.filter { $0.intensity != .rest }.count == 2)
+    }
+
+    @Test func templateDaysStillFollowTheWeather() {
+        let plan = PlanTemplate.make(daysPerWeek: 3, sport: .running, today: today, calendar: calendar)
+        let hard = plan.items[4]
+        #expect(PlanAdjuster.adjust(hard, weather: .showers, sport: .running).action == "轻松跑 30 分钟")
+        #expect(PlanAdjuster.adjust(hard, weather: .storm, sport: .running).reason == .weather)
+    }
+}
+
+struct WeatherTrendTests {
+    @Test func onlySpeaksWhenTheWeatherChanged() {
+        #expect(Weather.cloudy.trend(since: .showers) == "比昨天好")
+        #expect(Weather.showers.trend(since: .sunny) == "比昨天差")
+        #expect(Weather.sunny.trend(since: .sunny) == nil)
     }
 }

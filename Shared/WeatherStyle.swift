@@ -55,3 +55,10 @@ struct SkyBackground: View {
             .onChange(of: weather) { animates = true }
     }
 }
+
+extension Color {
+    /// 白底按钮上的字（选中的胶囊、主按钮）：天空里最深的那种蓝
+    static let ink = Color(red: 0.2, green: 0.27, blue: 0.4)
+    /// 「不在平时水平」和新信小点的橙色
+    static let alert = Color(red: 0.94, green: 0.44, blue: 0.29)
+}

@@ -1,38 +1,6 @@
 import SwiftUI
 
-/// 信箱：只放「周日来信」，按周从新到旧。没有信时首页不显示信箱图标。
-struct LettersView: View {
-    @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(letters) { letter in
-                        NavigationLink {
-                            LetterDetailView(letter: letter)
-                        } label: {
-                            LetterCover(letter: letter)
-                        }
-                    }
-                } footer: {
-                    Text("每周日晚上我给你写一封信：这周怎么样，一个表扬，一个提醒。")
-                }
-            }
-            // 和「这一周」「设置」「为什么」一样用分组卡片
-            .listStyle(.insetGrouped)
-            .navigationTitle("信箱")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-        .onAppear { letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo) }
-    }
-}
+// 周日来信在「这一周」页的「周日来信」一节里：一封一行，点进去看全文。
 
 private func weekRange(_ letter: Letter) -> String {
     let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
@@ -48,20 +16,32 @@ private func weatherDays(_ letter: Letter) -> [WeatherStrip.Day] {
     }
 }
 
-/// 信箱里的一封信：左边是这一周最多的天气，右边是日期和开头两行。整条七天天气留到信里再看。
-private struct LetterCover: View {
+/// 列表里的一封信：左边是这一周最多的天气，右边是日期和开头一行。整条七天天气留到信里再看。
+struct LetterCover: View {
     let letter: Letter
+    /// 还没看过的新信：日期后面标一个「新」
+    var isNew = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             WeatherBadge(weather: mainWeather, size: 36)
             VStack(alignment: .leading, spacing: 3) {
-                Text(weekRange(letter))
-                    .font(.subheadline.weight(.semibold))
+                HStack(spacing: 6) {
+                    Text(weekRange(letter))
+                        .font(.subheadline.weight(.semibold))
+                    if isNew {
+                        Text("新")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .foregroundStyle(.white)
+                            .background(Color.alert, in: Capsule())
+                    }
+                }
                 Text(preview)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
         }
         .padding(.vertical, 4)
@@ -82,7 +62,7 @@ private struct LetterCover: View {
 }
 
 /// 一封信：上面是那一周的天气，下面是信。和其他页面一样是分组卡片。
-private struct LetterDetailView: View {
+struct LetterDetailView: View {
     let letter: Letter
 
     /// 正文和署名分开：信都以单独一行「—— 偶人」结尾（本地模板和 AI 的写作要求都这样约定）

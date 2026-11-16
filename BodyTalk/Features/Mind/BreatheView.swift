@@ -55,7 +55,7 @@ struct BreatheView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .background(phase == .ready || phase == .done ? .white.opacity(0.95) : .black.opacity(0.22), in: Capsule())
-                        .foregroundStyle(phase == .ready || phase == .done ? Color(red: 0.2, green: 0.27, blue: 0.4) : .white)
+                        .foregroundStyle(phase == .ready || phase == .done ? Color.ink : .white)
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 32)

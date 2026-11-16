@@ -13,23 +13,12 @@ struct DetailView: View {
     var body: some View {
         NavigationStack {
             List {
+                // 依据只列本地算出的信号，不夹 AI 的转述：数字本地算，AI 只说人话
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(conclusion)
-                            .font(.headline)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // AI 挑出的重点：数字和下面的信号行一样，多的是「哪几项最要紧」
-                        if model.copyIsAI, let reasons = model.copy?.reasons, !reasons.isEmpty {
-                            Text("偶人最在意：" + reasons.joined(separator: "；"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text("由 AI 生成")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .padding(.vertical, 4)
+                    Text(conclusion)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
                 }
 
                 Section("判定依据") {
@@ -37,6 +26,12 @@ struct DetailView: View {
                     ForEach(orderedSignals) { signal in
                         SignalRow(signal: signal, snapshot: snapshot)
                     }
+                }
+
+                Section {
+                    FeedbackRow(selected: model.todayRecord?.feedback) { model.setFeedback($0) }
+                } footer: {
+                    Text("只记在这台手机上，用来校准判定规则。")
                 }
 
                 Section {
@@ -111,7 +106,7 @@ private struct SignalRow: View {
                 .padding(.vertical, 3)
                 .foregroundStyle(signal.isAbnormal ? Color.white : Color.secondary)
                 .background(
-                    signal.isAbnormal ? Color(red: 0.94, green: 0.44, blue: 0.29) : Color(.tertiarySystemFill),
+                    signal.isAbnormal ? Color.alert : Color(.tertiarySystemFill),
                     in: Capsule())
         }
         .accessibilityElement(children: .combine)
@@ -121,7 +116,7 @@ private struct SignalRow: View {
         // 训练记录太少时不摆一个算出来也不作数的百分比
         if signal.kind == .load, !signal.hasData { return "训练记录还不够，先不判断" }
         if signal.kind == .sleep, !signal.hasData { return "昨晚的还没同步过来，晚点下拉刷新看看" }
-        if signal.kind == .feeling, !signal.hasData { return "可以在首页「身体」那一栏选" }
+        if signal.kind == .feeling, !signal.hasData { return "点首页右上角的「体感」告诉偶人" }
         return LocalTemplates.detail(for: signal, in: snapshot) ?? "暂无数据"
     }
 
@@ -133,6 +128,8 @@ private struct SignalRow: View {
             default: "无数据"
             }
         }
+        // 体感显示你说的原话：说了「一般」却标成「正常」，会让人以为没记对
+        if signal.kind == .feeling, let feeling = snapshot.summary.feeling { return feeling.title }
         guard signal.isAbnormal else { return "正常" }
         // 说清楚是往哪边偏，而不是笼统的「偏离」
         return switch signal.kind {
@@ -152,5 +149,44 @@ private struct SignalRow: View {
         case .load: "训练负荷"
         case .feeling: "你的体感"
         }
+    }
+}
+
+/// 「今天判得准吗」：两个按钮，再点一次已选的 = 取消。
+private struct FeedbackRow: View {
+    let selected: Feedback?
+    let onSelect: (Feedback?) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("判得准吗？")
+                .font(.subheadline)
+            Spacer(minLength: 8)
+            option(.accurate, "准", "hand.thumbsup")
+            option(.off, "不太准", "hand.thumbsdown")
+        }
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    private func option(_ value: Feedback, _ title: String, _ symbol: String) -> some View {
+        let isSelected = selected == value
+        return Button {
+            onSelect(isSelected ? nil : value)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isSelected ? symbol + ".fill" : symbol)
+                Text(title)
+            }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                .background(isSelected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("判得\(title)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -57,7 +57,7 @@ struct HealthPermissionView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
                                 .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .foregroundStyle(Color(red: 0.2, green: 0.27, blue: 0.4))
+                                .foregroundStyle(Color.ink)
                                 .padding(.bottom, 6)
                         } else {
                             Text(action.title)
