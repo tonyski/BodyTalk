@@ -255,7 +255,7 @@ struct PlanTemplateTests {
 struct WeatherTrendTests {
     @Test func onlySpeaksWhenTheWeatherChanged() {
         #expect(Weather.cloudy.trend(since: .showers) == "在好转")
-        #expect(Weather.showers.trend(since: .sunny) == "比昨天累一些")
+        #expect(Weather.showers.trend(since: .sunny) == "比昨天阴一些")
         #expect(Weather.sunny.trend(since: .sunny) == nil)
     }
 }

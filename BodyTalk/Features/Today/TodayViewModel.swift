@@ -11,11 +11,11 @@ final class TodayViewModel {
         case ready
     }
 
-    /// 主屏底部的引导卡片：第一次出天气之后，问一次要不要早安推送。
+    /// 偶人在气泡里问的一件事：第一次出天气之后，问一次要不要早安推送（问完体感之后、说今天的话之前）。
     /// 要不要开 AI 不在这里问：第一次点「问问偶人」时在对话页里问，同一件事只问一个地方。
     enum Nudge: String, Equatable {
         case notify
-        /// 点了打开早安推送，但系统通知被拒：告诉用户去哪里打开，而不是让卡片默默消失
+        /// 点了打开早安推送，但系统通知被拒：告诉用户去哪里打开，而不是让问题默默消失
         case notifyDenied
 
         fileprivate var dismissedKey: String { "nudge.\(rawValue).dismissed" }
@@ -178,10 +178,11 @@ final class TodayViewModel {
             updatedAt = Date()
             isEvening = Self.currentHour >= 21
             phase = .ready
+            // 推送问题在等 AI 写那句话之前就定下来：摘要一变首页就会让偶人开口，那时得已经知道要先问推送
+            refreshNudge()
             await refreshCopy()
             await LetterService.generateIfDue(days: days)
             refreshLetters()
-            refreshNudge()
         }
     }
 
@@ -240,7 +241,7 @@ final class TodayViewModel {
         await load()
     }
 
-    // MARK: - 引导卡片
+    // MARK: - 偶人问推送
 
     private func refreshNudge() {
         // 「通知没打开」是对用户刚才那一下的回应，等用户自己关掉；
@@ -260,20 +261,27 @@ final class TodayViewModel {
         self.nudge = nil
     }
 
+    /// 正在等系统通知授权框的结果：这时再点「好」不重复请求
+    private var requestingNotify = false
+
+    /// 点了「好」：先等系统授权框有了结果再收起问题。
+    /// 先收起的话，偶人在授权框还开着时就接着说别的；被拒时「通知没打开」还得排在那句话后面
     func acceptNudge() async {
-        guard let accepted = nudge else { return }
-        dismissNudge()
-        switch accepted {
-        case .notifyDenied:
-            break
-        case .notify:
-            guard await MorningNotifier.requestPermission() else {
-                nudge = .notifyDenied
-                return
-            }
-            MorningNotifier.isEnabled = true
-            await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
+        guard nudge == .notify, !requestingNotify else { return }
+        requestingNotify = true
+        defer { requestingNotify = false }
+        let granted = await MorningNotifier.requestPermission()
+        // 等授权的这段时间里问题已经被别的操作收起了（比如点了「不用」）：以那个为准，不再改
+        guard nudge == .notify else { return }
+        guard granted else {
+            // 推送这件事已经问过了，以后不再问；接下来告诉用户去哪里打开
+            UserDefaults.standard.set(true, forKey: Nudge.notify.dismissedKey)
+            nudge = .notifyDenied
+            return
         }
+        MorningNotifier.isEnabled = true
+        dismissNudge()
+        await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
     }
 
     // MARK: - 偶人问的「今天身体感觉怎么样」

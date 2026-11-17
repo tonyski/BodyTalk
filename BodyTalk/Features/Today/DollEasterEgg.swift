@@ -44,7 +44,7 @@ enum DollEasterEgg {
 
             let keptTapping = lastLine.map { date.timeIntervalSince($0) < DollEasterEgg.streakWindow } ?? false
             // 阵雨、雷雨不闹：一直点也只说暖心的话
-            if keptTapping, weather == .sunny || weather == .cloudy {
+            if keptTapping, weather.isFair {
                 lastLine = nil
                 return .dizzy(DollEasterEgg.dizzy.randomElement()!)
             }

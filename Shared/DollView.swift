@@ -39,10 +39,10 @@ struct DollView: View {
 
     var body: some View {
         Canvas { ctx, canvasSize in
-            // 在 100 × 112 的单位坐标里画
+            // 在 100 × 112 的单位坐标里画；躺着时顶上空着的那截裁掉，见 trimmedTop
             let s = canvasSize.width / 100
             ctx.scaleBy(x: s, y: s)
-            ctx.translateBy(x: 0, y: 12)
+            ctx.translateBy(x: 0, y: 12 - Self.trimmedTop(pose))
 
             if drawsShadow { Self.drawShadow(&ctx) }
             if pose == .resting {
@@ -51,8 +51,19 @@ struct DollView: View {
                 drawStanding(&ctx)
             }
         }
-        .frame(width: size, height: size * 1.12)
+        .frame(width: size, height: size * Self.heightRatio(pose))
         .accessibilityHidden(true)
+    }
+
+    /// 画布顶上裁掉的高度（单位坐标）。躺着的偶人画在下半截：最高的「z」在 49 左右，站着时挂环顶在 10 左右。
+    /// 不裁的话躺着的偶人头顶空一大截，排版时和上面隔得老远。改了躺着的画法，这里跟着改
+    static func trimmedTop(_ pose: Pose) -> CGFloat {
+        pose == .resting ? 38 : 0
+    }
+
+    /// 画布的高 ÷ 宽（宽 = size）
+    static func heightRatio(_ pose: Pose) -> CGFloat {
+        (112 - trimmedTop(pose)) / 100
     }
 
     /// 地面的影子（单位坐标里）
@@ -67,7 +78,7 @@ struct DollView: View {
 
     // MARK: - 点赞和小心心从哪儿冒
 
-    /// 点赞（从手边）和小心心（从头上）冒出来的位置，单位坐标（含顶上留的 12），以及往上飘多高。
+    /// 点赞（从手边）和小心心（从头上）冒出来的位置，单位坐标（含顶上留的 12，躺着时已经减掉裁掉的 38），以及往上飘多高。
     /// 挨着画法放：偶人的样子改了，这里跟着改。站着在头和举着的手边；打伞只在左边、飘得短，不撞伞面；
     /// 躺着在左下的头上和右边的身子上，避开「z z」
     static func floatSpots(_ pose: Pose) -> (thumbs: [CGPoint], hearts: [CGPoint], rise: Double) {
@@ -75,7 +86,7 @@ struct DollView: View {
         case .umbrella:
             ([CGPoint(x: 16, y: 42)], [CGPoint(x: 12, y: 44), CGPoint(x: 22, y: 36)], 12)
         case .resting:
-            ([CGPoint(x: 70, y: 66)], [CGPoint(x: 16, y: 70), CGPoint(x: 32, y: 66), CGPoint(x: 74, y: 76)], 20)
+            ([CGPoint(x: 70, y: 28)], [CGPoint(x: 16, y: 32), CGPoint(x: 32, y: 28), CGPoint(x: 74, y: 38)], 20)
         default:
             ([CGPoint(x: 15, y: 30), CGPoint(x: 85, y: 30)],
              [CGPoint(x: 30, y: 30), CGPoint(x: 50, y: 30), CGPoint(x: 70, y: 30)], 28)
@@ -330,18 +341,19 @@ private struct MovingDoll: View, @preconcurrency Animatable {
     }
 }
 
-/// 偶人脚下的影子，和 DollView 同样大小、同样的坐标
+/// 偶人脚下的影子，和同一姿态的 DollView 同样大小、同样的坐标（躺着时也裁掉顶上那截）
 struct DollShadow: View {
+    var pose: DollView.Pose
     var size: CGFloat = 170
 
     var body: some View {
         Canvas { ctx, canvasSize in
             let s = canvasSize.width / 100
             ctx.scaleBy(x: s, y: s)
-            ctx.translateBy(x: 0, y: 12)
+            ctx.translateBy(x: 0, y: 12 - DollView.trimmedTop(pose))
             DollView.drawShadow(&ctx)
         }
-        .frame(width: size, height: size * 1.12)
+        .frame(width: size, height: size * DollView.heightRatio(pose))
         .accessibilityHidden(true)
     }
 }
@@ -387,7 +399,7 @@ struct AnimatedDoll: View {
             .rotationEffect(.degrees(lean), anchor: .bottom)
             .offset(y: hop)
             .rotationEffect(.degrees(swing), anchor: DollView.ringAnchor)
-            .background { DollShadow(size: size) }
+            .background { DollShadow(pose: pose, size: size) }
             .scaleEffect(x: breathing ? 0.99 : 1.01, y: breathing ? 1.025 : 0.99, anchor: .bottom)
             .simultaneousGesture(swingGesture, including: canSwing && !reduceMotion ? .all : .subviews)
             .sensoryFeedback(.impact(weight: .light), trigger: swingReleases)

@@ -58,7 +58,7 @@ enum Highlights {
         let sleepStreak = streak(chain) { ($0.sleepHours ?? 0) >= enoughSleepHours }
         if sleepStreak >= minSleepStreak { result.append(.sleepStreak(sleepStreak)) }
 
-        let steady = streak(chain) { $0.weather == .sunny || $0.weather == .cloudy }
+        let steady = streak(chain) { $0.weather?.isFair == true }
         if steady >= minSteadyStreak { result.append(.steady(steady)) }
 
         // 认识你以来 HRV 最高：要攒够天数，不然头几天天天都是「最高」

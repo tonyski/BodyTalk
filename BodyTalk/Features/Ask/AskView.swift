@@ -103,6 +103,9 @@ struct AskView: View {
     let suggestions: [String]
     /// 从别处带过来的问题（例如「这一周」里的「让偶人排」）：能提问时打开就发出，否则先填进输入框
     var initialQuestion: String? = nil
+    /// 今天的身体天气：偶人头像的底色跟着它走，和首页的天空接上
+    var weather: Weather? = nil
+    private var sky: [Color] { (weather ?? .cloudy).skyColors }
 
     @State private var model = AskViewModel()
     @State private var draft = ""
@@ -133,7 +136,7 @@ struct AskView: View {
                         // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
                         VStack(alignment: .leading, spacing: 14) {
                             ForEach(model.turns) { turn in
-                                TurnView(turn: turn, isWaiting: isWaiting(turn))
+                                TurnView(turn: turn, isWaiting: isWaiting(turn), sky: sky[0])
                             }
                         }
                         .padding(16)
@@ -194,7 +197,7 @@ struct AskView: View {
             DollView(pose: .waving, size: 96)
                 .padding(18)
                 .background(
-                    LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom),
+                    LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom),
                     in: Circle())
             Text("想问什么？")
                 .font(.title3.weight(.semibold))
@@ -260,7 +263,7 @@ struct AskView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            ChatInputField(placeholder: "输入你的问题…", text: $draft, isFocused: $inputFocused)
+            ChatInputField(placeholder: "问问偶人…", text: $draft, isFocused: $inputFocused)
             Button(action: send) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title)
@@ -299,6 +302,8 @@ struct AskView: View {
 private struct TurnView: View {
     let turn: AskViewModel.Turn
     let isWaiting: Bool
+    /// 偶人小头像的底色（今天天气的天空色）
+    let sky: Color
 
     var body: some View {
         if turn.role == .user {
@@ -311,7 +316,7 @@ private struct TurnView: View {
         } else {
             HStack(alignment: .top, spacing: 8) {
                 DollView(pose: .relaxed, size: 30)
-                    .background(Weather.cloudy.skyColors[0], in: Circle())
+                    .background(sky, in: Circle())
                 // 顺序和实际过程一致：先是查了哪些数据，再是回答。
                 // 这样内容只会往下长，不会有东西事后插进来把别的顶开。
                 VStack(alignment: .leading, spacing: 8) {
@@ -338,6 +343,10 @@ private struct TurnView: View {
                     .background(
                         Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    // 危机兜底的回答：号码做成能直接拨的按钮。这种时候多一步（记号码、切到电话）都可能就不打了
+                    if turn.localOnly {
+                        CrisisCallButtons()
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -365,5 +374,35 @@ private struct EvidenceCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color(.separator)))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// 危机兜底回答下面的拨号按钮：心理援助热线放第一个、最显眼；有危险时的 120 / 110 并排在后面。
+private struct CrisisCallButtons: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            call(CrisisGuard.hotline, title: "打 \(CrisisGuard.hotline) 心理援助热线")
+            HStack(spacing: 8) {
+                call("120", title: "打 120")
+                call("110", title: "打 110")
+            }
+        }
+    }
+
+    @ViewBuilder private func call(_ number: String, title: String) -> some View {
+        let prominent = number == CrisisGuard.hotline
+        if let url = URL(string: "tel:\(number)") {
+            Link(destination: url) {
+                Label(title, systemImage: "phone.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                    .foregroundStyle(prominent ? Color.white : Color.accentColor)
+                    .background(
+                        prominent ? Color.accentColor : Color(.tertiarySystemFill),
+                        in: Capsule())
+            }
+        }
     }
 }

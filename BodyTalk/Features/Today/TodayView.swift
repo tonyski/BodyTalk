@@ -15,6 +15,19 @@ struct TodayView: View {
     @State private var voice = DollVoice()
     /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
     @State private var dollSize: CGFloat = Self.maxDollSize
+    /// 偶人长到最大后还剩的高度，都放在偶人下面
+    @State private var dollPadding: CGFloat = 0
+    /// 顶栏下沿、提问栏上沿在屏幕上的位置，和偶人上下两组内容的高度，见 fitDoll
+    @State private var visibleTop: CGFloat = 0
+    @State private var visibleBottom: CGFloat = 0
+    @State private var aboveDollHeight: CGFloat = 0
+    @State private var belowDollHeight: CGFloat = 0
+    private static let homeSpace = "home"
+    private static let contentTopPadding: CGFloat = 8
+    /// 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
+    private static let contentBottomPadding: CGFloat = 24
+    /// 首页各块之间的间距：三段（上面一组、偶人、下面一组）之间，和两组里面都用它
+    private static let forecastSpacing: CGFloat = 14
     /// 第一次量完直接到位，不播缩放动画；之后内容变化（选了低落、话变长）才动画过渡
     @State private var dollFitted = false
     private static let maxDollSize: CGFloat = 170
@@ -56,14 +69,25 @@ struct TodayView: View {
         .foregroundStyle(.white)
         .safeAreaInset(edge: .top) {
             topBar.background { barFade(.top) }
+                // 顶栏的下沿：首页内容从这里开始，见 fitDoll
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.homeSpace)).maxY } action: { visibleTop = $0 }
         }
         .safeAreaInset(edge: .bottom) {
             // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」。
             // 还没同意过也放：第一次点进去时在对话页里问
-            if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.transport != nil {
-                askButton.background { barFade(.bottom) }
+            Group {
+                if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.transport != nil {
+                    askButton.background { barFade(.bottom) }
+                } else {
+                    // 没有提问栏时放一个零高度的占位，量安全区的下沿
+                    Color.clear.frame(height: 0)
+                }
             }
+            // 提问栏的上沿：首页内容到这里为止，见 fitDoll
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.homeSpace)).minY } action: { visibleBottom = $0 }
         }
+        // 两条栏的位置在首页自己的坐标里量：弹出页面、来电状态栏这些挪动整个窗口的事不会让偶人跟着重排
+        .coordinateSpace(.named(Self.homeSpace))
         .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
             switch sheet {
             case .settings:
@@ -75,7 +99,7 @@ struct TodayView: View {
                     pendingQuestion = question
                 }
             case let .ask(question):
-                AskView(suggestions: suggestions, initialQuestion: question)
+                AskView(suggestions: suggestions, initialQuestion: question, weather: model.snapshot?.summary.weather)
             case .detail:
                 if let snapshot = model.snapshot {
                     DetailView(model: model, snapshot: snapshot)
@@ -98,28 +122,52 @@ struct TodayView: View {
         .onChange(of: voice.line) { _, line in
             if line == nil { speakUp() }
         }
+        // 量到的四个高度任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
+        .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight]) { fitDoll() }
+        .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
+        // 推送问完了（好 / 不用）：接着说今天的事
+        .onChange(of: model.nudge) { _, nudge in
+            if nudge == nil { speakUp() }
+        }
         .onChange(of: scenePhase) { _, phase in
             // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
             if phase == .active { Task { await model.load(); speakUp() } }
         }
     }
 
-    /// 首页不滚动：其余内容（话、动作、数字、体感心情、引导卡片）要多少就给多少，偶人用剩下的空间。
-    /// 剩余空间不随偶人大小变化（偶人多大就会把它多占的那部分算回来），所以一次算准，不会来回抖。
-    /// 偶人缩到最小还放不下（小屏、大字号、引导卡片在时）才允许滚动。
-    private func fitDoll(spare: CGFloat) {
-        // 偶人高度 = size × 1.12（见 DollView）
-        let target = min(max(dollSize + spare / 1.12, Self.minDollSize), Self.maxDollSize)
-        guard abs(target - dollSize) > 2 else {
+    /// 首页不滚动：偶人上下两组内容（天气和气泡、建议动作和数字）要多少就给多少，偶人用剩下的空间。
+    /// 偶人长到最大还有空时，多出来的高度放在偶人下面：偶人贴着它说话的气泡，
+    /// 建议动作和数字落到底部提问栏上方，不会全挤在上面、底下空一大块。
+    /// 只用不随偶人变的量来算（看得见的高度、上下两组的高度），没有反馈，一次算准：
+    /// 以前拿含着留白的总高度去算留白，动画中途量到的是旧值，留白会一直来回变，首页跟着不停重排，按钮按不下去。
+    /// 偶人缩到最小还放不下（小屏、大字号时）才允许滚动。
+    private func fitDoll() {
+        // 看得见的高度 = 顶栏下沿到提问栏上沿，直接量两条栏在屏幕上的位置。
+        // 不用 ScrollGeometry.containerSize 或安全区：它们扣不扣这两条栏，各系统版本不一样，
+        // 算多了留白会把数字卡片推到提问栏底下，算少了偶人白白缩到最小
+        let visibleHeight = visibleBottom - visibleTop
+        // 四个都量到了才算：拿 0 去算，第一次会按错的高度直接到位，等另一组量到再动画挪回来，每次打开都跳一下
+        guard visibleHeight > 0, aboveDollHeight > 0, belowDollHeight > 0,
+              let weather = model.snapshot?.summary.weather
+        else { return }
+        // 偶人画布的高 ÷ 宽：躺着的偶人画布更矮，见 DollView.heightRatio
+        let ratio = DollView.heightRatio(.init(weather: weather))
+        // 偶人和它下面的留白一共能用的高度。少算 1pt：内容刚好一屏高时，取整误差会让滚动区变得能拖动，
+        // 一碰就先被当成拖动吃掉
+        let room = visibleHeight - Self.contentTopPadding - Self.contentBottomPadding
+            - aboveDollHeight - belowDollHeight - Self.forecastSpacing * 2 - 1
+        let size = min(max(room / ratio, Self.minDollSize), Self.maxDollSize)
+        let padding = max(room - size * ratio, 0)
+        guard abs(size - dollSize) > 0.5 || abs(padding - dollPadding) > 0.5 else {
             dollFitted = true
             return
         }
-        if dollFitted {
-            withAnimation(.easeInOut(duration: 0.25)) { dollSize = target }
-        } else {
-            dollSize = target
-            dollFitted = true
+        // 第一次直接到位，之后才动画过渡
+        withAnimation(dollFitted ? .easeInOut(duration: 0.25) : nil) {
+            dollSize = size
+            dollPadding = padding
         }
+        dollFitted = true
     }
 
     private func sheetDismissed() {
@@ -145,11 +193,11 @@ struct TodayView: View {
                 Button {
                     Task { await model.exitDemo() }
                 } label: {
+                    // 纯文字、调淡：这是一个状态，不是和「这一周」同级的入口，不用同样的胶囊
                     Text("退出演示")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.22), in: Capsule())
+                        .font(.footnote.weight(.medium))
+                        .underline()
+                        .opacity(0.75)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -233,25 +281,42 @@ struct TodayView: View {
                         }
                     }
                     .padding(.horizontal, 24)
-                    .padding(.top, 8)
-                    .padding(.bottom, 16)
+                    .padding(.top, Self.contentTopPadding)
+                    // 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
+                    .padding(.bottom, Self.contentBottomPadding)
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
-                // 可视高度减内容高度 = 还空着（正）或超出（负）多少。
-                // containerSize 已经扣掉了顶栏和底部提问栏（它们是 safeAreaInset），不要再减 contentInsets
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.containerSize.height - geometry.contentSize.height
-                } action: { _, spare in
-                    fitDoll(spare: spare)
-                }
                 .refreshable { await model.load() }
             }
         }
     }
 
+    /// 偶人上面的一组（天气、气泡）和下面的一组（建议动作、数字）各量各的高度，偶人用剩下的，见 fitDoll。
+    /// 两组都不随偶人大小变，所以不会出现「量到的高度里含着上一次算出来的留白」那种来回追的循环
     private func forecast(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: Self.forecastSpacing) {
+            aboveDoll(weather, snapshot: snapshot)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
+            // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
+            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { line in
+                voice.eggFound(isDemo: model.isDemo)
+                if eggCanSpeak { voice.say(line, important: false) }
+            }
+                .id(weather)
+                // 偶人长到最大还有空：多出来的高度放在偶人下面，偶人贴着气泡，不和它隔开
+                .padding(.bottom, dollPadding)
+            belowDoll(weather, snapshot: snapshot)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowDollHeight = $0 }
+        }
+        .animation(.easeInOut, value: model.copy)
+        .animation(.easeInOut, value: model.nudge)
+        .animation(.easeInOut(duration: 0.25), value: showsQuestion(snapshot))
+    }
+
+    /// 天气和体感，下面是偶人的气泡
+    private func aboveDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
+        VStack(spacing: Self.forecastSpacing) {
             // 左边是数据给的天气，右边是你自己说的体感：像天气预报里「气温」和「体感温度」并排
             // 左边上大下小、右边上小下大，按中线对齐
             HStack(alignment: .center, spacing: 12) {
@@ -280,9 +345,13 @@ struct TodayView: View {
             }
             .padding(.bottom, 4)
 
-            // 偶人先问今天的感觉，答完（或说先不说）再说今天的话
+            // 偶人一次只说一件事：先问今天的感觉；答完（或先不说）、交代完结果，再问一次要不要早安推送；
+            // 都答过了才说今天的话
             if showsQuestion(snapshot) {
                 questionBubble(snapshot)
+                    .transition(.opacity)
+            } else if voice.line == nil, let nudge = model.nudge {
+                nudgeBubble(nudge)
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.copy?.headline {
                 // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
@@ -290,19 +359,22 @@ struct TodayView: View {
                 bubble(headline, reserving: voice.line == nil ? nil : model.copy?.headline)
                     .transition(.opacity)
             }
-            // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
-            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { line in
-                voice.eggFound(isDemo: model.isDemo)
-                if eggCanSpeak { voice.say(line, important: false) }
-            }
-                .id(weather)
+        }
+    }
+
+    /// 建议动作、安排的变化、呼吸、连续雷雨的提醒、三个数字
+    private func belowDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
+        VStack(spacing: Self.forecastSpacing) {
             if let action = model.action {
+                // 「今天适合做什么」的答案：首页唯一的白底实心块，其余都是半透明的深底
                 Label(action, systemImage: planDone ? "checkmark.circle.fill" : actionSymbol(weather))
                     .contentTransition(.opacity)
-                    .font(.callout.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.black.opacity(0.2), in: Capsule())
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(.white, in: Capsule())
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
                 // 只在有话要说时提安排：被天气改过、或者已经练完。照计划的日子不多一行字。
                 // 晚上建议换成了今晚的事，也不提
                 if !model.isEvening, let plan = model.planToday, let note = planNote(plan) {
@@ -346,25 +418,7 @@ struct TodayView: View {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
                     .padding(.top, 10)
             }
-
-            if let nudge = model.nudge {
-                NudgeCard(
-                    nudge: nudge,
-                    accept: {
-                        if nudge == .notifyDenied {
-                            openNotificationSettings()
-                            withAnimation { model.dismissNudge() }
-                        } else {
-                            Task { await model.acceptNudge() }
-                        }
-                    },
-                    dismiss: { withAnimation { model.dismissNudge() } })
-                    .transition(.opacity)
-            }
         }
-        .animation(.easeInOut, value: model.copy)
-        .animation(.easeInOut, value: model.nudge)
-        .animation(.easeInOut(duration: 0.25), value: showsQuestion(snapshot))
     }
 
     /// HRV 基线还不够（没有穿戴设备，或者刚戴上不久）：先问一句体感，答完就出天气。
@@ -474,11 +528,53 @@ struct TodayView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 22)
-        .frame(maxWidth: .infinity)
-        .background(.black.opacity(0.2), in: SpeechBubble())
+        .askingBubble()
+    }
+
+    // MARK: - 偶人问：要不要早安推送
+
+    /// 第一次出天气后问一次，和问体感一样放在偶人的气泡里：首页不多一张卡片，按钮也不会被底部提问栏挡住。
+    /// 点了「好」但系统通知被拒时，改说通知没打开，带用户去系统设置。
+    private func nudgeBubble(_ nudge: TodayViewModel.Nudge) -> some View {
+        let denied = nudge == .notifyDenied
+        return VStack(spacing: 12) {
+            VStack(spacing: 6) {
+                Text(denied ? "通知没打开，我送不过去" : "每天早上，把天气送到你的锁屏？")
+                    .font(.title3.weight(.medium))
+                Text(denied ? "先在系统设置里允许偶人发通知，再到设置里打开早安推送。" : "不用点开就知道今天适合做什么。时间可以在设置里改。")
+                    .font(.footnote)
+                    .opacity(0.85)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                choice(denied ? "去系统设置" : "好", primary: true) {
+                    if denied {
+                        openNotificationSettings()
+                        withAnimation { model.dismissNudge() }
+                    } else {
+                        Task { await model.acceptNudge() }
+                    }
+                }
+                choice(denied ? "知道了" : "不用", primary: false) {
+                    withAnimation { model.dismissNudge() }
+                }
+            }
+        }
+        .askingBubble()
+    }
+
+    /// 气泡里的回答按钮：主选项白底深字，另一个半透明深底
+    private func choice(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(primary ? Color.ink : .white)
+                .background(primary ? .white : .black.opacity(0.2),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     /// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
@@ -497,8 +593,9 @@ struct TodayView: View {
                     Text("体感")
                         .font(.subheadline.weight(.medium))
                         .opacity(0.75)
+                    // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论
                     Text(feeling.title)
-                        .font(.system(.title, design: .rounded).weight(.bold))
+                        .font(.system(.title2, design: .rounded).weight(.bold))
                 } else {
                     // 还没说：只放大字「体感」，调淡一些表示还空着，点它就是去说
                     Text("体感")
@@ -580,7 +677,8 @@ struct TodayView: View {
     /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），说下一件要说的事：
     /// 先解释一次这种天气是什么意思，再说今天值得说的事，最后提示一次可以戳偶人玩
     private func speakUp() {
-        guard model.phase == .ready, voice.line == nil, let snapshot = model.snapshot,
+        // 偶人在问推送时也不插别的话：问完（onChange(of: model.nudge)）再接着说
+        guard model.phase == .ready, voice.line == nil, model.nudge == nil, let snapshot = model.snapshot,
               let weather = snapshot.summary.weather, !showsQuestion(snapshot)
         else { return }
         voice.introduce(weather, isDemo: model.isDemo)
@@ -590,10 +688,10 @@ struct TodayView: View {
         voice.hintEasterEgg(isDemo: model.isDemo)
     }
 
-    /// 彩蛋能不能开口：偶人在问体感（气泡里是问题，说了也看不见），或者正事还没说完，都不插嘴
+    /// 彩蛋能不能开口：偶人在问体感或推送（气泡里是问题，说了会把问题盖掉），或者正事还没说完，都不插嘴
     private var eggCanSpeak: Bool {
         guard let snapshot = model.snapshot else { return false }
-        return !showsQuestion(snapshot) && !voice.isSayingImportant
+        return !showsQuestion(snapshot) && model.nudge == nil && !voice.isSayingImportant
     }
 
     /// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
@@ -745,7 +843,10 @@ private struct MetricsCard: View {
     /// 箭头只说往哪边变；不在平时水平的那一项，箭头染成橙色，和详情页的「偏低／偏高」同一个色系。
     /// 静息心率升高是坏事、睡眠变长是好事，光看箭头分不出来。
     private func metric(_ title: String, _ value: String?, _ unit: String, _ delta: Delta?, alert: String?) -> some View {
-        VStack(spacing: 3) {
+        // 简化判定时基线只有几天，平常的涨跌没有意义，还会让人以为数据很可靠：
+        // 只给真的偏离了的那一项标方向（它确实参与了判定），画面和旁白都一样
+        let shown = alert != nil || !snapshot.isSimplified ? delta : nil
+        return VStack(spacing: 3) {
             Text(title)
                 .font(.caption.weight(.medium))
                 .opacity(0.8)
@@ -757,28 +858,31 @@ private struct MetricsCard: View {
                 Text(unit)
                     .font(.caption2)
                     .opacity(0.75)
-                if let delta {
-                    Image(systemName: delta.symbol)
+                if let symbol = shown?.symbol {
+                    Image(systemName: symbol)
                         .font(.caption2.weight(.bold))
                         // 只给箭头本身着色，不加底：提示到了就行，不抢数字的风头。
                         // 比详情页的橙色浅一点，在深色的阵雨、雷雨天空上也看得清
                         .foregroundStyle(alert == nil ? Color.white : Color(red: 1, green: 0.6, blue: 0.45))
-                        .accessibilityLabel(alert ?? delta.label)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+        // 方向由整项读出来：持平时不画箭头，旁白照样读「和平时持平」
+        .accessibilityValue(shown.map { alert ?? $0.label } ?? "")
     }
 
     private enum Delta {
         case up, down, flat
 
-        var symbol: String {
+        /// 持平时不画：以前画「=」，跟在数字后面像一个算式
+        var symbol: String? {
             switch self {
             case .up: "arrow.up"
             case .down: "arrow.down"
-            case .flat: "equal"
+            case .flat: nil
             }
         }
 
@@ -799,67 +903,6 @@ private struct MetricsCard: View {
     }
 }
 
-// MARK: - 引导卡片：第一次出天气后，问一次要不要早安推送
-
-private struct NudgeCard: View {
-    let nudge: TodayViewModel.Nudge
-    let accept: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-            Text(message)
-                .font(.footnote)
-                .opacity(0.85)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button(action: accept) {
-                    Text(acceptTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(Color.ink)
-                }
-                Button(action: dismiss) {
-                    Text(nudge == .notifyDenied ? "知道了" : "不用")
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 11)
-                        .background(.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private var title: String {
-        switch nudge {
-        case .notify: "每天早上把天气送到锁屏？"
-        case .notifyDenied: "通知没打开"
-        }
-    }
-
-    private var message: String {
-        switch nudge {
-        case .notify: "不用点开就能看到今天适合做什么。时间可以在设置里改。"
-        case .notifyDenied: "先在系统设置里允许偶人发通知，再到偶人的设置里打开早安推送。"
-        }
-    }
-
-    private var acceptTitle: String {
-        switch nudge {
-        case .notify: "打开早安推送"
-        case .notifyDenied: "去系统设置"
-        }
-    }
-}
-
 /// 读数据通常只要一瞬间。转圈晚一点再出现，快的时候就完全看不到它，不会一闪而过。
 private struct DelayedSpinner: View {
     @State private var visible = false
@@ -872,5 +915,16 @@ private struct DelayedSpinner: View {
                 try? await Task.sleep(for: .milliseconds(600))
                 visible = true
             }
+    }
+}
+
+private extension View {
+    /// 偶人在气泡里问问题（体感、推送）时的样子：比说话的气泡底下多留一点，给按钮让位
+    func askingBubble() -> some View {
+        padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 22)
+            .frame(maxWidth: .infinity)
+            .background(.black.opacity(0.2), in: SpeechBubble())
     }
 }

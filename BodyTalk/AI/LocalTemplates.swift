@@ -9,7 +9,7 @@ enum LocalTemplates {
         var headline = headline(for: weather, in: snapshot)
         // 心情低落：先接住心情，不夸、不催练
         if snapshot.summary.mood == .low {
-            headline = weather == .sunny || weather == .cloudy
+            headline = weather.isFair
                 ? "心情不太好的话，今天先对自己好一点，动一动也行，不勉强。"
                 : "心情不太好，身体也还没缓过来，今天就好好歇着。"
         }
@@ -119,12 +119,21 @@ enum LocalTemplates {
         guard !weathers.isEmpty else {
             return "这周我还没攒够数据，没法好好给你写信。\n\n下周多告诉我几次感觉怎么样，周日我再来。\n\n—— 偶人"
         }
-        let good = weathers.filter { $0 == .sunny || $0 == .cloudy }.count
+        let good = weathers.filter(\.isFair).count
         let rough = weathers.count - good
-        var lines = ["这周我陪你过了 \(weathers.count) 天：\(good) 天是好天气，\(rough) 天有雨。"]
+        // 某一边是 0 天时不念「0 天有雨」：换成一句完整的话
+        let tally = if rough == 0 {
+            "，一天雨都没下。"
+        } else if good == 0 {
+            "，天天都有雨。"
+        } else {
+            "：\(good) 天是好天气，\(rough) 天有雨。"
+        }
+        var lines = ["这周我陪你过了 \(weathers.count) 天\(tally)"]
 
         if let best = week.filter({ $0.weather == .sunny }).compactMap(\.sleepHours).max() {
-            lines.append("值得表扬的是晴天那几天，你睡得最好的一晚有 \(Fmt.one(best)) 小时，身体当天就给了回应。")
+            // 只说同时发生了什么，不替身体下因果结论
+            lines.append("值得表扬的是晴天那几天，你睡得最好的一晚有 \(Fmt.one(best)) 小时。睡得好的日子，状态也跟得上。")
         } else if good > rough {
             lines.append("值得表扬的是你这周很稳，大多数日子都在自己的平时水平附近。")
         } else {

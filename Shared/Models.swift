@@ -3,14 +3,18 @@ import Foundation
 enum Weather: String, Codable, CaseIterable, Sendable {
     case sunny, cloudy, showers, storm
 
+    /// 好天气（晴、多云）：照常练或者能上强度。阵雨、雷雨算「有雨」
+    var isFair: Bool { self == .sunny || self == .cloudy }
+
     /// 和昨天比：变好、变差才说，一样就不说（副标题本身已经写了状态）。
     func trend(since yesterday: Weather) -> String? {
         let order = Weather.allCases
         guard let now = order.firstIndex(of: self), let before = order.firstIndex(of: yesterday), now != before else {
             return nil
         }
-        // 说身体的变化，不说「好 / 差」：「比昨天差」听着像在评判人
-        return now < before ? "在好转" : "比昨天累一些"
+        // 说身体的变化，不说「好 / 差」：「比昨天差」听着像在评判人。
+        // 也不说「累」：右边的「体感」写的就是用户自己说的「累」，同一个字指两件事会让人以为趋势是按体感算的
+        return now < before ? "在好转" : "比昨天阴一些"
     }
 }
 
