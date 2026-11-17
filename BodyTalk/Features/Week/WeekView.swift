@@ -82,7 +82,7 @@ struct WeekView: View {
                 Button("一周 \(days) 天") { makeTemplatePlan(days: days) }
             }
         } message: {
-            Text("从今天起排 7 天，每天按身体天气自动调整。")
+            Text("从今天起排 7 天，每天按你的状态自动调整。")
         }
     }
 
@@ -164,7 +164,7 @@ struct WeekView: View {
         } header: {
             Text("本周安排")
         } footer: {
-            Text("排好后，每天按身体天气自动调整。")
+            Text("排好后，每天按你的状态自动调整。")
         }
     }
 

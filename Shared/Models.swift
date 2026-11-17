@@ -9,7 +9,8 @@ enum Weather: String, Codable, CaseIterable, Sendable {
         guard let now = order.firstIndex(of: self), let before = order.firstIndex(of: yesterday), now != before else {
             return nil
         }
-        return now < before ? "比昨天好" : "比昨天差"
+        // 说身体的变化，不说「好 / 差」：「比昨天差」听着像在评判人
+        return now < before ? "在好转" : "比昨天累一些"
     }
 }
 

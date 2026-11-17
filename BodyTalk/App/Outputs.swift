@@ -88,11 +88,12 @@ enum MorningNotifier {
 
             let content = UNMutableNotificationContent()
             if offset == 0, let today, today.date == startOfToday, let weather = today.weather {
-                content.title = "今天：\(weather.name)"
+                // 状态在前、天气在后：锁屏上只看到「阵雨」两个字，会被当成真的天气预报
+                content.title = "\(weather.stateText) · \(weather.name)"
                 content.body = today.headline
             } else {
                 // 这时还没算出那天的结果，不说「我看过了」这种没发生的事
-                content.title = "今天的身体天气"
+                content.title = "你今天的身体天气"
                 content.body = "点开看看今天适合做什么。"
             }
             content.sound = .default

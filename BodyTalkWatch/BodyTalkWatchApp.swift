@@ -109,14 +109,20 @@ struct WatchTodayView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     if let today, let weather = today.weather {
-                        HStack(spacing: 6) {
-                            Image(systemName: weather.symbol)
-                                .symbolRenderingMode(.multicolor)
-                            Text(weather.name)
-                                .fontDesign(.rounded)
-                                .fontWeight(.bold)
+                        // 天气名下面跟一行状态词，和 iPhone 首页一致：手表上更少有人点开看解释
+                        VStack(spacing: 0) {
+                            HStack(spacing: 6) {
+                                Image(systemName: weather.symbol)
+                                    .symbolRenderingMode(.multicolor)
+                                Text(weather.name)
+                                    .fontDesign(.rounded)
+                                    .fontWeight(.bold)
+                            }
+                            .font(.title3)
+                            Text(weather.stateText)
+                                .font(.caption2.weight(.medium))
+                                .opacity(0.85)
                         }
-                        .font(.title3)
                         .accessibilityElement(children: .combine)
 
                         DollView(pose: .init(weather: weather), size: 64)

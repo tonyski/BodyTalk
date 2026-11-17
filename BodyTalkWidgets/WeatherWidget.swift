@@ -47,6 +47,9 @@ struct WeatherWidgetView: View {
 
     private var weather: Weather? { entry.today?.weather }
     private var title: String { weather?.name ?? (entry.today == nil ? "偶人" : "等你一句话") }
+    /// 锁屏和表盘上的标题：没有天空和偶人衬着，只写「阵雨」会被当成真的天气预报，
+    /// 所以先说状态（「还没缓过来」），天气只留图标
+    private var accessoryTitle: String { weather?.stateText ?? title }
     private var headline: String { entry.today?.headline ?? "点开看今天的身体天气。" }
 
     var body: some View {
@@ -56,13 +59,18 @@ struct WeatherWidgetView: View {
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
-                Image(systemName: weather?.symbol ?? "figure.stand")
-                    .font(.title2)
+                // 圆形里只有一个云雨图标时和天气组件分不出来，下面垫一行小字「身体」
+                VStack(spacing: 0) {
+                    Image(systemName: weather?.symbol ?? "figure.stand")
+                        .font(.title3)
+                    Text("身体")
+                        .font(.system(size: 10, weight: .semibold))
+                }
             }
             .containerBackground(.clear, for: .widget)
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Label(title, systemImage: weather?.symbol ?? "figure.stand")
+                Label(accessoryTitle, systemImage: weather?.symbol ?? "figure.stand")
                     .font(.headline)
                 Text(headline)
                     .font(.caption)
@@ -74,7 +82,7 @@ struct WeatherWidgetView: View {
         case .accessoryCorner:
             Image(systemName: weather?.symbol ?? "figure.stand")
                 .font(.title2)
-                .widgetLabel(title)
+                .widgetLabel(accessoryTitle)
                 .containerBackground(.clear, for: .widget)
         #endif
         #if os(iOS)
@@ -127,7 +135,7 @@ struct WeatherWidgetView: View {
 
     private var inlineText: String {
         guard let today = entry.today, let weather else { return "偶人 · 点开看今天" }
-        return today.action.isEmpty ? weather.name : "\(weather.name) · \(today.action)"
+        return today.action.isEmpty ? weather.stateText : "\(weather.stateText) · \(today.action)"
     }
 
     private var sky: some View {

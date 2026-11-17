@@ -25,7 +25,7 @@ extension Weather {
         case .sunny: "恢复得好"
         case .cloudy: "状态正常"
         case .showers: "还没缓过来"
-        case .storm: "身体在报警"
+        case .storm: "需要歇一歇"
         }
     }
 
@@ -35,7 +35,7 @@ extension Weather {
         case .sunny: "恢复得好，可以上强度"
         case .cloudy: "状态正常，照常练"
         case .showers: "还没缓过来，练轻松的"
-        case .storm: "身体在报警，今天休息"
+        case .storm: "需要歇一歇，今天休息"
         }
     }
 
