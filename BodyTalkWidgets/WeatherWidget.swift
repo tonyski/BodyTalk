@@ -132,7 +132,7 @@ struct WeatherWidgetView: View {
 
     private var sky: some View {
         LinearGradient(
-            colors: weather?.skyColors ?? [Color(red: 0.36, green: 0.42, blue: 0.55), Color(red: 0.62, green: 0.67, blue: 0.76)],
+            colors: weather?.skyColors ?? SkyBackground.neutral,
             startPoint: .top, endPoint: .bottom)
     }
 }

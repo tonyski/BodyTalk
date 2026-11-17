@@ -9,21 +9,10 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
     @State private var editingCheckIn = false
-    /// 第一次看到天气时解释过这种天气是什么意思（演示里只在这次打开内记）
-    @State private var introducedThisSession = false
-    private static let introducedKey = "intro.weatherExplained"
-    /// 第一次见到偶人的那天，用来说「认识第几天」
-    private static let firstMetKey = "doll.firstMet"
     /// 全屏天空的高度，见 barFade
     @State private var screenHeight: CGFloat = 0
-    @State private var eggLine: String?
-    @State private var eggReset: Task<Void, Never>?
-    /// 演示里说过的今天的事只记在这次打开里：不写进本机，免得换成真实数据后当天同样的话不说了
-    @State private var newsToldInDemo: Set<String> = []
-    /// 偶人正在说正事（第一次解释天气、交代体感改了什么、今天值得说的事）：这时点偶人只冒点赞，不插嘴
-    @State private var sayingSomethingImportant = false
-    /// 刚点了体感或心情、还在等重算的那一下，见 explainCheckIn
-    @State private var pendingCheckIn: PendingCheckIn?
+    /// 偶人临时说的话（正事和彩蛋），见 DollVoice
+    @State private var voice = DollVoice()
     /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
     @State private var dollSize: CGFloat = Self.maxDollSize
     /// 第一次量完直接到位，不播缩放动画；之后内容变化（选了低落、话变长）才动画过渡
@@ -32,14 +21,23 @@ struct TodayView: View {
     private static let minDollSize: CGFloat = 96
     /// 从「这一周」点了「让偶人排」：关掉那一页后带着这个问题打开对话
     @State private var pendingQuestion: String?
-    /// 这次打开对话时自动发出的问题
-    @State private var askQuestion: String?
     /// 打开「这一周」时有没有新信（打开时就标成已读，所以先记下来给那一页用）
     @State private var weekHasNewLetter = false
 
-    private enum Sheet: String, Identifiable {
-        case settings, week, ask, detail, breathe
-        var id: String { rawValue }
+    private enum Sheet: Identifiable {
+        case settings, week, detail, breathe
+        /// 带着问题打开时一进去就发出
+        case ask(question: String?)
+
+        var id: String {
+            switch self {
+            case .settings: "settings"
+            case .week: "week"
+            case .detail: "detail"
+            case .breathe: "breathe"
+            case .ask: "ask"
+            }
+        }
     }
 
     var body: some View {
@@ -76,8 +74,8 @@ struct TodayView: View {
                     // 先关掉「这一周」，关好以后再打开对话（见 onDismiss）
                     pendingQuestion = question
                 }
-            case .ask:
-                AskView(suggestions: suggestions, initialQuestion: askQuestion)
+            case let .ask(question):
+                AskView(suggestions: suggestions, initialQuestion: question)
             case .detail:
                 if let snapshot = model.snapshot {
                     DetailView(model: model, snapshot: snapshot)
@@ -88,20 +86,21 @@ struct TodayView: View {
         }
         .task {
             await model.load()
-            if !model.isDemo, UserDefaults.standard.object(forKey: Self.firstMetKey) == nil {
-                UserDefaults.standard.set(Date.now, forKey: Self.firstMetKey)
-            }
-            introduceWeatherIfNeeded()
-            tellNewsIfNeeded()
+            voice.rememberFirstMeeting(isDemo: model.isDemo)
+            speakUp()
         }
         .onChange(of: model.snapshot?.summary) {
-            explainCheckIn()
-            introduceWeatherIfNeeded()
-            tellNewsIfNeeded()
+            let snapshot = model.snapshot
+            voice.explain(weather: snapshot?.summary.weather, isSimplified: snapshot?.isSimplified == true, action: model.action)
+            speakUp()
+        }
+        // 一句说完、换回今天的话：刚答完第一次的问题时，接着说说天气的意思；然后是今天值得说的事
+        .onChange(of: voice.line) { _, line in
+            if line == nil { speakUp() }
         }
         .onChange(of: scenePhase) { _, phase in
             // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
-            if phase == .active { Task { await model.load(); tellNewsIfNeeded() } }
+            if phase == .active { Task { await model.load(); speakUp() } }
         }
     }
 
@@ -124,16 +123,14 @@ struct TodayView: View {
     }
 
     private func sheetDismissed() {
-        askQuestion = nil
         if let question = pendingQuestion {
             pendingQuestion = nil
-            askQuestion = question
-            sheet = .ask
+            sheet = .ask(question: question)
         }
         Task {
             await model.load()
             // 关掉一页回到首页：看看有没有下一件事要说（接着又打开了对话就不说）
-            if sheet == nil { tellNewsIfNeeded() }
+            if sheet == nil { speakUp() }
         }
     }
 
@@ -287,13 +284,16 @@ struct TodayView: View {
             if showsQuestion(snapshot) {
                 questionBubble(snapshot)
                     .transition(.opacity)
-            } else if let headline = eggLine ?? model.copy?.headline {
+            } else if let headline = voice.line ?? model.copy?.headline {
                 // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
                 // 连点时偶人会从手指底下跑开
-                bubble(headline, reserving: eggLine == nil ? nil : model.copy?.headline)
+                bubble(headline, reserving: voice.line == nil ? nil : model.copy?.headline)
                     .transition(.opacity)
             }
-            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { say($0, important: false) }
+            // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
+            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { line in
+                if eggCanSpeak { voice.say(line, important: false) }
+            }
                 .id(weather)
             if let action = model.action {
                 Label(action, systemImage: planDone ? "checkmark.circle.fill" : actionSymbol(weather))
@@ -461,7 +461,7 @@ struct TodayView: View {
                         editingCheckIn = false
                         if !answered { model.skipCheckIn() }
                     }
-                    introduceWeatherIfNeeded()
+                    speakUp()
                 } label: {
                     Text(answered ? "不改了" : "先不说")
                         .font(.footnote.weight(.semibold))
@@ -514,26 +514,6 @@ struct TodayView: View {
         .accessibilityHint("点按修改")
     }
 
-    // MARK: - 第一次看到天气：说说这种天气是什么意思
-
-    /// 只说一次（演示里每次打开说一次）：今天这种天气是什么意思，四种天气从好到差。
-    /// 等偶人不在问问题、也没在说别的时候再说，免得盖掉。
-    private func introduceWeatherIfNeeded() {
-        guard model.phase == .ready, let snapshot = model.snapshot, let weather = snapshot.summary.weather,
-              !showsQuestion(snapshot), eggLine == nil, !introducedThisSession,
-              model.isDemo || !UserDefaults.standard.bool(forKey: Self.introducedKey)
-        else { return }
-        introducedThisSession = true
-        if !model.isDemo { UserDefaults.standard.set(true, forKey: Self.introducedKey) }
-        let meaning = switch weather {
-        case .sunny: "恢复得好，可以上强度"
-        case .cloudy: "状态正常，照常练"
-        case .showers: "还没缓过来，练轻松的"
-        case .storm: "身体在报警，今天休息"
-        }
-        say("「\(weather.name)」是说你\(meaning)。天气从好到差是晴、多云、阵雨、雷雨。", seconds: 8)
-    }
-
     private func subtitle(_ weather: Weather) -> String {
         // 简化判定时右边的「体感」就是依据，这里不再重复说「按你的体感」
         if model.snapshot?.isSimplified == true { return weather.stateText }
@@ -582,105 +562,35 @@ struct TodayView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: - 说了体感 / 心情之后，偶人用一句话交代结果
+    // MARK: - 偶人开口
 
-    /// 点了却看不出变化，最容易让人以为没生效。所以每次都说清楚：天气变没变、为什么。
-    /// 不等整次刷新：刷新里还要等 AI 重写那句话（可能好几秒），天气在那之前就算好了。
-    /// 所以先记下「点之前」的样子，等今天的摘要一更新（onChange）就说。
-    private struct PendingCheckIn {
-        enum Change { case feeling(Feeling?), mood(Mood?) }
-        let change: Change
-        let weatherBefore: Weather?
-        let actionBefore: String?
-        let at = Date()
-    }
-
+    /// 点体感或心情：先记下点之前的样子，摘要更新后由 DollVoice 交代结果
     private func changeFeeling(_ feeling: Feeling?) {
-        pendingCheckIn = .init(change: .feeling(feeling), weatherBefore: model.snapshot?.summary.weather, actionBefore: model.action)
+        voice.expect(.feeling(feeling), weather: model.snapshot?.summary.weather, action: model.action)
         Task { await model.setFeeling(feeling) }
     }
 
     private func changeMood(_ mood: Mood?) {
-        pendingCheckIn = .init(change: .mood(mood), weatherBefore: model.snapshot?.summary.weather, actionBefore: model.action)
+        voice.expect(.mood(mood), weather: model.snapshot?.summary.weather, action: model.action)
         Task { await model.setMood(mood) }
     }
 
-    /// 今天的摘要更新了：如果是刚才点的那一下带来的，交代结果
-    private func explainCheckIn() {
-        guard let pending = pendingCheckIn else { return }
-        pendingCheckIn = nil
-        // 太久以前的不算：那是后台刷新之类别的原因
-        guard Date().timeIntervalSince(pending.at) < 5,
-              let snapshot = model.snapshot, let after = snapshot.summary.weather
+    /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），说下一件要说的事：
+    /// 先解释一次这种天气是什么意思，再说今天值得说的事
+    private func speakUp() {
+        guard model.phase == .ready, voice.line == nil, let snapshot = model.snapshot,
+              let weather = snapshot.summary.weather, !showsQuestion(snapshot)
         else { return }
-        switch pending.change {
-        case let .feeling(feeling):
-            guard let feeling else { return }
-            if let before = pending.weatherBefore, before != after {
-                say(feeling == .tired
-                    ? "你说累，我判得保守点：从\(before.name)变成\(after.name)。"
-                    : "按你说的，天气从\(before.name)变成\(after.name)。")
-            } else if snapshot.isSimplified {
-                say("按你说的体感，今天是\(after.name)。")
-            } else if feeling == .tired {
-                say("记下了你说累。今天已经是\(after.name)，照这个来。")
-            } else {
-                // 有数据时「精神」「一般」不加分：数据说还没缓过来，感觉好也不放开练
-                say("天气看身体数据，只有说「累」才会让我判得更保守。")
-            }
-        case let .mood(mood):
-            switch mood {
-            case .low:
-                say(model.action != pending.actionBefore
-                    ? "心情不改天气。今天不上强度，换成轻松的，动一动会好受些。"
-                    : "心情不改天气。今天对自己好一点。")
-            case .good, .calm, nil:
-                // 关掉「心情不太好」：建议动作恢复了就说一声
-                say(model.action != pending.actionBefore ? "好，那就按身体来。" : "好，记下了。")
-            }
-        }
-    }
-
-    /// 偶人临时说一句（和点偶人的彩蛋共用那个气泡），4 秒后换回今天的话。
-    /// 彩蛋的话传 `important: false`：正事还没说完时不说，见 eggCanSpeak
-    private func say(_ line: String, seconds: Double = 4, important: Bool = true) {
-        if !important, !eggCanSpeak { return }
-        sayingSomethingImportant = important
-        withAnimation(.easeInOut(duration: 0.2)) { eggLine = line }
-        eggReset?.cancel()
-        eggReset = Task {
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            sayingSomethingImportant = false
-            withAnimation(.easeInOut(duration: 0.2)) { eggLine = nil }
-            // 刚答完第一次的问题：交代完结果，再说说今天这种天气是什么意思；然后是今天值得说的事
-            introduceWeatherIfNeeded()
-            tellNewsIfNeeded()
-        }
+        voice.introduce(weather, isDemo: model.isDemo)
+        // 只看今天的记录：不拿前几天的事当今天说
+        let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
+        voice.tellNews(highlights, isDemo: model.isDemo)
     }
 
     /// 彩蛋能不能开口：偶人在问体感（气泡里是问题，说了也看不见），或者正事还没说完，都不插嘴
     private var eggCanSpeak: Bool {
         guard let snapshot = model.snapshot else { return false }
-        return !showsQuestion(snapshot) && !sayingSomethingImportant
-    }
-
-    // MARK: - 今天值得说的事：打开首页时偶人主动说
-
-    /// 特别的日子、纪念日、身体数据里的好消息（见 DollEasterEgg.news）。等偶人不在问问题、
-    /// 也没在说别的时候说一件，每件事一天只说一遍；下次回到首页再说下一件
-    private func tellNewsIfNeeded() {
-        guard model.phase == .ready, let snapshot = model.snapshot, snapshot.summary.weather != nil,
-              !showsQuestion(snapshot), eggLine == nil
-        else { return }
-        let firstMet = model.isDemo ? nil : UserDefaults.standard.object(forKey: Self.firstMetKey) as? Date
-        // 只看今天的记录：不拿前几天的事当今天说
-        let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
-        let told = model.isDemo ? newsToldInDemo : DollEasterEgg.toldToday()
-        guard let news = DollEasterEgg.news(highlights, firstMet: firstMet).first(where: { !told.contains($0) })
-        else { return }
-        if model.isDemo { newsToldInDemo.insert(news) } else { DollEasterEgg.markTold(news) }
-        say(news, seconds: 5)
+        return !showsQuestion(snapshot) && !voice.isSayingImportant
     }
 
     /// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
@@ -718,8 +628,7 @@ struct TodayView: View {
 
     private var askButton: some View {
         Button {
-            askQuestion = nil
-            sheet = .ask
+            sheet = .ask(question: nil)
         } label: {
             HStack {
                 Text("问问偶人…")

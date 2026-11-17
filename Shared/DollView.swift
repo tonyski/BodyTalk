@@ -34,7 +34,8 @@ struct DollView: View {
 
     private static let cloth = Color(red: 0.97, green: 0.93, blue: 0.85)
     private static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
-    private static let scarf = Color(red: 0.94, green: 0.44, blue: 0.29)
+    /// 围巾和提醒用同一种橙
+    private static let scarf = Color.alert
 
     var body: some View {
         Canvas { ctx, canvasSize in

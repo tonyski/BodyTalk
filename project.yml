@@ -151,6 +151,7 @@ targets:
       - Shared
       # 偶人说的话：规则（连点、晕、今天值得说的事）有单元测试
       - BodyTalk/Features/Today/DollEasterEgg.swift
+      - BodyTalk/Features/Today/DollVoice.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

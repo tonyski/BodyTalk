@@ -311,7 +311,7 @@ private struct TurnView: View {
         } else {
             HStack(alignment: .top, spacing: 8) {
                 DollView(pose: .relaxed, size: 30)
-                    .background(Color(red: 0.33, green: 0.52, blue: 0.75), in: Circle())
+                    .background(Weather.cloudy.skyColors[0], in: Circle())
                 // 顺序和实际过程一致：先是查了哪些数据，再是回答。
                 // 这样内容只会往下长，不会有东西事后插进来把别的顶开。
                 VStack(alignment: .leading, spacing: 8) {
