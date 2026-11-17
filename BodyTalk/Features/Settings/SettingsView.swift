@@ -46,7 +46,6 @@ struct SettingsView: View {
                     // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
                     if aiAvailable {
                         Toggle("AI 功能", isOn: $aiEnabled)
-                        NavigationLink("AI 看到了什么") { RequestLogView() }
                     }
                     NavigationLink("隐私说明") { PrivacyView() }
                     Button(role: .destructive) {
@@ -286,7 +285,7 @@ private struct PrivacyView: View {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
                 item("发给 AI 的是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你的提问，会发给第三方 AI 服务。不发逐条记录、姓名、位置。危机求助类的话只留在手机上，不发送。")
-                item("每次发了什么都能看到", "每次发出去的内容，都列在「AI 看到了什么」里。")
+                item("能看到它查了什么", "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。")
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
                 item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
                 item("不是医疗产品", "偶人不做诊断。")
@@ -306,61 +305,5 @@ private struct PrivacyView: View {
             Text(title).font(.headline)
             Text(body).font(.subheadline).foregroundStyle(.secondary)
         }
-    }
-}
-
-private struct RequestLogView: View {
-    /// nil = 还没读完
-    @State private var loaded: [RequestLogEntry]?
-
-    private var entries: [RequestLogEntry] { loaded ?? [] }
-
-    var body: some View {
-        List {
-            if loaded?.isEmpty == true {
-                ContentUnavailableView(
-                    "还没有发出过请求", systemImage: "eye.slash",
-                    description: Text("发给 AI 的内容，每一次都会记在这里。")
-                )
-            }
-            ForEach(entries) { entry in
-                NavigationLink {
-                    // 和信、「为什么」一样：长文字放在分组卡片里
-                    List {
-                        Section {
-                            Text(RequestSummary.render(entry.body))
-                                .font(.subheadline)
-                                .lineSpacing(4)
-                                .textSelection(.enabled)
-                                .padding(.vertical, 6)
-                        } footer: {
-                            Text("此外还附有一段固定的写作要求（语气、长度），其中不含你的数据。")
-                        }
-                    }
-                    .navigationTitle(entry.purpose)
-                    .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.purpose)
-                        Text(entry.date, format: .dateTime.month().day().hour().minute())
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .navigationTitle("AI 看到了什么")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !entries.isEmpty {
-                Button("清空") {
-                    Task {
-                        await RequestLog.shared.clear()
-                        loaded = []
-                    }
-                }
-            }
-        }
-        .task { loaded = await RequestLog.shared.entries() }
     }
 }

@@ -160,7 +160,15 @@ enum AppData {
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
-        await RequestLog.shared.clear()
+        eraseLegacyRequestLog()
         await Outputs.clear()
+    }
+
+    /// 旧版本把每个请求体存在 Application Support 里，供「AI 看到了什么」查看。
+    /// 那个面板已经删了：把残留清掉，别留下用户再也看不到的数据。
+    static func eraseLegacyRequestLog() {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return }
+        try? FileManager.default.removeItem(at: support.appendingPathComponent("ai-request-log.json"))
     }
 }

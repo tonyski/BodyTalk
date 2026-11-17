@@ -30,7 +30,7 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.weatherCopy),
                 Message(role: "user", content: user),
             ],
-            jsonMode: true, maxTokens: 400, purpose: "今天的一句话"
+            jsonMode: true, maxTokens: 400
         )
         guard let data = content.data(using: .utf8),
               let copy = try? JSONDecoder().decode(WeatherCopy.self, from: data),
@@ -46,7 +46,7 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.weeklyLetter),
                 Message(role: "user", content: try Prompts.weekJSON(for: week)),
             ],
-            jsonMode: false, maxTokens: 900, purpose: "周日来信"
+            jsonMode: false, maxTokens: 900
         )
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count > 40 else { throw AIError.unparsable }
@@ -138,14 +138,12 @@ struct ChatProvider: AIProvider {
     /// chat-followup = 同一次提问里查完数据后的后续轮次，system = 天气文案和周日来信。
     /// 走后台时如果会话过期（401），重新验证设备后自动再试一次。
     private func perform<T>(
-        _ body: Data, purpose: String, usage: String = "system",
+        _ body: Data, usage: String = "system",
         _ send: (URLRequest) async throws -> (T, URLResponse)
     ) async throws -> T {
         guard AIConsent.current == .granted, let transport = AIAccess.transport else {
             throw AIError.notAvailable
         }
-        // 发出去的每一个请求体都存一份，供「AI 看到了什么」面板展示
-        await RequestLog.shared.record(purpose: purpose, body: body)
 
         for attempt in 0 ..< 2 {
             var request: URLRequest
@@ -190,9 +188,9 @@ struct ChatProvider: AIProvider {
         let choices: [Choice]
     }
 
-    private func complete(_ messages: [Message], jsonMode: Bool, maxTokens: Int, purpose: String) async throws -> String {
+    private func complete(_ messages: [Message], jsonMode: Bool, maxTokens: Int) async throws -> String {
         let data = try body(messages, jsonMode: jsonMode, maxTokens: maxTokens, stream: false, tools: false)
-        let responseData = try await perform(data, purpose: purpose) { try await Self.session.data(for: $0) }
+        let responseData = try await perform(data) { try await Self.session.data(for: $0) }
         guard let content = try JSONDecoder().decode(Completion.self, from: responseData)
             .choices.first?.message.content
         else { throw AIError.unparsable }
@@ -231,7 +229,7 @@ struct ChatProvider: AIProvider {
     ) async throws -> [ToolCall] {
         // 一周计划按天分行，要比日常回答长；后台的上限是 1000
         let data = try body(messages, jsonMode: false, maxTokens: 900, stream: true, tools: allowTools)
-        let bytes = try await perform(data, purpose: "提问", usage: isFollowUp ? "chat-followup" : "chat") {
+        let bytes = try await perform(data, usage: isFollowUp ? "chat-followup" : "chat") {
             try await Self.session.bytes(for: $0)
         }
 
