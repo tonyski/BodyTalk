@@ -666,14 +666,15 @@ struct TodayView: View {
         }
     }
 
-    /// 根据当天天气给 3 个推荐问题。有安排时，「排」换成「调」。
+    /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
+    /// 让人知道不只能问训练。有安排时，「排」换成「调」。
     private var suggestions: [String] {
         let plan = model.plan == nil ? "帮我排这周的训练" : "帮我调一下这周的安排"
         return switch model.snapshot?.summary.weather {
-        case .sunny: [plan, "今晚适合跑 10 公里吗？", "这周睡得怎么样？"]
-        case .cloudy: ["今天适合练什么？", plan, "我最近身体压力大吗？"]
-        case .showers: ["我为什么没恢复好？", "我最近身体压力大吗？", "今天还能练吗？"]
-        case .storm: ["哪几项不对劲？", "我要休息几天？", "我最近身体压力大吗？"]
+        case .sunny: [plan, "这周睡得怎么样？", "练完吃点什么恢复快？"]
+        case .cloudy: [plan, "我最近身体压力大吗？", "下午总犯困怎么办？"]
+        case .showers: ["我为什么没恢复好？", "今天还能练吗？", "今晚怎么睡得更好？"]
+        case .storm: ["哪几项不对劲？", "我要休息几天？", "这两天吃点什么好？"]
         case nil: []
         }
     }

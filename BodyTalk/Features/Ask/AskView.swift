@@ -198,7 +198,7 @@ struct AskView: View {
                     in: Circle())
             Text("想问什么？")
                 .font(.title3.weight(.semibold))
-            Text("我会查手机里的数据，并告诉你查了什么。")
+            Text("训练、睡眠、吃喝、压力都能问。用到你的数据时，我会告诉你查了什么。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
