@@ -207,7 +207,7 @@ struct TodayView: View {
             HealthPermissionView(
                 pose: .waving,
                 title: "我是偶人，先让我认识你的身体",
-                message: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。数据不离开手机。\n\n没有手表也能用。",
+                message: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。原始数据不离开手机。\n\n没有手表也能用。",
                 // 系统授权页的开关默认全关，直接点完成的话什么都读不到
                 hint: "下一页请把各项都打开，不然我读不到。",
                 actions: [
@@ -292,6 +292,7 @@ struct TodayView: View {
             }
             // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
             DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { line in
+                voice.eggFound(isDemo: model.isDemo)
                 if eggCanSpeak { voice.say(line, important: false) }
             }
                 .id(weather)
@@ -377,8 +378,9 @@ struct TodayView: View {
             "没有心率数据，我就按你的体感、睡眠和训练来判断。"
         }
         return VStack(spacing: 14) {
-            Text("今天感觉怎么样？")
+            Text("今天身体感觉怎么样？")
                 .font(.system(.title, design: .rounded).weight(.bold))
+                .multilineTextAlignment(.center)
                 .padding(.bottom, 4)
             bubble(message)
             AnimatedDoll(pose: .waving)
@@ -390,7 +392,7 @@ struct TodayView: View {
                 VStack(spacing: 6) {
                     ProgressView(value: Double(min(snapshot.baselineDays, needed)), total: Double(needed))
                         .tint(.white)
-                    Text("心率数据 \(min(snapshot.baselineDays, needed)) / \(needed) 天，攒够后我直接看数据")
+                    Text("HRV 数据 \(min(snapshot.baselineDays, needed)) / \(needed) 天，攒够了我直接看数据")
                         .font(.footnote)
                         .opacity(0.85)
                 }
@@ -547,7 +549,7 @@ struct TodayView: View {
                         .controlSize(.mini)
                         .tint(.white)
                         .padding(10)
-                        .accessibilityLabel("正在请 AI 组织语言")
+                        .accessibilityLabel("偶人在想怎么说")
                 }
             }
         .accessibilityElement(children: .ignore)
@@ -576,7 +578,7 @@ struct TodayView: View {
     }
 
     /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），说下一件要说的事：
-    /// 先解释一次这种天气是什么意思，再说今天值得说的事
+    /// 先解释一次这种天气是什么意思，再说今天值得说的事，最后提示一次可以戳偶人玩
     private func speakUp() {
         guard model.phase == .ready, voice.line == nil, let snapshot = model.snapshot,
               let weather = snapshot.summary.weather, !showsQuestion(snapshot)
@@ -585,6 +587,7 @@ struct TodayView: View {
         // 只看今天的记录：不拿前几天的事当今天说
         let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
         voice.tellNews(highlights, isDemo: model.isDemo)
+        voice.hintEasterEgg(isDemo: model.isDemo)
     }
 
     /// 彩蛋能不能开口：偶人在问体感（气泡里是问题，说了也看不见），或者正事还没说完，都不插嘴
@@ -844,7 +847,7 @@ private struct NudgeCard: View {
     private var message: String {
         switch nudge {
         case .notify: "不用点开就能看到今天适合做什么。时间可以在设置里改。"
-        case .notifyDenied: "想收到早安推送的话，在 系统设置 → 通知 → 偶人 里允许，再到偶人的设置里打开。"
+        case .notifyDenied: "先在系统设置里允许偶人发通知，再到偶人的设置里打开早安推送。"
         }
     }
 

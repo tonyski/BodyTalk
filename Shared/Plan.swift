@@ -224,7 +224,7 @@ enum PlanAdjuster {
         case .running: "轻松跑 \(minutes) 分钟"
         case .cycling: "轻松骑 \(minutes) 分钟"
         case .swimming: "轻松游 \(min(minutes, 20)) 分钟"
-        case .strength: "减量练技术，或者拉伸"
+        case .strength: "减量练技术或拉伸"
         case .ball, .mixed: "轻松有氧 \(minutes) 分钟"
         }
     }

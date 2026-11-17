@@ -58,6 +58,30 @@ struct DollVoiceTests {
         #expect(next.line != nil)
     }
 
+    // MARK: - 彩蛋提示
+
+    @Test func eggHintComesAfterIntroductionOnce() {
+        let voice = DollVoice(defaults: defaults)
+        voice.hintEasterEgg(isDemo: false)
+        #expect(voice.line == nil)
+        defaults.set(true, forKey: DollVoice.introducedKey)
+        voice.hintEasterEgg(isDemo: false)
+        #expect(voice.line == DollVoice.eggHint)
+        #expect(!voice.isSayingImportant)
+
+        let next = DollVoice(defaults: defaults)
+        next.hintEasterEgg(isDemo: false)
+        #expect(next.line == nil)
+    }
+
+    @Test func noEggHintOnceFound() {
+        defaults.set(true, forKey: DollVoice.introducedKey)
+        let voice = DollVoice(defaults: defaults)
+        voice.eggFound(isDemo: false)
+        voice.hintEasterEgg(isDemo: false)
+        #expect(voice.line == nil)
+    }
+
     // MARK: - 今天的事每件只说一遍
 
     @Test func newsIsToldOncePerDay() {

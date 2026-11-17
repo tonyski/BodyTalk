@@ -92,8 +92,8 @@ enum LocalTemplates {
         case (.cloudy, .strength): "按计划练，重量照常"
         case (.cloudy, _): "按计划训练，中等强度"
 
-        case (.showers, .running): "轻松跑 30 分钟，或者散步"
-        case (.showers, .strength): "减量练技术，或者拉伸"
+        case (.showers, .running): "轻松跑 30 分钟或散步"
+        case (.showers, .strength): "减量练技术或拉伸"
         case (.showers, .cycling): "轻松骑 30 分钟，别冲坡"
         case (.showers, _): "轻松有氧、拉伸或散步"
 

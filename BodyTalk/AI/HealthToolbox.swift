@@ -243,10 +243,10 @@ enum BodyStress {
 
         if let load = s.load7d, let average = s.load28dAvg, average > 0 {
             let ratio = load / average - 1
-            add("训练负荷", ratio > config.loadSpikeRatio ? 2 : ratio > config.loadSpikeRatio / 2 ? 1 : 0,
+            add("训练量", ratio > config.loadSpikeRatio ? 2 : ratio > config.loadSpikeRatio / 2 ? 1 : 0,
                 "近 7 天比 4 周均值\(ratio >= 0 ? "高" : "低") \(Int((abs(ratio) * 100).rounded()))%")
         } else {
-            add("训练负荷", nil, "")
+            add("训练量", nil, "")
         }
 
         if let feeling = s.feeling {

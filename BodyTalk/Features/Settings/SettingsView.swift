@@ -34,7 +34,7 @@ struct SettingsView: View {
                     }
                     if notifyDenied {
                         // 和主屏「通知没打开」卡片一样，直接带用户过去，而不是让人自己找
-                        Button("系统通知没打开，去设置里打开") {
+                        Button("通知权限没开，去系统设置打开") {
                             if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
@@ -64,7 +64,7 @@ struct SettingsView: View {
                     Text(aiAvailable ? "AI 与隐私" : "隐私")
                 } footer: {
                     if deleteFailed {
-                        Text("删除失败，可能是网络问题。稍后再试。")
+                        Text("没删成，可能是网络不好，稍后再试。")
                     }
                 }
 
@@ -82,7 +82,7 @@ struct SettingsView: View {
                     NavigationLink("内部测试") { DebugSettingsView() }
                     #endif
                 } footer: {
-                    Text("偶人 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · 不是医疗产品，如有不适请咨询医生。")
+                    Text("偶人 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · 不是医疗产品，身体不舒服请去看医生。")
                 }
             }
             .navigationTitle("设置")

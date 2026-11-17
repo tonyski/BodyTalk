@@ -58,13 +58,7 @@ final class DollVoice {
     }
 
     static func meaning(of weather: Weather) -> String {
-        let meaning = switch weather {
-        case .sunny: "恢复得好，可以上强度"
-        case .cloudy: "状态正常，照常练"
-        case .showers: "还没缓过来，练轻松的"
-        case .storm: "身体在报警，今天休息"
-        }
-        return "「\(weather.name)」是说你\(meaning)。天气从好到差是晴、多云、阵雨、雷雨。"
+        "「\(weather.name)」是说你\(weather.advice)。天气从好到差是晴、多云、阵雨、雷雨。"
     }
 
     // MARK: - 今天值得说的事
@@ -86,6 +80,29 @@ final class DollVoice {
         else { return }
         if isDemo { newsToldInDemo.insert(news) } else { DollEasterEgg.markTold(news, today, defaults: defaults) }
         say(news, seconds: 5)
+    }
+
+    // MARK: - 提示一下彩蛋
+
+    static let eggHintedKey = "doll.eggHinted"
+    /// 手动断成两行：每行在小屏上都放得下，不会把「会说话」拆到两行
+    static let eggHint = "连点几下我会说话，\n按住就是抱抱我。"
+    @ObservationIgnored private var eggHintedInDemo = false
+
+    /// 只提示一次（演示里每次打开一次），排在解释天气和今天的事之后；自己玩出来过就不提示了
+    func hintEasterEgg(isDemo: Bool) {
+        guard line == nil,
+              isDemo ? introducedThisSession && !eggHintedInDemo
+                     : defaults.bool(forKey: Self.introducedKey) && !defaults.bool(forKey: Self.eggHintedKey)
+        else { return }
+        eggFound(isDemo: isDemo)
+        // 不算正事：听完马上就能戳着试
+        say(Self.eggHint, seconds: 6, important: false)
+    }
+
+    /// 彩蛋被玩出来了（连点说了话、抱了一下）：以后不用再提示
+    func eggFound(isDemo: Bool) {
+        if isDemo { eggHintedInDemo = true } else { defaults.set(true, forKey: Self.eggHintedKey) }
     }
 
     // MARK: - 说了体感 / 心情之后，交代结果

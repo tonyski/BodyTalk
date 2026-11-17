@@ -7,10 +7,7 @@ struct WeatherRulesView: View {
     var body: some View {
         List {
             Section {
-                rule("晴", "恢复充分，可以上强度")
-                rule("多云", "和平时差不多，照常练")
-                rule("阵雨", "恢复不足，练轻松的")
-                rule("雷雨", "身体在报警，今天休息")
+                ForEach(Weather.allCases, id: \.self) { rule($0.name, $0.advice) }
             } header: {
                 Text("四种天气")
             } footer: {

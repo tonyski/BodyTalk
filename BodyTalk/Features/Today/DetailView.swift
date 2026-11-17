@@ -68,7 +68,7 @@ struct DetailView: View {
         if count > 0 { return "\(count) 项不在平时水平，所以是\(weather.name)。" }
         if weather == .sunny { return "各项都在平时水平，所以是晴。" }
         let hrvMissing = signals.first { $0.kind == .hrv }?.hasData == false
-        return "没有一项偏离，但 HRV \(hrvMissing ? "没有数据" : "略低于平时")，保守算\(weather.name)。"
+        return "各项都没超出平时范围，但 HRV \(hrvMissing ? "没有数据" : "略低于平时")，保守算\(weather.name)。"
     }
 
     /// 不在平时水平的排前面，没数据的排后面；体感是你自己填的，固定放最后。
@@ -115,8 +115,8 @@ private struct SignalRow: View {
     private var detail: String {
         // 训练记录太少时不摆一个算出来也不作数的百分比
         if signal.kind == .load, !signal.hasData { return "训练记录还不够，先不判断" }
-        if signal.kind == .sleep, !signal.hasData { return "昨晚的还没同步过来，晚点下拉刷新看看" }
-        if signal.kind == .feeling, !signal.hasData { return "点首页右上角的「体感」告诉偶人" }
+        if signal.kind == .sleep, !signal.hasData { return "昨晚的睡眠还没同步过来，晚点回首页下拉刷新" }
+        if signal.kind == .feeling, !signal.hasData { return "点首页天气旁边的「体感」告诉偶人" }
         return LocalTemplates.detail(for: signal, in: snapshot) ?? "暂无数据"
     }
 
@@ -146,7 +146,7 @@ private struct SignalRow: View {
         case .hrv: "心率变异性（HRV）"
         case .restingHR: "静息心率"
         case .sleep: "昨晚睡眠"
-        case .load: "训练负荷"
+        case .load: "训练量"
         case .feeling: "你的体感"
         }
     }

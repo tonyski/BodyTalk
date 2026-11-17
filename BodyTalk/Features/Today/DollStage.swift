@@ -95,7 +95,7 @@ struct DollStage: View {
             // 偶人的画对旁白是隐藏的，这里给它一个能摸到的元素：点一下点赞，「抱一下」是自定义操作
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("偶人")
-            .accessibilityHint("连点几下偶人会说话")
+            .accessibilityHint("连点几下会说话，按住是抱它一下")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { tap() }
             .accessibilityAction(named: "抱一下") { hug() }

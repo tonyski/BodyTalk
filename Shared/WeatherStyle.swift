@@ -19,12 +19,23 @@ extension Weather {
         }
     }
 
+    /// 天气名下面的短说明。和 `advice` 的前半句同一个说法，免得同一种天气在不同地方叫法不一样
     var stateText: String {
         switch self {
-        case .sunny: "恢复充分"
+        case .sunny: "恢复得好"
         case .cloudy: "状态正常"
-        case .showers: "恢复不足"
-        case .storm: "需要休息"
+        case .showers: "还没缓过来"
+        case .storm: "身体在报警"
+        }
+    }
+
+    /// 这种天气是什么意思、今天该怎么练。偶人第一次解释天气和「天气是怎么算的」都用这一句
+    var advice: String {
+        switch self {
+        case .sunny: "恢复得好，可以上强度"
+        case .cloudy: "状态正常，照常练"
+        case .showers: "还没缓过来，练轻松的"
+        case .storm: "身体在报警，今天休息"
         }
     }
 
