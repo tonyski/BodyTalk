@@ -14,17 +14,24 @@ final class AskViewModel {
     }
 
     private(set) var turns: [Turn] = []
-    private(set) var isAnswering = false
     private var answering: Task<Void, Never>?
 
+    /// 正在回答：从接下问题那一刻算起，到回答结束为止。
+    /// 只有这一个来源，按钮的可用状态和 submit 的判断不会对不上。
+    var isAnswering: Bool { answering != nil }
+
     /// 发出一个问题。回答在 answering 里跑，页面关掉时可以取消。
-    func submit(_ question: String) {
-        // 看 answering 而不只看 isAnswering：任务起跑前的那一瞬间 isAnswering 还是 false，连点会发两次
-        guard answering == nil, !isAnswering else { return }
+    /// 返回是否接下了这个问题：没接下（空的、上一个还在答）时，调用方不该清掉输入框。
+    @discardableResult
+    func submit(_ question: String) -> Bool {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard answering == nil, !question.isEmpty else { return false }
         answering = Task { [weak self] in
             await self?.send(question)
-            self?.answering = nil
+            // 被取消时 cancel() 已经清过了，不再动它
+            if !Task.isCancelled { self?.answering = nil }
         }
+        return true
     }
 
     /// 页面关掉了：停掉还在进行的回答，用户看不到它，也不该再占提问次数
@@ -34,9 +41,6 @@ final class AskViewModel {
     }
 
     private func send(_ question: String) async {
-        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isAnswering else { return }
-
         let history = turns.filter { !$0.failed && !$0.localOnly && !$0.text.isEmpty }
             .map { ChatMessage(role: $0.role, content: $0.text) }
         turns.append(Turn(role: .user, text: question))
@@ -57,9 +61,6 @@ final class AskViewModel {
             turns[index].failed = true
             return
         }
-
-        isAnswering = true
-        defer { isAnswering = false }
 
         // 模型每查完一项本地数据，依据卡片就立刻出现，而不是等回答说完才一起冒出来
         let provider = AIAccess.provider { [weak self] evidence in
@@ -107,7 +108,7 @@ struct AskView: View {
     @State private var draft = ""
     @State private var gate = Gate.current
     @State private var position = ScrollPosition(edge: .top)
-    @FocusState private var focused: Bool
+    @State private var inputFocused = false
     @Environment(\.dismiss) private var dismiss
 
     /// 提问之前要过的关：有可用的 AI 通道，并且用户同意过。
@@ -123,22 +124,30 @@ struct AskView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if model.turns.isEmpty {
-                    emptyState
-                } else {
-                    // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(model.turns) { turn in
-                            TurnView(turn: turn, isLast: turn.id == model.turns.last?.id, isAnswering: model.isAnswering)
+                ZStack(alignment: .top) {
+                    // 垫底的透明层和可视区一样高：对话还短时，下面的空白也属于对话内容，点得到
+                    Color.clear.containerRelativeFrame(.vertical)
+                    if model.turns.isEmpty {
+                        emptyState
+                    } else {
+                        // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(model.turns) { turn in
+                                TurnView(turn: turn, isWaiting: isWaiting(turn))
+                            }
                         }
+                        .padding(16)
                     }
-                    .padding(16)
                 }
+                // 内容不满一屏时滚不动，下拉收键盘不起作用；点对话区任意空白处也能收起。
+                // 手势挂在对话内容上，而不是整个 ScrollView：
+                // 后者的范围会盖到底部输入栏，点输入框时一边聚焦一边被它收起，键盘弹不出来。
+                // 用 simultaneousGesture，不挡推荐问题按钮和长按选字。
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { inputFocused = false })
             }
             .scrollDismissesKeyboard(.interactively)
-            // 内容不满一屏时滚不动，下拉收键盘不起作用；点对话区任意空白处也能收起。
-            // 用 simultaneousGesture，不挡推荐问题按钮和长按选字。
-            .simultaneousGesture(TapGesture().onEnded { focused = false })
             // 内容不满一屏时贴着顶部；超过一屏后，回答变长时自动跟到底部（交给系统）。
             // 下面几处手动滚动只用 scrollTo(edge:)，它会被限制在合法范围里，不会把短对话顶偏。
             .scrollPosition($position)
@@ -154,10 +163,9 @@ struct AskView: View {
             // 点输入框时键盘把可视区压矮：内容原本刚好一屏时，最后一段回答会被键盘盖住。
             // 要打字就是要接着最新的内容说，所以跟到底部。
             // 看可视高度真的变小了再滚，而不是一获得焦点就滚：那时键盘还没升起来，滚了也白滚。
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
-            } action: { old, new in
-                guard focused, new < old, !model.turns.isEmpty else { return }
+            // containerSize 已经扣掉了导航栏、输入栏和键盘，就是看得见的高度。
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { old, new in
+                guard inputFocused, new < old, !model.turns.isEmpty else { return }
                 position.scrollTo(edge: .bottom)
             }
             .safeAreaInset(edge: .bottom) {
@@ -251,19 +259,15 @@ struct AskView: View {
     }
 
     private var inputBar: some View {
-        HStack(spacing: 10) {
-            TextField("输入你的问题…", text: $draft, axis: .vertical)
-                .lineLimit(1 ... 4)
-                .focused($focused)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-            Button(action: submit) {
+        HStack(alignment: .bottom, spacing: 10) {
+            ChatInputField(placeholder: "输入你的问题…", text: $draft, isFocused: $inputFocused)
+            Button(action: send) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title)
             }
             .disabled(!canSubmit)
             .accessibilityLabel("发送")
+            .padding(.bottom, 4)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -274,30 +278,27 @@ struct AskView: View {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.isAnswering
     }
 
-    private func submit() {
-        guard canSubmit else { return }
-        let text = draft
-        // 多行 TextField 背后是 UITextView。中文输入法还有未上屏的拼音（marked text）时，
-        // 在获得焦点的状态下直接把 draft 置空，会被输入法随后提交的文字写回来。
-        // 先收起键盘让输入法把字提交完，再到下一轮把输入框清空。
-        focused = false
+    /// 发出输入框里的问题。接下了才清空输入框；发出后收起键盘，让出地方看回答。
+    private func send() {
+        guard model.submit(draft) else { return }
         draft = ""
-        DispatchQueue.main.async { draft = "" }
-        model.submit(text)
+        inputFocused = false
+    }
+
+    /// 回答还没吐出第一个字：只可能是正在答的最后一条
+    private func isWaiting(_ turn: AskViewModel.Turn) -> Bool {
+        turn.text.isEmpty && model.isAnswering && turn.id == model.turns.last?.id
     }
 
     private func ask(_ suggestion: String) {
-        focused = false
-        model.submit(suggestion)
+        guard model.submit(suggestion) else { return }
+        inputFocused = false
     }
 }
 
 private struct TurnView: View {
     let turn: AskViewModel.Turn
-    let isLast: Bool
-    let isAnswering: Bool
-
-    private var isWaiting: Bool { turn.text.isEmpty && isLast && isAnswering }
+    let isWaiting: Bool
 
     var body: some View {
         if turn.role == .user {
