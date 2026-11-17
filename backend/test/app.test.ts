@@ -155,7 +155,9 @@ function setup(overrides: Partial<AppConfig> = {}) {
   }) as typeof fetch;
 
   const store = new MemoryStore();
-  const app = createApp({ config: { ...config, ...overrides }, store, fetch: fetchStub });
+  // 用真实时间加偏移：测试证书是现签的，生效时间不能晚于后台眼里的「现在」
+  const clock = { offset: 0 };
+  const app = createApp({ config: { ...config, ...overrides }, store, fetch: fetchStub, now: () => Date.now() + clock.offset });
 
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     app(
@@ -182,7 +184,7 @@ function setup(overrides: Partial<AppConfig> = {}) {
     return { device, token, auth: { authorization: `Bearer ${token}` } };
   }
 
-  return { app, store, post, challenge, signIn, upstreamCalls, upstream };
+  return { app, store, clock, post, challenge, signIn, upstreamCalls, upstream };
 }
 
 const chatBody = { model: "some-other-model", stream: true, max_tokens: 99999, messages: [{ role: "user", content: "hi" }] };
@@ -212,7 +214,7 @@ test("设备注册：验证 attestation，签发会话", async () => {
 });
 
 test("设备注册：拒绝伪造或不匹配的 attestation", async () => {
-  const { post, challenge } = setup();
+  const { post, challenge, clock } = setup();
   const device = fakeDevice();
   const other = fakeDevice();
 
@@ -226,6 +228,14 @@ test("设备注册：拒绝伪造或不匹配的 attestation", async () => {
   const used = await challenge();
   assert.equal((await post("/attest/register", { keyId: device.keyId, attestation: device.attestation(used), challenge: used })).status, 200);
   assert.equal((await post("/attest/register", { keyId: device.keyId, attestation: device.attestation(used), challenge: used })).status, 400);
+  // 签名被改过：改了过期时间想延长有效期
+  const [random, expires, signature] = (await challenge()).split(".");
+  const tampered = `${random}.${Number(expires) + 60_000}.${signature}`;
+  assert.equal((await post("/attest/register", { keyId: device.keyId, attestation: device.attestation(tampered), challenge: tampered })).status, 400);
+  // 过期（5 分钟）
+  const stale = await challenge();
+  clock.offset += 5 * 60 * 1000 + 1;
+  assert.equal((await post("/attest/register", { keyId: device.keyId, attestation: device.attestation(stale), challenge: stale })).status, 400);
 
   // attestation 是为另一个挑战签的
   assert.equal(await attempt(() => ({ attestation: device.attestation("another-challenge") })), 401);
@@ -282,6 +292,9 @@ test("续期：用 assertion 换新会话，计数器防重放", async () => {
   assert.equal(await renew((value) => stranger.assertion(value, 3)), 401);
   // 后台不认识的设备：404，App 据此重新注册
   assert.equal(await renew((value) => stranger.assertion(value, 1), stranger.keyId), 404);
+  // 两个请求同时用同一个计数器：只有一个能成功
+  const statuses = await Promise.all([renew((value) => device.assertion(value, 9)), renew((value) => device.assertion(value, 9))]);
+  assert.deepEqual(statuses.sort(), [200, 401]);
 });
 
 test("本地联调的免验证设备：只有显式打开才接受", async () => {
@@ -377,6 +390,21 @@ test("请求次数：提问、后续轮次、天气文案分开计数", async ()
 
   // 提问用完了，天气文案照常
   assert.equal((await post("/chat", chatBody, auth)).status, 200);
+});
+
+test("请求次数：按北京时间零点重置", async () => {
+  const { post, signIn, clock } = setup();
+  const { auth } = await signIn();
+  const chat = { ...auth, ...asChat };
+  // 拨到北京时间 23:59:59（UTC 15:59:59）
+  const nextBeijingMidnight = Math.ceil((Date.now() + 8 * 3600_000) / 86_400_000) * 86_400_000 - 8 * 3600_000;
+  clock.offset = nextBeijingMidnight - 1000 - Date.now();
+
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 429);
+  clock.offset += 2000;
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
 });
 
 test("token 预算：按上游返回的实际用量累计，用完当天不再转发", async () => {

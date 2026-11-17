@@ -1,6 +1,6 @@
 // 只做三件事：确认请求来自真实设备上的本 App、按设备限额、带上 DeepSeek Key 转发并流式返回。
 // 没有账号。不存也不记录请求正文。
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyAssertion, verifyAttestation } from "./attest.ts";
 import type { AttestConfig } from "./attest.ts";
 import { signSession, verifySession } from "./session.ts";
@@ -33,6 +33,8 @@ export interface AppDeps {
   store: Store;
   fetch?: typeof fetch;
   now?: () => number;
+  /** 云函数平台（如 Cloudflare Workers）用：响应结束后还要把记账做完 */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 const json = (status: number, body: unknown) =>
@@ -41,32 +43,36 @@ const json = (status: number, body: unknown) =>
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_MESSAGES = 40;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
-const MAX_PENDING_CHALLENGES = 10_000;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export function createApp(deps: AppDeps): (request: Request) => Promise<Response> {
   const { config, store } = deps;
   const fetchImpl = deps.fetch ?? fetch;
   const now = deps.now ?? Date.now;
-  const today = () => new Date(now()).toISOString().slice(0, 10);
+  // 「今天」按北京时间算，限额在用户那边的零点重置
+  const today = () => new Date(now() + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
 
-  // 一次性挑战，5 分钟内有效，用过即废。存在内存里：多实例部署时要换成共享存储。
-  const challenges = new Map<string, number>();
+  // 一次性挑战，5 分钟内有效，用过即废。格式是「随机数.过期时间.签名」：发出时不用存储，
+  // 用的时候先验签名和过期时间，通过了才在 store 里记一笔「已用过」。
+  // 这样不需要登录的 GET /attest/challenge 不碰存储，伪造的挑战也碰不到存储。
+  const signChallenge = (body: string) =>
+    createHmac("sha256", config.sessionSecret).update(`challenge:${body}`).digest();
 
   function issueChallenge(): string {
-    for (const [value, expires] of challenges) {
-      if (expires <= now()) challenges.delete(value);
-    }
-    if (challenges.size >= MAX_PENDING_CHALLENGES) challenges.clear();
-    const challenge = randomBytes(32).toString("base64url");
-    challenges.set(challenge, now() + CHALLENGE_TTL_MS);
-    return challenge;
+    const body = `${randomBytes(32).toString("base64url")}.${now() + CHALLENGE_TTL_MS}`;
+    return `${body}.${signChallenge(body).toString("base64url")}`;
   }
 
-  function consumeChallenge(challenge: unknown): challenge is string {
-    if (typeof challenge !== "string") return false;
-    const expires = challenges.get(challenge);
-    challenges.delete(challenge);
-    return expires !== undefined && expires > now();
+  async function consumeChallenge(challenge: string): Promise<boolean> {
+    const parts = challenge.split(".");
+    if (challenge.length > 128 || parts.length !== 3) return false;
+    const body = `${parts[0]}.${parts[1]}`;
+    const given = Buffer.from(parts[2]!, "base64url");
+    const expected = signChallenge(body);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
+    const expiresAt = Number(parts[1]);
+    if (!(expiresAt > now())) return false;
+    return store.useChallenge(challenge, expiresAt, now());
   }
 
   function authenticate(request: Request): string | null {
@@ -107,10 +113,11 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const body = await readJson(request);
     const keyId = body?.keyId;
     const attestation = body?.attestation;
-    if (typeof keyId !== "string" || keyId.length > 128 || typeof attestation !== "string") {
+    const challenge = body?.challenge;
+    if (typeof keyId !== "string" || keyId.length > 128 || typeof attestation !== "string" || typeof challenge !== "string") {
       return json(400, { error: "invalid_body" });
     }
-    if (!consumeChallenge(body?.challenge)) return json(400, { error: "invalid_challenge" });
+    if (!(await consumeChallenge(challenge))) return json(400, { error: "invalid_challenge" });
 
     let publicKey: string | undefined;
     if (attestation === "dev") {
@@ -119,11 +126,13 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       try {
         const verified = verifyAttestation(
           config.attest,
-          { attestation: Buffer.from(attestation, "base64"), keyId, challenge: body!.challenge as string },
+          { attestation: Buffer.from(attestation, "base64"), keyId, challenge },
           new Date(now()),
         );
         publicKey = verified.publicKey;
-      } catch {
+      } catch (error) {
+        // 只记失败原因（如「nonce 不匹配」），不记请求内容
+        console.warn(`attestation 验证失败：${error instanceof Error ? error.message : String(error)}`);
         return json(401, { error: "attestation_failed" });
       }
     }
@@ -143,8 +152,10 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const keyId = body?.keyId;
     const assertion = body?.assertion;
     const challenge = body?.challenge;
-    if (typeof keyId !== "string" || typeof assertion !== "string") return json(400, { error: "invalid_body" });
-    if (!consumeChallenge(challenge)) return json(400, { error: "invalid_challenge" });
+    if (typeof keyId !== "string" || typeof assertion !== "string" || typeof challenge !== "string") {
+      return json(400, { error: "invalid_body" });
+    }
+    if (!(await consumeChallenge(challenge))) return json(400, { error: "invalid_challenge" });
 
     const device = await store.getDevice(keyId);
     // 404 告诉 App：这台设备后台不认识（比如记录被清了），需要重新注册
@@ -161,8 +172,10 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
         publicKey: device.publicKey,
         previousCounter: device.counter,
       });
-      await store.putDevice({ ...device, counter });
-    } catch {
+      // 只有计数器确实比库里大才算数：两个请求同时拿同一份旧记录验证通过时，只有一个能写进去
+      if (!(await store.advanceCounter(keyId, counter))) throw new Error("计数器没有递增");
+    } catch (error) {
+      console.warn(`assertion 验证失败：${error instanceof Error ? error.message : String(error)}`);
       return json(401, { error: "assertion_failed" });
     }
     return session(keyId);
@@ -262,7 +275,9 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       },
       async cancel(reason) {
         await reader.cancel(reason).catch(() => {});
-        await record();
+        const recording = record();
+        deps.waitUntil?.(recording);
+        await recording;
       },
     });
 
@@ -293,7 +308,8 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       if (request.method === "DELETE" && pathname === "/device") return await deleteDevice(request);
       if (request.method === "GET" && pathname === "/health") return json(200, { ok: true });
       return json(404, { error: "not_found" });
-    } catch {
+    } catch (error) {
+      console.error(`内部错误：${error instanceof Error ? error.message : String(error)}`);
       return json(500, { error: "internal_error" });
     }
   };

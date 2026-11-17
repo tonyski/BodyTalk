@@ -31,7 +31,7 @@ App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台
 
 ## 限额
 
-每台设备每天，超限返回 429：
+每台设备每天（按北京时间零点重置），超限返回 429：
 
 | 项 | 默认 | 说明 |
 |---|---|---|
@@ -90,33 +90,53 @@ npm run mock
 - **一台小机器或容器**：用进程管理器跑 `node src/server.ts`，前面放一层 HTTPS。App 的正式版只接受 https 地址。
 - **云函数**：换掉 `server.ts` 这一层，把平台的请求转成 `Request` 交给 `createApp(...)` 返回的函数。平台要支持流式响应，否则「问问偶人」会等到全部生成完才返回。
 
-**存储**：默认的 `FileStore` 把记录写在一个 JSON 文件里，只适合单实例且有持久磁盘的部署。一次性挑战也存在进程内存里。云函数或多实例部署时，要用数据库或 KV 实现 `src/store.ts` 里的 `Store` 接口，并把挑战也放进共享存储。
+**存储**：默认的 `FileStore` 把记录写在一个 JSON 文件里，一次性挑战放在进程内存里，只适合单实例且有持久磁盘的部署。云函数或多实例部署时，要用数据库实现 `src/store.ts` 里的 `Store` 接口（包括挑战的两个方法），Cloudflare 的实现见下一节。
 
 **区域**：用户在国内的话，国内云厂商延迟最低，但绑定自有域名需要 ICP 备案；香港区域可以免备案。
 
 部署后，把地址填进 App 的 `project.yml`（`BackendBaseURL`），重新 `xcodegen generate`。
 
-### 现在的线上部署
+### 部署到 Cloudflare Workers
 
-`https://bodytalk.twomoro.com`，腾讯云上海，域名已备案。Bun 运行 `src/bun.ts`，Caddy 自动签 HTTPS 并反代到 `127.0.0.1:8787`。配置文件在 `deploy/`：
+入口是 `src/worker.ts`，配置在 `wrangler.toml`。
 
-| 文件 | 服务器上的位置 |
-|---|---|
-| `deploy/bodytalk.service` | `/etc/systemd/system/bodytalk.service` |
-| `deploy/Caddyfile` | `/etc/caddy/Caddyfile` |
+- **存储**：设备记录、当日用量和一次性挑战都放在一个 Durable Object（`StoreObject`，自带 SQLite）里。所有请求共用同一个实例，计数强一致，限额不会因为请求落到不同边缘节点而被绕过。实例放在亚太（`locationHint: "apac"`）。
+- **页面**：`deploy/site/` 作为静态资源上传，`/privacy`、`/support` 直接由 Cloudflare 提供，不经过 Worker。
+- **配置**：不敏感的写在 `wrangler.toml` 的 `[vars]` 里，包括 Apple 根证书的 PEM 文本（公开证书）。两个密钥用 `wrangler secret` 设置。
 
-代码在 `/opt/bodytalk-backend`，`.env` 和 Apple 根证书也在这里，设备记录在 `data/`。更新代码（在 `backend/` 目录下运行）：
+第一次部署（在 `backend/` 目录下）：
 
 ```bash
-rsync -az --exclude node_modules --exclude .env --exclude data --exclude test --exclude mock --exclude '*.pem' ./ ztonyski:/opt/bodytalk-backend/
-ssh ztonyski systemctl restart bodytalk
+npx wrangler login
 ```
 
-看日志：`ssh ztonyski journalctl -u bodytalk -f`。
+```bash
+npx wrangler secret put DEEPSEEK_API_KEY
+```
 
-隐私政策页面 `https://bodytalk.twomoro.com/privacy` 由 Caddy 直接提供，内容来自仓库根目录的 `PRIVACY.md`。改完 `PRIVACY.md` 后运行 `python3 deploy/build-site.py` 重新生成 `deploy/site/privacy.html`，再用上面的 rsync 同步（不用重启）。
+```bash
+npx wrangler secret put SESSION_SECRET
+```
 
-国内服务器从 GitHub 下载很慢，Bun 是从 npmmirror 装的（`@oven/bun-linux-x64`）。
+```bash
+npm run deploy
+```
+
+`SESSION_SECRET` 沿用旧服务器上的值，已经发出去的会话令牌就继续有效；换一个新值也可以，App 会自动用设备密钥换新令牌。之后改代码只需要 `npm run deploy`。看日志：`npx wrangler tail`。
+
+本地运行 Worker：`cp .dev.vars.example .dev.vars` 填好后 `npm run dev:worker`。
+
+**国内访问**：`*.workers.dev` 在国内经常连不上。正式使用要绑定自有域名（Cloudflare 控制台里 Worker 的「域和路由」），而且 Cloudflare 免费版在国内没有节点，延迟比国内云服务器高。
+
+### 现在的线上部署
+
+`https://bodytalk.twomoro.com`，Cloudflare Workers（`bodytalk-backend`），域名在 Cloudflare 托管，作为 Worker 的自定义域名绑定（`wrangler.toml` 的 `routes`）。`workers.dev` 地址已关闭。
+
+更新代码：`npm run deploy`。看日志：`npx wrangler tail`。
+
+隐私政策 `https://bodytalk.twomoro.com/privacy` 和技术支持页面来自 `deploy/site/`。改完仓库根目录的 `PRIVACY.md` 或 `SUPPORT.md` 后，运行 `python3 deploy/build-site.py` 重新生成，再 `npm run deploy`。
+
+`deploy/bodytalk.service` 和 `deploy/Caddyfile` 是之前腾讯云服务器（Bun + Caddy）的配置，留作自建服务器部署时参考。
 
 ## 没有验证过的部分
 

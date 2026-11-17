@@ -25,6 +25,8 @@ export interface Store {
   getDevice(id: string): Promise<Device | undefined>;
   putDevice(device: Device): Promise<void>;
   deleteDevice(id: string): Promise<void>;
+  /** 计数器比库里的大才更新，返回是否更新了（原子操作，防止并发请求重复使用同一个计数器） */
+  advanceCounter(id: string, counter: number): Promise<boolean>;
   /** 当天新注册的设备数 +1，返回加完后的数量 */
   countNewDevice(day: string): Promise<number>;
   /** 当日该类请求 +1，返回加完后的次数 */
@@ -32,6 +34,8 @@ export interface Store {
   getTokens(id: string, day: string): Promise<TokenUsage>;
   /** 记下这次请求实际用掉的 token（设备和全局各加一份） */
   addTokens(id: string, day: string, tokens: number): Promise<void>;
+  /** 记下这个挑战已用过（记到 `expiresAt` 为止，顺手清掉 `now` 之前过期的）。之前没用过返回 true。 */
+  useChallenge(challenge: string, expiresAt: number, now: number): Promise<boolean>;
 }
 
 interface DayUsage {
@@ -65,6 +69,14 @@ export class MemoryStore implements Store {
   async putDevice(device: Device) {
     this.data.devices[device.id] = device;
     await this.persist();
+  }
+
+  async advanceCounter(id: string, counter: number) {
+    const device = this.data.devices[id];
+    if (!device || counter <= device.counter) return false;
+    device.counter = counter;
+    await this.persist();
+    return true;
   }
 
   async deleteDevice(id: string) {
@@ -101,6 +113,18 @@ export class MemoryStore implements Store {
     usage.tokens[id] = (usage.tokens[id] ?? 0) + tokens;
     usage.globalTokens += tokens;
     await this.persist();
+  }
+
+  // 用过的挑战只放内存：进程重启后清空，但挑战本身 5 分钟就过期，影响不大
+  private usedChallenges = new Map<string, number>();
+
+  async useChallenge(challenge: string, expiresAt: number, now: number) {
+    for (const [value, expires] of this.usedChallenges) {
+      if (expires <= now) this.usedChallenges.delete(value);
+    }
+    if (this.usedChallenges.has(challenge)) return false;
+    this.usedChallenges.set(challenge, expiresAt);
+    return true;
   }
 
   protected async persist(): Promise<void> {}

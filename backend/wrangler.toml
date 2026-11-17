@@ -1,0 +1,59 @@
+# Cloudflare Worker 部署配置。说明见 README 的「部署到 Cloudflare Workers」。
+name = "bodytalk-backend"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+# app.ts / attest.ts 用了 node:crypto 和 Buffer
+compatibility_flags = ["nodejs_compat"]
+
+# App 里配置的后台地址（project.yml 的 BackendBaseURL）
+routes = [{ pattern = "bodytalk.twomoro.com", custom_domain = true }]
+
+# 隐私政策和技术支持页面：/privacy、/support 直接由静态资源提供，其余路径交给 Worker
+[assets]
+directory = "./deploy/site"
+
+[observability]
+enabled = true
+
+# 设备记录、当日用量、一次性挑战
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "StoreObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StoreObject"]
+
+[vars]
+DEEPSEEK_MODEL = "deepseek-flash"
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+APP_ATTEST_APP_ID = "5D7DFRZPJ7.com.bodytalk.app"
+APP_ATTEST_ENV = "production"
+NODE_ENV = "production"
+DAILY_CHAT_LIMIT = "30"
+DAILY_SYSTEM_LIMIT = "20"
+DAILY_TOKENS_PER_DEVICE = "60000"
+DAILY_TOKENS_GLOBAL = "5000000"
+DAILY_NEW_DEVICES = "500"
+# Apple App Attestation Root CA，公开证书，来自 https://www.apple.com/certificateauthority/private/
+# SHA256 指纹 1C:B9:82:3B:A2:8B:A6:AD:2D:33:A0:06:94:1D:E2:AE:4F:51:3E:F1:D4:E8:31:B9:F7:E0:FA:7B:62:42:C9:32
+APP_ATTEST_ROOT_CA = """
+-----BEGIN CERTIFICATE-----
+MIICITCCAaegAwIBAgIQC/O+DvHN0uD7jG5yH2IXmDAKBggqhkjOPQQDAzBSMSYw
+JAYDVQQDDB1BcHBsZSBBcHAgQXR0ZXN0YXRpb24gUm9vdCBDQTETMBEGA1UECgwK
+QXBwbGUgSW5jLjETMBEGA1UECAwKQ2FsaWZvcm5pYTAeFw0yMDAzMTgxODMyNTNa
+Fw00NTAzMTUwMDAwMDBaMFIxJjAkBgNVBAMMHUFwcGxlIEFwcCBBdHRlc3RhdGlv
+biBSb290IENBMRMwEQYDVQQKDApBcHBsZSBJbmMuMRMwEQYDVQQIDApDYWxpZm9y
+bmlhMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAERTHhmLW07ATaFQIEVwTtT4dyctdh
+NbJhFs/Ii2FdCgAHGbpphY3+d8qjuDngIN3WVhQUBHAoMeQ/cLiP1sOUtgjqK9au
+Yen1mMEvRq9Sk3Jm5X8U62H+xTD3FE9TgS41o0IwQDAPBgNVHRMBAf8EBTADAQH/
+MB0GA1UdDgQWBBSskRBTM72+aEH/pwyp5frq5eWKoTAOBgNVHQ8BAf8EBAMCAQYw
+CgYIKoZIzj0EAwMDaAAwZQIwQgFGnByvsiVbpTKwSga0kP0e8EeDS4+sQmTvb7vn
+53O5+FRXgeLhpJ06ysC5PrOyAjEAp5U4xDgEgllF7En3VcE3iexZZtKeYnpqtijV
+oyFraWVIyd/dganmrduC1bmTBGwD
+-----END CERTIFICATE-----
+"""
+
+# 密钥不写在这里，用 wrangler secret put 设置：
+#   DEEPSEEK_API_KEY
+#   SESSION_SECRET
