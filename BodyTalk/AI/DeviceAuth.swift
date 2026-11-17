@@ -135,7 +135,10 @@ actor DeviceAuth {
             do {
                 assertion = try await DCAppAttestService.shared
                     .generateAssertion(keyID, clientDataHash: hash(challenge)).base64EncodedString()
-            } catch let error as DCError where error.code == .invalidKey {
+            } catch let error as DCError where error.code == .invalidKey || error.code == .invalidInput {
+                // invalidKey：密钥被系统作废。invalidInput：密钥在当前 App Attest 环境里不存在，
+                // 比如用 Xcode 装的开发版注册过，之后换成 TestFlight / App Store 版（钥匙串会保留旧的密钥标识）。
+                // 两种情况都只能重新生成密钥、重新注册。
                 throw Failure.mustRegister
             }
         }
