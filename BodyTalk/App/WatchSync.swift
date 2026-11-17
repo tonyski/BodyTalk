@@ -16,8 +16,16 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
         WCSession.default.activate()
     }
 
-    func send(_ snapshot: WidgetSnapshot) {
-        guard WCSession.isSupported(), let data = try? JSONEncoder().encode(snapshot) else { return }
+    /// 传 nil 表示撤掉手表上的内容（退出演示、删除全部数据）：发一份空数据，手表收到后删掉本地那份。
+    func send(_ snapshot: WidgetSnapshot?) {
+        guard WCSession.isSupported() else { return }
+        let data: Data
+        if let snapshot {
+            guard let encoded = try? JSONEncoder().encode(snapshot) else { return }
+            data = encoded
+        } else {
+            data = Data()
+        }
         let session = WCSession.default
         guard session.activationState == .activated else {
             lock.withLock { pending = data }

@@ -24,9 +24,13 @@ enum LetterService {
         return calendar.date(byAdding: .day, value: daysUntilSunday, to: today)
     }
 
+    /// 一周里至少有 3 天出了天气才值得写；数据还在积累的时候不寄一封没内容的信
     static func hasEnoughDays(endingOn weekEnd: Date, in days: [DayRecord], calendar: Calendar = .current) -> Bool {
-        week(endingOn: weekEnd, from: days, calendar: calendar)
-            .filter { $0?.summary.weather != nil }.count >= minDaysForLetter
+        hasEnoughDays(week(endingOn: weekEnd, from: days, calendar: calendar))
+    }
+
+    private static func hasEnoughDays(_ week: [DayRecord?]) -> Bool {
+        week.filter { $0?.summary.weather != nil }.count >= minDaysForLetter
     }
 
     /// 以 `weekEnd` 结尾的 7 天，从周一到周日；没有记录的天是 nil。
@@ -47,9 +51,8 @@ enum LetterService {
         guard let weekEnd, force || !letters.contains(where: { $0.weekEnd == weekEnd }) else { return nil }
 
         let week = week(endingOn: weekEnd, from: days)
+        guard hasEnoughDays(week) else { return nil }
         let summaries = week.compactMap { $0?.summary }
-        // 一周里至少有 3 天出了天气才值得写；数据还在积累的时候不寄一封没内容的信
-        guard summaries.filter({ $0.weather != nil }).count >= minDaysForLetter else { return nil }
 
         var text = LocalTemplates.letter(for: summaries)
         var isAI = false

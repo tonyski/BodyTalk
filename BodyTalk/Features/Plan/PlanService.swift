@@ -12,16 +12,21 @@ enum PlanService {
 
     /// 今天按天气调整后的安排。没有安排、今天没排、或者还出不了天气时是 nil。
     static func today(for day: DailySummary) -> PlanAdjuster.Today? {
-        guard let weather = day.weather, let item = current(now: day.date)?.item(on: day.date) else { return nil }
-        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, sport: SharedStore.effectiveSport(demo: demo))
+        today(for: day, plan: current(now: day.date), sport: SharedStore.effectiveSport(demo: demo))
+    }
+
+    /// 已经读好了安排和主要运动时用这个，不再读盘（主屏每次加载读一次）
+    static func today(for day: DailySummary, plan: WeekPlan?, sport: Profile.Sport) -> PlanAdjuster.Today? {
+        guard let weather = day.weather, let item = plan?.item(on: day.date) else { return nil }
+        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, sport: sport)
     }
 
     /// 后台刷新用（主屏在 TodayViewModel.copy 里套，规则同一个 PlanAdjuster.finalCopy）。
     static func applied(_ copy: WeatherCopy?, for day: DailySummary) -> WeatherCopy? {
-        copy.map {
-            PlanAdjuster.finalCopy($0, plan: today(for: day), weather: day.weather, mood: day.mood,
-                                   sport: SharedStore.effectiveSport(demo: demo))
-        }
+        guard let copy else { return nil }
+        let sport = SharedStore.effectiveSport(demo: demo)
+        let plan = today(for: day, plan: current(now: day.date), sport: sport)
+        return PlanAdjuster.finalCopy(copy, plan: plan, weather: day.weather, mood: day.mood, sport: sport)
     }
 
     /// 写今天的一句话时附给模型的一行。
@@ -42,11 +47,8 @@ enum PlanService {
             parts.append("偶人记得的事：" + memory.lines.joined(separator: "；") + "。")
         }
         if let plan = current(now: now) {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "zh_CN")
-            formatter.dateFormat = "M/d EEE"
             let days = plan.items.map { item in
-                var text = "\(formatter.string(from: item.date)) \(item.text)（\(item.intensity.rawValue)）"
+                var text = "\(Fmt.date(item.date, "M/d EEE")) \(item.text)（\(item.intensity.rawValue)）"
                 if item.doneMinutes != nil { text += " 已练" }
                 return text
             }

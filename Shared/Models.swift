@@ -122,9 +122,6 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
     var lacksHealthData: Bool {
         !hasWatchData && summary.sleepHours == nil && sleepBaselineHours == nil && summary.load28dAvg == nil
     }
-
-    /// 简化判定下，还差用户说一句今天的体感。
-    var needsFeeling: Bool { isSimplified && summary.feeling == nil }
 }
 
 // MARK: - 本地历史

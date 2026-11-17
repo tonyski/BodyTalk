@@ -29,13 +29,14 @@ enum Outputs {
     static func clearPublished() async {
         SharedStore.removeWidgetSnapshot()
         WidgetCenter.shared.reloadAllTimelines()
+        WatchSync.shared.send(nil)
         await MorningNotifier.reschedule(today: nil)
     }
 
+    /// 删除全部数据时：撤掉所有出口的内容，并关掉早安推送。
     static func clear() async {
-        WidgetCenter.shared.reloadAllTimelines()
         MorningNotifier.isEnabled = false
-        await MorningNotifier.reschedule(today: nil)
+        await clearPublished()
     }
 }
 

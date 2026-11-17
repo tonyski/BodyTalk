@@ -59,6 +59,8 @@ final class TodayViewModel {
     private var copyTask: Task<WeatherCopy?, Never>?
     private var lastAIAttempt: (summary: DailySummary, at: Date)?
     private static let seenLettersKey = "letters.seenCount"
+    /// 演示里看过几封信只记在这次打开里：和真实的计数分开，免得看过演示信后，第一封真实来信没有小点
+    private var demoSeenLetters = 0
 
     /// Debug 构建可以用启动参数 `-debug.hour 22` 看晚间的「明日预报」。
     private static var currentHour: Int {
@@ -194,6 +196,7 @@ final class TodayViewModel {
     func useDemoData() async {
         // 每次进演示都从干净的演示数据开始，不带上一次演示里点过的体感
         SharedStore.eraseDemoData()
+        demoSeenLetters = 0
         DemoScenario.current = .sunny
         await load()
     }
@@ -277,45 +280,48 @@ final class TodayViewModel {
 
     private static let skippedCheckInKey = "checkIn.skippedDay"
 
-    /// 今天点过「先不说」：偶人今天不再追着问，标题下留一个「说说今天的感觉」可以随时补
+    /// 点过「先不说」的那天。存在 UserDefaults 里，这里留一份让界面能观察到
+    private var skippedCheckInDay = UserDefaults.standard.object(forKey: skippedCheckInKey) as? Date
+
+    /// 今天点过「先不说」：偶人今天不再追着问，点右上角的「体感」可以随时补
     var skippedCheckInToday: Bool {
-        _ = skippedCheckInChanged
-        guard let date = snapshot?.summary.date,
-              let skipped = UserDefaults.standard.object(forKey: Self.skippedCheckInKey) as? Date
-        else { return false }
-        return skipped == date
+        guard let date = snapshot?.summary.date else { return false }
+        return skippedCheckInDay == date
     }
 
     func skipCheckIn() {
         guard let date = snapshot?.summary.date else { return }
         UserDefaults.standard.set(date, forKey: Self.skippedCheckInKey)
-        skippedCheckInChanged.toggle()
+        skippedCheckInDay = date
     }
-
-    /// 只用来让界面在点了「先不说」之后重画（skippedCheckInToday 读的是 UserDefaults，观察不到）
-    private(set) var skippedCheckInChanged = false
 
     /// 今天判得准不准（详情页里点的）。再点一次同一个 = 取消。只存在手机上，调阈值时看。
     func setFeedback(_ feedback: Feedback?) {
         guard let date = snapshot?.summary.date else { return }
-        SharedStore.update(date, demo: isDemo) { $0.feedback = feedback }
-        days = SharedStore.loadDays(demo: isDemo)
+        days = SharedStore.update(date, demo: isDemo) { $0.feedback = feedback }
     }
 
     func markLettersSeen() {
-        UserDefaults.standard.set(SharedStore.loadLetters(demo: isDemo).count, forKey: Self.seenLettersKey)
+        seenLetters = SharedStore.loadLetters(demo: isDemo).count
         hasUnreadLetter = false
+    }
+
+    private var seenLetters: Int {
+        get { isDemo ? demoSeenLetters : UserDefaults.standard.integer(forKey: Self.seenLettersKey) }
+        set {
+            if isDemo { demoSeenLetters = newValue } else { UserDefaults.standard.set(newValue, forKey: Self.seenLettersKey) }
+        }
     }
 
     private func refreshPlan() {
         plan = PlanService.current()
         sport = SharedStore.effectiveSport(demo: isDemo)
-        planToday = snapshot.flatMap { PlanService.today(for: $0.summary) }
+        planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
     }
 
     private func refreshLetters() {
         let count = SharedStore.loadLetters(demo: isDemo).count
-        hasUnreadLetter = count > UserDefaults.standard.integer(forKey: Self.seenLettersKey)
+        hasUnreadLetter = count > seenLetters
     }
 
     // MARK: - 文案：先本地模板，AI 成功了再替换
@@ -363,13 +369,12 @@ final class TodayViewModel {
 
         let isAI = copyIsAI
         let finalCopy = baseCopy
-        SharedStore.update(snapshot.summary.date, demo: isDemo) {
+        days = SharedStore.update(snapshot.summary.date, demo: isDemo) {
             // 等 AI 的这段时间里用户可能改了体感：那份摘要已经不是这句话说的那份了，别把旧文案写回去
             guard $0.summary == snapshot.summary else { return }
             $0.copy = finalCopy
             $0.copyIsAI = isAI
         }
-        days = SharedStore.loadDays(demo: isDemo)
         await Outputs.publish(snapshot: snapshot, copy: copy)
     }
 }

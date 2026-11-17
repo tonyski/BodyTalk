@@ -52,7 +52,8 @@ final class WatchModel {
 
 /// 接收 iPhone 发来的最新快照，存进手表的共享容器，并刷新表盘上的复杂功能。
 final class SnapshotReceiver: NSObject, WCSessionDelegate, @unchecked Sendable {
-    var onSnapshot: (@Sendable (WidgetSnapshot) -> Void)?
+    /// nil = iPhone 撤掉了内容（退出演示、删除全部数据）
+    var onSnapshot: (@Sendable (WidgetSnapshot?) -> Void)?
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -70,10 +71,16 @@ final class SnapshotReceiver: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 
     private func handle(_ context: [String: Any]) {
-        guard let data = context["snapshot"] as? Data,
-              let snapshot = try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
-        else { return }
-        SharedStore.saveWidgetSnapshot(snapshot)
+        guard let data = context["snapshot"] as? Data else { return }
+        let snapshot: WidgetSnapshot?
+        if data.isEmpty {
+            snapshot = nil
+            SharedStore.removeWidgetSnapshot()
+        } else {
+            guard let decoded = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) else { return }
+            snapshot = decoded
+            SharedStore.saveWidgetSnapshot(decoded)
+        }
         WidgetCenter.shared.reloadAllTimelines()
         onSnapshot?(snapshot)
     }

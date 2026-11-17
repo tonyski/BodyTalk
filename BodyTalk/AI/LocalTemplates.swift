@@ -28,7 +28,7 @@ enum LocalTemplates {
         let order: [SignalKind] = [.sleep, .feeling, .hrv, .restingHR, .load]
         let phrases = order.filter(abnormal.contains).map { kind -> String in
             switch kind {
-            case .sleep: s.sleepHours.map { "昨晚只睡了 \(fmt1($0)) 小时" } ?? "昨晚睡少了"
+            case .sleep: s.sleepHours.map { "昨晚只睡了 \(Fmt.one($0)) 小时" } ?? "昨晚睡少了"
             case .feeling: abnormal.contains(.sleep) ? "你自己也说累" : "你说累"
             case .hrv: "HRV 掉了"
             case .restingHR: "静息心率偏高"
@@ -40,10 +40,10 @@ enum LocalTemplates {
         case .sunny:
             if snapshot.isSimplified { return "你说精神不错，睡眠和训练也没拖后腿，放开练。" }
             if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0, hrv >= base * 1.05 {
-                return "HRV 比平时还高 \(fmt(hrv - base)) ms，恢复得很足，可以上强度。"
+                return "HRV 比平时还高 \(Fmt.int(hrv - base)) ms，恢复得很足，可以上强度。"
             }
             if let sleep = s.sleepHours, let usual = snapshot.sleepBaselineHours, sleep >= usual + 0.5 {
-                return "昨晚睡了 \(fmt1(sleep)) 小时，比平时多，今天放开练。"
+                return "昨晚睡了 \(Fmt.one(sleep)) 小时，比平时多，今天放开练。"
             }
             return "各项都在线，恢复得很足，今天我不拦你。"
 
@@ -60,7 +60,7 @@ enum LocalTemplates {
             case .hrv: return "HRV 比平时低了一点，照常练，别硬顶。"
             case .restingHR:
                 if let hr = s.restingHR, let base = s.restingHRBaseline {
-                    return "静息心率比平时高 \(fmt(hr - base)) 下，今天收着点练。"
+                    return "静息心率比平时高 \(Fmt.int(hr - base)) 下，今天收着点练。"
                 }
                 return "静息心率偏高，今天收着点练。"
             case .load: return "这周练得比平时多，今天别再加量。"
@@ -124,7 +124,7 @@ enum LocalTemplates {
         var lines = ["这周我陪你过了 \(weathers.count) 天：\(good) 天是好天气，\(rough) 天有雨。"]
 
         if let best = week.filter({ $0.weather == .sunny }).compactMap(\.sleepHours).max() {
-            lines.append("值得表扬的是晴天那几天，你睡得最好的一晚有 \(fmt1(best)) 小时，身体当天就给了回应。")
+            lines.append("值得表扬的是晴天那几天，你睡得最好的一晚有 \(Fmt.one(best)) 小时，身体当天就给了回应。")
         } else if good > rough {
             lines.append("值得表扬的是你这周很稳，大多数日子都在自己的平时水平附近。")
         } else {
@@ -133,7 +133,7 @@ enum LocalTemplates {
 
         let sleeps = week.compactMap(\.sleepHours)
         if let average = Baseline.mean(sleeps), average < 6.5 {
-            lines.append("提醒一句：这周平均只睡了 \(fmt1(average)) 小时。下周先别加练，先把觉补上。")
+            lines.append("提醒一句：这周平均只睡了 \(Fmt.one(average)) 小时。下周先别加练，先把觉补上。")
         } else if rough >= 3 {
             lines.append("提醒一句：有雨的日子有点多。下周给自己留一天完全不练。")
         } else {
@@ -149,23 +149,23 @@ enum LocalTemplates {
         switch signal.kind {
         case .hrv:
             guard let hrv = s.hrv3d, let base = s.hrvBaseline else { return nil }
-            return "3 日均值 \(fmt(hrv)) ms，平时 \(fmt(base)) ms"
+            return "3 日均值 \(Fmt.int(hrv)) ms，平时 \(Fmt.int(base)) ms"
         case .restingHR:
             guard let hr = s.restingHR, let base = s.restingHRBaseline else { return nil }
             let diff = hr - base
-            let relation = abs(diff) < 1 ? "和平时持平" : "比平时\(diff > 0 ? "高" : "低") \(fmt(abs(diff))) bpm"
-            return "\(fmt(hr)) bpm，\(relation)"
+            let relation = abs(diff) < 1 ? "和平时持平" : "比平时\(diff > 0 ? "高" : "低") \(Fmt.int(abs(diff))) bpm"
+            return "\(Fmt.int(hr)) bpm，\(relation)"
         case .sleep:
             guard let sleep = s.sleepHours else { return nil }
-            var text = "\(fmt1(sleep)) 小时"
-            if let usual = snapshot.sleepBaselineHours { text += "，平时 \(fmt1(usual)) 小时" }
+            var text = "\(Fmt.one(sleep)) 小时"
+            if let usual = snapshot.sleepBaselineHours { text += "，平时 \(Fmt.one(usual)) 小时" }
             if let ratio = s.deepSleepRatio { text += "，深睡 \(Int((ratio * 100).rounded()))%" }
             return text
         case .load:
             guard let load = s.load7d, let avg = s.load28dAvg, avg > 0 else { return nil }
             // 「平时」= 近 4 周的每周平均。多出一半以上时说倍数，比百分比好懂（「2.1 倍」而不是「高 108%」）
             let ratio = load / avg
-            if ratio >= 1.5 { return "近 7 天的训练量是平时一周的 \(fmt1(ratio)) 倍" }
+            if ratio >= 1.5 { return "近 7 天的训练量是平时一周的 \(Fmt.one(ratio)) 倍" }
             let percent = Int(((ratio - 1) * 100).rounded())
             return percent == 0 ? "近 7 天和平时一周差不多" : "近 7 天比平时一周\(percent > 0 ? "多" : "少") \(abs(percent))%"
         case .feeling:
@@ -173,10 +173,4 @@ enum LocalTemplates {
         }
     }
 
-    private static func fmt(_ value: Double) -> String { String(Int(value.rounded())) }
-    /// 一位小数；正好是整数时不带「.0」（「5 小时」而不是「5.0 小时」）
-    static func fmt1(_ value: Double) -> String {
-        let rounded = (value * 10).rounded() / 10
-        return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
-    }
 }

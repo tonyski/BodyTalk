@@ -39,13 +39,13 @@ enum HealthToolbox {
                 object["average"] = round1(stats.average)
                 object["min"] = round1(stats.min)
                 object["max"] = round1(stats.max)
-                lines.append("平均 \(fmt(stats.average)) \(unit)，最低 \(fmt(stats.min))，最高 \(fmt(stats.max))")
+                lines.append("平均 \(Fmt.int(stats.average)) \(unit)，最低 \(Fmt.int(stats.min))，最高 \(Fmt.int(stats.max))")
             } else {
                 lines.append("这段时间没有数据")
             }
             if let baseline {
                 object["baseline_30d"] = round1(baseline)
-                lines.append("平时（近 30 天）\(fmt(baseline)) \(unit)")
+                lines.append("平时（近 30 天）\(Fmt.int(baseline)) \(unit)")
             }
             return Output(json: json(object), evidence: Evidence(title: "\(label) · 近 \(days) 天", lines: lines))
 
@@ -63,7 +63,7 @@ enum HealthToolbox {
                 object["average_hours"] = round1(stats.average)
                 object["shortest_hours"] = round1(stats.min)
                 object["longest_hours"] = round1(stats.max)
-                lines.append("平均 \(fmt1(stats.average)) 小时，最短 \(fmt1(stats.min))，最长 \(fmt1(stats.max))")
+                lines.append("平均 \(Fmt.one(stats.average)) 小时，最短 \(Fmt.one(stats.min))，最长 \(Fmt.one(stats.max))")
             } else {
                 lines.append("这段时间没有睡眠记录")
             }
@@ -94,7 +94,7 @@ enum HealthToolbox {
             ]
             var lines = workouts.isEmpty
                 ? ["这段时间没有训练记录"]
-                : ["练了 \(workouts.count) 次，共 \(fmt(minutes)) 分钟", "训练负荷 \(fmt(load))"]
+                : ["练了 \(workouts.count) 次，共 \(Fmt.int(minutes)) 分钟", "训练负荷 \(Fmt.int(load))"]
             if !bySport.isEmpty {
                 lines.append(bySport.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) 次" }.joined(separator: "，"))
             }
@@ -106,17 +106,11 @@ enum HealthToolbox {
                 return Output(json: #"{"estimate":"无法估计","reason":"今天还没有摘要"}"#, evidence: nil)
             }
             let stress = BodyStress.estimate(snapshot)
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "zh_CN")
-            formatter.dateFormat = "M/d EEE"
-            let recent = SharedStore.loadDays(demo: demo).suffix(7).compactMap { day in
-                day.summary.weather.map { ["date": formatter.string(from: day.id), "weather": $0.name] }
-            }
+            // 最近 7 天的天气不在这里给：系统提示词里的日期背景已经带了
             let object: [String: Any] = [
                 "estimate": stress.level,
                 "note": "由恢复指标在本地推算的身体压力。工作和情绪压力也会影响这些指标，但分不出来源",
                 "factors": stress.factors.map { ["name": $0.name, "status": $0.status, "detail": $0.detail] },
-                "last_7_days_weather": recent,
             ]
             let lines = ["估计：\(stress.level)"]
                 + stress.factors.filter { $0.status != "无数据" }.map { "\($0.name)（\($0.status)）：\($0.detail)" }
@@ -157,10 +151,7 @@ enum HealthToolbox {
         SharedStore.savePlan(plan, demo: demo)
         // 今天那句话是照旧安排（或没有安排）写的，作废，回到主屏时重写
         SharedStore.discardCopy(on: Calendar.current.startOfDay(for: now), demo: demo)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "EEE"
-        let lines = plan.items.map { "\(formatter.string(from: $0.date))：\($0.text)" }
+        let lines = plan.items.map { "\(Fmt.date($0.date, "EEE"))：\($0.text)" }
         return Output(
             json: json(["saved": true, "days": plan.items.count]),
             evidence: Evidence(title: "存进了本周安排 · 每天按天气调整", lines: lines))
@@ -182,12 +173,7 @@ enum HealthToolbox {
         return (average, low, high)
     }
 
-    private static func dayLabel(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "MM-dd"
-        return formatter.string(from: date)
-    }
+    private static func dayLabel(_ date: Date) -> String { Fmt.date(date, "MM-dd") }
 
     private static func json(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return "{}" }
@@ -198,8 +184,6 @@ enum HealthToolbox {
     private static func round1(_ value: Double) -> NSDecimalNumber {
         NSDecimalNumber(string: String(format: "%.1f", value))
     }
-    private static func fmt(_ value: Double) -> String { String(Int(value.rounded())) }
-    private static func fmt1(_ value: Double) -> String { LocalTemplates.fmt1(value) }
 }
 
 /// 「身体压力」的本地估计：和天气判定用同一批数字，但分得更细（略偏也算分），
@@ -234,7 +218,7 @@ enum BodyStress {
         if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0 {
             let drop = 1 - hrv / base
             add("HRV", drop >= config.hrvDropRatio ? 2 : drop >= config.hrvDropRatio / 2 ? 1 : 0,
-                "3 日均值 \(fmt(hrv)) ms，平时 \(fmt(base)) ms")
+                "3 日均值 \(Fmt.int(hrv)) ms，平时 \(Fmt.int(base)) ms")
         } else {
             add("HRV", nil, "")
         }
@@ -242,7 +226,7 @@ enum BodyStress {
         if let hr = s.restingHR, let base = s.restingHRBaseline {
             let rise = hr - base
             add("静息心率", rise > config.restingHRRise ? 2 : rise >= config.restingHRRise / 2 ? 1 : 0,
-                "\(fmt(hr)) bpm，平时 \(fmt(base)) bpm")
+                "\(Fmt.int(hr)) bpm，平时 \(Fmt.int(base)) bpm")
         } else {
             add("静息心率", nil, "")
         }
@@ -252,7 +236,7 @@ enum BodyStress {
             let usual = snapshot.sleepBaselineHours
             let short = usual.map { sleep < $0 - 0.5 } ?? (sleep < threshold + 0.5)
             add("睡眠", sleep < threshold ? 2 : short ? 1 : 0,
-                "昨晚 \(fmt1(sleep)) 小时" + (usual.map { "，平时 \(fmt1($0))" } ?? ""))
+                "昨晚 \(Fmt.one(sleep)) 小时" + (usual.map { "，平时 \(Fmt.one($0))" } ?? ""))
         } else {
             add("睡眠", nil, "")
         }
@@ -278,6 +262,4 @@ enum BodyStress {
         return Estimate(level: total >= 4 ? "高" : total >= 2 ? "中" : "低", factors: factors)
     }
 
-    private static func fmt(_ value: Double) -> String { String(Int(value.rounded())) }
-    private static func fmt1(_ value: Double) -> String { LocalTemplates.fmt1(value) }
 }

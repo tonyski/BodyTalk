@@ -57,12 +57,11 @@ struct ChatProvider: AIProvider {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let demo = TodayPipeline.isDemo
-                    let today = SharedStore.loadDays(demo: demo).last?.summary
-                    let todayJSON = try today.map { try Prompts.summaryJSON(for: $0) } ?? "（今天还没有摘要）"
+                    let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
+                    let todayJSON = try days.last.map { try Prompts.summaryJSON(for: $0.summary) } ?? "（今天还没有摘要）"
 
                     let system = Prompts.ask(
-                        today: todayJSON, calendar: Self.calendarLine(days: SharedStore.loadDays(demo: demo)),
+                        today: todayJSON, calendar: Self.calendarLine(days: days),
                         context: PlanService.askContext())
                     var messages = [Message(role: "system", content: system)]
                     // 只带最近几轮，控制 token
@@ -92,13 +91,9 @@ struct ChatProvider: AIProvider {
 
     /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
     static func calendarLine(days: [DayRecord], now: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy-MM-dd EEEE"
-        var line = "今天是 \(formatter.string(from: now))。"
-        formatter.dateFormat = "M/d EEE"
+        var line = "今天是 \(Fmt.date(now, "yyyy-MM-dd EEEE"))。"
         let recent = days.suffix(7).compactMap { day in
-            day.summary.weather.map { "\(formatter.string(from: day.id)) \($0.name)" }
+            day.summary.weather.map { "\(Fmt.date(day.id, "M/d EEE")) \($0.name)" }
         }
         if !recent.isEmpty { line += "最近几天的身体天气：" + recent.joined(separator: "，") + "。" }
         return line
@@ -136,8 +131,7 @@ struct ChatProvider: AIProvider {
         ]
         if jsonMode { object["response_format"] = ["type": "json_object"] }
         if tools { object["tools"] = try JSONSerialization.jsonObject(with: Data(Prompts.tools.utf8)) }
-        return try JSONSerialization.data(
-            withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return try JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])
     }
 
     /// 发一次请求。`usage` 告诉后台记在哪个限额里：chat = 用户的一次提问，

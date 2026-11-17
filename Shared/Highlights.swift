@@ -79,13 +79,10 @@ enum Highlights {
 
     /// 周日来信末尾的「本周之最」：一条确定的事实，本地算好，不交给 AI 写。
     static func bestOfWeek(_ week: [DailySummary]) -> String? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "EEEE"
         if let best = week.filter({ $0.sleepHours != nil }).max(by: { $0.sleepHours! < $1.sleepHours! }),
            let hours = best.sleepHours, hours >= 6 {
             // 睡眠记在醒来那天，所以说「哪天早上醒来」，不说「哪天晚上」
-            return "本周之最：睡得最久的一觉有 \(fmt1(hours)) 小时（\(formatter.string(from: best.date))早上醒来）。"
+            return "本周之最：睡得最久的一觉有 \(Fmt.one(hours)) 小时（\(Fmt.date(best.date, "EEEE"))早上醒来）。"
         }
         let sunny = week.filter { $0.weather == .sunny }.count
         if sunny > 0 { return "本周之最：这周有 \(sunny) 天是晴天。" }
@@ -104,11 +101,6 @@ enum Highlights {
 
     // MARK: - 内部
 
-    /// 一位小数；正好是整数时不带「.0」
-    private static func fmt1(_ value: Double) -> String {
-        let rounded = (value * 10).rounded() / 10
-        return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
-    }
 
     /// 从 `end` 往前数，日期一天不断的那一段记录，从旧到新。
     private static func consecutive(_ days: [DayRecord], endingOn end: Date, calendar: Calendar) -> [DayRecord] {

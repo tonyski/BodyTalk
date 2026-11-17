@@ -41,20 +41,11 @@ enum AIConfig {
         return "https://api.deepseek.com"
     }
 
-    /// 以 https://api-docs.deepseek.com 为准；直连时可在设置里改，走后台时由后台决定。
-    static let defaultModelID = "deepseek-flash"
+    /// 直连时用的模型，以 https://api-docs.deepseek.com 为准；走后台时由后台决定。
+    static let modelID = "deepseek-flash"
     static let requestTimeout: TimeInterval = 15
 
-    private static let modelKey = "ai.modelID"
     private static let apiKeyAccount = "deepseek.apiKey"
-
-    static var modelID: String {
-        get {
-            let stored = UserDefaults.standard.string(forKey: modelKey) ?? ""
-            return stored.isEmpty ? defaultModelID : stored
-        }
-        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespaces), forKey: modelKey) }
-    }
 
     /// 开发期的本地 Key，只存 Keychain，不进安装包。正式版里这个入口不显示。
     static var apiKey: String? {

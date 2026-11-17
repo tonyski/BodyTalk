@@ -208,11 +208,8 @@ enum Prompts {
     }
 
     private static func payload(for day: DailySummary) -> Payload {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyy-MM-dd"
-        return Payload(
-            date: formatter.string(from: day.date),
+        Payload(
+            date: Fmt.date(day.date, "yyyy-MM-dd"),
             weather: day.weather?.rawValue,
             weather_cn: day.weather?.name,
             hrv_3d_avg_ms: round1(day.hrv3d),

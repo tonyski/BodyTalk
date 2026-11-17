@@ -74,11 +74,14 @@ enum SharedStore {
         update(date, demo: demo) { $0.discardCopy() }
     }
 
-    static func update(_ date: Date, demo: Bool = false, _ change: (inout DayRecord) -> Void) {
+    /// 改某天的记录并存盘；返回改完后的全部记录（从旧到新），调用方不用再读一遍
+    @discardableResult
+    static func update(_ date: Date, demo: Bool = false, _ change: (inout DayRecord) -> Void) -> [DayRecord] {
         var days = loadDays(demo: demo)
-        guard let index = days.firstIndex(where: { $0.id == date }) else { return }
+        guard let index = days.firstIndex(where: { $0.id == date }) else { return days }
         change(&days[index])
         saveDays(days, demo: demo)
+        return days
     }
 
     // MARK: - 今天的快照（下次启动时先显示它，不用等数据读完）
