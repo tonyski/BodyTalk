@@ -21,10 +21,10 @@
 
 App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台按 Apple 文档验证：证书链追溯到 Apple 的根证书、证明是针对后台刚发的挑战、是给这个 App 的、密钥是新的。通过后记下公钥，之后设备用这把密钥签名来换令牌，计数器防重放。
 
-需要配置：
+需要配置（都在 `wrangler.toml` 的 `[vars]` 里）：
 
 - `APP_ATTEST_APP_ID`：`<TeamID>.<BundleID>`。
-- `APP_ATTEST_ROOT_CA_FILE`：Apple App Attestation Root CA 的 PEM 文件。从 Apple 的证书页面下载：<https://www.apple.com/certificateauthority/private/>。
+- `APP_ATTEST_ROOT_CA`：Apple App Attestation Root CA 的 PEM 文本。从 Apple 的证书页面下载：<https://www.apple.com/certificateauthority/private/>。
 - `APP_ATTEST_ENV`：`production` 只接受上架和 TestFlight 的 App；`development` 只接受 Xcode 直接装的开发版；`any` 都接受，只用于联调。
 
 **重装 App 会得到一台“新设备”**，限额也随之重置。防这一点靠两道闸：每天新注册设备数上限（`DAILY_NEW_DEVICES`）和全局 token 预算。
@@ -53,13 +53,13 @@ token 记账以上游响应里的 `usage.total_tokens` 为准（流式时在最�
 
 ## 本地运行
 
-需要 Node 22.18 以上（直接运行 TypeScript，不用编译）。没有运行时依赖。
+需要 Node 22.18 以上（测试和假上游直接运行 TypeScript，不用编译）。没有运行时依赖。
 
 ```bash
-cp .env.example .env
+cp .dev.vars.example .dev.vars
 ```
 
-填好 `.env` 后：
+填好 `.dev.vars` 后，用 wrangler 在本机跑 Worker（地址 `http://localhost:8787`）：
 
 ```bash
 npm run dev
@@ -73,9 +73,9 @@ npm test
 
 ### 用模拟器联调
 
-模拟器不支持 App Attest。联调时在 `.env` 里设 `ALLOW_DEV_ATTEST=1`，后台会接受 Debug 构建在模拟器里发来的免验证设备。这个开关在 `NODE_ENV=production` 时会让后台拒绝启动。
+模拟器不支持 App Attest。`.dev.vars.example` 里已经设了 `ALLOW_DEV_ATTEST=1`，后台会接受 Debug 构建在模拟器里发来的免验证设备。这个开关在 `NODE_ENV=production` 时会让后台拒绝启动。
 
-没有 DeepSeek Key 时，可以再起一个假的上游，把 `DEEPSEEK_BASE_URL` 指到 `http://localhost:8788`：
+没有 DeepSeek Key 时，可以再起一个假的上游（`.dev.vars.example` 里的 `DEEPSEEK_BASE_URL` 已经指向它）：
 
 ```bash
 npm run mock
@@ -85,16 +85,7 @@ npm run mock
 
 ## 部署
 
-`src/app.ts` 是标准的 `Request → Response` 函数，`src/server.ts` 是 Node HTTP 适配层。
-
-- **一台小机器或容器**：用进程管理器跑 `node src/server.ts`，前面放一层 HTTPS。App 的正式版只接受 https 地址。
-- **云函数**：换掉 `server.ts` 这一层，把平台的请求转成 `Request` 交给 `createApp(...)` 返回的函数。平台要支持流式响应，否则「问问偶人」会等到全部生成完才返回。
-
-**存储**：默认的 `FileStore` 把记录写在一个 JSON 文件里，一次性挑战放在进程内存里，只适合单实例且有持久磁盘的部署。云函数或多实例部署时，要用数据库实现 `src/store.ts` 里的 `Store` 接口（包括挑战的两个方法），Cloudflare 的实现见下一节。
-
-**区域**：用户在国内的话，国内云厂商延迟最低，但绑定自有域名需要 ICP 备案；香港区域可以免备案。
-
-部署后，把地址填进 App 的 `project.yml`（`BackendBaseURL`），重新 `xcodegen generate`。
+`src/app.ts` 是标准的 `Request → Response` 函数，`src/worker.ts` 是 Cloudflare Worker 的入口。部署后，把地址填进 App 的 `project.yml`（`BackendBaseURL`），重新 `xcodegen generate`。
 
 ### 部署到 Cloudflare Workers
 
@@ -122,9 +113,7 @@ npx wrangler secret put SESSION_SECRET
 npm run deploy
 ```
 
-`SESSION_SECRET` 沿用旧服务器上的值，已经发出去的会话令牌就继续有效；换一个新值也可以，App 会自动用设备密钥换新令牌。之后改代码只需要 `npm run deploy`。看日志：`npx wrangler tail`。
-
-本地运行 Worker：`cp .dev.vars.example .dev.vars` 填好后 `npm run dev:worker`。
+`SESSION_SECRET` 换成新值时，已经发出去的会话令牌会失效，App 会自动用设备密钥换新令牌。之后改代码只需要 `npm run deploy`。看日志：`npx wrangler tail`。
 
 **国内访问**：`*.workers.dev` 在国内经常连不上。正式使用要绑定自有域名（Cloudflare 控制台里 Worker 的「域和路由」），而且 Cloudflare 免费版在国内没有节点，延迟比国内云服务器高。
 
@@ -135,8 +124,6 @@ npm run deploy
 更新代码：`npm run deploy`。看日志：`npx wrangler tail`。
 
 隐私政策 `https://bodytalk.twomoro.com/privacy` 和技术支持页面来自 `deploy/site/`。改完仓库根目录的 `PRIVACY.md` 或 `SUPPORT.md` 后，运行 `python3 deploy/build-site.py` 重新生成，再 `npm run deploy`。
-
-`deploy/bodytalk.service` 和 `deploy/Caddyfile` 是之前腾讯云服务器（Bun + Caddy）的配置，留作自建服务器部署时参考。
 
 ## 没有验证过的部分
 

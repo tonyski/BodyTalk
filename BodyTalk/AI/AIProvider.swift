@@ -29,37 +29,9 @@ enum AIConsent: String, Sendable {
     }
 }
 
-/// 模型 ID 和地址从配置读取，不写死在调用处。
+/// 后台地址和超时从配置读取，不写死在调用处。模型和 DeepSeek Key 都只在后台。
 enum AIConfig {
-    /// Debug 构建可以用启动参数 `-debug.deepSeekBaseURL http://localhost:8788` 指到本地的假上游
-    static var deepSeekBaseURL: String {
-        #if DEBUG
-        if let override = UserDefaults.standard.string(forKey: "debug.deepSeekBaseURL"), !override.isEmpty {
-            return override
-        }
-        #endif
-        return "https://api.deepseek.com"
-    }
-
-    /// 直连时用的模型，以 https://api-docs.deepseek.com 为准；走后台时由后台决定。
-    static let modelID = "deepseek-flash"
     static let requestTimeout: TimeInterval = 15
-
-    private static let apiKeyAccount = "deepseek.apiKey"
-
-    /// 开发期的本地 Key，只存 Keychain，不进安装包。正式版里这个入口不显示。
-    static var apiKey: String? {
-        get {
-            #if DEBUG
-            // 启动参数 `-debug.apiKey xxx`：自动化验证时不用碰钥匙串
-            if let override = UserDefaults.standard.string(forKey: "debug.apiKey"), !override.isEmpty {
-                return override
-            }
-            #endif
-            return Keychain.get(apiKeyAccount)
-        }
-        set { Keychain.set(newValue, for: apiKeyAccount) }
-    }
 
     /// 自建后台的地址，写在 Info.plist 的 BackendBaseURL 里；留空表示还没部署后台。
     static var backendURL: URL? {
@@ -80,29 +52,20 @@ enum AIConfig {
         return url.scheme == "https" ? url : nil
         #endif
     }
-
 }
 
-/// 决定走哪条路：开发期本地 Key 直连，正式版走后台转发。
+/// 所有请求都走自建后台：后台用 App Attest 认设备，不需要登录；令牌由 DeviceAuth 按需获取。
 enum AIAccess {
-    enum Transport: Sendable, Equatable {
-        case direct(key: String)
-        /// 后台用 App Attest 认设备，不需要登录；令牌由 DeviceAuth 按需获取
-        case proxy(baseURL: URL)
+    /// 配了后台地址、设备也支持 App Attest 时才有；没有就不显示提问入口，文案全用本地模板。
+    static var backendURL: URL? {
+        guard let url = AIConfig.backendURL, DeviceAuth.isSupported else { return nil }
+        return url
     }
 
-    static var transport: Transport? {
-        #if DEBUG
-        if let key = AIConfig.apiKey { return .direct(key: key) }
-        #endif
-        if let url = AIConfig.backendURL, DeviceAuth.isSupported {
-            return .proxy(baseURL: url)
-        }
-        return nil
-    }
+    static var isAvailable: Bool { backendURL != nil }
 
     /// 同意了、也有可用通道，才会真的发请求。
-    static var isReady: Bool { AIConsent.current == .granted && transport != nil }
+    static var isReady: Bool { AIConsent.current == .granted && isAvailable }
 
     static func provider(onEvidence: (@Sendable (Evidence) -> Void)? = nil) -> any AIProvider {
         #if DEBUG

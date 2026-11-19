@@ -2,7 +2,7 @@
 """把仓库根目录的 PRIVACY.md、SUPPORT.md 转成公开网页 deploy/site/privacy.html、support.html。
 
 只处理用到的写法：# / ## / ### 标题、段落、- 列表。写给自己看的 > 引用块（草稿说明）不会出现在网页上。
-改完后运行：python3 backend/deploy/build-site.py，再按 README 同步到服务器。
+改完后运行：python3 backend/deploy/build-site.py，再在 backend/ 下 npm run deploy。
 """
 import html
 import re

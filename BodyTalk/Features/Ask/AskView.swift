@@ -119,7 +119,7 @@ struct AskView: View {
         case open, consent, unavailable
 
         static var current: Gate {
-            guard AIAccess.transport != nil else { return .unavailable }
+            guard AIAccess.isAvailable else { return .unavailable }
             return AIConsent.current == .granted ? .open : .consent
         }
     }
@@ -235,9 +235,9 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch gate {
             case .consent:
-                Text("打开 AI 前需要你同意")
+                Text("联网前需要你同意")
                     .font(.subheadline.weight(.semibold))
-                Text("打开后，我能回答提问，每天的那句话也会结合你的数据来写。汇总后的数字、你说过的体感、心情和目标、你的问题会发给第三方 AI 服务；原始健康数据不离开手机。随时能在设置里关。")
+                Text("打开后，我能回答提问，每天的那句话也会结合你的数据来写。汇总后的数字、你说过的体感、心情和目标、你的问题会发给第三方文字生成服务；原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button {

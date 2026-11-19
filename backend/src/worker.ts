@@ -4,13 +4,12 @@
 //    所有边缘节点共用同一份计数，限额不会因为请求落到不同节点而被绕过。
 import { DurableObject } from "cloudflare:workers";
 import { createApp } from "./app.ts";
+import type { AppConfig } from "./app.ts";
 import { ConfigError, configFromEnv } from "./settings.ts";
 import type { Device, Store, TokenUsage, UsageKind } from "./store.ts";
 
 interface WorkerEnv {
   STORE: DurableObjectNamespace<StoreObject>;
-  /** Apple App Attestation Root CA 的 PEM 文本（公开证书，写在 wrangler.toml 里） */
-  APP_ATTEST_ROOT_CA?: string;
   [name: string]: unknown;
 }
 
@@ -27,7 +26,6 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
       CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, public_key TEXT, counter INTEGER NOT NULL, created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, id, kind));
       CREATE TABLE IF NOT EXISTS used_challenges (value TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
-      DROP TABLE IF EXISTS challenges;
     `);
   }
 
@@ -102,9 +100,9 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
     const stringEnv = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-    let settings: ReturnType<typeof configFromEnv>;
+    let config: AppConfig;
     try {
-      settings = configFromEnv(stringEnv, env.APP_ATTEST_ROOT_CA ?? "");
+      config = configFromEnv(stringEnv);
     } catch (error) {
       if (!(error instanceof ConfigError)) throw error;
       console.error(error.message);
@@ -114,7 +112,7 @@ export default {
     // 用户在国内，Durable Object 放在亚太
     const stub = env.STORE.get(env.STORE.idFromName("global"), { locationHint: "apac" });
     const app = createApp({
-      config: settings.config,
+      config,
       // RPC 存根的方法和 Store 接口一一对应
       store: stub as unknown as Store,
       waitUntil: (promise) => ctx.waitUntil(promise),

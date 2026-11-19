@@ -1,7 +1,6 @@
 import Foundation
 
-/// OpenAI 兼容的 /chat/completions 客户端。直连 DeepSeek 和走自建后台共用同一套逻辑，
-/// 只有地址和鉴权不同（见 AIAccess.Transport），所以换通道时界面和业务逻辑都不用改。
+/// 自建后台 /chat 的客户端。请求体是 OpenAI 兼容格式，后台补上模型和 Key 后转发给 DeepSeek。
 struct ChatProvider: AIProvider {
     var onEvidence: (@Sendable (Evidence) -> Void)?
 
@@ -120,14 +119,11 @@ struct ChatProvider: AIProvider {
     }
 
     private func body(_ messages: [Message], jsonMode: Bool, maxTokens: Int, stream: Bool, tools: Bool) throws -> Data {
+        // 模型和思考模式由后台决定，这里不传
         var object: [String: Any] = [
-            // 走后台时模型由后台决定，这里的值会被覆盖
-            "model": AIConfig.modelID,
             "messages": try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages)),
             "max_tokens": maxTokens,
             "stream": stream,
-            // 日常短文本不需要思考模式，关掉更快更省
-            "thinking": ["type": "disabled"],
         ]
         if jsonMode { object["response_format"] = ["type": "json_object"] }
         if tools { object["tools"] = try JSONSerialization.jsonObject(with: Data(Prompts.tools.utf8)) }
@@ -136,27 +132,20 @@ struct ChatProvider: AIProvider {
 
     /// 发一次请求。`usage` 告诉后台记在哪个限额里：chat = 用户的一次提问，
     /// chat-followup = 同一次提问里查完数据后的后续轮次，system = 天气文案和周日来信。
-    /// 走后台时如果会话过期（401），重新验证设备后自动再试一次。
+    /// 会话过期（401）时，重新验证设备后自动再试一次。
     private func perform<T>(
         _ body: Data, usage: String = "system",
         _ send: (URLRequest) async throws -> (T, URLResponse)
     ) async throws -> T {
-        guard AIConsent.current == .granted, let transport = AIAccess.transport else {
+        guard AIConsent.current == .granted, let baseURL = AIAccess.backendURL else {
             throw AIError.notAvailable
         }
 
         for attempt in 0 ..< 2 {
-            var request: URLRequest
-            switch transport {
-            case let .direct(key):
-                request = URLRequest(url: URL(string: AIConfig.deepSeekBaseURL + "/chat/completions")!)
-                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            case let .proxy(baseURL):
-                let token = try await DeviceAuth.shared.session(baseURL: baseURL)
-                request = URLRequest(url: baseURL.appendingPathComponent("chat"))
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                request.setValue(usage, forHTTPHeaderField: "X-BodyTalk-Purpose")
-            }
+            let token = try await DeviceAuth.shared.session(baseURL: baseURL)
+            var request = URLRequest(url: baseURL.appendingPathComponent("chat"))
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(usage, forHTTPHeaderField: "X-BodyTalk-Purpose")
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
@@ -166,7 +155,7 @@ struct ChatProvider: AIProvider {
             case 200:
                 return value
             case 401:
-                guard case .proxy = transport, attempt == 0 else { throw AIError.unauthorized }
+                guard attempt == 0 else { throw AIError.unauthorized }
                 await DeviceAuth.shared.invalidate()
             case 429:
                 // 当天的次数或 token 预算用完了

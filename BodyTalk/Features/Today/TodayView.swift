@@ -76,7 +76,7 @@ struct TodayView: View {
             // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」。
             // 还没同意过也放：第一次点进去时在对话页里问
             Group {
-                if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.transport != nil {
+                if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.isAvailable {
                     askButton.background { barFade(.bottom) }
                 } else {
                     // 没有提问栏时放一个零高度的占位，量安全区的下沿

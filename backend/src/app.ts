@@ -37,6 +37,8 @@ export interface AppDeps {
   waitUntil?: (promise: Promise<unknown>) => void;
 }
 
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
 
@@ -132,7 +134,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
         publicKey = verified.publicKey;
       } catch (error) {
         // 只记失败原因（如「nonce 不匹配」），不记请求内容
-        console.warn(`attestation 验证失败：${error instanceof Error ? error.message : String(error)}`);
+        console.warn(`attestation 验证失败：${errorMessage(error)}`);
         return json(401, { error: "attestation_failed" });
       }
     }
@@ -175,7 +177,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       // 只有计数器确实比库里大才算数：两个请求同时拿同一份旧记录验证通过时，只有一个能写进去
       if (!(await store.advanceCounter(keyId, counter))) throw new Error("计数器没有递增");
     } catch (error) {
-      console.warn(`assertion 验证失败：${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`assertion 验证失败：${errorMessage(error)}`);
       return json(401, { error: "assertion_failed" });
     }
     return session(keyId);
@@ -309,7 +311,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       if (request.method === "GET" && pathname === "/health") return json(200, { ok: true });
       return json(404, { error: "not_found" });
     } catch (error) {
-      console.error(`内部错误：${error instanceof Error ? error.message : String(error)}`);
+      console.error(`内部错误：${errorMessage(error)}`);
       return json(500, { error: "internal_error" });
     }
   };

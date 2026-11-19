@@ -1,4 +1,4 @@
-# 复制为 .dev.vars 后填写，供 `npm run dev:worker`（wrangler dev）使用。.dev.vars 不要提交。
+# 复制为 .dev.vars 后填写，供 `npm run dev`（wrangler dev）使用。.dev.vars 不要提交。
 DEEPSEEK_API_KEY=
 SESSION_SECRET=
 # 用模拟器联调：接受免验证设备，并指向本地假上游（npm run mock）

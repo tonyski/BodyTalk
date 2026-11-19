@@ -169,7 +169,7 @@ enum Prompts {
         }, "required": ["days"]}}},
       {"type": "function", "function": {
         "name": "get_body_stress",
-        "description": "估计用户当前的身体压力（低/中/高）：由 HRV、静息心率、睡眠、训练负荷相对个人基线的偏离程度和用户自述体感在本地算出，并附最近 7 天的身体天气。问压力、疲劳、状态时用它",
+        "description": "估计用户当前的身体压力（低/中/高）：由 HRV、静息心率、睡眠、训练负荷相对个人基线的偏离程度和用户自述体感在本地算出。问压力、疲劳、状态时用它",
         "parameters": {"type": "object", "properties": {}}}},
       {"type": "function", "function": {
         "name": "remember",

@@ -14,7 +14,7 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var deleteFailed = false
     @State private var isDeleting = false
-    private let aiAvailable = AIAccess.transport != nil
+    private let aiAvailable = AIAccess.isAvailable
 
     var body: some View {
         NavigationStack {
@@ -45,7 +45,7 @@ struct SettingsView: View {
                 Section {
                     // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
                     if aiAvailable {
-                        Toggle("AI 功能", isOn: $aiEnabled)
+                        Toggle("联网功能", isOn: $aiEnabled)
                     }
                     NavigationLink("隐私说明") { PrivacyView() }
                     Button(role: .destructive) {
@@ -61,7 +61,7 @@ struct SettingsView: View {
                     }
                     .disabled(isDeleting)
                 } header: {
-                    Text(aiAvailable ? "AI 与隐私" : "隐私")
+                    Text(aiAvailable ? "联网与隐私" : "隐私")
                 } footer: {
                     if deleteFailed {
                         Text("没删成，可能是网络不好，稍后再试。")
@@ -214,27 +214,10 @@ private struct TrainingView: View {
 #if DEBUG
 /// 只在 Debug 构建里编译进来，正式版没有这一页。
 private struct DebugSettingsView: View {
-    @State private var apiKey = ""
-    @State private var hasStoredKey = AIConfig.apiKey != nil
     @State private var scenario = DemoScenario.current
 
     var body: some View {
         Form {
-            Section {
-                SecureField(hasStoredKey ? "密钥已保存（输入新的可替换）" : "AI 服务密钥", text: $apiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit(saveKey)
-                if hasStoredKey {
-                    Button("删除已保存的密钥", role: .destructive) {
-                        AIConfig.apiKey = nil
-                        hasStoredKey = false
-                    }
-                }
-            } footer: {
-                Text("输入后按回车保存。密钥只保存在这台手机上。")
-            }
-
             Section {
                 Picker("演示数据", selection: $scenario) {
                     ForEach(DemoScenario.allCases) { Text($0.title).tag($0) }
@@ -267,14 +250,6 @@ private struct DebugSettingsView: View {
             SharedStore.eraseDemoData()
             DemoScenario.current = scenario
         }
-        .onDisappear(perform: saveKey)
-    }
-
-    private func saveKey() {
-        guard !apiKey.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        AIConfig.apiKey = apiKey
-        apiKey = ""
-        hasStoredKey = true
     }
 }
 #endif
@@ -284,10 +259,10 @@ private struct PrivacyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发给 AI 的是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你的提问，会发给第三方 AI 服务。不发逐条记录、姓名、位置。危机求助类的话只留在手机上，不发送。")
+                item("发出去的只是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你的提问，会发给第三方文字生成服务。不发逐条记录、姓名、位置。危机求助类的话只留在手机上，不发送。")
                 item("能看到它查了什么", "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。")
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
-                item("随时可关可删", "关闭 AI 后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
+                item("随时可关可删", "关闭联网功能后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
                 item("不是医疗产品", "偶人不做诊断。")
                 // 这里是摘要；完整条款放在网页上，从这里进，不在列表里另占一行
                 Link("查看完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)

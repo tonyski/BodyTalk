@@ -1,8 +1,5 @@
 // 后台只存两样东西：设备的匿名标识（App Attest 的 keyId 和公钥）和当日用量。
 // 不存健康摘要，不存对话内容，也没有账号。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-
 /** chat = 用户的一次提问；followup = 同一次提问里查完数据后的后续轮次；system = 天气文案和周日来信 */
 export type UsageKind = "chat" | "followup" | "system";
 
@@ -51,8 +48,9 @@ interface Data {
   usage: Record<string, DayUsage>;
 }
 
+/** 放在内存里的实现，测试用。线上用 worker.ts 里的 Durable Object。 */
 export class MemoryStore implements Store {
-  protected data: Data = { devices: {}, usage: {} };
+  private data: Data = { devices: {}, usage: {} };
 
   /** 取当天的用量记录；过了一天就丢掉旧的 */
   private day(day: string): DayUsage {
@@ -68,14 +66,12 @@ export class MemoryStore implements Store {
 
   async putDevice(device: Device) {
     this.data.devices[device.id] = device;
-    await this.persist();
   }
 
   async advanceCounter(id: string, counter: number) {
     const device = this.data.devices[id];
     if (!device || counter <= device.counter) return false;
     device.counter = counter;
-    await this.persist();
     return true;
   }
 
@@ -85,13 +81,11 @@ export class MemoryStore implements Store {
       delete usage.requests[id];
       delete usage.tokens[id];
     }
-    await this.persist();
   }
 
   async countNewDevice(day: string) {
     const usage = this.day(day);
     usage.newDevices += 1;
-    await this.persist();
     return usage.newDevices;
   }
 
@@ -99,7 +93,6 @@ export class MemoryStore implements Store {
     const counts = (this.day(day).requests[id] ??= {});
     const next = (counts[kind] ?? 0) + 1;
     counts[kind] = next;
-    await this.persist();
     return next;
   }
 
@@ -112,7 +105,6 @@ export class MemoryStore implements Store {
     const usage = this.day(day);
     usage.tokens[id] = (usage.tokens[id] ?? 0) + tokens;
     usage.globalTokens += tokens;
-    await this.persist();
   }
 
   // 用过的挑战只放内存：进程重启后清空，但挑战本身 5 分钟就过期，影响不大
@@ -125,38 +117,5 @@ export class MemoryStore implements Store {
     if (this.usedChallenges.has(challenge)) return false;
     this.usedChallenges.set(challenge, expiresAt);
     return true;
-  }
-
-  protected async persist(): Promise<void> {}
-}
-
-/** 单实例部署用的 JSON 文件存储。多实例或云函数无持久磁盘时，请用数据库实现 Store。 */
-export class FileStore extends MemoryStore {
-  private queue: Promise<void> = Promise.resolve();
-  private readonly path: string;
-
-  private constructor(path: string) {
-    super();
-    this.path = path;
-  }
-
-  static async open(path: string): Promise<FileStore> {
-    const store = new FileStore(path);
-    try {
-      store.data = JSON.parse(await readFile(path, "utf8")) as Data;
-    } catch {
-      // 文件还不存在：从空开始
-    }
-    return store;
-  }
-
-  protected override persist(): Promise<void> {
-    this.queue = this.queue.then(async () => {
-      await mkdir(dirname(this.path), { recursive: true });
-      const tmp = `${this.path}.tmp`;
-      await writeFile(tmp, JSON.stringify(this.data));
-      await rename(tmp, this.path);
-    });
-    return this.queue;
   }
 }

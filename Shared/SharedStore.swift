@@ -24,9 +24,29 @@ enum SharedStore {
         try? data.write(to: directory.appendingPathComponent(name), options: .atomic)
     }
 
-    // MARK: - 每日记录（演示数据单独一份，不污染真实历史）
+    /// 传 nil 就删掉这个文件。
+    private static func save<T: Encodable>(_ value: T?, orRemove name: String) {
+        if let value {
+            save(value, to: name)
+        } else {
+            remove(name)
+        }
+    }
 
-    private static func daysFile(demo: Bool) -> String { demo ? "days-demo.json" : "days.json" }
+    private static func remove(_ name: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+
+    /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
+    private enum DemoFile: String, CaseIterable {
+        case days, today, letters, sport, plan
+
+        func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
+    }
+
+    // MARK: - 每日记录
+
+    private static func daysFile(demo: Bool) -> String { DemoFile.days.name(demo: demo) }
 
     /// 从旧到新。
     static func loadDays(demo: Bool = false) -> [DayRecord] {
@@ -87,22 +107,22 @@ enum SharedStore {
     // MARK: - 今天的快照（下次启动时先显示它，不用等数据读完）
 
     static func loadToday(demo: Bool = false) -> TodaySnapshot? {
-        load(TodaySnapshot.self, from: demo ? "today-demo.json" : "today.json")
+        load(TodaySnapshot.self, from: DemoFile.today.name(demo: demo))
     }
 
     static func saveToday(_ snapshot: TodaySnapshot, demo: Bool = false) {
-        save(snapshot, to: demo ? "today-demo.json" : "today.json")
+        save(snapshot, to: DemoFile.today.name(demo: demo))
     }
 
     // MARK: - 信件
 
     /// 从新到旧。
     static func loadLetters(demo: Bool = false) -> [Letter] {
-        (load([Letter].self, from: demo ? "letters-demo.json" : "letters.json") ?? []).sorted { $0.weekEnd > $1.weekEnd }
+        (load([Letter].self, from: DemoFile.letters.name(demo: demo)) ?? []).sorted { $0.weekEnd > $1.weekEnd }
     }
 
     static func saveLetters(_ letters: [Letter], demo: Bool = false) {
-        save(letters, to: demo ? "letters-demo.json" : "letters.json")
+        save(letters, to: DemoFile.letters.name(demo: demo))
     }
 
     // MARK: - 小组件
@@ -116,7 +136,7 @@ enum SharedStore {
     }
 
     static func removeWidgetSnapshot() {
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent("widget.json"))
+        remove("widget.json")
     }
 
     // MARK: - 个人资料
@@ -128,21 +148,15 @@ enum SharedStore {
 
     /// 传 nil 表示改回「自动」。
     static func saveProfile(_ profile: Profile?) {
-        if let profile {
-            save(profile, to: "profile.json")
-        } else {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent("profile.json"))
-        }
+        save(profile, orRemove: "profile.json")
     }
 
-    private static func inferredFile(demo: Bool) -> String { demo ? "sport-demo.json" : "sport.json" }
-
     static func loadInferredSport(demo: Bool = false) -> Profile.Sport {
-        load(Profile.Sport.self, from: inferredFile(demo: demo)) ?? .mixed
+        load(Profile.Sport.self, from: DemoFile.sport.name(demo: demo)) ?? .mixed
     }
 
     static func saveInferredSport(_ sport: Profile.Sport, demo: Bool = false) {
-        save(sport, to: inferredFile(demo: demo))
+        save(sport, to: DemoFile.sport.name(demo: demo))
     }
 
     /// 实际使用的主要运动：手动选的优先，否则用推断的。
@@ -157,35 +171,23 @@ enum SharedStore {
     }
 
     static func saveMemory(_ memory: UserMemory) {
-        if memory.isEmpty {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent("memory.json"))
-        } else {
-            save(memory, to: "memory.json")
-        }
+        save(memory.isEmpty ? nil : memory, orRemove: "memory.json")
     }
 
     // MARK: - 本周安排
 
-    private static func planFile(demo: Bool) -> String { demo ? "plan-demo.json" : "plan.json" }
-
     static func loadPlan(demo: Bool = false) -> WeekPlan? {
-        load(WeekPlan.self, from: planFile(demo: demo))
+        load(WeekPlan.self, from: DemoFile.plan.name(demo: demo))
     }
 
     /// 传 nil 表示删掉这份安排。
     static func savePlan(_ plan: WeekPlan?, demo: Bool = false) {
-        if let plan {
-            save(plan, to: planFile(demo: demo))
-        } else {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(planFile(demo: demo)))
-        }
+        save(plan, orRemove: DemoFile.plan.name(demo: demo))
     }
 
     /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。
     static func eraseDemoData() {
-        for name in ["days-demo.json", "today-demo.json", "letters-demo.json", "sport-demo.json", "plan-demo.json"] {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
-        }
+        for file in DemoFile.allCases { remove(file.name(demo: true)) }
     }
 
     /// 删除账号 / 重置时清空本地数据。

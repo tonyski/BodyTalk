@@ -26,7 +26,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 |---|---|
 | `Shared/` | 数据模型、基线计算、`WeatherEngine`（纯函数）、本地存储、偶人角色。App、小组件、测试共用 |
 | `BodyTalk/Health/` | HealthKit 封装、演示数据、`TodayPipeline`（读数据 → 算天气 → 存历史） |
-| `BodyTalk/AI/` | `AIProvider` 协议、`ChatProvider`（直连 / 走后台共用）、提示词、本地模板、工具执行 |
+| `BodyTalk/AI/` | `AIProvider` 协议、`ChatProvider`（经自建后台转发）、提示词、本地模板、工具执行 |
 | `BodyTalk/Features/` | 今天、问问偶人、这一周（安排、周日来信）、呼吸、设置、引导页 |
 | `BodyTalkWidgets/` | 锁屏和桌面小组件；同一份代码也编译成 Apple Watch 的表盘复杂功能 |
 | `BodyTalkWatch/` | Apple Watch App，只做展示：今天的天气、偶人的一句话、建议动作。数据由 iPhone 算好后同步过来 |
@@ -48,13 +48,12 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 
 ## AI 走哪条路
 
-| 构建 | 通道 |
+| 情况 | 通道 |
 |---|---|
-| Debug，设置里填了 DeepSeek Key | 直连 DeepSeek |
-| 任何构建，`BackendBaseURL` 已配置 | 走自建后台。后台用 App Attest 认设备，不需要登录 |
+| `BackendBaseURL` 已配置 | 走自建后台。后台用 App Attest 认设备，不需要登录 |
 | 其他 | 不调 AI，用本地模板 |
 
-`BackendBaseURL` 在 `project.yml` 里，默认留空；正式版只接受 https。偶人没有账号：后台按设备限额，设备身份由 App Attest 证明（见 `backend/README.md`）。
+`BackendBaseURL` 在 `project.yml` 里；正式版只接受 https。偶人没有账号：后台按设备限额，设备身份由 App Attest 证明（见 `backend/README.md`）。
 
 ## 调试用的启动参数（仅 Debug）
 
@@ -62,8 +61,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 |---|---|
 | `-debug.demoScenario sunny\|cloudy\|showers\|storm\|accumulating` | 用演示数据看各种天气 |
 | `-debug.hour 22` | 看 21 点以后的建议动作（换成今晚能做的事） |
-| `-debug.deepSeekBaseURL http://localhost:8788 -debug.apiKey x -ai.consent granted` | 直连本地的假 DeepSeek（`cd backend && npm run mock`） |
-| `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（后台要开 `ALLOW_DEV_ATTEST=1`） |
+| `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（`cd backend && npm run dev`；没有 Key 时再开 `npm run mock` 当假上游） |
 | （手表）`-debug.sample sunny\|cloudy\|showers\|storm\|none` | 不连 iPhone，用示例数据看手表界面 |
 
 ## 还没在真实环境验证过的部分
@@ -71,7 +69,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 以下代码都已写完并能编译，但只在模拟器的演示数据或本地假上游上跑过：
 
 - HealthKit 真实数据读取、后台更新（Background Delivery）
-- 经后台转发的真实 DeepSeek 调用（直连已验证：模型 ID、关闭思考、JSON 输出、流式工具调用的格式都对得上）
+- 经后台转发的真实 DeepSeek 调用（早期直连验证过：模型 ID、关闭思考、JSON 输出、流式工具调用的格式都对得上）
 - 真机上的 App Attest（模拟器不支持，只走过后台的免验证通道）
 - 早安推送的实际送达、小组件在锁屏上的显示
 - iPhone 到 Apple Watch 的同步、表盘复杂功能（手表界面只用 `-debug.sample showers` 的示例数据在模拟器里看过）

@@ -98,7 +98,7 @@ struct LetterDetailView: View {
                 .padding(.vertical, 8)
             } footer: {
                 if letter.isAI {
-                    Text("由 AI 根据这一周汇总后的数字和你说过的感受生成。")
+                    Text("根据这一周汇总后的数字和你说过的感受写成。")
                 }
             }
         }

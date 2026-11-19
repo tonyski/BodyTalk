@@ -46,21 +46,37 @@ actor DeviceAuth {
     }
 
     /// 删除这台设备在后台的记录，并丢掉本机的密钥标识和令牌。
+    /// 令牌没了或过期（401）时，先用设备密钥换一个新令牌再删：不然后台那条记录会一直留着。
     func deleteDevice(baseURL: URL?) async throws {
-        if let baseURL, let token = Keychain.get(Self.tokenAccount) {
-            var request = URLRequest(url: baseURL.appendingPathComponent("device"))
-            request.httpMethod = "DELETE"
-            request.timeoutInterval = AIConfig.requestTimeout
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            let (_, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            // 401 说明令牌已失效，后台那边没有可删的会话，继续清本机
-            guard status == 204 || status == 200 || status == 401 else {
-                throw AIError.badResponse(status: status)
+        if let baseURL {
+            var token = Keychain.get(Self.tokenAccount)
+            for attempt in 0 ..< 2 {
+                if token == nil { token = try await Self.renewForDeletion(baseURL: baseURL) }
+                // 没有设备密钥，或者后台本来就不认识这台设备：没有可删的
+                guard let current = token else { break }
+                var request = URLRequest(url: baseURL.appendingPathComponent("device"))
+                request.httpMethod = "DELETE"
+                request.timeoutInterval = AIConfig.requestTimeout
+                request.setValue("Bearer \(current)", forHTTPHeaderField: "Authorization")
+                let (_, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 204 || status == 200 { break }
+                guard status == 401, attempt == 0 else { throw AIError.badResponse(status: status) }
+                token = nil
             }
         }
         Keychain.set(nil, for: Self.tokenAccount)
         Keychain.set(nil, for: Self.keyIDAccount)
+    }
+
+    /// 只换令牌、不重新注册：为了删除去注册一台新设备没有意义。
+    private static func renewForDeletion(baseURL: URL) async throws -> String? {
+        guard let keyID = Keychain.get(keyIDAccount) else { return nil }
+        do {
+            return try await renew(keyID: keyID, baseURL: baseURL)
+        } catch Failure.mustRegister {
+            return nil
+        }
     }
 
     // MARK: - 验证
@@ -157,21 +173,11 @@ actor DeviceAuth {
 enum AppData {
     static func eraseAll() async throws {
         try await DeviceAuth.shared.deleteDevice(baseURL: AIConfig.backendURL)
-        AIConfig.apiKey = nil
         SharedStore.eraseAll()
         // 同意状态、推送设置、运动偏好是否问过等，全部回到初始状态
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
-        eraseLegacyRequestLog()
         await Outputs.clear()
-    }
-
-    /// 旧版本把每个请求体存在 Application Support 里，供「AI 看到了什么」查看。
-    /// 那个面板已经删了：把残留清掉，别留下用户再也看不到的数据。
-    static func eraseLegacyRequestLog() {
-        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        else { return }
-        try? FileManager.default.removeItem(at: support.appendingPathComponent("ai-request-log.json"))
     }
 }

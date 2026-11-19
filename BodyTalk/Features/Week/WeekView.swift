@@ -18,7 +18,7 @@ struct WeekView: View {
     @State private var choosingDays = false
     @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
     @Environment(\.dismiss) private var dismiss
-    private let canAsk = AIAccess.transport != nil
+    private let canAsk = AIAccess.isAvailable
 
     init(week: [(date: Date, record: DayRecord?)], highlights: [String], plan: WeekPlan?,
          hasUnreadLetter: Bool = false, askToPlan: @escaping (String) -> Void) {
