@@ -143,8 +143,8 @@ struct SettingsView: View {
 // MARK: - 你的训练
 
 /// 主要运动和偶人记得的事（目标、每周天数、伤病限制）放在一页：都是「偶人怎么理解你的训练」。
-/// 后三项多半是在「问问偶人」里说过、由 AI 记下的，这里可以看和改。
-private struct TrainingView: View {
+/// 后三项在这里填，或者在「问问偶人」里点了相关的选项后由 AI 记下；偶人排训练时照这里来。
+struct TrainingView: View {
     /// nil = 自动（按训练记录判断）
     @State private var sport: Profile.Sport? = SharedStore.loadProfile()?.sport
     @State private var goal = SharedStore.loadMemory().goal ?? ""
@@ -183,7 +183,7 @@ private struct TrainingView: View {
             } header: {
                 Text("伤病和限制")
             } footer: {
-                Text("在「问问偶人」里说过的也会记在这里。")
+                Text("偶人排训练时照这里来；没填的按你最近的训练推断。")
             }
         }
         .navigationTitle("你的训练")

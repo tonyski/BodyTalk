@@ -154,8 +154,11 @@ enum HealthToolbox {
         let lines = plan.items.map { "\(Fmt.date($0.date, "EEE"))：\($0.text)" }
         return Output(
             json: json(["saved": true, "days": plan.items.count]),
-            evidence: Evidence(title: "存进了本周安排 · 每天按天气调整", lines: lines))
+            evidence: Evidence(title: savedPlanTitle, lines: lines))
     }
+
+    /// 存好一周安排时依据卡片的标题。对话页看到它，就在回答下面放「去改你的训练」
+    static let savedPlanTitle = "存进了本周安排 · 每天按天气调整"
 
     // MARK: - 辅助
 

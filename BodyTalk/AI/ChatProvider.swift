@@ -52,16 +52,50 @@ struct ChatProvider: AIProvider {
         return text
     }
 
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
+        let count = Self.suggestionCount(history: history)
+        let today = try Self.todayContext()
+        var user = today.calendar + today.memory + "\n今天的摘要：\n" + today.summary
+        if !history.isEmpty {
+            // 回答可能很长（一周计划），只带最近两轮，够顺着往下问
+            user += "\n\n刚才的对话：\n" + history.suffix(4)
+                .map { ($0.role == .user ? "用户：" : "偶人：") + $0.content }
+                .joined(separator: "\n")
+        }
+        if !avoid.isEmpty {
+            user += "\n\n换一批，不要再出这些：" + avoid.map { "「\($0)」" }.joined()
+        }
+        // 出选项是为了提问，算在提问的后续轮次里，不占天气文案和周日来信的次数
+        let content = try await complete(
+            [
+                Message(role: "system", content: Prompts.suggestQuestions(count: count)),
+                Message(role: "user", content: user),
+            ],
+            jsonMode: true, maxTokens: 300, usage: "chat-followup"
+        )
+        struct Payload: Decodable { let questions: [String] }
+        guard let data = content.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(Payload.self, from: data)
+        else { throw AIError.unparsable }
+        var seen = Set<String>()
+        let questions = payload.questions
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0.count <= 24 && seen.insert($0).inserted }
+        guard questions.count >= min(3, count) else { throw AIError.unparsable }
+        return Array(questions.prefix(count))
+    }
+
+    /// 刚打开时 5 个，答完一轮后接着问 3 个
+    static func suggestionCount(history: [ChatMessage]) -> Int {
+        history.isEmpty ? 5 : 3
+    }
+
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
-                    let todayJSON = try days.last.map { try Prompts.summaryJSON(for: $0.summary) } ?? "（今天还没有摘要）"
-
-                    let system = Prompts.ask(
-                        today: todayJSON, calendar: Self.calendarLine(days: days),
-                        context: PlanService.askContext())
+                    let today = try Self.todayContext()
+                    let system = Prompts.ask(today: today.summary, calendar: today.calendar, context: today.memory)
                     var messages = [Message(role: "system", content: system)]
                     // 只带最近几轮，控制 token
                     messages += history.suffix(8).map { Message(role: $0.role.rawValue, content: $0.content) }
@@ -86,6 +120,13 @@ struct ChatProvider: AIProvider {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// 回答问题和出问题选项共用的背景：日期和最近几天的天气、偶人记得的事和本周安排、今天的摘要 JSON。
+    private static func todayContext() throws -> (calendar: String, memory: String, summary: String) {
+        let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
+        let summary = try days.last.map { try Prompts.summaryJSON(for: $0.summary) } ?? "（今天还没有摘要）"
+        return (calendarLine(days: days), PlanService.askContext(), summary)
     }
 
     /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
@@ -131,7 +172,7 @@ struct ChatProvider: AIProvider {
     }
 
     /// 发一次请求。`usage` 告诉后台记在哪个限额里：chat = 用户的一次提问，
-    /// chat-followup = 同一次提问里查完数据后的后续轮次，system = 天气文案和周日来信。
+    /// chat-followup = 同一次提问里查完数据后的后续轮次和问题选项，system = 天气文案和周日来信。
     /// 会话过期（401）时，重新验证设备后自动再试一次。
     private func perform<T>(
         _ body: Data, usage: String = "system",
@@ -177,9 +218,11 @@ struct ChatProvider: AIProvider {
         let choices: [Choice]
     }
 
-    private func complete(_ messages: [Message], jsonMode: Bool, maxTokens: Int) async throws -> String {
+    private func complete(
+        _ messages: [Message], jsonMode: Bool, maxTokens: Int, usage: String = "system"
+    ) async throws -> String {
         let data = try body(messages, jsonMode: jsonMode, maxTokens: maxTokens, stream: false, tools: false)
-        let responseData = try await perform(data) { try await Self.session.data(for: $0) }
+        let responseData = try await perform(data, usage: usage) { try await Self.session.data(for: $0) }
         guard let content = try JSONDecoder().decode(Completion.self, from: responseData)
             .choices.first?.message.content
         else { throw AIError.unparsable }

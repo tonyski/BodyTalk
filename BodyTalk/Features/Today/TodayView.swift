@@ -734,12 +734,18 @@ struct TodayView: View {
         Button {
             sheet = .ask(question: nil)
         } label: {
+            // 对话页里只能点问题选项，不能打字：入口不再画成输入框（占位字 + 发送箭头）
             HStack {
-                Text("问问偶人…")
-                    .opacity(0.8)
+                Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                    .font(.body)
+                    .opacity(0.9)
+                Text("问问偶人")
+                    .opacity(0.9)
                 Spacer()
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
+                Image(systemName: "chevron.up")
+                    .font(.footnote.weight(.semibold))
+                    .opacity(0.7)
+                    .frame(width: 28, height: 28)
             }
             .padding(.leading, 18)
             .padding(.trailing, 8)

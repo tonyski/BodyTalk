@@ -16,6 +16,7 @@ struct WeekView: View {
     @State private var plan: WeekPlan?
     @State private var confirmDelete = false
     @State private var choosingDays = false
+    @State private var choosingAdjustment = false
     @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
     @Environment(\.dismiss) private var dismiss
     private let canAsk = AIAccess.isAvailable
@@ -77,6 +78,12 @@ struct WeekView: View {
         .confirmationDialog("删掉这份安排？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删掉", role: .destructive, action: deletePlan)
         }
+        // 对话页不能打字：「怎么调」先在这里选好，带着说清楚的问题去问偶人
+        .confirmationDialog("想怎么调？", isPresented: $choosingAdjustment, titleVisibility: .visible) {
+            ForEach(Self.adjustments, id: \.title) { item in
+                Button(item.title) { ask(item.question) }
+            }
+        }
         .confirmationDialog("一周能练几天？", isPresented: $choosingDays, titleVisibility: .visible) {
             ForEach(Array(PlanTemplate.dayOptions), id: \.self) { days in
                 Button("一周 \(days) 天") { makeTemplatePlan(days: days) }
@@ -127,7 +134,8 @@ struct WeekView: View {
                 DayRow(item: item, weather: weathers[item.date], mood: moods[item.date], sport: sport)
             }
             if canAsk {
-                askButton("让偶人调整", question: "帮我调一下这周的安排")
+                // 不能打字：「怎么调」先在菜单里选好
+                askButton("让偶人调整") { choosingAdjustment = true }
             }
         } header: {
             HStack {
@@ -152,7 +160,7 @@ struct WeekView: View {
         }
         Section {
             if canAsk {
-                askButton("让偶人排", question: "帮我排这周的训练")
+                askButton("让偶人排") { ask("帮我排这周的训练") }
             }
             // 没有 AI 也能排：通用模板，按一周几天
             Button {
@@ -168,14 +176,24 @@ struct WeekView: View {
         }
     }
 
-    private func askButton(_ title: String, question: String) -> some View {
-        Button {
-            askToPlan(question)
-            dismiss()
-        } label: {
+    static let adjustments: [(title: String, question: String)] = [
+        ("按今天的状态重排", "按我今天的状态，帮我重排这周剩下的日子"),
+        ("少练一天", "这周想少练一天，帮我调一下安排"),
+        ("多练一天", "这周想多练一天，帮我调一下安排"),
+        ("强度降一点", "这周强度想降一点，帮我调一下安排"),
+    ]
+
+    private func askButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Label(title, systemImage: "bubble.left.and.text.bubble.right")
                 .font(.subheadline.weight(.semibold))
         }
+    }
+
+    /// 关掉「这一周」，带着问题去问偶人
+    private func ask(_ question: String) {
+        askToPlan(question)
+        dismiss()
     }
 
     /// 通用安排：一周几天也记进「偶人记得的事」，这是用户自己选的

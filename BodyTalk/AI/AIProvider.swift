@@ -6,6 +6,9 @@ protocol AIProvider: Sendable {
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error>
     func weeklyLetter(for week: [DailySummary]) async throws -> String
+    /// 问问偶人里给用户点的问题选项。`history` 为空时是刚打开对话页；
+    /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String]
 }
 
 enum AIError: Error, Equatable {
@@ -132,6 +135,18 @@ struct FakeAskProvider: AIProvider {
         try await ChatProvider(onEvidence: nil).weeklyLetter(for: week)
     }
 
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
+        try await Task.sleep(for: .milliseconds(900))
+        let batches = [
+            ["今天适合练什么？", "我这周睡得够吗？", "晚饭吃点什么好？", "我最近身体压力大吗？", "下午总犯困怎么办？"],
+            ["为什么心率会偏高？", "今晚几点睡合适？", "明天能恢复过来吗？", "练完要拉伸多久？", "喝咖啡影响睡眠吗？"],
+            ["这周练得多不多？", "深睡为什么少了？", "久坐腰酸怎么缓解？", "今天能跑步吗？", "宵夜吃什么不伤身？"],
+        ]
+        let asked = history.filter { $0.role == .user }.map(\.content)
+        let batch = batches.first { Set($0).isDisjoint(with: avoid + asked) } ?? batches[0]
+        return Array(batch.prefix(ChatProvider.suggestionCount(history: history)))
+    }
+
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -140,6 +155,9 @@ struct FakeAskProvider: AIProvider {
                     onEvidence?(Evidence(title: "最近 7 天睡眠", lines: ["平均 6 小时 12 分", "比上周少 40 分钟"]))
                     try await Task.sleep(for: .milliseconds(400))
                     onEvidence?(Evidence(title: "静息心率", lines: ["今天 64，平时 58"]))
+                    if question.contains("排") {
+                        onEvidence?(Evidence(title: HealthToolbox.savedPlanTitle, lines: ["周四：轻松跑 30 分钟", "周六：长距离 60 分钟"]))
+                    }
                     let sentence = "这是第 \(history.count / 2 + 1) 个回答。你最近睡得比平时少，静息心率也偏高一点，身体还在消化前几天的累。"
                     for i in 0 ..< 6 {
                         try await Task.sleep(for: .milliseconds(150))
