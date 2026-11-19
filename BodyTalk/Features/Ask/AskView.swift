@@ -9,8 +9,6 @@ final class AskViewModel {
         var text: String
         var evidence: [Evidence] = []
         var failed = false
-        /// 只留在这台手机上的一问一答（危机兜底）：之后提问时不作为历史发给 AI
-        var localOnly = false
         /// 没答上来是因为今天的提问次数用完了：这时「再问一次」也没用
         var rateLimited = false
         /// 这次回答存下了一周安排
@@ -55,9 +53,9 @@ final class AskViewModel {
     /// 只有这一个来源，按钮的可用状态和 submit 的判断不会对不上。
     var isAnswering: Bool { answering != nil }
 
-    /// 发给 AI 的对话历史：没答上来的、只留在手机上的不算
+    /// 发给 AI 的对话历史：没答上来的不算
     private var history: [ChatMessage] {
-        turns.filter { !$0.failed && !$0.localOnly && !$0.text.isEmpty }
+        turns.filter { !$0.failed && !$0.text.isEmpty }
             .map { ChatMessage(role: $0.role, content: $0.text) }
     }
 
@@ -102,11 +100,6 @@ final class AskViewModel {
         let localLeft = fallback.filter { !asked.contains($0) }
         let previous = options
 
-        // 危机兜底之后不再推问题，让拨号按钮留在最后
-        if turns.last?.localOnly == true {
-            options = []
-            return
-        }
         // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
         if let last = turns.last, last.failed {
             options = last.rateLimited ? [] : turns.dropLast().last.map { [$0.text] } ?? []
@@ -176,15 +169,6 @@ final class AskViewModel {
         turns.append(Turn(role: .user, text: question))
         turns.append(Turn(role: .assistant, text: ""))
         let index = turns.count - 1
-
-        // 危机兜底：不发给模型，直接给本地写死的回应和求助方式。
-        // 现在只能点 AI 出的选项，正常走不到这里；留着是最后一道保险
-        if CrisisGuard.matches(question) {
-            turns[index].text = CrisisGuard.reply
-            turns[index - 1].localOnly = true
-            turns[index].localOnly = true
-            return
-        }
 
         guard AIAccess.isReady else {
             // 正常情况下到不了这里：没同意时，对话页不显示问题选项
@@ -602,10 +586,6 @@ private struct TurnView: View {
                     .background(
                         Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    // 危机兜底的回答：号码做成能直接拨的按钮。这种时候多一步（记号码、切到电话）都可能就不打了
-                    if turn.localOnly {
-                        CrisisCallButtons()
-                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -633,35 +613,5 @@ private struct EvidenceCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color(.separator)))
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// 危机兜底回答下面的拨号按钮：心理援助热线放第一个、最显眼；有危险时的 120 / 110 并排在后面。
-private struct CrisisCallButtons: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            call(CrisisGuard.hotline, title: "打 \(CrisisGuard.hotline) 心理援助热线")
-            HStack(spacing: 8) {
-                call("120", title: "打 120")
-                call("110", title: "打 110")
-            }
-        }
-    }
-
-    @ViewBuilder private func call(_ number: String, title: String) -> some View {
-        let prominent = number == CrisisGuard.hotline
-        if let url = URL(string: "tel:\(number)") {
-            Link(destination: url) {
-                Label(title, systemImage: "phone.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44)
-                    .foregroundStyle(prominent ? Color.white : Color.accentColor)
-                    .background(
-                        prominent ? Color.accentColor : Color(.tertiarySystemFill),
-                        in: Capsule())
-            }
-        }
     }
 }

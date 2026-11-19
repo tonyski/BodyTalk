@@ -303,12 +303,6 @@ final class TodayViewModel {
         skippedCheckInDay = date
     }
 
-    /// 今天判得准不准（详情页里点的）。再点一次同一个 = 取消。只存在手机上，调阈值时看。
-    func setFeedback(_ feedback: Feedback?) {
-        guard let date = snapshot?.summary.date else { return }
-        days = SharedStore.update(date, demo: isDemo) { $0.feedback = feedback }
-    }
-
     func markLettersSeen() {
         seenLetters = SharedStore.loadLetters(demo: isDemo).count
         hasUnreadLetter = false

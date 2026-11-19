@@ -32,18 +32,11 @@ struct DailySummary: Codable, Sendable, Equatable {
 }
 
 /// 用户自己报的心情。身体数据看不出心情，所以只认用户自己说的。
-/// 界面上只有一个开关「今天心情不太好」（= low）；good / calm 是早期版本存下的，保留只为能读旧数据。
+/// 界面上只有一个开关「今天心情不太好」（= low）；没说就是 nil。
 enum Mood: String, Codable, Sendable {
-    case good, calm, low
+    case low
 
-    var title: String {
-        switch self {
-        case .good: "不错"
-        case .calm: "平静"
-        case .low: "低落"
-        }
-    }
-
+    var title: String { "低落" }
 }
 
 /// 用户自己报的体感。没有 HRV 数据时靠它出天气；有 HRV 时，「累」算一项偏离。
@@ -131,19 +124,11 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
 
 // MARK: - 本地历史
 
-/// 用户在详情页点的「今天判得准吗」。只存在手机上，攒起来调 WeatherConfig 的阈值用。
-enum Feedback: String, Codable, Sendable {
-    case accurate, off
-}
-
-/// 每天存一条：当天摘要、偏离的信号、文案和「准不准」的反馈。阈值微调就靠它。
+/// 每天存一条：当天摘要和偶人说的那句话。
 struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var summary: DailySummary
-    /// 偏离的信号（SignalKind 的 rawValue）
-    var abnormal: [String]
     var copy: WeatherCopy?
     var copyIsAI = false
-    var feedback: Feedback?
 
     var id: Date { summary.date }
 

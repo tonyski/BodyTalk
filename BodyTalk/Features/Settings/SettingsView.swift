@@ -229,20 +229,6 @@ private struct DebugSettingsView: View {
                     }
                 }
             }
-
-            // 详情页「准不准」攒下来的反馈：调 WeatherConfig 阈值时看哪几天判错了
-            Section {
-                let rated = SharedStore.loadDays(demo: TodayPipeline.isDemo).filter { $0.feedback != nil }
-                LabeledContent("准 / 不太准",
-                               value: "\(rated.filter { $0.feedback == .accurate }.count) / \(rated.filter { $0.feedback == .off }.count)")
-                ForEach(rated.filter { $0.feedback == .off }.reversed()) { day in
-                    LabeledContent(
-                        day.id.formatted(.dateTime.month().day()),
-                        value: "\(day.summary.weather?.name ?? "–") · 偏离：\(day.abnormal.isEmpty ? "无" : day.abnormal.joined(separator: ","))")
-                }
-            } header: {
-                Text("判定反馈")
-            }
         }
         .navigationTitle("内部测试")
         .navigationBarTitleDisplayMode(.inline)
@@ -259,7 +245,7 @@ private struct PrivacyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发出去的只是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你的提问，会发给第三方文字生成服务。不发逐条记录、姓名、位置。危机求助类的话只留在手机上，不发送。")
+                item("发出去的只是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你点的问题，会发给第三方文字生成服务。不发逐条记录、姓名、位置。")
                 item("能看到它查了什么", "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。")
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
                 item("随时可关可删", "关闭联网功能后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")

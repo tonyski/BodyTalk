@@ -6,7 +6,7 @@
 
 ## 怎么跑
 
-需要 Xcode 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。`.xcodeproj` 由 `project.yml` 生成，不进版本管理。
+需要 Xcode 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。`.xcodeproj` 和各 target 的 `Info.plist` 都由 `project.yml` 生成，不进版本管理；要改 Info.plist 里的项，改 `project.yml`。
 
 ```bash
 xcodegen generate && open BodyTalk.xcodeproj
@@ -41,9 +41,8 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 - **阈值集中在 `WeatherConfig`。** 调规则只改这一处。
 - **本周安排听天气的。** 安排由 AI 在「问问偶人」里排好、调 `save_week_plan` 存到本地；没有 AI 时按一周几天用本地模板（`PlanTemplate`）排一份；每天按身体天气怎么调由 `PlanAdjuster` 本地决定（阵雨降成轻松，雷雨改休息），模型改不了。练没练从「健康」的训练记录里对，不用手动打卡。
 - **体感和心情由偶人来问。** 有数据时，偶人在气泡里问「今天身体感觉怎么样」（精神 / 一般 / 累，可附带「心情也不太好」，也可以先不说）；答完显示在天气右边的「体感」，点它再改。心情只记下、不在首页显示：它不改天气，只影响偶人的语气、当天不上高强度，并给一个 1 分钟呼吸练习（本地，不调 AI）。
-- **危机兜底不交给模型。** 对话里出现明显的自伤、轻生说法时，`CrisisGuard` 直接给本地写死的回应和心理援助热线（12356，上线前核对），这条消息不发给 AI。
+- **对话里不能打字。** 「问问偶人」只给 AI 按当天身体出的问题选项，用户点选。流露出绝望、伤害自己念头时怎么回应，写在提示词的安全规则里（12356 心理援助热线，上线前核对）。
 - **偶人记得的事只记用户亲口说的。** 目标、每周天数、伤病限制由 AI 调 `remember` 记下，存在本机，设置里能看能改。
-- **判得准不准由用户说。** 详情页可以点「准 / 不太准」，存在本地历史里（`DayRecord.feedback`），Debug 的内部测试页汇总，调 `WeatherConfig` 时参考。
 - **没有穿戴设备也能用。** HRV 基线不足 14 天时走「简化判定」：用户每天说一句体感（精神 / 一般 / 累），再加上睡眠和训练出天气，详情页「为什么」里标明是按体感定的。有 HRV 时，体感「累」算一项偏离。
 
 ## AI 走哪条路

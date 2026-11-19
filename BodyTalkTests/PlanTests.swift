@@ -130,17 +130,6 @@ struct PlanTests {
 }
 
 struct MindTests {
-    @Test func crisisGuardCatchesClearPhrasesEvenWithSpaces() {
-        #expect(CrisisGuard.matches("我真的不想活了"))
-        #expect(CrisisGuard.matches("有时候想 自 杀"))
-        #expect(CrisisGuard.reply.contains(CrisisGuard.hotline))
-    }
-
-    @Test func crisisGuardIgnoresEverydayTiredness() {
-        #expect(!CrisisGuard.matches("今天练完累死了"))
-        #expect(!CrisisGuard.matches("最近压力大，睡不好"))
-    }
-
     @Test func moodIsKeptButDoesNotChangeWeather() {
         let calendar = Calendar(identifier: .gregorian)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -151,8 +140,8 @@ struct MindTests {
         #expect(low.summary.weather == plain.summary.weather)
 
         let day = calendar.startOfDay(for: now.addingTimeInterval(-86_400))
-        let history = SummaryBuilder.history(from: raw, now: now, days: 1, calendar: calendar, moods: [day: .good])
-        #expect(history.first?.summary.mood == .good)
+        let history = SummaryBuilder.history(from: raw, now: now, days: 1, calendar: calendar, moods: [day: .low])
+        #expect(history.first?.summary.mood == .low)
     }
 }
 
@@ -193,9 +182,9 @@ struct MoodRuleTests {
             #expect(result.action == "轻松跑 30 分钟")
             #expect(result.reason == .mood)
         }
-        // 中等强度照旧；不是低落也照旧
+        // 中等强度照旧；没说心情也照旧
         #expect(!PlanAdjuster.adjust(item(.moderate), weather: .sunny, mood: .low, sport: .running).changed)
-        #expect(!PlanAdjuster.adjust(item(.hard), weather: .sunny, mood: .calm, sport: .running).changed)
+        #expect(!PlanAdjuster.adjust(item(.hard), weather: .sunny, mood: nil, sport: .running).changed)
     }
 
     @Test func weatherRulesWinOverMood() {
@@ -211,7 +200,7 @@ struct MoodRuleTests {
         let sunnyLow = PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: .low, sport: .running)
         #expect(sunnyLow.action == "轻松跑 30 分钟")
         #expect(sunnyLow.headline == copy.headline)
-        #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: .good, sport: .running) == copy)
+        #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: nil, sport: .running) == copy)
         #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .cloudy, mood: .low, sport: .running) == copy)
     }
 }

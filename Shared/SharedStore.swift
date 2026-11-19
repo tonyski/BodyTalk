@@ -67,20 +67,17 @@ enum SharedStore {
     }
 
     /// 合并规则（纯函数）：只有今天的记录会随数据更新；过去的日子一旦记下就不再改写，
-    /// 这样「准不准」的反馈对应的永远是用户当天实际看到的那份天气；今天的天气变了，今天的反馈清掉。
+    /// 那天的天气和那句话保持用户当天实际看到的样子。
     static func merged(_ existing: [DayRecord], with snapshots: [TodaySnapshot], today: Date) -> [DayRecord] {
         var byDate = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         for snapshot in snapshots {
             let date = snapshot.summary.date
-            let abnormal = snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind.rawValue)
             guard var record = byDate[date] else {
-                byDate[date] = DayRecord(summary: snapshot.summary, abnormal: abnormal)
+                byDate[date] = DayRecord(summary: snapshot.summary)
                 continue
             }
             if date == today, record.summary != snapshot.summary {
-                record.abnormal = abnormal
-                // 摘要变了，原来的文案作废；天气变了，「准不准」说的是旧天气，也作废
-                if record.summary.weather != snapshot.summary.weather { record.feedback = nil }
+                // 摘要变了，原来的文案作废
                 record.summary = snapshot.summary
                 record.discardCopy()
                 byDate[date] = record

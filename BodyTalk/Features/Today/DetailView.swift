@@ -29,12 +29,6 @@ struct DetailView: View {
                 }
 
                 Section {
-                    FeedbackRow(selected: model.todayRecord?.feedback) { model.setFeedback($0) }
-                } footer: {
-                    Text("只记在这台手机上，用来校准判定规则。")
-                }
-
-                Section {
                     NavigationLink("天气是怎么算的") { WeatherRulesView() }
                 } footer: {
                     if let updatedAt = model.updatedAt {
@@ -149,44 +143,5 @@ private struct SignalRow: View {
         case .load: "训练量"
         case .feeling: "你的体感"
         }
-    }
-}
-
-/// 「今天判得准吗」：两个按钮，再点一次已选的 = 取消。
-private struct FeedbackRow: View {
-    let selected: Feedback?
-    let onSelect: (Feedback?) -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text("判得准吗？")
-                .font(.subheadline)
-            Spacer(minLength: 8)
-            option(.accurate, "准", "hand.thumbsup")
-            option(.off, "不太准", "hand.thumbsdown")
-        }
-        .sensoryFeedback(.selection, trigger: selected)
-    }
-
-    private func option(_ value: Feedback, _ title: String, _ symbol: String) -> some View {
-        let isSelected = selected == value
-        return Button {
-            onSelect(isSelected ? nil : value)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: isSelected ? symbol + ".fill" : symbol)
-                Text(title)
-            }
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .foregroundStyle(isSelected ? Color.white : Color.accentColor)
-                .background(isSelected ? Color.accentColor : Color(.tertiarySystemFill), in: Capsule())
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("判得\(title)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

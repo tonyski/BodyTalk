@@ -3,3 +3,5 @@ build/
 DerivedData/
 xcuserdata/
 *.xcodeproj
+# 由 XcodeGen 按 project.yml 生成
+*/Info.plist

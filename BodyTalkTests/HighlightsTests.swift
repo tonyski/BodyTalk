@@ -11,7 +11,7 @@ struct HighlightsTests {
         let summary = DailySummary(
             date: date, hrv3d: hrv, hrvBaseline: base, restingHR: nil, restingHRBaseline: nil,
             sleepHours: sleep, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: weather)
-        return DayRecord(summary: summary, abnormal: [])
+        return DayRecord(summary: summary)
     }
 
     @Test func sleepStreakCountsOnlyUnbrokenRecentNights() {

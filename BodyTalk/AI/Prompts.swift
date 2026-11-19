@@ -46,7 +46,7 @@ enum Prompts {
     - sleep_hours_last_night / deep_sleep_ratio：前一晚睡了几小时 / 深睡占比
     - training_load_7d / training_load_weekly_avg_28d：近 7 天训练负荷 / 近 4 周的每周平均
     - self_reported_feeling：用户自己说的体感（精神 / 一般 / 累），要当真
-    - self_reported_mood：用户自己说心情不太好时是「低落」（旧记录里偶尔有「不错」「平静」）；没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响你怎么说话
+    - self_reported_mood：用户自己说心情不太好时是「低落」；没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响你怎么说话
     - main_sport：用户主要练的运动
     - user_goal：用户自己说的训练目标
     没有 HRV 字段，说明用户没戴能测心率的设备，天气是按体感、睡眠和训练定的：这时不要提 HRV 和心率。

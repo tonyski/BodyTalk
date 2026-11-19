@@ -253,7 +253,7 @@ struct SummaryBuilderTests {
         #expect(SummaryBuilder.build(from: raw, now: now, calendar: calendar).summary.weather != .sunny)
     }
 
-    @Test func mergeFreezesPastDaysAndKeepsFeedback() {
+    @Test func mergeFreezesPastDaysAndDiscardsTodaysCopy() {
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!
         let today = calendar.startOfDay(for: now)
         let yesterday = day(-1, from: today)
@@ -267,13 +267,12 @@ struct SummaryBuilderTests {
         }
         let copy = WeatherCopy(headline: "h", action: "a")
 
-        // 昨天和今天各有一条带文案和反馈的记录
+        // 昨天和今天各有一条带文案的记录
         var stored = SharedStore.merged([], with: [snapshot(on: yesterday, hrv: 50), snapshot(on: today, hrv: 50)], today: today)
         #expect(stored.count == 2)
         for index in stored.indices {
             stored[index].copy = copy
             stored[index].copyIsAI = true
-            stored[index].feedback = .accurate
         }
 
         // 数据更新后重算：两天的摘要都变了
@@ -282,25 +281,13 @@ struct SummaryBuilderTests {
 
         // 昨天：原样保留
         #expect(merged[0] == stored[0])
-        // 今天：摘要更新、文案作废、反馈保留
+        // 今天：摘要更新、文案作废
         #expect(merged[1].summary.hrv3d == 40)
         #expect(merged[1].copy == nil)
         #expect(merged[1].copyIsAI == false)
-        #expect(merged[1].feedback == .accurate)
 
         // 摘要没变时什么都不动
         #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today) == merged)
-
-        // 今天的天气变了：「准不准」说的是旧天气，清掉
-        var dropped = RawHealthData()
-        for offset in -30 ... 0 {
-            dropped.hrvDaily[calendar.date(byAdding: .day, value: offset, to: today)!] = offset > -3 ? 30 : 40
-        }
-        let worse = SummaryBuilder.build(from: dropped, now: today.addingTimeInterval(3600), calendar: calendar)
-        #expect(worse.summary.weather != merged[1].summary.weather)
-        let rerated = SharedStore.merged(merged, with: [worse], today: today)
-        #expect(rerated[1].feedback == nil)
-        #expect(rerated[0].feedback == .accurate)
     }
 
     @Test func infersMainSportFromRecentWorkouts() {
