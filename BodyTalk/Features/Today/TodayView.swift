@@ -77,7 +77,7 @@ struct TodayView: View {
             // 还没同意过也放：第一次点进去时在对话页里问
             Group {
                 if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.isAvailable {
-                    askButton.background { barFade(.bottom) }
+                    AskBar { sheet = .ask(question: nil) }.background { barFade(.bottom) }
                 } else {
                     // 没有提问栏时放一个零高度的占位，量安全区的下沿
                     Color.clear.frame(height: 0)
@@ -281,7 +281,9 @@ struct TodayView: View {
                         if let weather = snapshot.summary.weather {
                             forecast(weather, snapshot: snapshot)
                         } else {
-                            checkIn(snapshot)
+                            CheckInView(snapshot: snapshot, isDemo: model.isDemo, isThinking: model.isAskingAI) { feeling in
+                                Task { await model.setFeeling(feeling) }
+                            }
                         }
                     }
                     .padding(.horizontal, 24)
@@ -343,7 +345,9 @@ struct TodayView: View {
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
                 if !showsQuestion(snapshot) {
-                    feelingTile(snapshot)
+                    FeelingTile(summary: snapshot.summary) {
+                        withAnimation { editingCheckIn = true }
+                    }
                         .transition(.opacity)
                 }
             }
@@ -355,12 +359,16 @@ struct TodayView: View {
                 questionBubble(snapshot)
                     .transition(.opacity)
             } else if voice.line == nil, let nudge = model.nudge {
-                nudgeBubble(nudge)
+                NudgeBubble(nudge: nudge) {
+                    Task { await model.acceptNudge() }
+                } onDismiss: {
+                    withAnimation { model.dismissNudge() }
+                }
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.copy?.headline {
                 // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
                 // 连点时偶人会从手指底下跑开
-                bubble(headline, reserving: voice.line == nil ? nil : model.copy?.headline)
+                DollBubble(text: headline, reserving: voice.line == nil ? nil : model.copy?.headline, isThinking: model.isAskingAI)
                     .transition(.opacity)
             }
         }
@@ -425,60 +433,6 @@ struct TodayView: View {
         }
     }
 
-    /// HRV 基线还不够（没有穿戴设备，或者刚戴上不久）：先问一句体感，答完就出天气。
-    private func checkIn(_ snapshot: TodaySnapshot) -> some View {
-        let needed = WeatherConfig.standard.minBaselineDays
-        let message = if snapshot.lacksHealthData {
-            "我读不到你的健康数据，今天就先听你的。"
-        } else if snapshot.hasWatchData {
-            "我还在认识你，今天先听你的。"
-        } else {
-            "没有心率数据，我就按你的体感、睡眠和训练来判断。"
-        }
-        return VStack(spacing: 14) {
-            Text("今天身体感觉怎么样？")
-                .font(.system(.title, design: .rounded).weight(.bold))
-                .multilineTextAlignment(.center)
-                .padding(.bottom, 4)
-            bubble(message)
-            AnimatedDoll(pose: .waving)
-            FeelingPicker(selected: nil) { feeling in
-                Task { await model.setFeeling(feeling) }
-            }
-            if snapshot.hasWatchData {
-                // 攒够了就不用每天问体感，直接看数据
-                VStack(spacing: 6) {
-                    ProgressView(value: Double(min(snapshot.baselineDays, needed)), total: Double(needed))
-                        .tint(.white)
-                    Text("HRV 数据 \(min(snapshot.baselineDays, needed)) / \(needed) 天，攒够了我直接看数据")
-                        .font(.footnote)
-                        .opacity(0.85)
-                }
-                .padding(.horizontal, 40)
-                .padding(.top, 6)
-                .accessibilityElement(children: .combine)
-            } else {
-                VStack(spacing: 4) {
-                    Text("戴上能记录 HRV 的手表或手环睡觉，我会判断得更准。")
-                    if snapshot.lacksHealthData, !model.isDemo {
-                        Button {
-                            Task { await openHealthApp() }
-                        } label: {
-                            Text("已经有设备？去「健康」里检查权限")
-                                .underline()
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .opacity(0.85)
-                .padding(.top, 6)
-            }
-        }
-    }
-
     // MARK: - 偶人问：今天身体感觉怎么样
 
     /// 有数据的人：今天还没说、也没点「先不说」时问；点了右上角的「体感」要说或要改时也问。
@@ -535,88 +489,6 @@ struct TodayView: View {
         .askingBubble()
     }
 
-    // MARK: - 偶人问：要不要早安推送
-
-    /// 第一次出天气后问一次，和问体感一样放在偶人的气泡里：首页不多一张卡片，按钮也不会被底部提问栏挡住。
-    /// 点了「好」但系统通知被拒时，改说通知没打开，带用户去系统设置。
-    private func nudgeBubble(_ nudge: TodayViewModel.Nudge) -> some View {
-        let denied = nudge == .notifyDenied
-        return VStack(spacing: 12) {
-            VStack(spacing: 6) {
-                Text(denied ? "通知没打开，我送不过去" : "每天早上，把天气送到你的锁屏？")
-                    .font(.title3.weight(.medium))
-                Text(denied ? "先在系统设置里允许偶人发通知，再到设置里打开早安推送。" : "不用点开就知道今天适合做什么。时间可以在设置里改。")
-                    .font(.footnote)
-                    .opacity(0.85)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                choice(denied ? "去系统设置" : "好", primary: true) {
-                    if denied {
-                        openNotificationSettings()
-                        withAnimation { model.dismissNudge() }
-                    } else {
-                        Task { await model.acceptNudge() }
-                    }
-                }
-                choice(denied ? "知道了" : "不用", primary: false) {
-                    withAnimation { model.dismissNudge() }
-                }
-            }
-        }
-        .askingBubble()
-    }
-
-    /// 气泡里的回答按钮：主选项白底深字，另一个半透明深底
-    private func choice(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(primary ? Color.ink : .white)
-                .background(primary ? .white : .black.opacity(0.2),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
-    /// 状态的字号比左边的天气小一档：天气是结论，体感是你补充的。
-    /// 心情不在这里显示：记下就行，偶人说话和当天的建议会照顾到。
-    /// 还没说时只放一个大字「体感」。点一下偶人问（或重新问）。正在问的时候不显示。
-    private func feelingTile(_ snapshot: TodaySnapshot) -> some View {
-        let summary = snapshot.summary
-        let isLow = summary.mood == .low
-        return Button {
-            withAnimation { editingCheckIn = true }
-        } label: {
-            VStack(alignment: .trailing, spacing: 0) {
-                if let feeling = summary.feeling {
-                    // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
-                    Text("体感")
-                        .font(.subheadline.weight(.medium))
-                        .opacity(0.75)
-                    // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论
-                    Text(feeling.title)
-                        .font(.system(.title2, design: .rounded).weight(.bold))
-                } else {
-                    // 还没说：只放大字「体感」，调淡一些表示还空着，点它就是去说
-                    Text("体感")
-                        .font(.system(.title, design: .rounded).weight(.bold))
-                        .opacity(0.55)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(summary.feeling.map { "体感\($0.title)\(isLow ? "，心情不太好" : "")" } ?? "还没说今天的体感")
-        .accessibilityHint("点按修改")
-    }
-
     private func subtitle(_ weather: Weather) -> String {
         // 简化判定时右边的「体感」就是依据，这里不再重复说「按你的体感」
         if model.snapshot?.isSimplified == true { return weather.stateText }
@@ -626,42 +498,6 @@ struct TodayView: View {
 
     private func actionSymbol(_ weather: Weather) -> String {
         model.isEvening ? "moon.zzz.fill" : weather.actionSymbol
-    }
-
-    /// `reserving`：按这句话占的高度留位置（取两句里高的那个），见偶人临时说话的地方
-    private func bubble(_ text: String, reserving: String? = nil) -> some View {
-        ZStack {
-            if let reserving {
-                bubbleText(reserving).hidden()
-            }
-            bubbleText(text)
-                .contentTransition(.opacity)
-        }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 26)
-            .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.2), in: SpeechBubble())
-            // 等 AI 时的小转圈放在角上，不占位置：出现和消失都不会把下面的内容顶来顶去
-            .overlay(alignment: .topTrailing) {
-                if model.isAskingAI {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.white)
-                        .padding(10)
-                        .accessibilityLabel("偶人在想怎么说")
-                }
-            }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("偶人说：\(text)")
-    }
-
-    private func bubbleText(_ text: String) -> some View {
-        Text(text)
-            .font(.title3.weight(.medium))
-            .multilineTextAlignment(.center)
-            .lineSpacing(4)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - 偶人开口
@@ -728,37 +564,6 @@ struct TodayView: View {
             .allowsHitTesting(false)
     }
 
-    // MARK: - 问问偶人：主屏上只有一个入口，推荐问题在对话页里
-
-    private var askButton: some View {
-        Button {
-            sheet = .ask(question: nil)
-        } label: {
-            // 对话页里只能点问题选项，不能打字：入口不再画成输入框（占位字 + 发送箭头）
-            HStack {
-                Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                    .font(.body)
-                    .opacity(0.9)
-                Text("问问偶人")
-                    .opacity(0.9)
-                Spacer()
-                Image(systemName: "chevron.up")
-                    .font(.footnote.weight(.semibold))
-                    .opacity(0.7)
-                    .frame(width: 28, height: 28)
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 8)
-            .padding(.vertical, 9)
-            .background(.black.opacity(0.28), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 8)
-        .accessibilityLabel("问问偶人")
-    }
-
     /// 今天的安排已经练完。晚上建议动作换成了今晚的事，那时不算，免得给「早点睡」打上对勾
     private var planDone: Bool {
         !model.isEvening && model.planToday?.planned.doneMinutes != nil
@@ -784,43 +589,5 @@ struct TodayView: View {
         case .storm: ["哪几项不对劲？", "我要休息几天？", "这两天吃点什么好？"]
         case nil: []
         }
-    }
-
-    private func openNotificationSettings() {
-        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-            UIApplication.shared.open(url)
-        }
-    }
-
-    private func openHealthApp() async {
-        if let url = URL(string: "x-apple-health://") {
-            await UIApplication.shared.open(url)
-        }
-    }
-}
-
-/// 读数据通常只要一瞬间。转圈晚一点再出现，快的时候就完全看不到它，不会一闪而过。
-private struct DelayedSpinner: View {
-    @State private var visible = false
-
-    var body: some View {
-        ProgressView()
-            .tint(.white)
-            .opacity(visible ? 1 : 0)
-            .task {
-                try? await Task.sleep(for: .milliseconds(600))
-                visible = true
-            }
-    }
-}
-
-private extension View {
-    /// 偶人在气泡里问问题（体感、推送）时的样子：比说话的气泡底下多留一点，给按钮让位
-    func askingBubble() -> some View {
-        padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 22)
-            .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.2), in: SpeechBubble())
     }
 }

@@ -55,6 +55,13 @@ final class TodayViewModel {
     /// 不直接丢掉，记一笔，等这次跑完立刻再跑一次，调用方也一直等到最新结果出来。
     private var loadTask: Task<Void, Never>?
     private var reloadRequested = false
+    /// 上次从「健康」读到的原始数据。只改了体感或心情时拿它重算，不再查一遍「健康」：点完马上出结果
+    /// 按演示场景记：换了场景（或真实 / 演示切换）就不能再用
+    private var lastRaw: (raw: RawHealthData, at: Date, scenario: DemoScenario)?
+    /// 下一次刷新可以用 lastRaw（体感、心情变了）。下拉、回到前台这些要看新数据的刷新不设它
+    private var reuseRawRequested = false
+    /// 超过这么久的原始数据不再拿来用，照常重新读
+    private static let rawReuseWindow: TimeInterval = 120
     /// 正在等 AI 写主屏文案的请求；要重新刷新时取消它，不让旧摘要的文案拖住新结果
     private var copyTask: Task<WeatherCopy?, Never>?
     private var lastAIAttempt: (summary: DailySummary, at: Date)?
@@ -166,12 +173,15 @@ final class TodayViewModel {
 
     private func performLoad() async {
         isDemo = TodayPipeline.isDemo
-        switch await TodayPipeline.run() {
+        let reusable = reuseRawRequested ? recentRaw : nil
+        reuseRawRequested = false
+        switch await TodayPipeline.run(reusing: reusable) {
         case .unavailable:
             phase = .unavailable
         case .needsAuthorization:
             phase = .onboarding
-        case let .ready(snapshot, days):
+        case let .ready(snapshot, days, raw):
+            if reusable == nil { lastRaw = (raw, Date(), DemoScenario.current) }
             self.snapshot = snapshot
             self.days = days
             refreshPlan()
@@ -184,6 +194,14 @@ final class TodayViewModel {
             await LetterService.generateIfDue(days: days)
             refreshLetters()
         }
+    }
+
+    /// 还能直接用的原始数据：同一个演示场景（或都是真实数据）、今天读的、读了不久
+    private var recentRaw: RawHealthData? {
+        guard let lastRaw, lastRaw.scenario == DemoScenario.current, Calendar.current.isDateInToday(lastRaw.at),
+              Date().timeIntervalSince(lastRaw.at) < Self.rawReuseWindow
+        else { return nil }
+        return lastRaw.raw
     }
 
     func requestAuthorization() async {
@@ -211,6 +229,7 @@ final class TodayViewModel {
             $0.summary.feeling = feeling
             $0.discardCopy()
         }
+        reuseRawRequested = true
         await load()
     }
 
@@ -221,6 +240,7 @@ final class TodayViewModel {
             $0.summary.mood = mood
             $0.discardCopy()
         }
+        reuseRawRequested = true
         await load()
     }
 

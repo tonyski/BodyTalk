@@ -21,7 +21,7 @@ enum Outputs {
 
     /// 后台被 HealthKit 唤醒时：重算、刷新小组件和今天的推送内容。不调 AI。
     static func refreshInBackground() async {
-        guard case let .ready(snapshot, days) = await TodayPipeline.run() else { return }
+        guard case let .ready(snapshot, days, _) = await TodayPipeline.run() else { return }
         let stored = days.last { $0.id == snapshot.summary.date }?.copy
         await publish(snapshot: snapshot, copy: PlanService.applied(stored ?? LocalTemplates.copy(for: snapshot), for: snapshot.summary))
     }
@@ -80,6 +80,7 @@ enum MorningNotifier {
 
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
+        let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
         for offset in 0 ..< 7 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
             var components = calendar.dateComponents([.year, .month, .day], from: day)

@@ -1,0 +1,215 @@
+import Observation
+import SwiftUI
+
+@MainActor @Observable
+final class AskViewModel {
+    struct Turn: Identifiable {
+        let id = UUID()
+        let role: ChatMessage.Role
+        var text: String
+        var evidence: [Evidence] = []
+        var failed = false
+        /// 没答上来是因为今天的提问次数用完了：这时「再问一次」也没用
+        var rateLimited = false
+        /// 这次回答存下了一周安排
+        var savedPlan: Bool { evidence.contains { $0.title == HealthToolbox.savedPlanTitle } }
+    }
+
+    private(set) var turns: [Turn] = []
+    private var answering: Task<Void, Never>?
+
+    /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
+    private(set) var options: [String] = []
+    /// 正在请 AI 出选项：这时显示占位，不显示旧选项
+    private(set) var isSuggesting = false
+    private var suggesting: Task<Void, Never>?
+    /// 这一组选项是 AI 出的，可以「换一批」。本地兜底的、「再问一次」的不能换
+    private(set) var canRefresh = false
+    /// 这一轮里已经出过的选项：换一批时都避开，连换几次也不会换回来
+    private var shownThisRound: [String] = []
+    /// 选项旁边的一行提示：没换出来、今天换不了了
+    private(set) var note: String?
+    /// 改完「你的训练」后钉在最前面的那一个：出新选项、换一批时都留着，直到用户问了下一个问题
+    private var pinned: String?
+    /// 新出的一组选项：钉住的那个放最前面
+    private func withPinned(_ list: [String]) -> [String] {
+        guard let pinned else { return list }
+        return [pinned] + list.filter { $0 != pinned }
+    }
+    /// AI 出不了选项时（没开通、没连上、次数用完）用的本地推荐问题，按当天天气写好的
+    var fallback: [String] = []
+
+    /// 刚打开时的选项当天只请求一次：反复打开对话页不重复占次数。
+    /// key 里带上本地推荐问题，天气或有没有安排变了就重新出。
+    private static var openingCache: (key: String, questions: [String])?
+    /// key 里还带上今天的体感和心情：打开过一次之后才说「累」或心情不好，问题要跟着重出
+    private var openingKey: String {
+        let today = SharedStore.loadDays(demo: TodayPipeline.isDemo).last?.summary
+        return [Fmt.date(Date(), "yyyy-MM-dd"), fallback.joined(),
+                today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-"].joined(separator: "|")
+    }
+
+    /// 正在回答：从接下问题那一刻算起，到回答结束为止。
+    /// 只有这一个来源，按钮的可用状态和 submit 的判断不会对不上。
+    var isAnswering: Bool { answering != nil }
+
+    /// 发给 AI 的对话历史：没答上来的不算
+    private var history: [ChatMessage] {
+        turns.filter { !$0.failed && !$0.text.isEmpty }
+            .map { ChatMessage(role: $0.role, content: $0.text) }
+    }
+
+    /// 发出一个问题。回答在 answering 里跑，页面关掉时可以取消。上一个还在答时不接。
+    func submit(_ question: String) {
+        guard answering == nil else { return }
+        stopSuggesting()
+        options = []
+        shownThisRound = []
+        pinned = nil
+        answering = Task { [weak self] in
+            await self?.send(question)
+            // 被取消时 cancel() 已经清过了，不再动它
+            guard !Task.isCancelled else { return }
+            self?.answering = nil
+            self?.loadOptions()
+        }
+    }
+
+    /// 页面关掉了：停掉还在进行的回答，用户看不到它，也不该再占提问次数
+    func cancel() {
+        answering?.cancel()
+        answering = nil
+        stopSuggesting()
+    }
+
+    /// 停掉正在出的选项，清掉跟着这组选项的状态（能不能换、提示）
+    private func stopSuggesting() {
+        suggesting?.cancel()
+        suggesting = nil
+        isSuggesting = false
+        canRefresh = false
+        note = nil
+    }
+
+    /// 出下一组问题选项：刚打开时按今天的身体出，答完一轮后顺着回答往下问。
+    /// `refresh`：用户点了「换一批」，避开这一轮出过的问题；换不出来就留着原来那批。
+    func loadOptions(refresh: Bool = false) {
+        guard !refresh || canRefresh else { return }
+        stopSuggesting()
+        let asked = Set(turns.filter { $0.role == .user }.map(\.text))
+        let localLeft = fallback.filter { !asked.contains($0) }
+        let previous = options
+
+        // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
+        if let last = turns.last, last.failed {
+            options = last.rateLimited ? [] : turns.dropLast().last.map { [$0.text] } ?? []
+            return
+        }
+        guard AIAccess.isReady else {
+            options = localLeft
+            return
+        }
+        if !refresh, turns.isEmpty, let cached = Self.openingCache, cached.key == openingKey {
+            options = cached.questions
+            shownThisRound = cached.questions
+            canRefresh = true
+            return
+        }
+
+        let history = self.history
+        let isOpening = turns.isEmpty
+        let key = openingKey
+        // 只带最近几个，提示词不会越换越长
+        let avoid = refresh ? Array(shownThisRound.suffix(15)) : []
+        options = []
+        isSuggesting = true
+        suggesting = Task { [weak self] in
+            var generated: [String] = []
+            var limited = false
+            do {
+                generated = try await AIAccess.provider().suggestQuestions(history: history, avoid: avoid)
+            } catch AIError.rateLimited {
+                limited = true
+            } catch {}
+            guard !Task.isCancelled, let self else { return }
+            let fresh = generated.filter { !asked.contains($0) && !avoid.contains($0) }
+            // 换一批出了新的，下次打开对话页就显示这批
+            if isOpening, !fresh.isEmpty { Self.openingCache = (key, fresh) }
+            withAnimation(.easeOut(duration: 0.25)) {
+                if !fresh.isEmpty {
+                    self.options = self.withPinned(fresh)
+                    self.shownThisRound += fresh
+                    self.canRefresh = true
+                } else if refresh {
+                    // 换不出来：原来那批还能点，留着；按了没反应会以为按钮坏了，所以说一声。
+                    // 出选项的次数和提问的次数分开算，出不了选项时提问多半还能问
+                    self.options = previous
+                    self.canRefresh = !limited
+                    self.note = limited ? "今天换不了了，先从这几个里挑" : "没换出来，稍后再试"
+                } else {
+                    self.options = self.withPinned(localLeft)
+                }
+                self.isSuggesting = false
+            }
+            self.suggesting = nil
+        }
+    }
+
+    /// 改完「你的训练」回来：把「按刚改的重排」放到选项最前面，改了就能马上用上。
+    /// 这时选项可能还在出：记下来，出好时也放在最前面
+    func pin(_ option: String) {
+        // 今天的提问次数用完了：点了也答不了，不放
+        guard turns.last?.rateLimited != true else { return }
+        pinned = option
+        options = withPinned(options)
+    }
+
+    private func send(_ question: String) async {
+        let history = self.history
+        turns.append(Turn(role: .user, text: question))
+        turns.append(Turn(role: .assistant, text: ""))
+        let index = turns.count - 1
+
+        guard AIAccess.isReady else {
+            // 正常情况下到不了这里：没同意时，对话页不显示问题选项
+            turns[index].text = "这个版本还没开通提问。"
+            turns[index].failed = true
+            return
+        }
+
+        // 模型每查完一项本地数据，依据卡片就立刻出现，而不是等回答说完才一起冒出来
+        let provider = AIAccess.provider { [weak self] evidence in
+            Task { @MainActor in
+                withAnimation(.easeOut(duration: 0.2)) {
+                    self?.turns[index].evidence.append(evidence)
+                }
+            }
+        }
+        do {
+            for try await piece in provider.ask(question, history: history) {
+                turns[index].text += piece
+            }
+            if turns[index].text.isEmpty {
+                turns[index].text = "这个我答不上来，换个问法试试。"
+                turns[index].failed = true
+            }
+        } catch {
+            turns[index].rateLimited = (error as? AIError) == .rateLimited
+            // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
+            if turns[index].text.isEmpty {
+                turns[index].text = message(for: error)
+            } else {
+                turns[index].text += "\n\n（" + message(for: error) + "）"
+            }
+            turns[index].failed = true
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        switch error as? AIError {
+        case .rateLimited: "今天的提问次数用完了，明天再聊。"
+        case .unauthorized: "我这边出了点问题，稍后再试。"
+        default: "没连上，稍后再问。"
+        }
+    }
+}
