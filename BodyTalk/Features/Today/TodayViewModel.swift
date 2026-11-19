@@ -144,7 +144,13 @@ final class TodayViewModel {
         return today.trend(since: yesterday)
     }
 
-    /// 主屏上的建议动作：白天是今天能做的事，21 点以后换成今晚能做的事。主屏其余部分全天不变。
+    /// 主屏上偶人说的那句话：白天是今天的话，21 点以后换成晚上的话，和下面「今晚……」的建议对上
+    var headline: String? {
+        guard let weather = snapshot?.summary.weather else { return nil }
+        return isEvening ? LocalTemplates.tonightHeadline(for: weather) : copy?.headline
+    }
+
+    /// 主屏上的建议动作：白天是今天能做的事，21 点以后换成今晚能做的事。
     var action: String? {
         guard let snapshot, snapshot.summary.weather != nil else { return nil }
         return isEvening ? LocalTemplates.tonightAction(for: snapshot) : copy?.action
@@ -229,6 +235,40 @@ final class TodayViewModel {
             $0.summary.feeling = feeling
             $0.discardCopy()
         }
+        reuseRawRequested = true
+        await load()
+    }
+
+    /// 今天自己长按标的练没练；nil 是没标，跟着「健康」
+    var markToday: Bool? { todayRecord?.markedDone }
+
+    /// 「健康」里记到的今天的训练分钟数，没记到或不够算练完（见 TrainingDone.counts）是 nil。直接看这次读到的原始数据。
+    /// 「今天」按首页显示的那一天算（和手动标记记在同一天上）；换了演示场景、上次读的不是这个场景的就不用
+    var doneMinutesToday: Int? {
+        guard let lastRaw, lastRaw.scenario == DemoScenario.current, let day = snapshot?.summary.date else { return nil }
+        return TrainingDone.minutes(on: day, workouts: lastRaw.raw.workouts, planned: planToday?.planned.minutes)
+    }
+
+    /// 今天的建议是不是一项运动（雷雨天、安排里的休息日不是）
+    var suggestsTraining: Bool {
+        TrainingDone.suggestsTraining(weather: snapshot?.summary.weather, plannedIntensity: planToday?.planned.intensity)
+    }
+
+    /// 今天练完了：自己标过就听自己的，没标就看「健康」。晚上也算（只是首页换个地方显示，见 TodayView）
+    var isDoneToday: Bool { markToday ?? (doneMinutesToday != nil) }
+
+    /// 能不能长按标记，规则见 TrainingDone.canMark
+    var canMarkDone: Bool {
+        TrainingDone.canMark(
+            weather: snapshot?.summary.weather, plannedIntensity: planToday?.planned.intensity, isDone: isDoneToday)
+    }
+
+    /// 长按建议：在练完和没练之间切换，记成自己标的（优先于「健康」）。
+    /// 先改本地记录让首页马上变，再刷新一遍让本周安排的进度跟上。不作废那句话：练没练不改天气
+    func toggleMarkedDone() async {
+        guard let date = snapshot?.summary.date else { return }
+        let done = !isDoneToday
+        days = SharedStore.update(date, demo: isDemo) { $0.markedDone = done }
         reuseRawRequested = true
         await load()
     }

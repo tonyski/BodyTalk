@@ -80,6 +80,8 @@ extension Color {
     static let ink = Color(red: 0.2, green: 0.27, blue: 0.4)
     /// 「不在平时水平」和新信小点的橙色
     static let alert = Color(red: 0.94, green: 0.44, blue: 0.29)
+    /// 练完了的对勾。绿色只用在对勾这一小块上，大面积的绿和天空不搭
+    static let done = Color(red: 0.18, green: 0.64, blue: 0.35)
 }
 
 /// 演示数据的小标记：小组件和手表上跟在标题后面，不占那句话的位置

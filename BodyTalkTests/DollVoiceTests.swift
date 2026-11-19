@@ -10,6 +10,19 @@ struct DollVoiceTests {
         Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 10, hour: 14))!
     }
 
+    // MARK: - 练完
+
+    @Test func recordedWorkoutIsCheeredOncePerDay() {
+        let today = Calendar.current.startOfDay(for: noon)
+        let first = DollVoice(defaults: defaults)
+        #expect(first.cheerRecorded(minutes: 45, day: today, isDemo: false))
+        #expect(first.line == "看到你练了 45 分钟，漂亮！")
+        // 同一天再打开不再夸，第二天照常
+        #expect(!DollVoice(defaults: defaults).cheerRecorded(minutes: 45, day: today, isDemo: false))
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        #expect(DollVoice(defaults: defaults).cheerRecorded(minutes: 30, day: tomorrow, isDemo: false))
+    }
+
     // MARK: - 正事和彩蛋
 
     @Test func eggDoesNotInterruptImportantLine() {

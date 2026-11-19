@@ -251,7 +251,7 @@ struct AskView: View {
     }
 
     /// 问题选项的样子：描边、右边一个小箭头，一看就是能点的，不会当成已经发出去的消息。
-    /// 不用强调色：App 没有自己的强调色，用的是系统蓝，和天气的配色不搭。
+    /// 不用强调色描边：选项要轻，实心的强调色留给已经发出去的问题。
     /// `tappable` 为 false 时（还没同意时的预览）不画箭头，免得看着能点
     private func optionLabel(_ text: String, fullWidth: Bool, tappable: Bool = true) -> some View {
         HStack(spacing: 8) {

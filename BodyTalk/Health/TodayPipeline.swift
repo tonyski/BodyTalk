@@ -38,7 +38,9 @@ enum TodayPipeline {
         SharedStore.saveInferredSport(SummaryBuilder.inferSport(from: raw.workouts, now: now), demo: isDemo)
         // 本周安排：用训练记录标出哪几天练过
         if let plan = SharedStore.loadPlan(demo: isDemo) {
-            let updated = plan.updatingProgress(with: raw.workouts, today: now)
+            let marks = Dictionary(
+                stored.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+            let updated = plan.updatingProgress(with: raw.workouts, marks: marks, today: now)
             if updated != plan { SharedStore.savePlan(updated, demo: isDemo) }
         }
         return .ready(today, days, raw)

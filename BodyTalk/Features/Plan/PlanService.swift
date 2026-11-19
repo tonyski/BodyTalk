@@ -49,7 +49,7 @@ enum PlanService {
         if let plan = current(now: now) {
             let days = plan.items.map { item in
                 var text = "\(Fmt.date(item.date, "M/d EEE")) \(item.text)（\(item.intensity.rawValue)）"
-                if item.doneMinutes != nil { text += " 已练" }
+                if item.isDone { text += " 已练" }
                 return text
             }
             parts.append("当前的本周安排：" + days.joined(separator: "，") + "。")

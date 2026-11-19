@@ -113,6 +113,17 @@ enum LocalTemplates {
         return "今晚按平时的时间睡"
     }
 
+    /// 21 点以后偶人说的话：早上那句讲的是「今天怎么练」，晚上还挂着就和下面「今晚……」的建议对不上。
+    /// 只收个尾、约明早，不预测明天的天气。控制在一行内：两行时系统会对半拆，把「早点睡」拆开。
+    static func tonightHeadline(for weather: Weather) -> String {
+        switch weather {
+        case .sunny: "状态不错，早点睡，明天接着保持。"
+        case .cloudy: "今天就到这儿，按时睡，明早再看。"
+        case .showers: "今晚睡好最要紧，明早我再看你。"
+        case .storm: "辛苦了，早点睡，明早我再看你。"
+        }
+    }
+
     /// 没有 AI 时的周日来信。
     static func letter(for week: [DailySummary]) -> String {
         let weathers = week.compactMap(\.weather)

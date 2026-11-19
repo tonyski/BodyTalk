@@ -8,6 +8,8 @@ struct DollStage: View {
     let size: CGFloat
     /// 偶人现在能不能开口：在问体感、在说正事时不插嘴（这时连点只冒点赞，不抽台词）
     let canSpeak: Bool
+    /// 一直往上加：每加一次，偶人庆祝一下（标上今天练完了）
+    var celebrations = 0
     /// 偶人要说一句彩蛋的话
     let say: (String) -> Void
 
@@ -16,6 +18,7 @@ struct DollStage: View {
     @State private var taps = 0
     @State private var spins = 0
     @State private var hugs = 0
+    @State private var jumps = 0
     /// 一时的表情（被点赞眯眼笑、晕了 × ×、深夜打哈欠），nil = 平时，自己眨眼
     @State private var face: DollView.Expression?
     @State private var faceReset: Task<Void, Never>?
@@ -39,6 +42,8 @@ struct DollStage: View {
     var body: some View {
         // 动画的回调不在主线程上跑，不能直接读环境里的 reduceMotion：先读出来
         let still = reduceMotion
+        // 同理：躺着的偶人不蹦，在这里先算好
+        let resting = pose == .resting
         AnimatedDoll(
             pose: pose, size: size, expression: face,
             // 只在晴和多云时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
@@ -69,6 +74,15 @@ struct DollStage: View {
                 SpringKeyframe(CGSize(width: 1.1, height: 0.9), duration: 0.18)
                 SpringKeyframe(CGSize(width: 1, height: 1), duration: 0.5, spring: .bouncy)
             }
+            // 庆祝：原地蹦两下，第二下低一点。躺着的偶人不蹦
+            .keyframeAnimator(initialValue: 0.0, trigger: jumps) { doll, y in
+                doll.offset(y: still || resting ? 0 : y)
+            } keyframes: { _ in
+                CubicKeyframe(-size * 0.14, duration: 0.18)
+                CubicKeyframe(0, duration: 0.16)
+                CubicKeyframe(-size * 0.07, duration: 0.14)
+                SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+            }
             // 按住时往下压一点，压到底正好抱到
             .scaleEffect(pressed && !reduceMotion ? 0.93 : 1, anchor: .bottom)
             .animation(.easeInOut(duration: pressed ? Self.holdForHug - Self.pressDelay : 0.2), value: pressed)
@@ -92,6 +106,7 @@ struct DollStage: View {
             .sensoryFeedback(.impact(weight: .light), trigger: taps)
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
+            .onChange(of: celebrations) { celebrate() }
             // 偶人的画对旁白是隐藏的，这里给它一个能摸到的元素：点一下点赞，「抱一下」是自定义操作
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("偶人")
@@ -101,7 +116,13 @@ struct DollStage: View {
             .accessibilityAction(named: "抱一下") { hug() }
     }
 
-    // MARK: - 点、抱
+    // MARK: - 点、抱、庆祝
+
+    /// 标上今天练完了：蹦两下、笑。庆祝的动静在建议按钮上（荡开一圈、震动），偶人只跟着高兴，不另外冒东西
+    private func celebrate() {
+        jumps += 1
+        if pose != .resting { showFace(.happy, for: 1.6) }
+    }
 
     private func tap() {
         taps += 1

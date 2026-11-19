@@ -129,6 +129,9 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var summary: DailySummary
     var copy: WeatherCopy?
     var copyIsAI = false
+    /// 用户自己长按标的练没练：true 是练完了，false 是没练（「健康」把散步算成了训练时改回来），
+    /// nil 是没标、跟着「健康」。自己标的优先
+    var markedDone: Bool?
 
     var id: Date { summary.date }
 

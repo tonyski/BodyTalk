@@ -87,23 +87,78 @@ final class DollVoice {
     static let eggHintedKey = "doll.eggHinted"
     /// 手动断成两行：每行在小屏上都放得下，不会把「会说话」拆到两行
     static let eggHint = "连点几下我会说话，\n按住就是抱抱我。"
-    @ObservationIgnored private var eggHintedInDemo = false
-
     /// 只提示一次（演示里每次打开一次），排在解释天气和今天的事之后；自己玩出来过就不提示了
     func hintEasterEgg(isDemo: Bool) {
-        guard line == nil,
-              isDemo ? introducedThisSession && !eggHintedInDemo
-                     : defaults.bool(forKey: Self.introducedKey) && !defaults.bool(forKey: Self.eggHintedKey)
-        else { return }
+        let introduced = isDemo ? introducedThisSession : defaults.bool(forKey: Self.introducedKey)
+        guard line == nil, introduced, !remembered(Self.eggHintedKey, isDemo: isDemo) else { return }
         eggFound(isDemo: isDemo)
         // 不算正事：听完马上就能戳着试
         say(Self.eggHint, seconds: 6, important: false)
     }
 
     /// 彩蛋被玩出来了（连点说了话、抱了一下）：以后不用再提示
-    func eggFound(isDemo: Bool) {
-        if isDemo { eggHintedInDemo = true } else { defaults.set(true, forKey: Self.eggHintedKey) }
+    func eggFound(isDemo: Bool) { remember(Self.eggHintedKey, isDemo: isDemo) }
+
+    // MARK: - 只说一次的事记在哪
+
+    /// 真实数据记在本机；演示只记在这次打开里，免得换成真实数据后该说的不说了
+    @ObservationIgnored private var rememberedInDemo: Set<String> = []
+
+    private func remembered(_ key: String, isDemo: Bool) -> Bool {
+        isDemo ? rememberedInDemo.contains(key) : defaults.bool(forKey: key)
     }
+
+    private func remember(_ key: String, isDemo: Bool) {
+        if isDemo { rememberedInDemo.insert(key) } else { defaults.set(true, forKey: key) }
+    }
+
+    // MARK: - 标上练完：夸一句
+
+    /// 每句一行放得下；轮着说，不天天一个句式
+    static let doneLines = [
+        "练完啦！今天的份完成了。",
+        "打卡成功，辛苦啦，记得补水。",
+        "又练完一次，我都记着呢。",
+        "漂亮！今天就到这儿，好好恢复。",
+    ]
+
+    func cheerDone() {
+        say(Self.doneLines.randomElement()!, seconds: 4)
+    }
+
+    // MARK: - 「健康」里记到了今天的训练：夸一句
+
+    static let recordedCheeredKey = "doll.recordedCheeredDay"
+    @ObservationIgnored private var recordedCheeredInDemo: Date?
+
+    /// 戴表的人练完是「健康」自动记到的，不会去长按：每天第一次在首页看到时夸一句，说出练了多久。
+    /// 一天只说一次（演示里只记在这次打开里）。说了返回 true，首页跟着让按钮和偶人庆祝
+    func cheerRecorded(minutes: Int, day: Date, isDemo: Bool) -> Bool {
+        let cheered = isDemo ? recordedCheeredInDemo : defaults.object(forKey: Self.recordedCheeredKey) as? Date
+        guard line == nil, cheered != day else { return false }
+        if isDemo { recordedCheeredInDemo = day } else { defaults.set(day, forKey: Self.recordedCheeredKey) }
+        say("看到你练了 \(minutes) 分钟，漂亮！", seconds: 5)
+        return true
+    }
+
+    // MARK: - 提示一下长按能标练完
+
+    static let markDoneHintedKey = "doll.markDoneHinted"
+    /// 手动断成两行，理由同 eggHint
+    static let markDoneHint = "练完了，长按下面的建议，\n我就给你打个勾。"
+
+    /// 长按是藏起来的手势，不说没人知道。只提示一次（演示里每次打开一次），排在彩蛋提示之后；
+    /// 只在建议还没打勾、这时能标的时候说。错过了也不要紧：「这一周」里写着长按能补标
+    func hintMarkDone(canMark: Bool, isDemo: Bool) {
+        guard line == nil, canMark, remembered(Self.eggHintedKey, isDemo: isDemo),
+              !remembered(Self.markDoneHintedKey, isDemo: isDemo)
+        else { return }
+        markDoneFound(isDemo: isDemo)
+        say(Self.markDoneHint, seconds: 6, important: false)
+    }
+
+    /// 自己长按标过了：以后不用再提示
+    func markDoneFound(isDemo: Bool) { remember(Self.markDoneHintedKey, isDemo: isDemo) }
 
     // MARK: - 说了体感 / 心情之后，交代结果
 

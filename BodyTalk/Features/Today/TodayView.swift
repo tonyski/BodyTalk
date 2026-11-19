@@ -13,6 +13,8 @@ struct TodayView: View {
     @State private var screenHeight: CGFloat = 0
     /// 偶人临时说的话（正事和彩蛋），见 DollVoice
     @State private var voice = DollVoice()
+    /// 标上今天练完了几次：每加一次偶人庆祝一下
+    @State private var celebrations = 0
     /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
     @State private var dollSize: CGFloat = Self.maxDollSize
     /// 偶人长到最大后还剩的高度，都放在偶人下面
@@ -22,7 +24,8 @@ struct TodayView: View {
     @State private var visibleBottom: CGFloat = 0
     @State private var aboveDollHeight: CGFloat = 0
     @State private var belowDollHeight: CGFloat = 0
-    private static let homeSpace = "home"
+    /// 量两条栏位置用的坐标空间名。nonisolated：量位置的回调不在主线程上跑，也要读它
+    nonisolated private static let homeSpace = "home"
     private static let contentTopPadding: CGFloat = 8
     /// 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
     private static let contentBottomPadding: CGFloat = 24
@@ -32,6 +35,7 @@ struct TodayView: View {
     @State private var dollFitted = false
     private static let maxDollSize: CGFloat = 170
     private static let minDollSize: CGFloat = 96
+    private static let maxLyingDollWidth: CGFloat = 240
     /// 从「这一周」点了「让偶人排」：关掉那一页后带着这个问题打开对话
     @State private var pendingQuestion: String?
     /// 打开「这一周」时有没有新信（打开时就标成已读，所以先记下来给那一页用）
@@ -160,7 +164,10 @@ struct TodayView: View {
         // 一碰就先被当成拖动吃掉
         let room = visibleHeight - Self.contentTopPadding - Self.contentBottomPadding
             - aboveDollHeight - belowDollHeight - Self.forecastSpacing * 2 - 1
-        let size = min(max(room / ratio, Self.minDollSize), Self.maxDollSize)
+        // 偶人最高不超过站着时的最大高度：躺着的画布更矮，按宽算会小一圈，雷雨天偶人底下空出一大块，
+        // 所以按高度封顶，躺着时可以更宽（再限一个宽度，免得小屏上撑满）
+        let maxSize = min(Self.maxDollSize * DollView.heightRatio(.waving) / ratio, Self.maxLyingDollWidth)
+        let size = min(max(room / ratio, Self.minDollSize), maxSize)
         let padding = max(room - size * ratio, 0)
         guard abs(size - dollSize) > 0.5 || abs(padding - dollPadding) > 0.5 else {
             dollFitted = true
@@ -284,6 +291,8 @@ struct TodayView: View {
                             CheckInView(snapshot: snapshot, isDemo: model.isDemo, isThinking: model.isAskingAI) { feeling in
                                 Task { await model.setFeeling(feeling) }
                             }
+                            // 一屏放得下时放在中间，不全挤在上半屏、下面空着
+                            .frame(minHeight: max(visibleBottom - visibleTop - Self.contentTopPadding - Self.contentBottomPadding, 0))
                         }
                     }
                     .padding(.horizontal, 24)
@@ -305,7 +314,7 @@ struct TodayView: View {
             aboveDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
             // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
-            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak) { line in
+            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak, celebrations: celebrations) { line in
                 voice.eggFound(isDemo: model.isDemo)
                 if eggCanSpeak { voice.say(line, important: false) }
             }
@@ -316,6 +325,7 @@ struct TodayView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowDollHeight = $0 }
         }
         .animation(.easeInOut, value: model.copy)
+        .animation(.easeInOut(duration: 0.25), value: model.isDoneToday)
         .animation(.easeInOut, value: model.nudge)
         .animation(.easeInOut(duration: 0.25), value: showsQuestion(snapshot))
     }
@@ -365,10 +375,10 @@ struct TodayView: View {
                     withAnimation { model.dismissNudge() }
                 }
                     .transition(.opacity)
-            } else if let headline = voice.line ?? model.copy?.headline {
+            } else if let headline = voice.line ?? model.headline {
                 // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
                 // 连点时偶人会从手指底下跑开
-                DollBubble(text: headline, reserving: voice.line == nil ? nil : model.copy?.headline, isThinking: model.isAskingAI)
+                DollBubble(text: headline, reserving: voice.line == nil ? nil : model.headline, isThinking: model.isAskingAI && !model.isEvening)
                     .transition(.opacity)
             }
         }
@@ -378,15 +388,29 @@ struct TodayView: View {
     private func belowDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         VStack(spacing: Self.forecastSpacing) {
             if let action = model.action {
-                // 「今天适合做什么」的答案：首页唯一的白底实心块，其余都是半透明的深底
-                Label(action, systemImage: planDone ? "checkmark.circle.fill" : actionSymbol(weather))
-                    .contentTransition(.opacity)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.ink)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.white, in: Capsule())
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+                // 练完了：原来的建议不变，前面的图标换成对勾、后面加 🎉，一眼还能看出今天练的是什么。
+                // 建议不是运动时不给它打勾，练完写在下面一行：21 点以后的「今晚……」（长按照样能标），
+                // 雷雨天、休息日的「休息」（「健康」里记到了也只如实写，不加 🎉、不庆祝：今天本该歇着）
+                let doneBelow = model.isDoneToday && (model.isEvening || !model.suggestsTraining)
+                let showsDone = model.isDoneToday && !doneBelow
+                ActionPill(
+                    text: action,
+                    symbol: showsDone ? "checkmark.circle.fill" : actionSymbol(weather),
+                    isDone: model.isDoneToday,
+                    showsDone: showsDone,
+                    celebrations: celebrations,
+                    onToggleDone: markDoneAction
+                )
+                if doneBelow {
+                    Label {
+                        Text(model.suggestsTraining ? "今天练过了 🎉" : "今天练过了")
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color.done)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .transition(.opacity)
+                }
                 // 只在有话要说时提安排：被天气改过、或者已经练完。照计划的日子不多一行字。
                 // 晚上建议换成了今晚的事，也不提
                 if !model.isEvening, let plan = model.planToday, let note = planNote(plan) {
@@ -497,7 +521,10 @@ struct TodayView: View {
     }
 
     private func actionSymbol(_ weather: Weather) -> String {
-        model.isEvening ? "moon.zzz.fill" : weather.actionSymbol
+        if model.isEvening { return "moon.zzz.fill" }
+        // 安排里今天本来就是休息：别配跑步的小人，和雷雨天的「休息」用同一个图标
+        if model.planToday?.planned.intensity == .rest { return Weather.storm.actionSymbol }
+        return weather.actionSymbol
     }
 
     // MARK: - 偶人开口
@@ -521,10 +548,18 @@ struct TodayView: View {
               let weather = snapshot.summary.weather, !showsQuestion(snapshot)
         else { return }
         voice.introduce(weather, isDemo: model.isDemo)
+        // 「健康」里记到了今天的训练（戴表的人练完不会去长按）：每天第一次看到时庆祝一次。
+        // 自己标过的已经庆祝过了；休息日练了不庆祝
+        if let minutes = model.doneMinutesToday, model.suggestsTraining, model.markToday == nil,
+           voice.cheerRecorded(minutes: minutes, day: snapshot.summary.date, isDemo: model.isDemo) {
+            celebrations += 1
+        }
         // 只看今天的记录：不拿前几天的事当今天说
         let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
         voice.tellNews(highlights, isDemo: model.isDemo)
         voice.hintEasterEgg(isDemo: model.isDemo)
+        // 晚上建议是「今晚……」，说「长按下面的建议」会让人以为要给「早点睡」打勾，白天再提示
+        voice.hintMarkDone(canMark: model.canMarkDone && !model.isDoneToday && !model.isEvening, isDemo: model.isDemo)
     }
 
     /// 彩蛋能不能开口：偶人在问体感或推送（气泡里是问题，说了会把问题盖掉），或者正事还没说完，都不插嘴
@@ -564,13 +599,25 @@ struct TodayView: View {
             .allowsHitTesting(false)
     }
 
-    /// 今天的安排已经练完。晚上建议动作换成了今晚的事，那时不算，免得给「早点睡」打上对勾
-    private var planDone: Bool {
-        !model.isEvening && model.planToday?.planned.doneMinutes != nil
+    /// 长按建议：标上时偶人蹦一下、夸一句；取消就安安静静地取消。这时不能标就不给长按
+    private var markDoneAction: (() -> Void)? {
+        guard model.canMarkDone else { return nil }
+        return {
+            voice.markDoneFound(isDemo: model.isDemo)
+            if !model.isDoneToday {
+                celebrations += 1
+                // 气泡里正在问体感或推送时不夸：话会被问题盖住，偶人蹦一下就够了
+                if let snapshot = model.snapshot, !showsQuestion(snapshot), model.nudge == nil {
+                    voice.cheerDone()
+                }
+            }
+            Task { await model.toggleMarkedDone() }
+        }
     }
 
+    /// 安排被改了才多说一行；练完了的话已经写在建议上了
     private func planNote(_ plan: PlanAdjuster.Today) -> String? {
-        if let done = plan.planned.doneMinutes { return "今天的安排练完了，\(done) 分钟" }
+        guard !model.isDoneToday else { return nil }
         return switch plan.reason {
         case .weather: "原定「\(plan.planned.text)」，按身体调轻了"
         case .mood: "原定「\(plan.planned.text)」，心情不太好，换成轻松的"

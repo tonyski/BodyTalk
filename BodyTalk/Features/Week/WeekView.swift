@@ -131,7 +131,8 @@ struct WeekView: View {
             let sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
             WeekGlance(items: plan.items, weathers: weathers)
             ForEach(plan.items.filter { $0.intensity != .rest }) { item in
-                DayRow(item: item, weather: weathers[item.date], mood: moods[item.date], sport: sport)
+                DayRow(item: item, weather: weathers[item.date], mood: moods[item.date], sport: sport,
+                       onToggleDone: canMark(item) ? { toggleMarked(item) } : nil)
             }
             if canAsk {
                 // 不能打字：「怎么调」先在菜单里选好
@@ -146,7 +147,37 @@ struct WeekView: View {
                     Text("已练 \(progress.done) / \(progress.due) 天")
                 }
             }
+        } footer: {
+            // 没戴表练的人常常第二天才想起来：告诉他们能补
+            Text("练了没记到？长按那一天补上。")
         }
+    }
+
+    // MARK: 补标练完
+
+    /// 这一天能不能长按标练完或取消：到今天为止、那天有记录、建议是运动（规则同首页，见 TrainingDone.canMark）
+    private func canMark(_ item: PlanItem) -> Bool {
+        item.date <= Calendar.current.startOfDay(for: Date())
+            && week.contains { $0.date == item.date && $0.record != nil }
+            && TrainingDone.canMark(weather: weathers[item.date], plannedIntensity: item.intensity, isDone: item.isDone)
+    }
+
+    /// 标上或取消那一天的「练完了」：记在那天的记录上（和首页长按同一处），这一页的安排马上跟着变；
+    /// 关掉这一页时首页会重新读一遍
+    private func toggleMarked(_ item: PlanItem) {
+        let demo = TodayPipeline.isDemo
+        // 在练完和没练之间切换，记成自己标的（优先于「健康」）
+        let done = !item.isDone
+        SharedStore.update(item.date, demo: demo) { $0.markedDone = done }
+        guard let current = plan else { return }
+        let items = current.items.map { day -> PlanItem in
+            var day = day
+            if day.date == item.date { day.markedDone = done }
+            return day
+        }
+        let updated = WeekPlan(items: items, createdAt: current.createdAt)
+        SharedStore.savePlan(updated, demo: demo)
+        plan = updated
     }
 
     // MARK: 没有安排：最近 7 天 + 一个入口
@@ -199,7 +230,9 @@ struct WeekView: View {
     /// 通用安排：一周几天也记进「偶人记得的事」，这是用户自己选的
     private func makeTemplatePlan(days: Int) {
         let demo = TodayPipeline.isDemo
-        let made = PlanTemplate.make(daysPerWeek: days, sport: SharedStore.effectiveSport(demo: demo), today: Date())
+        let made = PlanTemplate.make(
+            daysPerWeek: days, sport: SharedStore.effectiveSport(demo: demo), today: Date(),
+            todayWeather: week.last.flatMap { Calendar.current.isDateInToday($0.date) ? $0.record?.summary.weather : nil })
         SharedStore.savePlan(made, demo: demo)
         SharedStore.saveMemory(SharedStore.loadMemory().merging(goal: nil, daysPerWeek: days, limits: nil))
         if let today = week.last?.date {
@@ -268,7 +301,7 @@ private struct WeekGlance: View {
     private enum Kind { case rest, planned, done, missed }
 
     private func kind(_ item: PlanItem) -> Kind {
-        if item.doneMinutes != nil { return .done }
+        if item.isDone { return .done }
         let rested = weathers[item.date].map(PlanAdjuster.restsOn) ?? false
         if item.intensity == .rest || rested { return .rest }
         return item.date < Calendar.current.startOfDay(for: Date()) ? .missed : .planned
@@ -279,7 +312,7 @@ private struct WeekGlance: View {
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 14))
-                .foregroundStyle(.green)
+                .foregroundStyle(Color.done)
         case .planned:
             Circle().fill(Color.accentColor).frame(width: 10, height: 10)
         case .missed:
@@ -305,6 +338,8 @@ private struct DayRow: View {
     let weather: Weather?
     let mood: Mood?
     let sport: Profile.Sport
+    /// 长按标上或取消练完；nil 表示这一天不能标
+    var onToggleDone: (() -> Void)? = nil
 
     private var isToday: Bool { Calendar.current.isDateInToday(item.date) }
     private var isPast: Bool { item.date < Calendar.current.startOfDay(for: Date()) }
@@ -335,10 +370,12 @@ private struct DayRow: View {
                 }
             }
             Spacer(minLength: 8)
-            if let done = item.doneMinutes {
-                Label("\(done) 分钟", systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.green)
+            if item.isDone {
+                // 只回答练了没有：写实际分钟数会和左边计划的时长对着看，像对不上
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.body)
+                    .foregroundStyle(Color.done)
+                    .accessibilityLabel("练了")
             } else if isPast && !restedForWeather {
                 // 没练不责备，只如实标一下；被天气改成休息的日子已经写了原因，不标
                 Text("没练")
@@ -346,8 +383,18 @@ private struct DayRow: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        // 分隔线默认对齐到行里第一段文字；最右边的「✓ 45 分钟」是 Label，会把有些行的线拽到右边去
+        // 分隔线默认对齐到行里第一段文字，固定到行首，不随右边的内容变
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .contentShape(Rectangle())
+        .onLongPressGesture(minimumDuration: 0.5) { onToggleDone?() }
+        .animation(.easeInOut(duration: 0.2), value: item.isDone)
+        // 标上成功震一下，取消轻震一下（和首页一样）
+        .sensoryFeedback(trigger: item.isDone) { _, done in done ? .success : .impact(weight: .light) }
         .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if let onToggleDone {
+                Button(item.isDone ? "取消练完" : "标记练完", action: onToggleDone)
+            }
+        }
     }
 }

@@ -84,6 +84,134 @@ struct FeelingTile: View {
     }
 }
 
+/// 首页的建议动作：「今天适合做什么」的答案，首页唯一的白底实心块。
+/// 练完了底色和字都不变，前面的图标换成绿色对勾、后面加一个 🎉：一眼能看出今天练的是什么、而且练完了。
+/// 21 点以后建议换成了「今晚……」，不给它打勾（`showsDone` 为 false），但长按照样标的是今天的训练。
+/// 长按标记练完（再长按一次取消）：按住时一层淡绿从左往右铺满，铺满时对勾换上来、按钮鼓一下、
+/// 一圈绿色往外荡开、手机震一下；中途松手就退回去，不会误标。
+struct ActionPill: View {
+    let text: String
+    let symbol: String
+    /// 今天练完没有：决定长按是标上还是取消
+    let isDone: Bool
+    /// 按钮上要不要打勾
+    let showsDone: Bool
+    /// 一直往上加：每加一次庆祝一下（鼓一下、荡开一圈、成功的震动）。
+    /// 由首页来加：长按标上、「健康」里第一次记到今天的训练，都走这里
+    var celebrations = 0
+    /// 这时能不能长按；nil 表示不能（还没练、建议又是休息）
+    let onToggleDone: (() -> Void)?
+
+    /// 按住铺满要多久：比系统长按稍长一点，滑动页面时手指停一下不会误标
+    private static let holdDuration = 0.6
+    @State private var fill: CGFloat = 0
+    /// 刚铺满：这次松手时淡出，不往回退
+    @State private var completed = false
+    /// 取消只轻震一下
+    @State private var unmarks = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Ripple {
+        var scaleX = 1.0
+        var scaleY = 1.0
+        var opacity = 0.0
+    }
+
+    var body: some View {
+        let still = reduceMotion
+        Label {
+            Text(showsDone ? text + " 🎉" : text)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(showsDone ? Color.done : Color.ink)
+                .contentTransition(.symbolEffect(.replace))
+        }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background {
+                Capsule().fill(.white)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { geo in
+                            Rectangle()
+                                // 要标上时铺淡绿（和对勾同色），要取消时铺淡淡的深蓝
+                                .fill(isDone ? Color.ink.opacity(0.08) : Color.done.opacity(0.18))
+                                .frame(width: geo.size.width * fill)
+                                .opacity(completed ? 0 : 1)
+                        }
+                    }
+                    .clipShape(Capsule())
+            }
+            // 标上的那一下：一圈绿色从按钮边上往外荡开、淡掉
+            .overlay {
+                Capsule()
+                    .stroke(Color.done, lineWidth: 2)
+                    .keyframeAnimator(initialValue: Ripple(), trigger: celebrations) { ring, v in
+                        // 按钮上没打勾（晚上、休息日，练完写在下面一行）时不荡开：对着「今晚……」荡一圈不对
+                        ring.scaleEffect(x: v.scaleX, y: v.scaleY).opacity(still || !showsDone ? 0 : v.opacity)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.scaleX) {
+                            MoveKeyframe(1)
+                            CubicKeyframe(1.12, duration: 0.6)
+                        }
+                        KeyframeTrack(\.scaleY) {
+                            MoveKeyframe(1)
+                            CubicKeyframe(1.6, duration: 0.6)
+                        }
+                        KeyframeTrack(\.opacity) {
+                            MoveKeyframe(0.9)
+                            CubicKeyframe(0, duration: 0.6)
+                        }
+                    }
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+            .scaleEffect(fill > 0 && !completed ? 0.97 : 1)
+            // 标上练完：先鼓一下再弹回来
+            .keyframeAnimator(initialValue: 1.0, trigger: celebrations) { pill, scale in
+                pill.scaleEffect(still || !showsDone ? 1 : scale)
+            } keyframes: { _ in
+                SpringKeyframe(1.08, duration: 0.15)
+                SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
+            }
+            .onLongPressGesture(minimumDuration: Self.holdDuration) {
+                guard onToggleDone != nil else { return }
+                withAnimation(.easeOut(duration: 0.3)) { completed = true }
+                toggle()
+            } onPressingChanged: { pressing in
+                guard onToggleDone != nil else { return }
+                if pressing {
+                    completed = false
+                    withAnimation(.linear(duration: Self.holdDuration)) { fill = 1 }
+                } else if completed {
+                    // 铺满后已经淡出，悄悄归零，下次从左边重新铺
+                    fill = 0
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { fill = 0 }
+                }
+            }
+            .sensoryFeedback(.success, trigger: celebrations)
+            .sensoryFeedback(.impact(weight: .light), trigger: unmarks)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(isDone ? "已练完" : "")
+            .accessibilityHint(onToggleDone == nil ? "" : isDone ? "长按取消「练完了」" : "长按标记今天练完了")
+            // 读屏的操作和手指长按走同一处：一样有震动和荡开的一圈；这时不能标就不给这个操作
+            .accessibilityActions {
+                if onToggleDone != nil {
+                    Button(isDone ? "取消练完" : "标记练完") { toggle() }
+                }
+            }
+    }
+
+    /// 取消：轻震一下；标上时的庆祝由首页加 celebrations
+    private func toggle() {
+        guard let onToggleDone else { return }
+        if isDone { unmarks += 1 }
+        onToggleDone()
+    }
+}
+
 /// 偶人问要不要早安推送。第一次出天气后问一次，和问体感一样放在偶人的气泡里：
 /// 首页不多一张卡片，按钮也不会被底部提问栏挡住。
 /// 点了「好」但系统通知被拒时，改说通知没打开，带用户去系统设置。
