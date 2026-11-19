@@ -47,6 +47,11 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         LSApplicationQueriesSchemes:
           - x-apple-health
+        # 点小组件打开 App 用（bodytalk://today 回到首页）
+        CFBundleURLTypes:
+          - CFBundleURLName: com.bodytalk.app
+            CFBundleURLSchemes:
+              - bodytalk
         # 自建后台的地址（见 backend/README.md），必须是 https。留空 = 还没部署：不显示提问入口，文案全用本地模板。
         BackendBaseURL: "https://bodytalk.twomoro.com"
         # 只放行本机 / 局域网的 http，用于开发时连本地后台；公网仍然强制 https

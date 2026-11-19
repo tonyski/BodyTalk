@@ -171,6 +171,12 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     let headline: String
     let action: String
     let updatedAt: Date
+    /// 演示数据：小组件和手表在标题旁标一个小「演示」，不再往这句话前面塞「（演示）」占地方。
+    /// 可选：旧版本 iPhone 同步来的快照没有这一项
+    var isDemo: Bool? = nil
+
+    /// 要不要标「演示」：旧快照没有这一项，算作不是
+    var showsDemoTag: Bool { isDemo == true }
 }
 
 struct Profile: Codable, Sendable, Equatable {

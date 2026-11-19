@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 
 /// iPhone 的锁屏和桌面小组件，以及 Apple Watch 的表盘复杂功能：同一份代码，两个平台各编译一次。
-/// 不用打开 App 就能看到今天的身体天气和偶人的一句话。
+/// 不用打开 App 就能看到偶人今天的样子和它的一句话；主角是偶人，不是天气图标。
 /// 数据来自 App 写进 App Group 的那份 WidgetSnapshot，小组件自己不读 HealthKit、不联网。
 struct WeatherEntry: TimelineEntry {
     let date: Date
@@ -44,104 +44,177 @@ struct WeatherProvider: TimelineProvider {
 struct WeatherWidgetView: View {
     let entry: WeatherEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var weather: Weather? { entry.today?.weather }
-    private var title: String { weather?.name ?? (entry.today == nil ? "偶人" : "等你一句话") }
-    /// 锁屏和表盘上的标题：没有天空和偶人衬着，只写「阵雨」会被当成真的天气预报，
-    /// 所以先说状态（「还没缓过来」），天气只留图标
-    private var accessoryTitle: String { weather?.stateText ?? title }
+    private var pose: DollView.Pose { .init(weather: weather) }
+    /// 标题只说偶人的状态（「还没缓过来」），不单写「阵雨」：
+    /// 桌面、锁屏和表盘上一个云雨图标加「阵雨」，会被当成真的天气预报。
+    /// 天气由偶人的样子（打伞、躺平）和天空色带出来
+    private var title: String { weather?.stateText ?? (entry.today == nil ? "偶人" : "等你一句话") }
     private var headline: String { entry.today?.headline ?? "点开看今天的身体天气。" }
 
     var body: some View {
+        #if os(iOS)
+        // 点哪种尺寸都回到首页（关掉上次留着没关的设置、对话这类页面）
+        content.widgetURL(URL(string: "bodytalk://today"))
+        #else
+        content
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
         switch family {
         case .accessoryInline:
-            Label(inlineText, systemImage: weather?.symbol ?? "figure.stand")
+            // 一行字里放不下偶人，用小人图标，不用天气图标
+            Label(inlineText, systemImage: "figure.stand")
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
-                // 圆形里只有一个云雨图标时和天气组件分不出来，下面垫一行小字「身体」
-                VStack(spacing: 0) {
-                    Image(systemName: weather?.symbol ?? "figure.stand")
-                        .font(.title3)
-                    Text("身体")
-                        .font(.system(size: 10, weight: .semibold))
-                }
+                fittedDoll(scale: 0.78)
             }
             .containerBackground(.clear, for: .widget)
         case .accessoryRectangular:
-            VStack(alignment: .leading, spacing: 2) {
-                Label(accessoryTitle, systemImage: weather?.symbol ?? "figure.stand")
-                    .font(.headline)
-                Text(headline)
-                    .font(.caption)
-                    .lineLimit(2)
+            HStack(spacing: 6) {
+                fittedDoll(scale: 1)
+                    .frame(width: 42)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(title)
+                            .font(.headline)
+                            .lineLimit(1)
+                        if entry.today?.showsDemoTag == true { DemoTag() }
+                    }
+                    Text(headline)
+                        .font(.caption)
+                        .lineLimit(2)
+                        .privacySensitive()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .containerBackground(.clear, for: .widget)
         #if os(watchOS)
         case .accessoryCorner:
-            Image(systemName: weather?.symbol ?? "figure.stand")
-                .font(.title2)
-                .widgetLabel(accessoryTitle)
+            fittedDoll(scale: 0.9)
+                .widgetLabel(title)
                 .containerBackground(.clear, for: .widget)
         #endif
         #if os(iOS)
         case .systemMedium:
+            // 左边是站在坡上的大偶人；右边一列左对齐：状态、它说的话、建议动作。不用气泡和胶囊
             HStack(spacing: 12) {
-                DollView(pose: .init(weather: weather), size: 92)
-                VStack(alignment: .leading, spacing: 6) {
-                    header
+                GeometryReader { proxy in
+                    let ratio = DollView.heightRatio(pose)
+                    let size = min((proxy.size.height + 4) / ratio, proxy.size.width)
+                    groundedDoll(size: size, groundWidth: 700)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .offset(y: 4)
+                }
+                .frame(width: 112)
+                VStack(alignment: .leading, spacing: 5) {
+                    header(.title3)
                     Text(headline)
                         .font(.footnote.weight(.medium))
                         .lineLimit(3)
-                    if let action = entry.today?.action, !action.isEmpty {
-                        Text(action)
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.black.opacity(0.2), in: Capsule())
-                    }
+                        .opacity(0.92)
+                        .privacySensitive()
+                    actionLine(.caption)
+                        .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(.white)
-            .containerBackground(for: .widget) { sky }
+            .containerBackground(for: .widget) { sky(dollAt: UnitPoint(x: 0.2, y: 0.65), radius: 220) }
         #endif
         default:
-            VStack(alignment: .leading, spacing: 6) {
-                header
-                Spacer(minLength: 0)
-                Text(headline)
-                    .font(.footnote.weight(.medium))
-                    .lineLimit(4)
+            // 小号：左上角状态和动作，下面是占大半格、站在坡上的偶人
+            VStack(alignment: .leading, spacing: 2) {
+                header()
+                if entry.today?.action.isEmpty == false {
+                    actionLine(.caption2)
+                } else {
+                    Text(headline)
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(2)
+                        .opacity(0.92)
+                        .privacySensitive()
+                }
+                GeometryReader { proxy in
+                    let ratio = DollView.heightRatio(pose)
+                    let size = min((proxy.size.height + 4) / ratio, proxy.size.width * 0.95)
+                    groundedDoll(size: size, groundWidth: 400)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .offset(y: 4)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .foregroundStyle(.white)
-            .containerBackground(for: .widget) { sky }
+            .containerBackground(for: .widget) { sky(dollAt: UnitPoint(x: 0.5, y: 0.7), radius: 150) }
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            if let weather {
-                Image(systemName: weather.symbol)
-                    .symbolRenderingMode(.multicolor)
+    /// 偶人站在坡上。着色、单色时不画坡：一片浅色会被染成一大块
+    @ViewBuilder private func groundedDoll(size: CGFloat, groundWidth: CGFloat) -> some View {
+        let doll = DollView(pose: pose, size: size)
+        if renderingMode == .fullColor {
+            doll.standingOnGround(width: groundWidth, dollHeight: size * DollView.heightRatio(pose))
+        } else {
+            doll
+        }
+    }
+
+    /// 建议动作：一行小字，图标小一号。最长 12 个字，放不下先缩一点字号
+    @ViewBuilder private func actionLine(_ font: Font) -> some View {
+        if let action = entry.today?.action, !action.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: weather?.actionSymbol ?? "figure.run")
+                    .imageScale(.small)
+                    .opacity(0.8)
+                Text(action)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
+            .font(font.weight(.semibold))
+        }
+    }
+
+    /// 状态是唯一的大字
+    private func header(_ style: Font.TextStyle = .headline) -> some View {
+        HStack(spacing: 5) {
             Text(title)
-                .font(.system(.headline, design: .rounded).weight(.bold))
+                .font(.system(style, design: .rounded).weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if entry.today?.showsDemoTag == true {
+                DemoTag()
+            }
+        }
+    }
+
+    /// 按格子大小放偶人：锁屏和表盘的格子各机型不一样大
+    private func fittedDoll(scale: CGFloat) -> some View {
+        GeometryReader { proxy in
+            let ratio = DollView.heightRatio(pose)
+            let size = min(proxy.size.width, proxy.size.height / ratio) * scale
+            DollView(pose: pose, size: size)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private var inlineText: String {
         guard let today = entry.today, let weather else { return "偶人 · 点开看今天" }
-        return today.action.isEmpty ? weather.stateText : "\(weather.stateText) · \(today.action)"
+        let text = today.action.isEmpty ? "偶人：\(weather.stateText)" : "\(weather.stateText) · \(today.action)"
+        // 一行字里放不下小标签，演示数据在前面写明
+        return today.showsDemoTag ? "演示 · \(text)" : text
     }
 
-    private var sky: some View {
-        LinearGradient(
-            colors: weather?.skyColors ?? SkyBackground.neutral,
-            startPoint: .top, endPoint: .bottom)
+    /// 天空色，加上只在偶人身后的一帧天气（雨丝、阳光、云）：压在字上的地方几乎没有
+    private func sky(dollAt center: UnitPoint, radius: CGFloat) -> some View {
+        ZStack {
+            SkyBackground.gradient(weather)
+            if let weather {
+                WeatherAmbience.behindDoll(weather, at: center, radius: radius, animated: false)
+            }
+        }
     }
 }
 
@@ -158,8 +231,8 @@ struct WeatherWidget: Widget {
         StaticConfiguration(kind: "BodyTalkWeather", provider: WeatherProvider()) { entry in
             WeatherWidgetView(entry: entry)
         }
-        .configurationDisplayName("身体天气")
-        .description("今天的身体天气，和偶人的一句话。")
+        .configurationDisplayName("偶人")
+        .description("偶人今天怎么样，今天该怎么练。")
         .supportedFamilies(Self.families)
     }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 首页天空里的天气动画，压在偶人和卡片后面，只是氛围：
+/// 天空里的天气动画（首页、手表；小组件用不动的一帧），压在偶人和卡片后面，只是氛围：
 /// - 晴：右上角一团慢慢呼吸的光，光芒缓缓转，几颗光点往上飘
 /// - 多云：几朵云从右往左慢慢飘
 /// - 阵雨：云 + 细雨
@@ -17,23 +17,11 @@ struct WeatherAmbience: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused || reduceMotion || scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: Self.frameInterval, paused: paused || reduceMotion || scenePhase != .active)) { timeline in
             // 减弱动态效果：固定在 t = 0 这一帧
             let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
-                switch weather {
-                case .sunny:
-                    Self.drawSun(&context, size, t)
-                case .cloudy:
-                    Self.drawClouds(&context, size, t, count: 4, opacity: 0.22)
-                case .showers:
-                    Self.drawClouds(&context, size, t, count: 3, opacity: 0.16)
-                    Self.drawRain(&context, size, t, drops: 60, speed: 520, opacity: 0.22, width: 1.1)
-                case .storm:
-                    Self.drawClouds(&context, size, t, count: 3, opacity: 0.12)
-                    Self.drawRain(&context, size, t, drops: 130, speed: 860, opacity: 0.26, width: 1.4)
-                    if !reduceMotion { Self.drawFlash(&context, size, t) }
-                }
+                Self.draw(&context, size, weather: weather, t: t, flashes: !reduceMotion)
             }
         }
         .ignoresSafeArea()
@@ -41,9 +29,49 @@ struct WeatherAmbience: View {
         .accessibilityHidden(true)
     }
 
+    /// 手表上每秒 20 帧就够顺，省电
+    #if os(watchOS)
+    private static let frameInterval = 1.0 / 20
+    #else
+    private static let frameInterval = 1.0 / 30
+    #endif
+
+    /// 画一帧。小组件不会动，直接拿 t = 0 这一帧当背景（见 `Still`）。
+    /// 粒子多少、光晕大小按宽度缩放：首页按 iPhone 宽（390）调的，手表和小组件窄得多，原样画会糊成一片。
+    /// 只在比最窄的 iPhone 还窄时缩，各尺寸 iPhone 的首页保持原样
+    static func draw(_ context: inout GraphicsContext, _ size: CGSize, weather: Weather, t: Double, flashes: Bool) {
+        let k = size.width < 320 ? size.width / 390 : 1
+        switch weather {
+        case .sunny:
+            drawSun(&context, size, t, scale: k)
+        case .cloudy:
+            drawClouds(&context, size, t, count: 4, opacity: 0.22)
+        case .showers:
+            drawClouds(&context, size, t, count: 3, opacity: 0.16)
+            drawRain(&context, size, t, drops: Int(60 * k), speed: 520 * k, opacity: 0.22, width: 1.1)
+        case .storm:
+            drawClouds(&context, size, t, count: 3, opacity: 0.12)
+            drawRain(&context, size, t, drops: Int(130 * k), speed: 860 * k, opacity: 0.26, width: 1.4)
+            if flashes { drawFlash(&context, size, t) }
+        }
+    }
+
+    /// 不动的一帧：小组件里用（小组件不会逐帧刷新）
+    struct Still: View {
+        let weather: Weather
+
+        var body: some View {
+            Canvas { context, size in
+                WeatherAmbience.draw(&context, size, weather: weather, t: 0, flashes: false)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     // MARK: - 晴
 
-    private static func drawSun(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+    private static func drawSun(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double, scale k: Double) {
         let center = CGPoint(x: size.width * 0.86, y: size.height * 0.1)
 
         // 光芒：12 道很淡的楔形，慢慢转
@@ -62,14 +90,14 @@ struct WeatherAmbience: View {
         }
 
         // 光晕：半径轻轻起伏，像在呼吸
-        let radius = 230 * (1 + 0.05 * sin(t * 0.8))
+        let radius = 230 * k * (1 + 0.05 * sin(t * 0.8))
         let glow = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
         context.fill(glow, with: .radialGradient(
             Gradient(colors: [.white.opacity(0.38), Color(red: 1, green: 0.85, blue: 0.5).opacity(0.14), .clear]),
             center: center, startRadius: 0, endRadius: radius))
 
         // 光点：从下往上慢慢飘，左右轻轻晃，亮度一闪一闪
-        for i in 0 ..< 18 {
+        for i in 0 ..< Int(18 * k) {
             let speed = 8 + 14 * rnd(i, 1)
             let span = size.height + 20
             let y = size.height + 10 - (rnd(i, 2) * span + t * speed).truncatingRemainder(dividingBy: span)

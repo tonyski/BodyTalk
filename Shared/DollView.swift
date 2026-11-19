@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 /// 偶人：原创的几何小布偶，用 Canvas 画，姿态随天气变化。
 /// 以后想换成插画素材，只需要替换这个 View。
@@ -32,19 +33,37 @@ struct DollView: View {
     /// 不画地上的影子：要让偶人荡起来时，影子单独画（DollShadow），偶人整只转
     var drawsShadow = true
 
+    /// 锁屏、表盘、着色主屏上系统会把颜色换掉，只留透明度（或亮度）：
+    /// 直接画的话五官和身体同色，偶人成了一块没脸的剪影。这时按亮度转成白色的透明度，五官就是镂空的
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    private var mono: Bool { renderingMode != .fullColor }
+    /// 挂绳、伞柄这种不压在身上的线：彩色时用深色；单色时深色会变透明，改成和身体一样亮
+    private var lineInk: Color { mono ? Self.cloth : Self.ink }
+
     private static let cloth = Color(red: 0.97, green: 0.93, blue: 0.85)
     private static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
     /// 围巾和提醒用同一种橙
     private static let scarf = Color.alert
 
     var body: some View {
+        if mono {
+            Color.white
+                .mask(canvas.luminanceToAlpha())
+                .frame(width: size, height: size * Self.heightRatio(pose))
+                .accessibilityHidden(true)
+        } else {
+            canvas
+        }
+    }
+
+    private var canvas: some View {
         Canvas { ctx, canvasSize in
             // 在 100 × 112 的单位坐标里画；躺着时顶上空着的那截裁掉，见 trimmedTop
             let s = canvasSize.width / 100
             ctx.scaleBy(x: s, y: s)
             ctx.translateBy(x: 0, y: 12 - Self.trimmedTop(pose))
 
-            if drawsShadow { Self.drawShadow(&ctx) }
+            if drawsShadow, !mono { Self.drawShadow(&ctx) }
             if pose == .resting {
                 drawResting(&ctx)
             } else {
@@ -123,10 +142,10 @@ struct DollView: View {
     private func drawStanding(_ ctx: inout GraphicsContext) {
         // 头顶的挂绳
         if pose != .umbrella {
-            limb(&ctx, from: CGPoint(x: 50, y: 15), to: CGPoint(x: 50, y: 6), width: 1.6, color: Self.ink.opacity(0.7))
+            limb(&ctx, from: CGPoint(x: 50, y: 15), to: CGPoint(x: 50, y: 6), width: 1.6, color: lineInk.opacity(0.7))
             ctx.stroke(
                 Path(ellipseIn: CGRect(x: 47, y: 0, width: 6, height: 6)),
-                with: .color(Self.ink.opacity(0.7)), lineWidth: 1.6)
+                with: .color(lineInk.opacity(0.7)), lineWidth: 1.6)
         }
 
         // 腿
@@ -166,7 +185,7 @@ struct DollView: View {
 
     private func drawUmbrella(_ ctx: inout GraphicsContext) {
         // 伞柄和握伞的手
-        limb(&ctx, from: CGPoint(x: 66, y: 60), to: CGPoint(x: 66, y: 6), width: 2, color: Self.ink)
+        limb(&ctx, from: CGPoint(x: 66, y: 60), to: CGPoint(x: 66, y: 6), width: 2, color: lineInk)
         limb(&ctx, from: CGPoint(x: 60, y: 55), to: CGPoint(x: 66, y: 58))
         // 伞面
         var canopy = Path()

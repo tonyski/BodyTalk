@@ -129,6 +129,10 @@ struct TodayView: View {
         .onChange(of: model.nudge) { _, nudge in
             if nudge == nil { speakUp() }
         }
+        // 从小组件点进来：回到首页，关掉上次没关的设置、对话这类页面
+        .onOpenURL { url in
+            if url.scheme == "bodytalk" { sheet = nil }
+        }
         .onChange(of: scenePhase) { _, phase in
             // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
             if phase == .active { Task { await model.load(); speakUp() } }
@@ -621,8 +625,7 @@ struct TodayView: View {
     }
 
     private func actionSymbol(_ weather: Weather) -> String {
-        if model.isEvening { return "moon.zzz.fill" }
-        return weather == .storm ? "bed.double.fill" : "figure.run"
+        model.isEvening ? "moon.zzz.fill" : weather.actionSymbol
     }
 
     /// `reserving`：按这句话占的高度留位置（取两句里高的那个），见偶人临时说话的地方

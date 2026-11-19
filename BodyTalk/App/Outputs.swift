@@ -8,9 +8,10 @@ enum Outputs {
         let widget = WidgetSnapshot(
             date: snapshot.summary.date,
             weather: snapshot.summary.weather,
-            headline: (TodayPipeline.isDemo ? "（演示）" : "") + (copy?.headline ?? "告诉我今天感觉怎么样，我来报天气。"),
+            headline: copy?.headline ?? "告诉我今天感觉怎么样，我来报天气。",
             action: copy?.action ?? "",
-            updatedAt: Date()
+            updatedAt: Date(),
+            isDemo: TodayPipeline.isDemo
         )
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
@@ -90,7 +91,7 @@ enum MorningNotifier {
             if offset == 0, let today, today.date == startOfToday, let weather = today.weather {
                 // 状态在前、天气在后：锁屏上只看到「阵雨」两个字，会被当成真的天气预报
                 content.title = "\(weather.stateText) · \(weather.name)"
-                content.body = today.headline
+                content.body = (today.showsDemoTag ? "（演示）" : "") + today.headline
             } else {
                 // 这时还没算出那天的结果，不说「我看过了」这种没发生的事
                 content.title = "你今天的身体天气"

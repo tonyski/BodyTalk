@@ -3,7 +3,7 @@ import SwiftUI
 import WatchConnectivity
 import WidgetKit
 
-/// 手表端只做展示：今天的身体天气、偶人的一句话和建议动作。
+/// 手表端只做展示：偶人今天的样子、它的一句话和建议动作。
 /// 数据由 iPhone 算好后同步过来，手表自己不读 HealthKit、不联网。
 @main
 struct BodyTalkWatchApp: App {
@@ -35,15 +35,18 @@ final class WatchModel {
         return snapshot
     }
 
-    /// Debug 构建可以用启动参数 `-debug.sample showers` 看各种天气的样子。
+    /// Debug 构建可以用启动参数 `-debug.sample showers` 看各种天气的样子；
+    /// `-debug.headline`、`-debug.action` 换成最长的文案，看排得下排不下。
     private static var debugSample: WidgetSnapshot? {
         #if DEBUG
         guard let raw = UserDefaults.standard.string(forKey: "debug.sample") else { return nil }
         let weather = Weather(rawValue: raw)
         return WidgetSnapshot(
             date: Calendar.current.startOfDay(for: Date()), weather: weather,
-            headline: weather == nil ? "告诉我今天感觉怎么样，我来报天气。" : "昨晚睡少了，HRV 也掉了，今天别硬上。",
-            action: weather == nil ? "" : "轻松跑 30 分钟", updatedAt: Date())
+            headline: UserDefaults.standard.string(forKey: "debug.headline")
+                ?? (weather == nil ? "告诉我今天感觉怎么样，我来报天气。" : "昨晚睡少了，HRV 也掉了，今天别硬上。"),
+            action: UserDefaults.standard.string(forKey: "debug.action") ?? (weather == nil ? "" : "轻松跑 30 分钟"),
+            updatedAt: Date())
         #else
         return nil
         #endif
@@ -86,8 +89,21 @@ final class SnapshotReceiver: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 }
 
+/// 手表首页：偶人是画面的主角，站在天空里的一道缓坡上。上下翻两页（表冠或滑动）：
+/// - 第一页：左上角是状态（和右上角的时间在一条线上），中间是大号偶人，脚下一行建议动作。抬腕一眼看完
+/// - 第二页：偶人说的那句话，字大、不挤
+/// 不单写「阵雨」：天气靠天空色、偶人身后的雨和偶人的姿态带出来，不会被当成真的天气预报。
+/// 还没有今天的天气时只有一页：招手的偶人，脚下是它的话
 struct WatchTodayView: View {
     let model: WatchModel
+
+    /// 放下手腕变暗时：天气动画停掉、偶人不动
+    @Environment(\.isLuminanceReduced) private var dimmed
+    /// 点偶人：笑一下
+    @State private var happy = false
+    @State private var taps = 0
+    /// 现在在哪一页：翻到第二页时第一页的天气动画停下
+    @State private var page = 0
 
     var body: some View {
         // App 一直开着跨过零点时，到点重算一次，不继续显示昨天的天气
@@ -103,52 +119,155 @@ struct WatchTodayView: View {
         return (1 ... 7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
-    private func content(today: WidgetSnapshot?) -> some View {
-        ZStack {
-            SkyBackground(weather: today?.weather)
-            ScrollView {
-                VStack(spacing: 8) {
-                    if let today, let weather = today.weather {
-                        // 天气名下面跟一行状态词，和 iPhone 首页一致：手表上更少有人点开看解释
-                        VStack(spacing: 0) {
-                            HStack(spacing: 6) {
-                                Image(systemName: weather.symbol)
-                                    .symbolRenderingMode(.multicolor)
-                                Text(weather.name)
-                                    .fontDesign(.rounded)
-                                    .fontWeight(.bold)
-                            }
-                            .font(.title3)
-                            Text(weather.stateText)
-                                .font(.caption2.weight(.medium))
-                                .opacity(0.85)
-                        }
-                        .accessibilityElement(children: .combine)
+    @ViewBuilder private func content(today: WidgetSnapshot?) -> some View {
+        let sky = SkyBackground.gradient(today?.weather)
+        if let today, let weather = today.weather {
+            // 天空铺在每一页上（给 TabView 本身设背景不生效），翻页时颜色不断
+            TabView(selection: $page) {
+                dollPage(today: today, weather: weather)
+                    .containerBackground(sky, for: .tabView)
+                    .tag(0)
+                saysPage(today: today, weather: weather)
+                    .containerBackground(sky, for: .tabView)
+                    .tag(1)
+            }
+            .tabViewStyle(.verticalPage)
+            .foregroundStyle(.white)
+        } else {
+            // 有今天的快照但没有天气 = 数据还在积累；没有快照 = iPhone 今天还没算过
+            dollPage(
+                pose: .waving, title: "偶人", isDemo: today?.showsDemoTag == true, weather: nil,
+                footer: Text(today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
+                    .font(.footnote.weight(.medium)),
+                // 只有这一页：偶人的话最长 30 个字，给足三行
+                footerLines: 3)
+                .background(sky.ignoresSafeArea())
+                .foregroundStyle(.white)
+        }
+    }
 
-                        DollView(pose: .init(weather: weather), size: 64)
-                        Text(today.headline)
-                            .font(.footnote.weight(.medium))
+    private func dollPage(today: WidgetSnapshot, weather: Weather) -> some View {
+        // 动作是主角，图标小一号、淡一点，只是个记号
+        let icon = Text(Image(systemName: weather.actionSymbol)).font(.caption2).foregroundStyle(.white.opacity(0.8))
+        let footer = today.action.isEmpty ? nil
+            : Text("\(icon) \(today.action)").font(.footnote.weight(.semibold))
+        return dollPage(
+            pose: .init(weather: weather), title: weather.stateText, isDemo: today.showsDemoTag,
+            weather: weather, footer: footer, footerLines: 2)
+    }
+
+    private func dollPage(
+        pose: DollView.Pose, title: String, isDemo: Bool, weather: Weather?, footer: Text?, footerLines: Int
+    ) -> some View {
+        GeometryReader { proxy in
+            // 偶人能占多大：扣掉脚下的字，宽度不超过屏幕（躺着的又宽又矮，可以更宽）。
+            // 字放不下先缩一点，再放不下就截断：动作在第二页还有完整的一份
+            let footerHeight: CGFloat = footer == nil ? 0 : CGFloat(footerLines) * 18 + 8
+            let ratio = DollView.heightRatio(pose)
+            let size = min(
+                (proxy.size.height - footerHeight - 8) / ratio,
+                proxy.size.width * (pose == .resting ? 0.8 : 0.66))
+            ZStack {
+                if let weather, !dimmed {
+                    WeatherAmbience.behindDoll(
+                        weather, at: UnitPoint(x: 0.5, y: 0.45), radius: proxy.size.width * 0.75,
+                        animated: true, paused: page != 0)
+                        .ignoresSafeArea()
+                }
+                VStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    doll(pose, size: size)
+                        .standingOnGround(width: proxy.size.width * 2.2, dollHeight: size * ratio)
+                    if let footer {
+                        footer
                             .multilineTextAlignment(.center)
-                        if !today.action.isEmpty {
-                            Text(today.action)
-                                .font(.caption2.weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(.black.opacity(0.22), in: Capsule())
-                        }
-                    } else {
-                        DollView(pose: .waving, size: 64)
-                        // 有今天的快照但没有天气 = 数据还在积累；没有快照 = iPhone 今天还没算过
-                        Text(today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
-                            .font(.footnote.weight(.medium))
-                            .multilineTextAlignment(.center)
+                            .lineLimit(footerLines)
+                            .minimumScaleFactor(0.8)
+                            .frame(height: footerHeight - 8, alignment: .top)
+                            .padding(.horizontal, 10)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .titleInClockRow(title, isDemo: isDemo, topInset: proxy.safeAreaInsets.top)
         }
-        .foregroundStyle(.white)
+        // 底下的安全区留得很宽，空着可惜：自己留一小截边，把位置让给偶人
+        .padding(.bottom, 6)
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    /// 第二页：偶人说的那句话和完整的建议动作。左上角写「偶人说」，和第一页的状态同一个位置。
+    /// 字大，小表盘或调大字号时放不下就往下滚，偶人站在最下面的坡上
+    private func saysPage(today: WidgetSnapshot, weather: Weather) -> some View {
+        GeometryReader { proxy in
+            let pose = DollView.Pose(weather: weather)
+            let size: CGFloat = pose == .resting ? 72 : 52
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(today.headline)
+                        .font(.title3.weight(.medium))
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("偶人说：\(today.headline)")
+                    if !today.action.isEmpty {
+                        Label(today.action, systemImage: weather.actionSymbol)
+                            .font(.footnote.weight(.semibold))
+                            .opacity(0.85)
+                    }
+                    Spacer(minLength: 0)
+                    // 偶人站在右下角的坡上，说明这是它说的话；和第一页同一片地
+                    DollView(pose: pose, size: size)
+                        .standingOnGround(width: proxy.size.width * 2.2, dollHeight: size * DollView.heightRatio(pose))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.leading, 14)
+                // 右边让出翻页的小圆点
+                .padding(.trailing, 20)
+                .padding(.top, 6)
+                .frame(minHeight: proxy.size.height, alignment: .topLeading)
+            }
+            .scrollIndicators(.hidden)
+            .titleInClockRow("偶人说", isDemo: false, topInset: proxy.safeAreaInsets.top, subtle: true)
+        }
+        .padding(.bottom, 8)
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    @ViewBuilder private func doll(_ pose: DollView.Pose, size: CGFloat) -> some View {
+        if dimmed {
+            DollView(pose: pose, size: size)
+        } else {
+            AnimatedDoll(pose: pose, size: size, expression: happy ? .happy : nil)
+                // 和翻页的上下滑同时认：偶人占了大半屏，不能把滑动吃掉
+                .simultaneousGesture(TapGesture().onEnded {
+                    taps += 1
+                    happy = true
+                    let tap = taps
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.2))
+                        if taps == tap { happy = false }
+                    }
+                })
+                .sensoryFeedback(.impact(weight: .light), trigger: taps)
+        }
+    }
+}
+
+private extension View {
+    /// 标题写在左上角，和右上角的时间在一条线上：时间在顶上安全区那一条里上下居中，标题也一样。
+    /// 系统的标题做不到：大标题比时间低一截，小标题跑到时间下面
+    func titleInClockRow(_ title: String, isDemo: Bool, topInset: CGFloat, subtle: Bool = false) -> some View {
+        overlay(alignment: .topLeading) {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                if isDemo { DemoTag() }
+            }
+            .opacity(subtle ? 0.6 : 1)
+            .frame(height: topInset)
+            .padding(.leading, 16)
+            .offset(y: -topInset)
+        }
     }
 }
