@@ -232,7 +232,7 @@ struct WeatherWidget: Widget {
             WeatherWidgetView(entry: entry)
         }
         .configurationDisplayName("偶人")
-        .description("偶人今天怎么样，今天该怎么练。")
+        .description("你今天的身体天气，和今天该怎么练。")
         .supportedFamilies(Self.families)
     }
 }

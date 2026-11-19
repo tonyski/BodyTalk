@@ -504,9 +504,9 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch gate {
             case .consent:
-                Text("联网前需要你同意")
+                Text("联网后，我才能回答你")
                     .font(.subheadline.weight(.semibold))
-                Text("打开后，我能回答提问，每天的那句话也会结合你的数据来写。汇总后的数字、你说过的体感、心情和目标、你的问题会发给第三方文字生成服务；原始健康数据不离开手机。随时能在设置里关。")
+                Text("打开后，我能回答提问，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Button {

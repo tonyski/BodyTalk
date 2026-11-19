@@ -62,7 +62,7 @@ struct DetailView: View {
         if count > 0 { return "\(count) 项不在平时水平，所以是\(weather.name)。" }
         if weather == .sunny { return "各项都在平时水平，所以是晴。" }
         let hrvMissing = signals.first { $0.kind == .hrv }?.hasData == false
-        return "各项都没超出平时范围，但 HRV \(hrvMissing ? "没有数据" : "略低于平时")，保守算\(weather.name)。"
+        return "各项都算正常，但 HRV \(hrvMissing ? "没有数据" : "略低于平时")，保守算\(weather.name)。"
     }
 
     /// 不在平时水平的排前面，没数据的排后面；体感是你自己填的，固定放最后。

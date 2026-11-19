@@ -42,11 +42,17 @@ struct SettingsView: View {
                     }
                 }
 
-                Section {
-                    // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
-                    if aiAvailable {
-                        Toggle("联网功能", isOn: $aiEnabled)
+                // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
+                if aiAvailable {
+                    Section {
+                        Toggle("让偶人联网", isOn: $aiEnabled)
+                    } footer: {
+                        // 说明紧跟开关：打开得到什么、发出去什么、关掉少了什么
+                        Text("打开后，偶人会把汇总后的数字发给第三方文字生成服务，用来回答提问、写每天的话和周日来信。关掉后不能提问，其余用本地写好的话。")
                     }
+                }
+
+                Section {
                     NavigationLink("隐私说明") { PrivacyView() }
                     Button(role: .destructive) {
                         confirmDelete = true
@@ -60,8 +66,6 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(isDeleting)
-                } header: {
-                    Text(aiAvailable ? "联网与隐私" : "隐私")
                 } footer: {
                     if deleteFailed {
                         Text("没删成，可能是网络不好，稍后再试。")
@@ -167,7 +171,7 @@ struct TrainingView: View {
                     ForEach(Profile.Sport.allCases) { Text($0.title).tag(Profile.Sport?.some($0)) }
                 }
                 Picker("一周能练", selection: $days) {
-                    Text("没说过").tag(0)
+                    Text("还没设").tag(0)
                     ForEach(1 ... 7, id: \.self) { Text("\($0) 天").tag($0) }
                 }
             } footer: {
@@ -245,10 +249,10 @@ private struct PrivacyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发出去的只是汇总后的数字和你说的事", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你说的训练目标、每周天数、伤病限制和本周安排，以及你点的问题，会发给第三方文字生成服务。不发逐条记录、姓名、位置。")
+                item("发出去的只是汇总后的数字和你选的内容", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方文字生成服务。不发逐条记录、姓名、位置。")
                 item("能看到它查了什么", "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。")
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
-                item("随时可关可删", "关闭联网功能后不再发送任何内容。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
+                item("随时可关可删", "关掉「让偶人联网」后，不再发送健康摘要和问题。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
                 item("不是医疗产品", "偶人不做诊断。")
                 // 这里是摘要；完整条款放在网页上，从这里进，不在列表里另占一行
                 Link("查看完整隐私政策", destination: URL(string: "https://bodytalk.twomoro.com/privacy")!)

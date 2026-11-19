@@ -139,7 +139,7 @@ struct WeekView: View {
             }
         } header: {
             HStack {
-                Text("本周安排")
+                Text("这周的安排")
                 Spacer()
                 let progress = plan.progress(today: Date(), weathers: weathers)
                 if progress.due > 0 {
@@ -170,7 +170,7 @@ struct WeekView: View {
                     .font(.subheadline.weight(.semibold))
             }
         } header: {
-            Text("本周安排")
+            Text("这周的安排")
         } footer: {
             Text("排好后，每天按你的状态自动调整。")
         }

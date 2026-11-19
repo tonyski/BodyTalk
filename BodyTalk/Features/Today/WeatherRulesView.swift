@@ -17,13 +17,13 @@ struct WeatherRulesView: View {
             Section {
                 rule("HRV", "近 3 天平均比平时低 \(percent(c.hrvDropRatio)) 以上")
                 rule("静息心率", "比平时高 \(int(c.restingHRRise)) 次/分以上")
-                rule("睡眠", "比平时少睡 \(int(c.sleepDropHours)) 小时以上，或者不到 \(int(c.sleepFloorHours)) 小时")
+                rule("睡眠", "不到 \(int(c.sleepFloorHours)) 小时；或者不到 \(int(c.minSleepHours)) 小时、而且比平时少睡 \(int(c.sleepDropHours))\u{00A0}小时以上")
                 rule("训练量", "近 7 天比近 4 周的每周平均多 \(percent(c.loadSpikeRatio)) 以上；近 4 周练不到 \(c.minWorkoutsForLoad) 次时先不判断")
                 rule("体感", "你自己选了「累」")
             } header: {
                 Text("哪些算「不在平时水平」")
             } footer: {
-                Text("「平时」是你自己近 \(c.baselineWindowDays) 天的平均，只和你自己比，不和别人比。睡眠记录不到 \(c.minSleepBaselineNights) 晚时，少于 \(int(c.minSleepHours)) 小时就算；平时就睡得多的人，低于 \(int(c.minSleepHours)) 小时也算。")
+                Text("「平时」是你自己近 \(c.baselineWindowDays) 天的平均，只和你自己比，不和别人比。睡眠记录还不到 \(c.minSleepBaselineNights) 晚时，不到 \(int(c.minSleepHours)) 小时就算。")
             }
 
             Section {
@@ -42,7 +42,7 @@ struct WeatherRulesView: View {
             }
 
             Section {
-                rule("体感只往保守里算", "有了 HRV 数据后，说「累」算一项不在平时水平；说「精神」「一般」不会让天气变好。数据说身体还没缓过来时，感觉好也别放开练。")
+                rule("体感只往保守里算", "有了 HRV 数据后，说「累」算一项不在平时水平；说「精神」「一般」不会让天气变好。")
                 rule("心情不改天气", "天气只说身体。你说心情不太好的那天，偶人会换个说法，并且当天不上高强度，换成轻松的。")
             } header: {
                 Text("你自己说的")
