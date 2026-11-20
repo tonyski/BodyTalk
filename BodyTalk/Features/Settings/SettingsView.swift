@@ -4,7 +4,11 @@ import SwiftUI
 /// 「天气是怎么算的」只放在详情页里：想知道为什么的人是从那里来的。
 /// 每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
+    /// 从「你的训练」点了「让偶人按新设置重排」：关掉设置后带着这个问题去对话
+    var askToPlan: ((String) -> Void)? = nil
+
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var aiEnabled = AIConsent.current == .granted
     @State private var notifyEnabled = MorningNotifier.isEnabled
@@ -21,7 +25,12 @@ struct SettingsView: View {
             Form {
                 Section {
                     NavigationLink {
-                        TrainingView()
+                        TrainingView(onAskToPlan: askToPlan.map { ask in
+                            { question in
+                                ask(question)
+                                dismiss()
+                            }
+                        })
                     } label: {
                         LabeledContent("你的训练", value: trainingSummary)
                     }
@@ -116,10 +125,21 @@ struct SettingsView: View {
                 MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
                 Task { await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot()) }
             }
+            .onChange(of: scenePhase) { _, phase in
+                // 从系统设置打开通知权限回来后，自动消除提示并打开早安推送
+                guard phase == .active, notifyDenied else { return }
+                Task {
+                    if await MorningNotifier.isAuthorized() {
+                        notifyDenied = false
+                        notifyEnabled = true
+                    }
+                }
+            }
         }
     }
 
     private func eraseAll() async {
+        deleteFailed = false
         isDeleting = true
         defer { isDeleting = false }
         do {
@@ -149,11 +169,34 @@ struct SettingsView: View {
 /// 主要运动和偶人记得的事（目标、每周天数、伤病限制）放在一页：都是「偶人怎么理解你的训练」。
 /// 后三项在这里填，或者在「问问偶人」里点了相关的选项后由 AI 记下；偶人排训练时照这里来。
 struct TrainingView: View {
+    private enum Field { case goal, limits }
+    private static let maxChars = 60
+
+    /// 从设置页进入时传入，支持就地跳去对话重排；从「问问偶人」进入时为 nil（对话页已有重排入口）
+    var onAskToPlan: ((String) -> Void)? = nil
+
     /// nil = 自动（按训练记录判断）
-    @State private var sport: Profile.Sport? = SharedStore.loadProfile()?.sport
-    @State private var goal = SharedStore.loadMemory().goal ?? ""
-    @State private var days = SharedStore.loadMemory().daysPerWeek ?? 0
-    @State private var limits = SharedStore.loadMemory().limits ?? ""
+    @State private var sport: Profile.Sport?
+    @State private var goal: String
+    @State private var days: Int
+    @State private var limits: String
+    @State private var initialSport: Profile.Sport?
+    @State private var initialMemory: UserMemory
+    @State private var currentPlan = PlanService.current()
+    @State private var replanned = false
+    @FocusState private var focused: Field?
+
+    init(onAskToPlan: ((String) -> Void)? = nil) {
+        self.onAskToPlan = onAskToPlan
+        let sport = SharedStore.loadProfile()?.sport
+        let memory = SharedStore.loadMemory()
+        _sport = State(initialValue: sport)
+        _goal = State(initialValue: memory.goal ?? "")
+        _days = State(initialValue: memory.daysPerWeek ?? 0)
+        _limits = State(initialValue: memory.limits ?? "")
+        _initialSport = State(initialValue: sport)
+        _initialMemory = State(initialValue: memory)
+    }
 
     /// 设置首页那一行右边的摘要：「跑步 · 备赛半马」
     static func summary() -> String {
@@ -161,6 +204,39 @@ struct TrainingView: View {
         let sport = SharedStore.effectiveSport(demo: demo)
         let parts = [sport == .mixed ? nil : sport.title, SharedStore.loadMemory().goal].compactMap { $0 }
         return parts.isEmpty ? "还没设" : parts.joined(separator: " · ")
+    }
+
+    private var plannedTrainingDays: Int? {
+        currentPlan.map { $0.items.filter { $0.intensity != .rest }.count }
+    }
+
+    private var daysMismatch: Bool {
+        days > 0 && plannedTrainingDays != nil && plannedTrainingDays != days
+    }
+
+    private var canLocalReplan: Bool {
+        PlanTemplate.dayOptions.contains(days)
+    }
+
+    /// 存进去的最多 60 字。输入框本身等离开时再截（见 onChange(of: focused)），免得打断拼音组词；
+    /// 没离开输入框就返回上一页时，存的也不会超长
+    private var currentMemory: UserMemory {
+        UserMemory(goal: UserMemory.clean(String(goal.prefix(Self.maxChars))),
+                   daysPerWeek: days > 0 ? days : nil,
+                   limits: UserMemory.clean(String(limits.prefix(Self.maxChars))))
+    }
+
+    private var hasChanges: Bool {
+        sport != initialSport || currentMemory != initialMemory
+    }
+
+    /// 能联网：改了什么都交给偶人重排。
+    /// 不能联网：本地模板只看天数和主要运动，只改目标或伤病时重排出来还是一样的通用安排，还会盖掉原来的，所以不给按钮
+    private var showsReplan: Bool {
+        guard onAskToPlan != nil, currentPlan != nil else { return false }
+        if replanned { return true }
+        if AIAccess.isReady { return daysMismatch || hasChanges }
+        return canLocalReplan && (daysMismatch || sport != initialSport)
     }
 
     var body: some View {
@@ -174,33 +250,121 @@ struct TrainingView: View {
                     Text("还没设").tag(0)
                     ForEach(1 ... 7, id: \.self) { Text("\($0) 天").tag($0) }
                 }
+                if showsReplan {
+                    replanRow
+                }
             } footer: {
                 if sport == nil {
                     Text("主要运动按最近的训练记录判断，现在是：\(SharedStore.loadInferredSport(demo: TodayPipeline.isDemo).title)。")
                 }
             }
-            Section("目标") {
+            Section {
                 TextField("例如：减脂、备赛半马", text: $goal)
+                    .focused($focused, equals: .goal)
+            } header: {
+                fieldHeader("目标", count: goal.count)
             }
             Section {
                 TextField("例如：右膝旧伤，不做跳跃", text: $limits, axis: .vertical)
+                    .focused($focused, equals: .limits)
             } header: {
-                Text("伤病和限制")
+                fieldHeader("伤病和限制", count: limits.count)
             } footer: {
                 Text("偶人排训练时照这里来；没填的按你最近的训练推断。")
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: showsReplan)
+        .animation(.easeInOut(duration: 0.2), value: replanned)
+        .sensoryFeedback(.success, trigger: replanned) { _, isReplanned in isReplanned }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("你的训练")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: sport) { _, sport in saveSport(sport) }
-        .onChange(of: goal) { saveMemory() }
-        .onChange(of: days) { saveMemory() }
-        .onChange(of: limits) { saveMemory() }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { focused = nil }
+            }
+        }
+        .onChange(of: sport) { _, sport in
+            replanned = false
+            saveSport(sport)
+        }
+        .onChange(of: goal) {
+            replanned = false
+            saveMemory()
+        }
+        .onChange(of: days) {
+            replanned = false
+            saveMemory()
+        }
+        .onChange(of: limits) {
+            replanned = false
+            saveMemory()
+        }
+        // 离开输入框时再截断，避免在中文拼音输入法组词过程中打断输入
+        .onChange(of: focused) { old, _ in
+            if old == .goal, goal.count > Self.maxChars {
+                goal = String(goal.prefix(Self.maxChars))
+            } else if old == .limits, limits.count > Self.maxChars {
+                limits = String(limits.prefix(Self.maxChars))
+            }
+        }
+    }
+
+    @ViewBuilder private var replanRow: some View {
+        if replanned {
+            Label("已重排", systemImage: "checkmark")
+                .font(.subheadline)
+                .foregroundStyle(Color.done)
+        } else {
+            Button(AIAccess.isReady ? "按新设置重排" : "按 \(days) 天重排") {
+                focused = nil
+                if AIAccess.isReady {
+                    onAskToPlan?("按我刚改的，重排这周的训练")
+                } else {
+                    replanLocally()
+                }
+            }
+            .font(.subheadline)
+        }
+    }
+
+    private func replanLocally() {
+        let demo = TodayPipeline.isDemo
+        let storedDays = SharedStore.loadDays(demo: demo)
+        let today = Calendar.current.startOfDay(for: Date())
+        let todayRecord = storedDays.last { $0.id == today }
+        var made = PlanTemplate.make(
+            daysPerWeek: days,
+            sport: SharedStore.effectiveSport(demo: demo),
+            today: Date(),
+            todayWeather: todayRecord?.summary.weather
+        )
+        if let mark = todayRecord?.markedDone {
+            made = made.updatingProgress(with: [], marks: [today: mark], today: Date())
+        }
+        SharedStore.savePlan(made, demo: demo)
+        SharedStore.discardCopy(on: today, demo: demo)
+        currentPlan = made
+        initialSport = sport
+        initialMemory = currentMemory
+        replanned = true
+    }
+
+    private func fieldHeader(_ title: String, count: Int) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if count >= 45 {
+                Text("\(count) / \(Self.maxChars)")
+                    .font(.caption)
+                    .foregroundStyle(count > Self.maxChars ? Color.alert : .secondary)
+            }
+        }
     }
 
     private func saveMemory() {
-        SharedStore.saveMemory(UserMemory(
-            goal: UserMemory.clean(goal), daysPerWeek: days > 0 ? days : nil, limits: UserMemory.clean(limits)))
+        SharedStore.saveMemory(currentMemory)
     }
 
     private func saveSport(_ sport: Profile.Sport?) {

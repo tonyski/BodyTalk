@@ -38,8 +38,6 @@ struct TodayView: View {
     private static let maxLyingDollWidth: CGFloat = 240
     /// 从「这一周」点了「让偶人排」：关掉那一页后带着这个问题打开对话
     @State private var pendingQuestion: String?
-    /// 打开「这一周」时有没有新信（打开时就标成已读，所以先记下来给那一页用）
-    @State private var weekHasNewLetter = false
 
     private enum Sheet: Identifiable {
         case settings, week, detail, breathe
@@ -95,10 +93,14 @@ struct TodayView: View {
         .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
             switch sheet {
             case .settings:
-                SettingsView()
+                SettingsView { question in
+                    pendingQuestion = question
+                }
             case .week:
                 WeekView(week: model.week, highlights: model.highlights, plan: model.plan,
-                         hasUnreadLetter: weekHasNewLetter) { question in
+                         hasUnreadLetter: model.hasUnreadLetter, onReadLetter: {
+                    model.markLettersSeen()
+                }) { question in
                     // 先关掉「这一周」，关好以后再打开对话（见 onDismiss）
                     pendingQuestion = question
                 }
@@ -199,6 +201,8 @@ struct TodayView: View {
         HStack(spacing: 0) {
             Text(Date.now, format: .dateTime.month().day().weekday(.wide))
                 .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             if model.isDemo {
                 // 演示能进也要能出：点一下回到真实数据
                 Button {
@@ -209,6 +213,7 @@ struct TodayView: View {
                         .font(.footnote.weight(.medium))
                         .underline()
                         .opacity(0.75)
+                        .lineLimit(1)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -219,10 +224,8 @@ struct TodayView: View {
             Spacer()
             if model.phase == .ready {
                 // 这一周：安排、最近做得好的、周日来信，一直有东西看，所以一直显示。
-                // 来了新信时日历上有个小点
+                // 来了新信时右上角有个小点；真正点开信后才消掉
                 Button {
-                    weekHasNewLetter = model.hasUnreadLetter
-                    if weekHasNewLetter { model.markLettersSeen() }
                     sheet = .week
                 } label: {
                     // 写字而不是放日历图标：里面是安排、来信和表扬，不是日历，图标让人猜不到
@@ -242,6 +245,7 @@ struct TodayView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel(model.hasUnreadLetter ? "这一周，有新的周日来信" : "这一周")
             }
             Button { sheet = .settings } label: {
@@ -377,8 +381,13 @@ struct TodayView: View {
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.headline {
                 // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
-                // 连点时偶人会从手指底下跑开
-                DollBubble(text: headline, reserving: voice.line == nil ? nil : model.headline, isThinking: model.isAskingAI && !model.isEvening)
+                // 连点时偶人会从手指底下跑开。临时消息支持点击跳过
+                DollBubble(
+                    text: headline,
+                    reserving: voice.line == nil ? nil : model.headline,
+                    isThinking: model.isAskingAI && !model.isEvening,
+                    onDismiss: voice.line == nil ? nil : { voice.dismiss() }
+                )
                     .transition(.opacity)
             }
         }
@@ -449,10 +458,32 @@ struct TodayView: View {
                     .opacity(0.9)
             }
 
-            // 三个数字都是空的（没授权或没有设备）就不摆一张空卡片
+            // 三个数字都是空的（没授权或没有设备）就不摆一张空卡片；
+            // 非演示模式下留一条轻入口，避免用户误关「健康」权限后永远找不到检查路径。
+            // 「健康」不告诉 App 读权限是不是被拒了，分不清「没授权」和「没设备」，所以措辞和问体感那页一样留条件
             if !snapshot.lacksHealthData {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
                     .padding(.top, 10)
+            } else if !model.isDemo {
+                Button {
+                    Task {
+                        if let url = URL(string: "x-apple-health://") {
+                            await UIApplication.shared.open(url)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("已经有设备？去「健康」里检查权限")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.footnote.weight(.medium))
+                    .opacity(0.8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .padding(.top, 4)
             }
         }
     }

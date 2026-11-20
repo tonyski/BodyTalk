@@ -35,7 +35,7 @@ struct MetricsCard: View {
             .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityHint("查看为什么是这个天气")
     }
 

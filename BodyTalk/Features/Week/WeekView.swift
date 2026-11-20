@@ -8,12 +8,15 @@ struct WeekView: View {
     let week: [(date: Date, record: DayRecord?)]
     /// 最近值得夸的事
     let highlights: [String]
-    /// 刚来了一封没看过的周日来信：那一节挪到最上面，最新那封标「新」
-    let hasUnreadLetter: Bool
+    /// 点开周日来信时通知首页标成已读
+    var onReadLetter: () -> Void = {}
     /// 点了「让偶人排 / 调」：带着这个问题去对话
     let askToPlan: (String) -> Void
 
     @State private var plan: WeekPlan?
+    /// 打开时有未读信：整次浏览期间固定把来信放在最上面，读完时不跳动
+    @State private var pinnedLettersAtTop: Bool
+    @State private var letterUnread: Bool
     @State private var confirmDelete = false
     @State private var choosingDays = false
     @State private var choosingAdjustment = false
@@ -22,18 +25,21 @@ struct WeekView: View {
     private let canAsk = AIAccess.isAvailable
 
     init(week: [(date: Date, record: DayRecord?)], highlights: [String], plan: WeekPlan?,
-         hasUnreadLetter: Bool = false, askToPlan: @escaping (String) -> Void) {
+         hasUnreadLetter: Bool = false, onReadLetter: @escaping () -> Void = {},
+         askToPlan: @escaping (String) -> Void) {
         self.week = week
         self.highlights = highlights
-        self.hasUnreadLetter = hasUnreadLetter
+        self.onReadLetter = onReadLetter
         self.askToPlan = askToPlan
         _plan = State(initialValue: plan)
+        _pinnedLettersAtTop = State(initialValue: hasUnreadLetter)
+        _letterUnread = State(initialValue: hasUnreadLetter)
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if hasUnreadLetter {
+                if pinnedLettersAtTop {
                     lettersSection
                 }
                 if let plan {
@@ -41,7 +47,7 @@ struct WeekView: View {
                 } else {
                     emptySection
                 }
-                if !hasUnreadLetter {
+                if !pinnedLettersAtTop {
                     lettersSection
                 }
                 if !highlights.isEmpty {
@@ -101,8 +107,14 @@ struct WeekView: View {
             Section("周日来信") {
                 NavigationLink {
                     LetterDetailView(letter: latest)
+                        .onAppear {
+                            if letterUnread {
+                                letterUnread = false
+                                onReadLetter()
+                            }
+                        }
                 } label: {
-                    LetterCover(letter: latest, isNew: hasUnreadLetter)
+                    LetterCover(letter: latest, isNew: letterUnread)
                 }
                 if letters.count > 1 {
                     NavigationLink("以前的信（\(letters.count - 1) 封）") {
@@ -149,7 +161,7 @@ struct WeekView: View {
             }
         } footer: {
             // 没戴表练的人常常第二天才想起来：告诉他们能补
-            Text("练了没记到？长按那一天补上。")
+            Text("练了没记到？左滑或长按那一天补上。")
         }
     }
 
@@ -230,9 +242,15 @@ struct WeekView: View {
     /// 通用安排：一周几天也记进「偶人记得的事」，这是用户自己选的
     private func makeTemplatePlan(days: Int) {
         let demo = TodayPipeline.isDemo
-        let made = PlanTemplate.make(
+        var made = PlanTemplate.make(
             daysPerWeek: days, sport: SharedStore.effectiveSport(demo: demo), today: Date(),
             todayWeather: week.last.flatMap { Calendar.current.isDateInToday($0.date) ? $0.record?.summary.weather : nil })
+        // 同步已有的手动标记，避免刚排好时把今天已经打过勾的状态抹掉
+        let marks = Dictionary(
+            week.compactMap { day in day.record?.markedDone.map { (day.date, $0) } }, uniquingKeysWith: { $1 })
+        if !marks.isEmpty {
+            made = made.updatingProgress(with: [], marks: marks, today: Date())
+        }
         SharedStore.savePlan(made, demo: demo)
         SharedStore.saveMemory(SharedStore.loadMemory().merging(goal: nil, daysPerWeek: days, limits: nil))
         if let today = week.last?.date {
@@ -340,6 +358,7 @@ private struct DayRow: View {
     let sport: Profile.Sport
     /// 长按标上或取消练完；nil 表示这一天不能标
     var onToggleDone: (() -> Void)? = nil
+    @State private var pressing = false
 
     private var isToday: Bool { Calendar.current.isDateInToday(item.date) }
     private var isPast: Bool { item.date < Calendar.current.startOfDay(for: Date()) }
@@ -386,7 +405,25 @@ private struct DayRow: View {
         // 分隔线默认对齐到行里第一段文字，固定到行首，不随右边的内容变
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contentShape(Rectangle())
-        .onLongPressGesture(minimumDuration: 0.5) { onToggleDone?() }
+        .opacity(pressing ? 0.6 : 1)
+        .animation(.easeOut(duration: 0.15), value: pressing)
+        .onLongPressGesture(minimumDuration: 0.5, perform: {
+            onToggleDone?()
+        }, onPressingChanged: { isPressing in
+            guard onToggleDone != nil else { return }
+            pressing = isPressing
+        })
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if let onToggleDone {
+                Button {
+                    onToggleDone()
+                } label: {
+                    Label(item.isDone ? "取消练完" : "标记练完",
+                          systemImage: item.isDone ? "arrow.uturn.backward" : "checkmark.circle.fill")
+                }
+                .tint(item.isDone ? .gray : Color.done)
+            }
+        }
         .animation(.easeInOut(duration: 0.2), value: item.isDone)
         // 标上成功震一下，取消轻震一下（和首页一样）
         .sensoryFeedback(trigger: item.isDone) { _, done in done ? .success : .impact(weight: .light) }

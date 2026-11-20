@@ -24,7 +24,7 @@ struct FeelingPicker: View {
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 14))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel("今天感觉\(feeling.title)")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }

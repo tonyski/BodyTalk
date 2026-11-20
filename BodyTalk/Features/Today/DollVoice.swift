@@ -45,6 +45,15 @@ final class DollVoice {
         }
     }
 
+    /// 用户点了一下气泡，提前跳过当前临时说的话（接着说下一句，或换回今天的话）
+    func dismiss() {
+        guard line != nil else { return }
+        reset?.cancel()
+        reset = nil
+        isSayingImportant = false
+        withAnimation(.easeInOut(duration: 0.2)) { line = nil }
+    }
+
     // MARK: - 第一次看到天气：说说这种天气是什么意思
 
     /// 只说一次（演示里每次打开说一次）。正在说别的时不说，免得盖掉

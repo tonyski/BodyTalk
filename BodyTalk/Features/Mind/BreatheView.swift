@@ -13,6 +13,7 @@ struct BreatheView: View {
 
     @State private var phase = Phase.ready
     @State private var round = 0
+    @State private var secondsLeft = 0
     @State private var expanded = false
     @State private var session: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
@@ -43,6 +44,7 @@ struct BreatheView: View {
                         .font(.subheadline.weight(.medium))
                         .opacity(0.85)
                         .multilineTextAlignment(.center)
+                        .monospacedDigit()
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.updatesFrequently)
@@ -57,15 +59,46 @@ struct BreatheView: View {
                         .background(phase == .ready || phase == .done ? .white.opacity(0.95) : .black.opacity(0.22), in: Capsule())
                         .foregroundStyle(phase == .ready || phase == .done ? Color.ink : .white)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .padding(.horizontal, 32)
                 .padding(.bottom, 24)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 24)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: phase)
-        .onDisappear { session?.cancel() }
+        .overlay(alignment: .topTrailing) {
+            if phase == .ready {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 34, height: 34)
+                        .background(.black.opacity(0.18), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .padding(.top, 11)
+                .padding(.trailing, 15)
+                .accessibilityLabel("关闭")
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: phase == .ready)
+        .sensoryFeedback(trigger: phase) { _, newPhase in
+            switch newPhase {
+            case .inhale: .impact(weight: .light)
+            case .exhale: .impact(flexibility: .soft, intensity: 0.7)
+            case .done: .success
+            case .ready: nil
+            }
+        }
+        .onDisappear {
+            session?.cancel()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
     }
 
     private var title: String {
@@ -79,9 +112,14 @@ struct BreatheView: View {
 
     private var subtitle: String {
         switch phase {
-        case .ready: "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着圆圈的大小来就行。"
-        case .inhale, .exhale: "第 \(round) / \(Self.rounds) 轮"
-        case .done: "心情不好的日子，能停下来一分钟已经很好了。\n要是一直这样，和信任的人聊聊。"
+        case .ready:
+            reduceMotion
+                ? "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着文字和秒数来就行。"
+                : "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着圆圈的大小来就行。"
+        case .inhale, .exhale:
+            "第 \(round) / \(Self.rounds) 轮 · \(secondsLeft) 秒"
+        case .done:
+            "心情不好的日子，能停下来一分钟已经很好了。\n要是一直这样，和信任的人聊聊。"
         }
     }
 
@@ -96,19 +134,29 @@ struct BreatheView: View {
     }
 
     private func start() {
+        // 1 分钟练习超过不少用户的 30 秒自动锁屏时间，练习中临时保持亮屏
+        UIApplication.shared.isIdleTimerDisabled = true
         session = Task { @MainActor in
+            defer { UIApplication.shared.isIdleTimerDisabled = false }
             for current in 1 ... Self.rounds {
                 round = current
-                phase = .inhale
-                withAnimation(.easeInOut(duration: Self.inhale)) { expanded = true }
-                try? await Task.sleep(for: .seconds(Self.inhale))
-                guard !Task.isCancelled else { return }
-                phase = .exhale
-                withAnimation(.easeInOut(duration: Self.exhale)) { expanded = false }
-                try? await Task.sleep(for: .seconds(Self.exhale))
-                guard !Task.isCancelled else { return }
+                guard await run(.inhale, seconds: Int(Self.inhale), expanded: true),
+                      await run(.exhale, seconds: Int(Self.exhale), expanded: false)
+                else { return }
             }
             withAnimation { phase = .done }
         }
+    }
+
+    private func run(_ next: Phase, seconds: Int, expanded: Bool) async -> Bool {
+        secondsLeft = seconds
+        phase = next
+        withAnimation(.easeInOut(duration: Double(seconds))) { self.expanded = expanded }
+        for remaining in stride(from: seconds, through: 1, by: -1) {
+            secondsLeft = remaining
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return false }
+        }
+        return true
     }
 }

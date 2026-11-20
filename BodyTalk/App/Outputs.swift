@@ -71,6 +71,11 @@ enum MorningNotifier {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
+    static func isAuthorized() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+    }
+
     /// 重新排未来 7 天的早安推送。今天这条如果已经算出天气，就直接把结论写进去；
     /// 之后几天先放一条通用的，等那天早上后台算出结果再替换。
     static func reschedule(today: WidgetSnapshot?, now: Date = Date()) async {

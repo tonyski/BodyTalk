@@ -14,6 +14,7 @@ struct AskView: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var editingTraining = false
     @State private var memoryBeforeEdit = UserMemory()
+    @State private var optionTaps = 0
     @Environment(\.dismiss) private var dismiss
 
     /// 提问之前要过的关：有可用的 AI 通道，并且用户同意过。
@@ -90,6 +91,7 @@ struct AskView: View {
             }
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
+            .sensoryFeedback(.selection, trigger: optionTaps)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
@@ -107,10 +109,12 @@ struct AskView: View {
                     in: Circle())
             Text("想问什么？")
                 .font(.title3.weight(.semibold))
-            // 还没同意时下面没有能点的问题：说「打开后」会有，而不是说「想了几个」
-            Text(gate == .open
-                 ? "按你今天的身体想了几个问题，点一个就行。用到你的数据时，我会告诉你查了什么。"
-                 : "打开后，我会按你今天的身体出几个问题，点一个就能问。")
+            // 还没同意时下面没有能点的问题：说「打开后」会有，而不是说「想了几个」；正在出选项时也如实说明
+            Text(gate != .open
+                 ? "打开后，我会按你今天的身体出几个问题，点一个就能问。"
+                 : model.isSuggesting
+                     ? "正在按你今天的身体想几个问题…"
+                     : "按你今天的身体想了几个问题，点一个就行。用到你的数据时，我会告诉你查了什么。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -129,6 +133,7 @@ struct AskView: View {
                 } else {
                     ForEach(model.options, id: \.self) { option in
                         Button {
+                            optionTaps += 1
                             model.submit(option)
                         } label: {
                             optionLabel(option, fullWidth: true)
@@ -177,6 +182,7 @@ struct AskView: View {
                 }
                 ForEach(model.options, id: \.self) { option in
                     Button {
+                        optionTaps += 1
                         model.submit(option)
                     } label: {
                         optionLabel(option, fullWidth: false)

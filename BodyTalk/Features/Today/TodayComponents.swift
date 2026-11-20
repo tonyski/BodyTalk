@@ -9,6 +9,8 @@ struct DollBubble: View {
     var reserving: String? = nil
     /// 正在等 AI 写那句话
     var isThinking = false
+    /// 临时说话时传入：点一下气泡提前跳过
+    var onDismiss: (() -> Void)? = nil
 
     var body: some View {
         ZStack {
@@ -33,8 +35,20 @@ struct DollBubble: View {
                         .accessibilityLabel("偶人在想怎么说")
                 }
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onDismiss?()
+            }
+            .allowsHitTesting(onDismiss != nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
+        .accessibilityHint(onDismiss == nil ? "" : "点按跳过")
+        .accessibilityAddTraits(onDismiss == nil ? [] : .isButton)
+        .accessibilityActions {
+            if let onDismiss {
+                Button("跳过", action: onDismiss)
+            }
+        }
     }
 
     private func line(_ text: String) -> some View {
@@ -78,7 +92,7 @@ struct FeelingTile: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(summary.feeling.map { "体感\($0.title)\(isLow ? "，心情不太好" : "")" } ?? "还没说今天的体感")
         .accessibilityHint("点按修改")
     }
@@ -88,7 +102,7 @@ struct FeelingTile: View {
 /// 练完了底色和字都不变，前面的图标换成绿色对勾、后面加一个 🎉：一眼能看出今天练的是什么、而且练完了。
 /// 21 点以后建议换成了「今晚……」，不给它打勾（`showsDone` 为 false），但长按照样标的是今天的训练。
 /// 长按标记练完（再长按一次取消）：按住时一层淡绿从左往右铺满，铺满时对勾换上来、按钮鼓一下、
-/// 一圈绿色往外荡开、手机震一下；中途松手就退回去，不会误标。
+/// 一圈绿色往外荡开、手机震一下；中途松手就退回去，不会误标。轻点一下会提示「长按标记练完」。
 struct ActionPill: View {
     let text: String
     let symbol: String
@@ -107,8 +121,13 @@ struct ActionPill: View {
     @State private var fill: CGFloat = 0
     /// 刚铺满：这次松手时淡出，不往回退
     @State private var completed = false
+    /// 按下瞬间给一点轻触感，让长按有蓄力感
+    @State private var pressStarts = 0
     /// 取消只轻震一下
     @State private var unmarks = 0
+    /// 短按松手时在按钮上方浮出一行轻提示，不占布局高度
+    @State private var showHoldHint = false
+    @State private var holdHints = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Ripple {
@@ -166,6 +185,21 @@ struct ActionPill: View {
                     }
                     .allowsHitTesting(false)
             }
+            // 短按松手时在胶囊上方浮出一行小字提示，不改变布局高度
+            .overlay(alignment: .top) {
+                if showHoldHint {
+                    Text(isDone ? "长按取消练完" : "长按标记练完")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.45), in: Capsule())
+                        .offset(y: -30)
+                        .transition(still ? .opacity : .opacity.combined(with: .offset(y: 4)))
+                        .allowsHitTesting(false)
+                }
+            }
             .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
             .scaleEffect(fill > 0 && !completed ? 0.97 : 1)
             // 标上练完：先鼓一下再弹回来
@@ -177,12 +211,14 @@ struct ActionPill: View {
             }
             .onLongPressGesture(minimumDuration: Self.holdDuration) {
                 guard onToggleDone != nil else { return }
+                withAnimation(.easeOut(duration: 0.15)) { showHoldHint = false }
                 withAnimation(.easeOut(duration: 0.3)) { completed = true }
                 toggle()
             } onPressingChanged: { pressing in
                 guard onToggleDone != nil else { return }
                 if pressing {
                     completed = false
+                    pressStarts += 1
                     withAnimation(.linear(duration: Self.holdDuration)) { fill = 1 }
                 } else if completed {
                     // 铺满后已经淡出，悄悄归零，下次从左边重新铺
@@ -191,6 +227,19 @@ struct ActionPill: View {
                     withAnimation(.easeOut(duration: 0.2)) { fill = 0 }
                 }
             }
+            // 只有轻点才提示：滑动页面时手指划过胶囊也会「松手」，那时不该冒提示
+            .simultaneousGesture(TapGesture().onEnded {
+                guard onToggleDone != nil else { return }
+                holdHints += 1
+            })
+            .task(id: holdHints) {
+                guard holdHints > 0 else { return }
+                withAnimation(.easeOut(duration: 0.2)) { showHoldHint = true }
+                try? await Task.sleep(for: .seconds(1.8))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.25)) { showHoldHint = false }
+            }
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: pressStarts)
             .sensoryFeedback(.success, trigger: celebrations)
             .sensoryFeedback(.impact(weight: .light), trigger: unmarks)
             .accessibilityElement(children: .combine)
@@ -265,7 +314,7 @@ private struct BubbleChoice: View {
                 .background(primary ? .white : .black.opacity(0.2),
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
     }
 }
 
@@ -356,11 +405,23 @@ struct AskBar: View {
             .padding(.vertical, 9)
             .background(.black.opacity(0.28), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .foregroundStyle(.white)
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
         .accessibilityLabel("问问偶人")
+    }
+}
+
+/// 克制的按压缩放反馈：代替 .plain，让首页的卡片和按钮按下去有跟手感，同时遵守「减弱动态效果」。
+struct PressScaleButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 

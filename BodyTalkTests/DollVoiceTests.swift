@@ -40,6 +40,16 @@ struct DollVoiceTests {
         #expect(voice.line == "正事")
     }
 
+    @Test func dismissClearsTemporaryLineImmediately() {
+        let voice = DollVoice(defaults: defaults)
+        voice.say("正事", seconds: 8)
+        #expect(voice.line == "正事")
+        #expect(voice.isSayingImportant)
+        voice.dismiss()
+        #expect(voice.line == nil)
+        #expect(!voice.isSayingImportant)
+    }
+
     // MARK: - 解释天气只说一次
 
     @Test func weatherIsIntroducedOnce() {
