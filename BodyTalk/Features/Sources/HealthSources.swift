@@ -159,7 +159,7 @@ struct SourcesLink: View {
         NavigationLink {
             SourcesView(focus: focus)
         } label: {
-            Label("依据与参考", systemImage: "book.closed")
+            Text("依据与参考")
         }
     }
 }
