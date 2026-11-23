@@ -1,7 +1,7 @@
 BodyTalk (偶人) - review notes.
 
 1. SCREEN RECORDING
-Attached (physical iPhone, latest iOS). It starts from launch and shows the main flow: the Health explanation screen and system permission sheet, daily "body weather" on the home screen, the "Why" breakdown, weekly plan and long-press to mark a workout done, "Ask the doll" (问问偶人), breathing exercise, the "这一周" (This week) page and Sunday letter, and Settings (toggling the online feature and "Delete all data").
+Attached (physical iPhone, build 1.0 (8)). It starts from a fresh install and shows the Health explanation screen with its single "继续" (Continue) button, the system permission sheet, the home screen, "问问偶人" (Ask the doll) with the "依据与参考" (Sources) link under an answer, and the same Sources page opened from "为什么是…" (Why).
 No account/login, no shared user-generated content, and no paid content or in-app purchases.
 
 2. PURPOSE AND TARGET AUDIENCE
