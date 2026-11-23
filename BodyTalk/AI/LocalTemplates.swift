@@ -88,9 +88,10 @@ enum LocalTemplates {
         case (.sunny, .ball): "可以放开打满全场"
         case (.sunny, .mixed): "适合高强度，可以冲一冲"
 
-        case (.cloudy, .running): "按计划跑，配速别硬顶"
-        case (.cloudy, .strength): "按计划练，重量照常"
-        case (.cloudy, _): "按计划训练，中等强度"
+        // 有安排时首页换成安排里今天那项（见 PlanAdjuster.finalCopy），走到这里的多半还没排，不说「按计划」
+        case (.cloudy, .running): "照平时跑，配速别硬顶"
+        case (.cloudy, .strength): "照平时练，重量照常"
+        case (.cloudy, _): "照平时练，中等强度"
 
         case (.showers, .running): "轻松跑 30 分钟或散步"
         case (.showers, .strength): "减量练技术或拉伸"

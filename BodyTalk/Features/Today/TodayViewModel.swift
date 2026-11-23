@@ -306,7 +306,11 @@ final class TodayViewModel {
     private func refreshNudge() {
         // 「通知没打开」是对用户刚才那一下的回应，等用户自己关掉；
         // 系统弹窗收起时会回到前台触发刷新，不能在这里把它冲掉
-        if nudge == .notifyDenied { return }
+        // 去系统设置打开了、回来已经自动开上（见 MorningNotifier.enableIfNowAuthorized）：这句就不用留着了
+        if nudge == .notifyDenied {
+            if MorningNotifier.isEnabled { nudge = nil }
+            return
+        }
         guard !isDemo, snapshot?.summary.weather != nil else {
             nudge = nil
             return
@@ -336,6 +340,7 @@ final class TodayViewModel {
         guard granted else {
             // 推送这件事已经问过了，以后不再问；接下来告诉用户去哪里打开
             UserDefaults.standard.set(true, forKey: Nudge.notify.dismissedKey)
+            MorningNotifier.wantedButDenied = true
             nudge = .notifyDenied
             return
         }

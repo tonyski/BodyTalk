@@ -1,33 +1,35 @@
-Thank you for reviewing BodyTalk (偶人). Answers to each requested item follow.
+Thank you for reviewing BodyTalk (偶人). Below are our responses to each item.
 
 1. SCREEN RECORDING
-Attached (physical iPhone, latest iOS). It starts from launching the app and shows the typical flow: the first-run Health permission screen, the daily "body weather" on the Today tab, the "Why" detail, the weekly plan and long-press to mark a workout done, asking the doll a question (Ask), the breathing exercise, the Week tab and Sunday letter, and Settings (turning the online feature on/off and "Delete all data").
-The app has no account registration or login, no user-generated content shared with other users, and no paid content or in-app purchases.
+Attached (physical iPhone, latest iOS). It starts from launch and shows the main flow: first-run Health permission, daily "body weather" on the home screen, the "Why" breakdown, weekly plan and long-press to mark a workout done, "Ask the doll" (问问偶人), breathing exercise, the "这一周" (This week) page and Sunday letter, and Settings (toggling the online feature and "Delete all data").
+No account/login, no shared user-generated content, and no paid content or in-app purchases.
 
 2. PURPOSE AND TARGET AUDIENCE
-BodyTalk is a wellness app for people who exercise regularly and wear an Apple Watch (or other device that writes to Apple Health). Most people do not know what their Health numbers mean for today. BodyTalk compares today's values with the user's own recent baseline and turns them into one simple "body weather" (sunny / cloudy / showers / storm) plus one concrete suggestion, such as "go hard today" or "take a rest day". It also arranges the week's training around how the body is recovering, and sends a weekly summary letter every Sunday.
-It is not a medical device and gives no medical advice.
+BodyTalk is a wellness and fitness app for people who exercise regularly and wear an Apple Watch (or other device syncing to Apple Health). It compares today's metrics against the user's own recent baseline on-device and translates them into a simple "body weather" (sunny / cloudy / showers / storm) plus one actionable suggestion (e.g., "go hard today" or "take a rest day"). It also adapts the weekly workout plan to recovery trends and sends a Sunday recap letter.
+It is not a medical device and provides no medical advice.
 
 3. HOW TO ACCESS THE MAIN FEATURES
-- No account or login is needed. No demo credentials are required.
-- On first launch the app asks for read-only access to Apple Health (heart rate variability, resting heart rate, sleep, workouts). Please turn on all categories on the system sheet.
-- If the review device has no Health data, tap "先看演示" (View demo) on the first screen. This loads built-in sample data so every feature can be tried. Tap "退出演示" (Exit demo) to return to real data.
-- Today tab: the body weather and suggestion. Tap "为什么是…" (Why) to see the reasoning for each signal. Long-press the suggestion to mark today's workout as done.
-- "问问偶人" (Ask the doll): ask a free-form question about your body or training. This needs the online feature, which the user enables in an in-app consent prompt or in Settings > "让偶人联网" (Let the doll go online).
-- Week tab: the 7-day weather strip, the weekly plan and the Sunday letter.
-- Also: breathing exercise, widgets, Apple Watch app, morning notification.
+- No account, login, or demo credentials required.
+- On first launch, grant read-only Apple Health access (HRV, resting heart rate, sleep, workouts) by enabling all categories on the system sheet.
+- If the review device has no Health data, tap "先看演示" (View demo) on the welcome screen to load built-in sample data and try every feature. Tap "退出演示" (Exit demo) to return to real data.
+- The app is a single home screen with no tab bar. Other pages open from it: "这一周" (This week) at the top right, the gear icon (Settings) at the top right, and "问问偶人" (Ask the doll) at the bottom.
+- Home screen: daily body weather and suggestion. Tap "为什么是…" (Why) for metric details. Long-press the white suggestion button to mark today's workout done.
+- "问问偶人" (Ask the doll), the bar at the bottom of the home screen: tap one of the suggested questions about daily status or training (there is no free-text input). Requires the optional online feature, enabled via an in-app consent prompt or Settings > "让偶人联网" (Let the doll go online).
+- "这一周" (This week), the button at the top right of the home screen: 7-day weather strip, weekly plan ("让偶人排" or "按天数排" to create one; swipe left or long-press a day to mark it done), and the Sunday letter, written each Sunday from the past week.
+- Breathing exercise: when the doll asks how you feel, tap "心情也不太好" (Not in a good mood); a "跟我呼吸 1 分钟" (Breathe with me) link then appears on the home screen.
+- Also included: widgets, Apple Watch app, and optional morning reminder.
 - Settings > "删除全部数据" (Delete all data) removes the anonymous device record from our server and clears all local data.
 
 4. EXTERNAL SERVICES
-- Apple HealthKit: reads health data. All weather calculations happen on the device; raw health data never leaves the phone.
-- Apple App Attest: verifies that requests to our backend come from a genuine copy of the app. It is anonymous; there are no user accounts.
-- Our backend (bodytalk.twomoro.com, hosted on Cloudflare Workers): forwards AI requests and enforces per-device daily limits. It stores only an anonymous device key and the day's usage count. It does not store health summaries or conversation content.
-- DeepSeek API (AI service): generates the doll's short daily message, answers in "Ask the doll", and the weekly letter. It is used only after the user opts in to the online feature. Only a brief summary (for example "HRV slightly below usual, slept 6.5 hours") and the user's question are sent, never raw Health records. With the online feature off, the app still works fully using built-in local text.
-- Apple Push Notifications (local notifications) for the optional morning reminder.
-There are no payment processors, analytics SDKs, advertising SDKs or third-party login providers.
+- Apple HealthKit: read-only access. All weather calculations run on-device; raw Health data never leaves the phone.
+- Apple App Attest: anonymously verifies requests come from a genuine copy of the app (no user accounts).
+- Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional online text requests and enforces per-device daily limits. Stores only an anonymous device ID and daily count; never stores health summaries or messages.
+- DeepSeek API (third-party cloud text service): composes daily messages, replies in "问问偶人", and the Sunday letter—only after the user opts in to the online feature. Only a brief non-identifying summary (e.g., "HRV slightly below usual, slept 6.5 hours") and the question the user tapped are sent, never raw Health records. With the online feature off, the app works fully using built-in local text.
+- Local Notifications (UserNotifications): optional on-device morning reminder (no remote push server).
+No payment processors, analytics SDKs, ad SDKs, or third-party logins.
 
 5. REGIONAL DIFFERENCES
-The app works the same in all regions where it is available. The interface is in Simplified Chinese.
+Identical across all available regions. Interface is in Simplified Chinese.
 
 6. REGULATED INDUSTRY
-BodyTalk is a general wellness and fitness app, not a medical device. It does not diagnose, treat or prevent any condition, and it tells users to consult a doctor if they feel unwell. It does not use protected third-party content.
+General wellness and fitness app, not a medical device. It does not diagnose, treat, or prevent any condition, advises users to consult a doctor if unwell, and uses no protected third-party content.

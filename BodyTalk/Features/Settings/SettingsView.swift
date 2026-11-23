@@ -130,6 +130,7 @@ struct SettingsView: View {
                 guard phase == .active, notifyDenied else { return }
                 Task {
                     if await MorningNotifier.isAuthorized() {
+                        MorningNotifier.wantedButDenied = false
                         notifyDenied = false
                         notifyEnabled = true
                     }
@@ -155,10 +156,13 @@ struct SettingsView: View {
             let granted = await MorningNotifier.requestPermission()
             notifyDenied = !granted
             if !granted {
+                MorningNotifier.wantedButDenied = true
                 notifyEnabled = false
                 return
             }
         }
+        // 自己关掉了就不再替用户自动打开
+        if !enabled { MorningNotifier.wantedButDenied = false }
         MorningNotifier.isEnabled = enabled
         await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
     }
@@ -198,11 +202,14 @@ struct TrainingView: View {
         _initialMemory = State(initialValue: memory)
     }
 
-    /// 设置首页那一行右边的摘要：「跑步 · 备赛半马」
+    /// 设置首页那一行右边的摘要：「跑步 · 一周 4 天 · 备赛半马」
     static func summary() -> String {
         let demo = TodayPipeline.isDemo
         let sport = SharedStore.effectiveSport(demo: demo)
-        let parts = [sport == .mixed ? nil : sport.title, SharedStore.loadMemory().goal].compactMap { $0 }
+        let memory = SharedStore.loadMemory()
+        let parts = [sport == .mixed ? nil : sport.title,
+                     memory.daysPerWeek.map { "一周 \($0) 天" },
+                     memory.goal].compactMap { $0 }
         return parts.isEmpty ? "还没设" : parts.joined(separator: " · ")
     }
 

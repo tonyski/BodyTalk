@@ -76,6 +76,24 @@ enum MorningNotifier {
         return settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
     }
 
+    private static let wantedKey = "notify.wantedButDenied"
+
+    /// 用户说了要推送，系统通知却被拒了：记下来，等用户去系统设置打开后回到 App 就直接开上，
+    /// 不用再去设置里拨一次开关
+    static var wantedButDenied: Bool {
+        get { UserDefaults.standard.bool(forKey: wantedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: wantedKey) }
+    }
+
+    /// 回到前台时调：之前想要但被拒、现在有权限了，就打开早安推送。返回这次是不是刚打开
+    static func enableIfNowAuthorized() async -> Bool {
+        guard wantedButDenied, await isAuthorized() else { return false }
+        wantedButDenied = false
+        isEnabled = true
+        await reschedule(today: SharedStore.loadWidgetSnapshot())
+        return true
+    }
+
     /// 重新排未来 7 天的早安推送。今天这条如果已经算出天气，就直接把结论写进去；
     /// 之后几天先放一条通用的，等那天早上后台算出结果再替换。
     static func reschedule(today: WidgetSnapshot?, now: Date = Date()) async {

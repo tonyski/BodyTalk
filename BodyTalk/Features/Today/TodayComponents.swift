@@ -74,9 +74,16 @@ struct FeelingTile: View {
             VStack(alignment: .trailing, spacing: 0) {
                 if let feeling = summary.feeling {
                     // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
-                    Text("体感")
-                        .font(.subheadline.weight(.medium))
-                        .opacity(0.75)
+                    // 标了「心情也不太好」：标签前放一颗小心，一眼能看出标过、点进去能改
+                    HStack(spacing: 3) {
+                        if isLow {
+                            Image(systemName: "heart.fill")
+                                .font(.caption2)
+                        }
+                        Text("体感")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .opacity(0.75)
                     // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论
                     Text(feeling.title)
                         .font(.system(.title2, design: .rounded).weight(.bold))
@@ -275,7 +282,7 @@ struct NudgeBubble: View {
             VStack(spacing: 6) {
                 Text(denied ? "通知没打开，我送不过去" : "每天早上，把天气送到你的锁屏？")
                     .font(.title3.weight(.medium))
-                Text(denied ? "先在系统设置里允许偶人发通知，再到设置里打开早安推送。" : "不用点开就知道今天适合做什么。时间可以在设置里改。")
+                Text(denied ? "在系统设置里允许偶人发通知，回来我就帮你打开早安推送。" : "不用点开就知道今天适合做什么。时间可以在设置里改。")
                     .font(.footnote)
                     .opacity(0.85)
             }
@@ -323,6 +330,8 @@ struct CheckInView: View {
     let snapshot: TodaySnapshot
     let isDemo: Bool
     let isThinking: Bool
+    /// 读不到数据时给的「先看演示」：授权后才发现没数据的人，过了欢迎页就再也找不到演示
+    var onDemo: (() -> Void)? = nil
     let onFeeling: (Feeling?) -> Void
 
     var body: some View {
@@ -370,6 +379,14 @@ struct CheckInView: View {
                                 .frame(minHeight: 44)
                         }
                         .buttonStyle(.plain)
+                        if let onDemo {
+                            Button(action: onDemo) {
+                                Text("还没有？先看演示")
+                                    .underline()
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
                 .font(.footnote)

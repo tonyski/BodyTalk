@@ -141,7 +141,18 @@ struct TodayView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
-            if phase == .active { Task { await model.load(); speakUp() } }
+            // 之前点了要推送、通知被拒，去系统设置打开后回来：直接开上，并说一声
+            if phase == .active {
+                Task {
+                    let notifyTurnedOn = await MorningNotifier.enableIfNowAuthorized()
+                    await model.load()
+                    if notifyTurnedOn {
+                        voice.say("早安推送打开了，明天早上见。")
+                    } else {
+                        speakUp()
+                    }
+                }
+            }
         }
     }
 
@@ -292,7 +303,8 @@ struct TodayView: View {
                         if let weather = snapshot.summary.weather {
                             forecast(weather, snapshot: snapshot)
                         } else {
-                            CheckInView(snapshot: snapshot, isDemo: model.isDemo, isThinking: model.isAskingAI) { feeling in
+                            CheckInView(snapshot: snapshot, isDemo: model.isDemo, isThinking: model.isAskingAI,
+                                        onDemo: { Task { await model.useDemoData() } }) { feeling in
                                 Task { await model.setFeeling(feeling) }
                             }
                             // 一屏放得下时放在中间，不全挤在上半屏、下面空着
@@ -465,24 +477,42 @@ struct TodayView: View {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
                     .padding(.top, 10)
             } else if !model.isDemo {
-                Button {
-                    Task {
-                        if let url = URL(string: "x-apple-health://") {
-                            await UIApplication.shared.open(url)
+                // 两条链接是一组：都是给读不到数据的人的出路，挨着放
+                VStack(spacing: 0) {
+                    Button {
+                        Task {
+                            if let url = URL(string: "x-apple-health://") {
+                                await UIApplication.shared.open(url)
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("已经有设备？去「健康」里检查权限")
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.8)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("已经有设备？去「健康」里检查权限")
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
+                    .buttonStyle(PressScaleButtonStyle())
+                    // 授权后才发现没数据的人，过了欢迎页就找不到演示了：在这里也留一个
+                    Button {
+                        Task { await model.useDemoData() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("还没有？先看演示")
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.8)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .font(.footnote.weight(.medium))
-                    .opacity(0.8)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .buttonStyle(PressScaleButtonStyle())
                 }
-                .buttonStyle(PressScaleButtonStyle())
                 .padding(.top, 4)
             }
         }
