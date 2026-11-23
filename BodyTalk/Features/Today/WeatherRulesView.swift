@@ -54,6 +54,12 @@ struct WeatherRulesView: View {
             } header: {
                 Text("它做不到的")
             }
+
+            Section {
+                SourcesLink(focus: [.hrv, .restingHR, .sleep, .load])
+            } footer: {
+                Text("这些判断参考了哪些研究和指南。")
+            }
         }
         .navigationTitle("天气是怎么算的")
         .navigationBarTitleDisplayMode(.inline)

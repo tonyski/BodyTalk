@@ -1,0 +1,18 @@
+Hello,
+
+Thank you for the detailed feedback. We have addressed both issues in build 1.0 (8).
+
+Guideline 5.1.1(iv) - HealthKit permission
+- The screen shown before the permission request now only explains why the app reads Health data. Its only button is "继续" (Continue), which always opens the system permission sheet.
+- The "先看演示" (View demo) button has been removed from that screen, so users can no longer skip or delay the request. We also removed the line that asked users to turn on every category; the screen now says they can choose what to share on the next page.
+- If the user declines, or the device has no Health data, the app does not ask again. The home screen explains that no data is available and offers a link to check permissions in the Health app. A demo with sample data is offered only there, after the permission request.
+
+Guideline 1.4.1 - Citations for health information
+- We added a "依据与参考" (Sources) page that lists the studies and guidelines behind the app's recommendations, grouped by topic (HRV, resting heart rate, sleep, training load, stress, physical activity, breathing). Each entry links to its PubMed or WHO page. Sources include the AASM/SRS consensus on adult sleep duration and the WHO 2020 physical activity guidelines.
+- Every answer in "问问偶人" now has a "依据与参考" link directly below it. The sources for the data that answer used (for example sleep or resting heart rate) are listed first.
+- The same page can also be opened from "为什么是…" (Why), the weather rules page, the Sunday letter, and Settings.
+
+The review notes and screen recording have been updated to show the new flow.
+
+Thank you,
+BodyTalk team

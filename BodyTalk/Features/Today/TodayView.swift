@@ -282,11 +282,11 @@ struct TodayView: View {
                 pose: .waving,
                 title: "我是偶人，先让我认识你的身体",
                 message: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。原始数据不离开手机。\n\n没有手表也能用。",
-                // 系统授权页的开关默认全关，直接点完成的话什么都读不到
-                hint: "下一页请把各项都打开，不然我读不到。",
+                // 审核规则（5.1.1(iv)）：授权前的说明页只能说明用途，按钮只能叫「继续」，不能劝用户打开，
+                // 也不能给跳过授权的出口。演示入口放在授权之后（读不到数据时首页会给「先看演示」）
+                hint: "下一页可以选择让我读取哪些数据。",
                 actions: [
-                    .init(title: "允许读取") { await model.requestAuthorization() },
-                    .init(title: "先看演示") { await model.useDemoData() },
+                    .init(title: "继续") { await model.requestAuthorization() },
                 ]
             )
         case .unavailable:

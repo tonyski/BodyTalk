@@ -30,6 +30,7 @@ struct DetailView: View {
 
                 Section {
                     NavigationLink("天气是怎么算的") { WeatherRulesView() }
+                    SourcesLink(focus: [.hrv, .restingHR, .sleep, .load])
                 } footer: {
                     if let updatedAt = model.updatedAt {
                         Text("更新于 \(updatedAt.formatted(date: .omitted, time: .shortened))")

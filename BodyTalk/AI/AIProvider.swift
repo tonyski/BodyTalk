@@ -86,6 +86,8 @@ struct Evidence: Sendable, Equatable, Identifiable {
     let id = UUID()
     let title: String
     let lines: [String]
+    /// 这类数据对应「依据与参考」里的哪几类来源：回答下面的「依据与参考」把它们排在最前
+    var topics: [SourceTopic] = []
 }
 
 enum Keychain {
@@ -152,9 +154,9 @@ struct FakeAskProvider: AIProvider {
             let task = Task {
                 do {
                     try await Task.sleep(for: .milliseconds(600))
-                    onEvidence?(Evidence(title: "最近 7 天睡眠", lines: ["平均 6 小时 12 分", "比上周少 40 分钟"]))
+                    onEvidence?(Evidence(title: "最近 7 天睡眠", lines: ["平均 6 小时 12 分", "比上周少 40 分钟"], topics: [.sleep]))
                     try await Task.sleep(for: .milliseconds(400))
-                    onEvidence?(Evidence(title: "静息心率", lines: ["今天 64，平时 58"]))
+                    onEvidence?(Evidence(title: "静息心率", lines: ["今天 64，平时 58"], topics: [.restingHR]))
                     if question.contains("排") {
                         onEvidence?(Evidence(title: HealthToolbox.savedPlanTitle, lines: ["周四：轻松跑 30 分钟", "周六：长距离 60 分钟"]))
                     }

@@ -101,6 +101,10 @@ struct LetterDetailView: View {
                     Text("根据这一周汇总后的数字和你选过的体感写成。")
                 }
             }
+            // 信里会说恢复、睡眠、训练量，出处和其他页面一样放在这里（审核规则 1.4.1）
+            Section {
+                SourcesLink(focus: [.hrv, .sleep, .load])
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(weekRange(letter))

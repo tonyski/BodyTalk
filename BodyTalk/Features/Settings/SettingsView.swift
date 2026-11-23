@@ -63,6 +63,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink("隐私说明") { PrivacyView() }
+                    NavigationLink("依据与参考") { SourcesView() }
                     Button(role: .destructive) {
                         confirmDelete = true
                     } label: {

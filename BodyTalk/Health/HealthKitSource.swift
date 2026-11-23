@@ -22,14 +22,22 @@ struct HealthKitSource: HealthDataSource {
         ]
     }
 
+    /// 弹过一次系统授权框就记下，不管用户选了什么
+    private static let promptedKey = "health.authorizationPrompted"
+
     /// 还没弹过授权框时返回 true。HealthKit 不透露「读」权限是否被拒，
     /// 所以被拒只能靠「读不到任何数据」来推断。
+    /// 在系统授权页点「不允许」时，系统不记任何选择，状态还是 .shouldRequest。只看系统状态的话，
+    /// 拒绝的人会一直被送回说明页、再弹授权框，出不去。所以弹过一次就不再拦，
+    /// 往下走到首页，由首页告诉用户读不到数据、去「健康」里打开或先看演示。
     func shouldRequestAuthorization() async -> Bool {
+        if UserDefaults.standard.bool(forKey: Self.promptedKey) { return false }
         let status = try? await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)
         return status == .shouldRequest
     }
 
     func requestAuthorization() async throws {
+        defer { UserDefaults.standard.set(true, forKey: Self.promptedKey) }
         try await store.requestAuthorization(toShare: [], read: Self.readTypes)
     }
 

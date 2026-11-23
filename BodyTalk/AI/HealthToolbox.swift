@@ -47,7 +47,7 @@ enum HealthToolbox {
                 object["baseline_30d"] = round1(baseline)
                 lines.append("平时（近 30 天）\(Fmt.int(baseline)) \(unit)")
             }
-            return Output(json: json(object), evidence: Evidence(title: "\(label) · 近 \(days) 天", lines: lines))
+            return Output(json: json(object), evidence: Evidence(title: "\(label) · 近 \(days) 天", lines: lines, topics: [isHRV ? .hrv : .restingHR]))
 
         case "get_sleep":
             let nights = recentValues(raw.sleepNights.mapValues(\.asleepHours), days: days, today: today, calendar: calendar)
@@ -71,7 +71,7 @@ enum HealthToolbox {
                 object["average_deep_sleep_ratio"] = NSDecimalNumber(string: String(format: "%.2f", deep))
                 lines.append("深睡平均占 \(Int((deep * 100).rounded()))%")
             }
-            return Output(json: json(object), evidence: Evidence(title: "睡眠 · 近 \(days) 晚", lines: lines))
+            return Output(json: json(object), evidence: Evidence(title: "睡眠 · 近 \(days) 晚", lines: lines, topics: [.sleep]))
 
         case "get_workouts":
             let start = calendar.date(byAdding: .day, value: -(days - 1), to: today) ?? today
@@ -98,7 +98,7 @@ enum HealthToolbox {
             if !bySport.isEmpty {
                 lines.append(bySport.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) 次" }.joined(separator: "，"))
             }
-            return Output(json: json(object), evidence: Evidence(title: "训练 · 近 \(days) 天", lines: lines))
+            return Output(json: json(object), evidence: Evidence(title: "训练 · 近 \(days) 天", lines: lines, topics: [.load, .activity]))
 
         case "get_body_stress":
             let demo = TodayPipeline.isDemo
@@ -114,7 +114,7 @@ enum HealthToolbox {
             ]
             let lines = ["估计：\(stress.level)"]
                 + stress.factors.filter { $0.status != "无数据" }.map { "\($0.name)（\($0.status)）：\($0.detail)" }
-            return Output(json: json(object), evidence: Evidence(title: "身体压力 · 估计", lines: lines))
+            return Output(json: json(object), evidence: Evidence(title: "身体压力 · 估计", lines: lines, topics: [.stress, .hrv, .restingHR]))
 
         default:
             return Output(json: #"{"error":"unknown tool"}"#, evidence: nil)
@@ -154,7 +154,7 @@ enum HealthToolbox {
         let lines = plan.items.map { "\(Fmt.date($0.date, "EEE"))：\($0.text)" }
         return Output(
             json: json(["saved": true, "days": plan.items.count]),
-            evidence: Evidence(title: savedPlanTitle, lines: lines))
+            evidence: Evidence(title: savedPlanTitle, lines: lines, topics: [.activity, .load]))
     }
 
     /// 存好一周安排时依据卡片的标题。对话页看到它，就在回答下面放「去改你的训练」

@@ -340,6 +340,13 @@ private struct TurnView: View {
     /// 偶人小头像的底色（今天天气的天空色）
     let sky: Color
 
+    /// 这次回答查过的数据对应的来源主题，按出现顺序去重
+    private var focusTopics: [SourceTopic] {
+        var seen: [SourceTopic] = []
+        for topic in turn.evidence.flatMap(\.topics) where !seen.contains(topic) { seen.append(topic) }
+        return seen
+    }
+
     var body: some View {
         if turn.role == .user {
             Text(turn.text)
@@ -378,6 +385,27 @@ private struct TurnView: View {
                     .background(
                         Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    // 每条回答都给出处（审核规则 1.4.1）：查过哪类数据，那类来源就排在最前面
+                    if !isWaiting, !turn.failed, !turn.text.isEmpty {
+                        NavigationLink {
+                            SourcesView(focus: focusTopics)
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "book.closed")
+                                Text("依据与参考")
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.bold))
+                            }
+                            .font(.caption.weight(.medium))
+                            // 用强调色而不是灰字：审核要求出处「容易找到」，一眼要看得出能点
+                            .foregroundStyle(Color.accentColor)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 4)
+                        .padding(.top, -6)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
