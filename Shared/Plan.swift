@@ -2,19 +2,32 @@ import Foundation
 
 // MARK: - 偶人记得的事
 
-/// 用户在对话里说过的长期信息：目标、一周能练几天、伤病和限制。
-/// 由 AI 在对话里调 `remember` 记下来，用户可以在设置里看和改。只存在这台手机上。
+/// 用户自己选择的训练档案：目标、一周能练几天、伤病和限制，以及可选的近期状态（7 天后自动过期）。
+/// 存在本机，在首页独立入口「你的训练」里点选修改。
 struct UserMemory: Codable, Sendable, Equatable {
+    /// 近期状态的默认有效期（天）
+    static let noteDurationDays = 7
+
     /// 例如「减脂」「备赛半马，明年 4 月」「保持状态」
     var goal: String?
     /// 一周能练几天，1...7
     var daysPerWeek: Int?
     /// 伤病和限制，例如「右膝旧伤，不跳」
     var limits: String?
+    /// 近期临时状态，例如「这周出差」「赛前减量」「休养中」；到期自动失效，不污染长期档案
+    var note: String? = nil
+    var noteExpiresAt: Date? = nil
 
-    var isEmpty: Bool { goal == nil && daysPerWeek == nil && limits == nil }
+    var isEmpty: Bool { goal == nil && daysPerWeek == nil && limits == nil && note == nil }
 
-    /// 合并一次 `remember`：只覆盖这次说到的项，空字符串表示清除这一项。
+    /// 当前有效的近期状态；过期了返回 nil
+    func activeNote(at now: Date = .now) -> String? {
+        guard let note else { return nil }
+        if let expires = noteExpiresAt, expires <= now { return nil }
+        return note
+    }
+
+    /// 合并更新：只覆盖这次说到的项，空字符串表示清除这一项。
     func merging(goal: String?, daysPerWeek: Int?, limits: String?) -> UserMemory {
         var next = self
         if let goal { next.goal = Self.clean(goal) }
@@ -23,12 +36,28 @@ struct UserMemory: Codable, Sendable, Equatable {
         return next
     }
 
-    /// 给模型和界面看的几行，没有的项不写。
-    var lines: [String] {
+    /// 更新近期状态；传入 nil 或空白表示清除，非空时从 `now` 起有效 7 天。
+    func withNote(_ text: String?, now: Date = .now, calendar: Calendar = .current) -> UserMemory {
+        var next = self
+        if let cleaned = text.flatMap(Self.clean) {
+            next.note = cleaned
+            next.noteExpiresAt = calendar.date(byAdding: .day, value: Self.noteDurationDays, to: now)
+        } else {
+            next.note = nil
+            next.noteExpiresAt = nil
+        }
+        return next
+    }
+
+    /// 给模型和界面看的几行，没有或已过期的项不写。
+    var lines: [String] { lines(at: .now) }
+
+    func lines(at now: Date) -> [String] {
         var lines: [String] = []
         if let goal { lines.append("目标：\(goal)") }
         if let daysPerWeek { lines.append("一周能练 \(daysPerWeek) 天") }
         if let limits { lines.append("限制：\(limits)") }
+        if let active = activeNote(at: now) { lines.append("最近这阵子：\(active)") }
         return lines
     }
 
@@ -129,6 +158,25 @@ struct WeekPlan: Codable, Sendable, Equatable {
             return item.date < day && !(weathers[item.date].map(PlanAdjuster.restsOn) ?? false)
         }
         return (due.filter(\.isDone).count, due.count)
+    }
+
+    /// 把两天的安排内容互换（通常用来把某天训练挪到另一天的休息日）。日期、已完成状态保留各自当天。
+    func swapping(_ dateA: Date, with dateB: Date, calendar: Calendar = .current) -> WeekPlan {
+        let dayA = calendar.startOfDay(for: dateA)
+        let dayB = calendar.startOfDay(for: dateB)
+        guard dayA != dayB,
+              let idxA = items.firstIndex(where: { $0.date == dayA }),
+              let idxB = items.firstIndex(where: { $0.date == dayB })
+        else { return self }
+        var next = items
+        let a = items[idxA], b = items[idxB]
+        next[idxA] = PlanItem(
+            date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity,
+            doneMinutes: a.doneMinutes, markedDone: a.markedDone)
+        next[idxB] = PlanItem(
+            date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity,
+            doneMinutes: b.doneMinutes, markedDone: b.markedDone)
+        return WeekPlan(items: next, createdAt: createdAt)
     }
 
     // MARK: 解析模型给的安排

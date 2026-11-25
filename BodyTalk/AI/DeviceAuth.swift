@@ -178,6 +178,7 @@ enum AppData {
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
+        await MainActor.run { AskViewModel.clearMemoryCaches() }
         await Outputs.clear()
     }
 }

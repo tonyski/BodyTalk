@@ -49,7 +49,12 @@ struct DollStage: View {
             // 只在晴和多云时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
             canSwing: weather.isFair,
             onSwingStart: { if face == nil { face = .happy } },
-            onSwingEnd: { _ in showFace(.happy, for: 1.2) })
+            onSwingEnd: { peak in
+                showFace(.happy, for: 1.2)
+                if let line = bag.swing(peak: peak, canSpeak: canSpeak) {
+                    say(line)
+                }
+            })
             // 减弱动态效果时下面这些动画幅度都是 0，只留震动
             // 被点到时缩一下再弹回来
             .keyframeAnimator(initialValue: 1.0, trigger: taps) { doll, scale in

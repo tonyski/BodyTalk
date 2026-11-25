@@ -22,13 +22,21 @@ struct MetricsCard: View {
                            delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25), alert: alert(.sleep, "偏少"))
             }
             // 写明能点开看什么：只放一个箭头时，很少有人发现这张卡片能点
-            HStack(spacing: 3) {
+            // 三个数字里没放训练量：如果正是训练量偏多拉低了天气，在这里补一句提示，免得三个白数字配雨天让人摸不着头脑
+            HStack(spacing: 4) {
+                if alert(.load, "偏多") != nil {
+                    Text("训练量偏多")
+                        .foregroundStyle(Color(red: 1, green: 0.65, blue: 0.5))
+                    Text("·")
+                        .opacity(0.6)
+                }
                 Text(summary.weather.map { "为什么是\($0.name)" } ?? "为什么")
+                    .opacity(0.75)
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.bold))
+                    .opacity(0.75)
             }
             .font(.caption.weight(.semibold))
-            .opacity(0.75)
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity)

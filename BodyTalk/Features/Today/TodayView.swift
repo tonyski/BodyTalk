@@ -40,13 +40,14 @@ struct TodayView: View {
     @State private var pendingQuestion: String?
 
     private enum Sheet: Identifiable {
-        case settings, week, detail, breathe
+        case settings, training, week, detail, breathe
         /// 带着问题打开时一进去就发出
         case ask(question: String?)
 
         var id: String {
             switch self {
             case .settings: "settings"
+            case .training: "training"
             case .week: "week"
             case .detail: "detail"
             case .breathe: "breathe"
@@ -93,11 +94,13 @@ struct TodayView: View {
         .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
             switch sheet {
             case .settings:
-                SettingsView { question in
+                SettingsView()
+            case .training:
+                TrainingView { question in
                     pendingQuestion = question
                 }
             case .week:
-                WeekView(week: model.week, highlights: model.highlights, plan: model.plan,
+                WeekView(week: model.week, days: model.days, highlights: model.highlights, plan: model.plan,
                          hasUnreadLetter: model.hasUnreadLetter, onReadLetter: {
                     model.markLettersSeen()
                 }) { question in
@@ -117,7 +120,11 @@ struct TodayView: View {
         .task {
             await model.load()
             voice.rememberFirstMeeting(isDemo: model.isDemo)
-            speakUp()
+            if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
+                sheet = .week
+            } else {
+                speakUp()
+            }
         }
         .onChange(of: model.snapshot?.summary) {
             let snapshot = model.snapshot
@@ -135,9 +142,20 @@ struct TodayView: View {
         .onChange(of: model.nudge) { _, nudge in
             if nudge == nil { speakUp() }
         }
-        // 从小组件点进来：回到首页，关掉上次没关的设置、对话这类页面
+        // 从小组件或周日来信通知点进来：按路由打开对应页面
         .onOpenURL { url in
-            if url.scheme == "bodytalk" { sheet = nil }
+            guard url.scheme == "bodytalk" else { return }
+            sheet = url.host == "week" ? .week : nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.openWeekNotification)) { _ in
+            // 首页已经加载好时只把信备好就打开（信已写好时是立刻打开）；冷启动时留在 pending 里由 .task 接手
+            guard model.phase == .ready else { return }
+            Task {
+                await model.prepareLetter()
+                if MorningNotifier.consumePendingOpenWeek() {
+                    sheet = .week
+                }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
@@ -210,37 +228,55 @@ struct TodayView: View {
 
     private var topBar: some View {
         HStack(spacing: 0) {
-            Text(Date.now, format: .dateTime.month().day().weekday(.wide))
+            Text(model.snapshot?.summary.date ?? .now, format: .dateTime.month().day().weekday(.wide))
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
             if model.isDemo {
-                // 演示能进也要能出：点一下回到真实数据
-                Button {
-                    Task { await model.exitDemo() }
+                // 演示里可以直接体验四种天气，也可以随时回到真实数据
+                Menu {
+                    ForEach([DemoScenario.sunny, .cloudy, .showers, .storm]) { scenario in
+                        Button {
+                            Task { await model.useDemoData(scenario: scenario) }
+                        } label: {
+                            if DemoScenario.current == scenario {
+                                Label(scenario.title, systemImage: "checkmark")
+                            } else {
+                                Text(scenario.title)
+                            }
+                        }
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        Task { await model.exitDemo() }
+                    } label: {
+                        Label("退出演示", systemImage: "xmark.circle")
+                    }
                 } label: {
-                    // 纯文字、调淡：这是一个状态，不是和「这一周」同级的入口，不用同样的胶囊
-                    Text("退出演示")
-                        .font(.footnote.weight(.medium))
-                        .underline()
-                        .opacity(0.75)
-                        .lineLimit(1)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 3) {
+                        Text("演示")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(.footnote.weight(.medium))
+                    .opacity(0.8)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.18), in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
                 .padding(.leading, 8)
-                .accessibilityLabel("退出演示，使用真实数据")
+                .accessibilityLabel("演示模式，切换天气或退出演示")
             }
             Spacer()
             if model.phase == .ready {
-                // 这一周：安排、最近做得好的、周日来信，一直有东西看，所以一直显示。
+                // 记录：这周的安排、最近 7 天、周日来信、更早的天气，一直有东西看，所以一直显示。
                 // 来了新信时右上角有个小点；真正点开信后才消掉
                 Button {
                     sheet = .week
                 } label: {
-                    // 写字而不是放日历图标：里面是安排、来信和表扬，不是日历，图标让人猜不到
-                    Text("这一周")
+                    Text("记录")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -257,12 +293,28 @@ struct TodayView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel(model.hasUnreadLetter ? "这一周，有新的周日来信" : "这一周")
+                .accessibilityLabel(model.hasUnreadLetter ? "记录，有新的周日来信" : "记录")
+
+                // 你的训练：目标、伤病、近期状态只在这里填，偶人说话和排课都靠它。
+                // 写字、和「记录」同样的胶囊：只放跑步小人像「开始训练」，猜不到里面是档案
+                Button { sheet = .training } label: {
+                    Text("训练")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.black.opacity(0.22), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .padding(.leading, 8)
+                .accessibilityLabel("你的训练")
             }
             Button { sheet = .settings } label: {
                 Image(systemName: "gearshape.fill")
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 44)
             }
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("设置")
         }
         .font(.body)
@@ -331,7 +383,6 @@ struct TodayView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
             // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
             DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak, celebrations: celebrations) { line in
-                voice.eggFound(isDemo: model.isDemo)
                 if eggCanSpeak { voice.say(line, important: false) }
             }
                 .id(weather)
@@ -398,7 +449,8 @@ struct TodayView: View {
                     text: headline,
                     reserving: voice.line == nil ? nil : model.headline,
                     isThinking: model.isAskingAI && !model.isEvening,
-                    onDismiss: voice.line == nil ? nil : { voice.dismiss() }
+                    onDismiss: voice.line == nil ? nil : { voice.dismiss() },
+                    action: breatheAction(snapshot)
                 )
                     .transition(.opacity)
             }
@@ -410,10 +462,11 @@ struct TodayView: View {
         VStack(spacing: Self.forecastSpacing) {
             if let action = model.action {
                 // 练完了：原来的建议不变，前面的图标换成对勾、后面加 🎉，一眼还能看出今天练的是什么。
-                // 建议不是运动时不给它打勾，练完写在下面一行：21 点以后的「今晚……」（长按照样能标），
+                // 建议不是运动时不给它打勾，练完写在下面一行：晚间的「今晚……」（长按照样标的是今天的训练），
                 // 雷雨天、休息日的「休息」（「健康」里记到了也只如实写，不加 🎉、不庆祝：今天本该歇着）
                 let doneBelow = model.isDoneToday && (model.isEvening || !model.suggestsTraining)
                 let showsDone = model.isDoneToday && !doneBelow
+                let note = !model.isEvening ? model.planToday.flatMap(planNote) : nil
                 ActionPill(
                     text: action,
                     symbol: showsDone ? "checkmark.circle.fill" : actionSymbol(weather),
@@ -434,7 +487,7 @@ struct TodayView: View {
                 }
                 // 只在有话要说时提安排：被天气改过、或者已经练完。照计划的日子不多一行字。
                 // 晚上建议换成了今晚的事，也不提
-                if !model.isEvening, let plan = model.planToday, let note = planNote(plan) {
+                if let note {
                     Button { sheet = .week } label: {
                         Text(note)
                             .font(.footnote.weight(.medium))
@@ -442,26 +495,8 @@ struct TodayView: View {
                             .opacity(0.85)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("打开这一周的安排")
+                    .accessibilityHint("打开记录里的本周安排")
                 }
-            }
-            // 心情低落时，建议动作下面多一件马上能做的小事（一行小字，不和建议动作抢）
-            if snapshot.summary.mood == .low {
-                Button { sheet = .breathe } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "wind")
-                        Text("跟我呼吸 1 分钟")
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .opacity(0.9)
-                    .frame(minHeight: 30)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, -6)
-                .transition(.opacity)
             }
             if model.stormStreak >= 3 {
                 Text("已经连着 \(model.stormStreak) 天雷雨了。身体不舒服的话，去看看医生。")
@@ -601,14 +636,13 @@ struct TodayView: View {
         Task { await model.setMood(mood) }
     }
 
-    /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），说下一件要说的事：
-    /// 先解释一次这种天气是什么意思，再说今天值得说的事，最后提示一次可以戳偶人玩
+    /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），只说真正值得说的事：
+    /// 刚练完的庆祝、纪念日或身体数据里的好消息。不再连弹说明书和彩蛋教程。
     private func speakUp() {
         // 偶人在问推送时也不插别的话：问完（onChange(of: model.nudge)）再接着说
         guard model.phase == .ready, voice.line == nil, model.nudge == nil, let snapshot = model.snapshot,
-              let weather = snapshot.summary.weather, !showsQuestion(snapshot)
+              snapshot.summary.weather != nil, !showsQuestion(snapshot)
         else { return }
-        voice.introduce(weather, isDemo: model.isDemo)
         // 「健康」里记到了今天的训练（戴表的人练完不会去长按）：每天第一次看到时庆祝一次。
         // 自己标过的已经庆祝过了；休息日练了不庆祝
         if let minutes = model.doneMinutesToday, model.suggestsTraining, model.markToday == nil,
@@ -618,7 +652,6 @@ struct TodayView: View {
         // 只看今天的记录：不拿前几天的事当今天说
         let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
         voice.tellNews(highlights, isDemo: model.isDemo)
-        voice.hintEasterEgg(isDemo: model.isDemo)
         // 晚上建议是「今晚……」，说「长按下面的建议」会让人以为要给「早点睡」打勾，白天再提示
         voice.hintMarkDone(canMark: model.canMarkDone && !model.isDoneToday && !model.isEvening, isDemo: model.isDemo)
     }
@@ -660,20 +693,32 @@ struct TodayView: View {
             .allowsHitTesting(false)
     }
 
+    /// 心情低落或晚间睡前：气泡里跟在偶人的话后面，给一个马上能做的 1 分钟呼吸，不在首页下面另占一行
+    private func breatheAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
+        let low = snapshot.summary.mood == .low
+        guard low || model.isEvening else { return nil }
+        // 放在气泡底部，细线隔开，和偶人这句话是一体的
+        return DollBubble.Action(
+            title: model.isEvening && !low ? "睡前跟我呼吸 1 分钟" : "跟我呼吸 1 分钟"
+        ) { sheet = .breathe }
+    }
+
     /// 长按建议：标上时偶人蹦一下、夸一句；取消就安安静静地取消。这时不能标就不给长按
     private var markDoneAction: (() -> Void)? {
         guard model.canMarkDone else { return nil }
-        return {
-            voice.markDoneFound(isDemo: model.isDemo)
-            if !model.isDoneToday {
-                celebrations += 1
-                // 气泡里正在问体感或推送时不夸：话会被问题盖住，偶人蹦一下就够了
-                if let snapshot = model.snapshot, !showsQuestion(snapshot), model.nudge == nil {
-                    voice.cheerDone()
-                }
+        return { toggleDone() }
+    }
+
+    private func toggleDone() {
+        voice.markDoneFound(isDemo: model.isDemo)
+        if !model.isDoneToday {
+            celebrations += 1
+            // 气泡里正在问体感或推送时不夸：话会被问题盖住，偶人蹦一下就够了
+            if let snapshot = model.snapshot, !showsQuestion(snapshot), model.nudge == nil {
+                voice.cheerDone()
             }
-            Task { await model.toggleMarkedDone() }
         }
+        Task { await model.toggleMarkedDone() }
     }
 
     /// 安排被改了才多说一行；练完了的话已经写在建议上了

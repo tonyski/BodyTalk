@@ -146,9 +146,17 @@ struct WatchTodayView: View {
         }
     }
 
+    private func actionSymbol(for today: WidgetSnapshot, weather: Weather) -> String {
+        if today.showsDone { return "checkmark.circle.fill" }
+        if today.showsEvening { return "moon.zzz.fill" }
+        return weather.actionSymbol
+    }
+
     private func dollPage(today: WidgetSnapshot, weather: Weather) -> some View {
-        // 动作是主角，图标小一号、淡一点，只是个记号
-        let icon = Text(Image(systemName: weather.actionSymbol)).font(.caption2).foregroundStyle(.white.opacity(0.8))
+        // 动作是主角，图标小一号、淡一点；已练完换成绿色对勾
+        let icon = Text(Image(systemName: actionSymbol(for: today, weather: weather)))
+            .font(.caption2)
+            .foregroundStyle(today.showsDone ? Color.done : .white.opacity(0.8))
         let footer = today.action.isEmpty ? nil
             : Text("\(icon) \(today.action)").font(.footnote.weight(.semibold))
         return dollPage(
@@ -210,9 +218,14 @@ struct WatchTodayView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("偶人说：\(today.headline)")
                     if !today.action.isEmpty {
-                        Label(today.action, systemImage: weather.actionSymbol)
-                            .font(.footnote.weight(.semibold))
-                            .opacity(0.85)
+                        Label {
+                            Text(today.action)
+                        } icon: {
+                            Image(systemName: actionSymbol(for: today, weather: weather))
+                                .foregroundStyle(today.showsDone ? Color.done : .white)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .opacity(0.85)
                     }
                     Spacer(minLength: 0)
                     // 偶人站在右下角的坡上，说明这是它说的话；和第一页同一片地

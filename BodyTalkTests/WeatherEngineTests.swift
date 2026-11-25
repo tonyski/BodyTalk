@@ -313,4 +313,56 @@ struct SummaryBuilderTests {
         #expect(infer([workout(-30, .swimming), workout(-31, .swimming), workout(-32, .swimming)]) == .mixed)
         #expect(infer([]) == .mixed)
     }
+
+    @Test func ignoresAfternoonNapsButKeepsLateMorningWakeUp() {
+        let wakeDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 0))!
+        func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(bySettingHour: hour, minute: minute, second: 0,
+                          of: calendar.date(byAdding: .day, value: dayOffset, to: wakeDay)!)!
+        }
+        // 昨晚 23:00–05:00（6h）+ 下午 13:30–14:30 午睡（1h，应忽略）
+        let withNap = SummaryBuilder.aggregateSleepNights(asleep: [
+            (DateInterval(start: at(-1, 23), end: at(0, 5)), false),
+            (DateInterval(start: at(0, 13, 30), end: at(0, 14, 30)), false),
+        ], calendar: calendar)
+        #expect(abs((withNap[wakeDay]?.asleepHours ?? 0) - 6.0) < 0.001)
+
+        // 凌晨 04:00–12:00 + 12:05–12:35 尾段（间隔 5 分钟，属于同一觉，应保留）
+        let lateWake = SummaryBuilder.aggregateSleepNights(asleep: [
+            (DateInterval(start: at(0, 4), end: at(0, 12)), false),
+            (DateInterval(start: at(0, 12, 5), end: at(0, 12, 35)), false),
+        ], calendar: calendar)
+        #expect(abs((lateWake[wakeDay]?.asleepHours ?? 0) - 8.5) < 0.001)
+
+        // 夜班：这天只有 13:00–20:00 一觉，是主觉，不能当午睡丢掉
+        let dayShift = SummaryBuilder.aggregateSleepNights(asleep: [
+            (DateInterval(start: at(0, 13), end: at(0, 20)), false),
+        ], calendar: calendar)
+        #expect(abs((dayShift[wakeDay]?.asleepHours ?? 0) - 7.0) < 0.001)
+    }
+
+    @Test func detectsEveningTrainingRhythm() {
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 20))!
+        let today = calendar.startOfDay(for: now)
+        func workout(_ offset: Int, hour: Int) -> WorkoutEntry {
+            let d = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day(offset, from: today))!
+            return WorkoutEntry(date: d, minutes: 40, intensity: 1)
+        }
+        let eveningHeavy = [workout(-1, hour: 20), workout(-3, hour: 21), workout(-5, hour: 19), workout(-7, hour: 8)]
+        #expect(SummaryBuilder.prefersEveningTraining(from: eveningHeavy, now: now, calendar: calendar))
+        let morningHeavy = [workout(-1, hour: 7), workout(-3, hour: 8), workout(-5, hour: 20), workout(-7, hour: 7)]
+        #expect(!SummaryBuilder.prefersEveningTraining(from: morningHeavy, now: now, calendar: calendar))
+        // 训练次数少于 4 次时不下结论
+        #expect(!SummaryBuilder.prefersEveningTraining(from: Array(eveningHeavy.prefix(3)), now: now, calendar: calendar))
+    }
+
+    @Test func eveningThresholdAdaptsToTrainingRhythm() {
+        func time(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: hour, minute: minute))!
+        }
+        #expect(!SummaryBuilder.isEvening(at: time(20, 59), eveningTrainer: false, calendar: calendar))
+        #expect(SummaryBuilder.isEvening(at: time(21, 0), eveningTrainer: false, calendar: calendar))
+        #expect(!SummaryBuilder.isEvening(at: time(22, 29), eveningTrainer: true, calendar: calendar))
+        #expect(SummaryBuilder.isEvening(at: time(22, 30), eveningTrainer: true, calendar: calendar))
+    }
 }

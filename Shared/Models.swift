@@ -162,9 +162,15 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// 演示数据：小组件和手表在标题旁标一个小「演示」，不再往这句话前面塞「（演示）」占地方。
     /// 可选：旧版本 iPhone 同步来的快照没有这一项
     var isDemo: Bool? = nil
+    /// 今天练完了、而且今天的建议是运动（休息日、雷雨天练了不打勾，和首页一致）。可选：兼容旧快照
+    var isDone: Bool? = nil
+    /// 晚间模式：建议换成了今晚早点睡（可选：兼容旧快照）
+    var isEvening: Bool? = nil
 
     /// 要不要标「演示」：旧快照没有这一项，算作不是
     var showsDemoTag: Bool { isDemo == true }
+    var showsDone: Bool { isDone == true && isEvening != true }
+    var showsEvening: Bool { isEvening == true }
 }
 
 struct Profile: Codable, Sendable, Equatable {

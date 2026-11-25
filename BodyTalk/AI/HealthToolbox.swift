@@ -9,11 +9,9 @@ enum HealthToolbox {
 
     static func execute(name: String, arguments: String, now: Date = Date()) async -> Output {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
-        // 这两个是「写」：存用户说的事和排好的安排，不用读健康数据
-        switch name {
-        case "remember": return remember(args)
-        case "save_week_plan": return saveWeekPlan(args, now: now)
-        default: break
+        // 存安排：不用读健康数据
+        if name == "save_week_plan" {
+            return saveWeekPlan(args, now: now)
         }
 
         let days = min(max((args["days"] as? Int) ?? 7, 1), 30)
@@ -121,20 +119,7 @@ enum HealthToolbox {
         }
     }
 
-    // MARK: - 记住、存安排
-
-    private static func remember(_ args: [String: Any]) -> Output {
-        let before = SharedStore.loadMemory()
-        let after = before.merging(
-            goal: args["goal"] as? String,
-            daysPerWeek: args["days_per_week"] as? Int,
-            limits: args["limits"] as? String)
-        SharedStore.saveMemory(after)
-        let lines = after.lines.isEmpty ? ["已清空"] : after.lines
-        return Output(
-            json: json(["saved": true, "memory": lines]),
-            evidence: after == before ? nil : Evidence(title: "记下了 · 可以在设置的「你的训练」里改", lines: lines))
-    }
+    // MARK: - 存安排
 
     private static func saveWeekPlan(_ args: [String: Any], now: Date) -> Output {
         let demo = TodayPipeline.isDemo

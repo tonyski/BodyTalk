@@ -126,6 +126,79 @@ enum SummaryBuilder {
         return top.key
     }
 
+    /// 从近 28 天的训练记录判断是否习惯晚间训练（19 点及以后开始，至少 4 次训练且占一半以上）。
+    /// 晚练党 21 点可能还没练或刚练完，晚间模式推迟到 22:30 再切换。
+    static func prefersEveningTraining(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Bool {
+        let today = calendar.startOfDay(for: now)
+        guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return false }
+        let recent = workouts.filter { $0.date >= start }
+        guard recent.count >= 4 else { return false }
+        let evening = recent.filter { calendar.component(.hour, from: $0.date) >= 19 }.count
+        return evening * 2 >= recent.count
+    }
+
+    /// 判断当前是否进入晚间模式：平时 21:00，习惯晚间训练的人推迟到 22:30。
+    static func isEvening(at now: Date = Date(), eveningTrainer: Bool, calendar: Calendar = .current) -> Bool {
+        let c = calendar.dateComponents([.hour, .minute], from: now)
+        let minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        return minutes >= (eveningTrainer ? 22 * 60 + 30 : 21 * 60)
+    }
+
+    /// 按醒来日把睡眠区间聚合为每晚时长；过滤掉中午到傍晚（12:00–18:00）独立的小睡/午睡，
+    /// 避免午睡被累加到「昨晚睡眠」里导致下午天气莫名变好。凌晨睡到中午 12 点多自然醒的尾段、
+    /// 以及当天唯一的一觉（夜班下午睡）会保留。
+    static func aggregateSleepNights(
+        asleep: [(interval: DateInterval, isDeep: Bool)], calendar: Calendar = .current
+    ) -> [Date: SleepNight] {
+        let sorted = asleep.sorted { $0.interval.start < $1.interval.start }
+        var asleepByNight: [Date: [DateInterval]] = [:]
+        var deepByNight: [Date: [DateInterval]] = [:]
+        var lastEndByNight: [Date: Date] = [:]
+
+        for sample in sorted {
+            let start = sample.interval.start
+            let hour = calendar.component(.hour, from: start)
+            // 18 点以后入睡的算到第二天（醒来那天）
+            let night = calendar.startOfDay(for: start.addingTimeInterval(6 * 3600))
+            // 12:00–18:00 开始的睡眠：这天已经有过一觉、又隔了 60 分钟以上，才算午睡忽略；
+            // 紧接着上午那觉的是尾段，保留；这天之前一点没睡的（夜班白天补觉）就是主觉，也保留
+            if (12 ..< 18).contains(hour), let lastEnd = lastEndByNight[night],
+               start.timeIntervalSince(lastEnd) > 3600 {
+                continue
+            }
+            asleepByNight[night, default: []].append(sample.interval)
+            if sample.isDeep {
+                deepByNight[night, default: []].append(sample.interval)
+            }
+            if let prev = lastEndByNight[night] {
+                lastEndByNight[night] = max(prev, sample.interval.end)
+            } else {
+                lastEndByNight[night] = sample.interval.end
+            }
+        }
+        return asleepByNight.reduce(into: [:]) { result, entry in
+            result[entry.key] = SleepNight(
+                asleepHours: mergedDuration(entry.value) / 3600,
+                deepHours: mergedDuration(deepByNight[entry.key] ?? []) / 3600
+            )
+        }
+    }
+
+    /// 合并重叠区间后的总时长（iPhone 和 Watch 同时记录睡眠时避免重复计算）。
+    static func mergedDuration(_ intervals: [DateInterval]) -> TimeInterval {
+        var total: TimeInterval = 0
+        var current: DateInterval?
+        for interval in intervals.sorted(by: { $0.start < $1.start }) {
+            if let c = current, interval.start <= c.end {
+                current = DateInterval(start: c.start, end: max(c.end, interval.end))
+            } else {
+                total += current?.duration ?? 0
+                current = interval
+            }
+        }
+        return total + (current?.duration ?? 0)
+    }
+
     private static func workoutCount(_ workouts: [WorkoutEntry], lastDays: Int, today: Date, calendar: Calendar) -> Int {
         guard let start = calendar.date(byAdding: .day, value: -(lastDays - 1), to: today) else { return 0 }
         return workouts.filter { $0.date >= start }.count

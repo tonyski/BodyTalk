@@ -6,6 +6,8 @@ import SwiftUI
 struct WeekView: View {
     /// 最近 7 天（含今天），从旧到新
     let week: [(date: Date, record: DayRecord?)]
+    /// 全部本地记录（用于「更早的天气」月历回看），从旧到新
+    let days: [DayRecord]
     /// 最近值得夸的事
     let highlights: [String]
     /// 点开周日来信时通知首页标成已读
@@ -20,14 +22,18 @@ struct WeekView: View {
     @State private var confirmDelete = false
     @State private var choosingDays = false
     @State private var choosingAdjustment = false
+    /// 要挪到其他休息日的训练项
+    @State private var movingItem: PlanItem?
     @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
     @Environment(\.dismiss) private var dismiss
     private let canAsk = AIAccess.isAvailable
+    private var allowsAI: Bool { canAsk && AIConsent.current != .denied }
 
-    init(week: [(date: Date, record: DayRecord?)], highlights: [String], plan: WeekPlan?,
+    init(week: [(date: Date, record: DayRecord?)], days: [DayRecord] = [], highlights: [String], plan: WeekPlan?,
          hasUnreadLetter: Bool = false, onReadLetter: @escaping () -> Void = {},
          askToPlan: @escaping (String) -> Void) {
         self.week = week
+        self.days = days
         self.highlights = highlights
         self.onReadLetter = onReadLetter
         self.askToPlan = askToPlan
@@ -58,9 +64,18 @@ struct WeekView: View {
                         }
                     }
                 }
+                if showsCalendarLink {
+                    Section {
+                        NavigationLink {
+                            HistoryCalendarView(days: recordedDays)
+                        } label: {
+                            LabeledContent("天气日历", value: "共 \(recordedDays.count) 天")
+                        }
+                    }
+                }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("这一周")
+            .navigationTitle("记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -97,11 +112,54 @@ struct WeekView: View {
         } message: {
             Text("从今天起排 7 天，每天按你的状态自动调整。")
         }
+        .confirmationDialog(
+            movingItem.map { "把「\($0.title)」换到哪一天？" } ?? "",
+            isPresented: Binding(get: { movingItem != nil }, set: { if !$0 { movingItem = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let source = movingItem {
+                ForEach(availableRestDays) { target in
+                    let dayLabel = Calendar.current.isDateInToday(target.date)
+                        ? "今天"
+                        : target.date.formatted(.dateTime.month().day().weekday(.abbreviated))
+                    Button("\(dayLabel)（原定休息）") {
+                        swapPlanDays(source.date, with: target.date)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 出了天气的本地历史记录
+    private var recordedDays: [DayRecord] {
+        days.filter { $0.summary.weather != nil }
+    }
+
+    /// 计划里从今天起还能对调的休息日
+    private var availableRestDays: [PlanItem] {
+        guard let plan else { return [] }
+        let startOfToday = Calendar.current.startOfDay(for: Date())
+        return plan.items.filter { $0.date >= startOfToday && $0.intensity == .rest && !$0.isDone }
+    }
+
+    /// 有计划时，历史天气统一由天气日历承接（有 2 天以上记录就露出，避免两条 7 天横条打架）；
+    /// 无计划时上方已有「最近 7 天」，超过 7 天才放入口看更早的。
+    private var showsCalendarLink: Bool {
+        plan != nil ? recordedDays.count >= 2 : recordedDays.count > 7
+    }
+
+    private var recentWeatherSection: some View {
+        Section("最近 7 天") {
+            WeatherStrip(days: week.map { .init(date: $0.date, weather: $0.record?.summary.weather) }, lastIsToday: true)
+                // 天气条自己就是一张卡片，不再套一层白卡
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+        }
     }
 
     // MARK: 周日来信
 
-    /// 只放最近一封，以前的收进「以前的信」：信一周一封，攒多了会把这一页拉得很长
+    /// 只放最近一封，以前的收进「以前的信」；还没收到过时放一句轻预告，让新用户知道周日会来信
     @ViewBuilder private var lettersSection: some View {
         if let latest = letters.first {
             Section("周日来信") {
@@ -131,6 +189,12 @@ struct WeekView: View {
                     .font(.subheadline)
                 }
             }
+        } else {
+            Section("周日来信") {
+                Label("每周日 18:00 写给你，回顾这一周的身体变化。", systemImage: "envelope")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -144,9 +208,10 @@ struct WeekView: View {
             WeekGlance(items: plan.items, weathers: weathers)
             ForEach(plan.items.filter { $0.intensity != .rest }) { item in
                 DayRow(item: item, weather: weathers[item.date], mood: moods[item.date], sport: sport,
-                       onToggleDone: canMark(item) ? { toggleMarked(item) } : nil)
+                       onToggleDone: canMark(item) ? { toggleMarked(item) } : nil,
+                       onMove: canMove(item) ? { movingItem = item } : nil)
             }
-            if canAsk {
+            if allowsAI {
                 // 不能打字：「怎么调」先在菜单里选好
                 askButton("让偶人调整") { choosingAdjustment = true }
             }
@@ -160,9 +225,25 @@ struct WeekView: View {
                 }
             }
         } footer: {
-            // 没戴表练的人常常第二天才想起来：告诉他们能补
-            Text("练了没记到？左滑或长按那一天补上。")
+            // 没戴表练的人常常第二天才想起来；临时有事也能左滑挪到休息日
+            Text(availableRestDays.isEmpty ? "练了没记到？左滑或长按那一天补上。" : "左滑可以补标练完，或者把安排挪到休息日。")
         }
+    }
+
+    private func canMove(_ item: PlanItem) -> Bool {
+        !item.isDone && item.date >= Calendar.current.startOfDay(for: Date()) && !availableRestDays.isEmpty
+    }
+
+    private func swapPlanDays(_ source: Date, with target: Date) {
+        guard let current = plan else { return }
+        let demo = TodayPipeline.isDemo
+        let updated = current.swapping(source, with: target)
+        SharedStore.savePlan(updated, demo: demo)
+        let today = Calendar.current.startOfDay(for: Date())
+        if Calendar.current.isDate(source, inSameDayAs: today) || Calendar.current.isDate(target, inSameDayAs: today) {
+            SharedStore.discardCopy(on: today, demo: demo)
+        }
+        withAnimation { plan = updated }
     }
 
     // MARK: 补标练完
@@ -195,22 +276,17 @@ struct WeekView: View {
     // MARK: 没有安排：最近 7 天 + 一个入口
 
     @ViewBuilder private var emptySection: some View {
-        Section("最近 7 天") {
-            WeatherStrip(days: week.map { .init(date: $0.date, weather: $0.record?.summary.weather) }, lastIsToday: true)
-                // 天气条自己就是一张卡片，不再套一层白卡
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-        }
+        recentWeatherSection
         Section {
-            if canAsk {
+            // 能联网时「让偶人排」在前；「按天数排」一直留着：AI 次数用完、断网时也能排上
+            if allowsAI {
                 askButton("让偶人排") { ask("帮我排这周的训练") }
             }
-            // 没有 AI 也能排：通用模板，按一周几天
             Button {
                 choosingDays = true
             } label: {
                 Label("按天数排", systemImage: "calendar.badge.plus")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(allowsAI ? .regular : .semibold))
             }
         } header: {
             Text("这周的安排")
@@ -358,6 +434,8 @@ private struct DayRow: View {
     let sport: Profile.Sport
     /// 长按标上或取消练完；nil 表示这一天不能标
     var onToggleDone: (() -> Void)? = nil
+    /// 左滑挪到休息日；nil 表示这一天不能挪
+    var onMove: (() -> Void)? = nil
     @State private var pressing = false
 
     private var isToday: Bool { Calendar.current.isDateInToday(item.date) }
@@ -413,7 +491,7 @@ private struct DayRow: View {
             guard onToggleDone != nil else { return }
             pressing = isPressing
         })
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: onMove == nil) {
             if let onToggleDone {
                 Button {
                     onToggleDone()
@@ -422,6 +500,14 @@ private struct DayRow: View {
                           systemImage: item.isDone ? "arrow.uturn.backward" : "checkmark.circle.fill")
                 }
                 .tint(item.isDone ? .gray : Color.done)
+            }
+            if let onMove {
+                Button {
+                    onMove()
+                } label: {
+                    Label("挪一天", systemImage: "arrow.left.arrow.right")
+                }
+                .tint(Color.accentColor)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: item.isDone)
@@ -432,6 +518,202 @@ private struct DayRow: View {
             if let onToggleDone {
                 Button(item.isDone ? "取消练完" : "标记练完", action: onToggleDone)
             }
+            if let onMove {
+                Button("挪到其他休息日", action: onMove)
+            }
         }
+    }
+}
+
+// MARK: - 更早的天气（极简月历，不画折线图）
+
+/// 唤醒本地存好的 366 天记录：按月看每天的天气色块，点一天在底部浮出那天偶人说过的话和主要数字。
+private struct HistoryCalendarView: View {
+    private struct DayCell {
+        let date: Date
+        let dayNumber: Int
+        let accessibilityLabel: String
+        let record: DayRecord?
+    }
+
+    private struct MonthGrid {
+        let title: String
+        let summary: String?
+        let start: Date
+        let cells: [DayCell?]
+    }
+
+    private let months: [MonthGrid]
+    @State private var selected: DayRecord?
+
+    init(days: [DayRecord]) {
+        let cal = Calendar.current
+        let recordsByDate = Dictionary(days.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let byMonth = Dictionary(grouping: days) {
+            cal.date(from: cal.dateComponents([.year, .month], from: $0.id)) ?? $0.id
+        }
+        self.months = byMonth.keys.sorted(by: >).compactMap { start in
+            guard let range = cal.range(of: .day, in: .month, for: start) else { return nil }
+            let monthNumber = cal.component(.month, from: start)
+            // 周一为第一列：weekday 周日=1, 周一=2 ... 周六=7 → 偏移 0...6
+            let firstWeekday = (cal.component(.weekday, from: start) + 5) % 7
+            var cells: [DayCell?] = Array(repeating: nil, count: firstWeekday)
+            for day in range {
+                if let date = cal.date(byAdding: .day, value: day - 1, to: start) {
+                    let record = recordsByDate[date]
+                    let weatherText = record?.summary.weather?.name ?? "无记录"
+                    cells.append(DayCell(
+                        date: date, dayNumber: day,
+                        accessibilityLabel: "\(monthNumber) 月 \(day) 日，\(weatherText)",
+                        record: record))
+                }
+            }
+            let weathers = (byMonth[start] ?? []).compactMap(\.summary.weather)
+            let fair = weathers.filter(\.isFair).count
+            let summary: String? = if weathers.count >= 3 {
+                fair > 0 ? "\(fair) 天好天气" : "\(weathers.count) 天有雨"
+            } else {
+                nil
+            }
+            return MonthGrid(title: Fmt.date(start, "yyyy 年 M 月"), summary: summary, start: start, cells: cells)
+        }
+    }
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+
+    var body: some View {
+        List {
+            ForEach(months, id: \.start) { month in
+                Section {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            ForEach(weekdays, id: \.self) { label in
+                                Text(label)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(Array(month.cells.enumerated()), id: \.offset) { _, cell in
+                                if let cell {
+                                    let isPicked = selected?.id == cell.date
+                                    Button {
+                                        if let record = cell.record {
+                                            withAnimation(.easeInOut(duration: 0.2)) {
+                                                selected = isPicked ? nil : record
+                                            }
+                                        }
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            if let weather = cell.record?.summary.weather {
+                                                WeatherBadge(weather: weather, size: 26)
+                                            } else {
+                                                Circle()
+                                                    .fill(Color(.tertiarySystemFill))
+                                                    .frame(width: 8, height: 8)
+                                                    .frame(width: 26, height: 26)
+                                            }
+                                            Text("\(cell.dayNumber)")
+                                                .font(.caption2.weight(isPicked ? .bold : .regular))
+                                                .foregroundStyle(cell.record == nil ? .tertiary : .primary)
+                                        }
+                                        .padding(.vertical, 4)
+                                        .frame(maxWidth: .infinity)
+                                        .background(
+                                            isPicked ? Color.accentColor.opacity(0.14) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 8))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(cell.record == nil)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(cell.accessibilityLabel)
+                                    .accessibilityAddTraits(isPicked ? .isSelected : [])
+                                } else {
+                                    Color.clear.frame(height: 44)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    HStack {
+                        Text(month.title)
+                        Spacer()
+                        if let summary = month.summary {
+                            Text(summary)
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        // 选中某天时在底部浮出卡片：翻到几个月前也能当场看到详情，不会跑到列表最顶上看不见
+        .safeAreaInset(edge: .bottom) {
+            if let selected {
+                selectedCard(selected)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: selected?.id)
+        .navigationTitle("天气日历")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func selectedCard(_ record: DayRecord) -> some View {
+        let s = record.summary
+        return HStack(alignment: .top, spacing: 12) {
+            WeatherBadge(weather: s.weather, size: 36)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Text(Fmt.date(record.id, "M 月 d 日 EEEE"))
+                        .font(.subheadline.weight(.semibold))
+                    if let weather = s.weather {
+                        Text("· \(weather.name)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let headline = record.copy?.headline {
+                    Text(headline)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                let stats = metricSummary(s)
+                if !stats.isEmpty {
+                    Text(stats)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { selected = nil }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.body)
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private func metricSummary(_ s: DailySummary) -> String {
+        var parts: [String] = []
+        if let hrv = s.hrv3d { parts.append("HRV \(Fmt.int(hrv)) ms") }
+        if let rhr = s.restingHR { parts.append("静息心率 \(Fmt.int(rhr)) bpm") }
+        if let sleep = s.sleepHours { parts.append("睡眠 \(Fmt.one(sleep)) 小时") }
+        if let feeling = s.feeling { parts.append("体感\(feeling.title)") }
+        return parts.joined(separator: " · ")
     }
 }

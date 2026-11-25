@@ -50,59 +50,35 @@ struct DollVoiceTests {
         #expect(!voice.isSayingImportant)
     }
 
-    // MARK: - 解释天气只说一次
+    // MARK: - 长按标练完提示状态
 
-    @Test func weatherIsIntroducedOnce() {
+    @Test func markDoneHintIsSaidOnce() {
         let voice = DollVoice(defaults: defaults)
-        voice.introduce(.showers, isDemo: false)
-        #expect(voice.line == DollVoice.meaning(of: .showers))
-
-        // 换一个实例（下次打开 App）也不再说
-        let next = DollVoice(defaults: defaults)
-        next.introduce(.showers, isDemo: false)
-        #expect(next.line == nil)
-    }
-
-    @Test func demoIntroductionIsNotRemembered() {
-        DollVoice(defaults: defaults).introduce(.sunny, isDemo: true)
-        let next = DollVoice(defaults: defaults)
-        next.introduce(.sunny, isDemo: false)
-        #expect(next.line != nil)
-    }
-
-    @Test func introductionWaitsWhileTalking() {
-        let voice = DollVoice(defaults: defaults)
-        voice.say("别的话")
-        voice.introduce(.sunny, isDemo: false)
-        #expect(voice.line == "别的话")
-        // 没说出来就不算说过
-        let next = DollVoice(defaults: defaults)
-        next.introduce(.sunny, isDemo: false)
-        #expect(next.line != nil)
-    }
-
-    // MARK: - 彩蛋提示
-
-    @Test func eggHintComesAfterIntroductionOnce() {
-        let voice = DollVoice(defaults: defaults)
-        voice.hintEasterEgg(isDemo: false)
+        voice.hintMarkDone(canMark: false, isDemo: false)
         #expect(voice.line == nil)
-        defaults.set(true, forKey: DollVoice.introducedKey)
-        voice.hintEasterEgg(isDemo: false)
-        #expect(voice.line == DollVoice.eggHint)
+        voice.hintMarkDone(canMark: true, isDemo: false)
+        #expect(voice.line == DollVoice.markDoneHint)
         #expect(!voice.isSayingImportant)
 
+        // 下次打开 App 不再说
         let next = DollVoice(defaults: defaults)
-        next.hintEasterEgg(isDemo: false)
+        next.hintMarkDone(canMark: true, isDemo: false)
         #expect(next.line == nil)
     }
 
-    @Test func noEggHintOnceFound() {
-        defaults.set(true, forKey: DollVoice.introducedKey)
+    @Test func noMarkDoneHintOnceFoundOrInDemoAgain() {
         let voice = DollVoice(defaults: defaults)
-        voice.eggFound(isDemo: false)
-        voice.hintEasterEgg(isDemo: false)
+        voice.markDoneFound(isDemo: false)
+        voice.hintMarkDone(canMark: true, isDemo: false)
         #expect(voice.line == nil)
+
+        // 演示里说过只记在这次打开里，不影响真实数据
+        let demo = DollVoice(defaults: UserDefaults(suiteName: "demo-hint-\(UUID())")!)
+        demo.hintMarkDone(canMark: true, isDemo: true)
+        #expect(demo.line == DollVoice.markDoneHint)
+        demo.dismiss()
+        demo.hintMarkDone(canMark: true, isDemo: true)
+        #expect(demo.line == nil)
     }
 
     // MARK: - 今天的事每件只说一遍
@@ -142,9 +118,12 @@ struct DollVoiceTests {
         #expect(line == "你说累，我判得保守点：从晴变成多云。")
     }
 
-    @Test func goodFeelingDoesNotRaiseDataWeather() {
-        let line = DollVoice.result(of: .feeling(.good), before: .showers, after: .showers, isSimplified: false, actionChanged: false)
-        #expect(line == "天气看身体数据，只有说「累」才会让我判得更保守。")
+    @Test func goodFeelingWarmlyMatchesOrExplainsDataWeather() {
+        let rainy = DollVoice.result(of: .feeling(.good), before: .showers, after: .showers, isSimplified: false, actionChanged: false)
+        #expect(rainy == "你感觉还行，但身体数据提醒我悠着点，今天照阵雨来。")
+
+        let fair = DollVoice.result(of: .feeling(.good), before: .sunny, after: .sunny, isSimplified: false, actionChanged: false)
+        #expect(fair == "记下了，和身体数据对得上。")
     }
 
     @Test func simplifiedFollowsFeeling() {

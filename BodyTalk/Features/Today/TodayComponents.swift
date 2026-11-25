@@ -4,6 +4,12 @@ import SwiftUI
 
 /// 偶人说话的气泡。
 struct DollBubble: View {
+    /// 偶人顺口多问的一句（例如「睡前跟我呼吸 1 分钟？」），点了就去做
+    struct Action {
+        let title: String
+        let run: () -> Void
+    }
+
     let text: String
     /// 按这句话占的高度留位置（取两句里高的那个），见偶人临时说话的地方
     var reserving: String? = nil
@@ -11,20 +17,39 @@ struct DollBubble: View {
     var isThinking = false
     /// 临时说话时传入：点一下气泡提前跳过
     var onDismiss: (() -> Void)? = nil
+    /// 说今天那句话时，话下面跟一个小入口；临时说话时这一行照样占位（只是看不见），气泡不忽高忽低
+    var action: Action? = nil
+
+    private var showsAction: Bool { action != nil && onDismiss == nil }
 
     var body: some View {
-        ZStack {
-            if let reserving {
-                line(reserving).hidden()
+        VStack(spacing: 0) {
+            ZStack {
+                if let reserving {
+                    line(reserving).hidden()
+                }
+                line(text)
+                    .contentTransition(.opacity)
             }
-            line(text)
-                .contentTransition(.opacity)
+            // 字本身不接点按：说今天那句话时气泡里只有小入口能点，和以前整只气泡不挡手势一致
+            .allowsHitTesting(false)
+            if let action {
+                actionButton(action)
+                    .opacity(showsAction ? 1 : 0)
+                    .allowsHitTesting(showsAction)
+                    .accessibilityHidden(true)
+            }
         }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            .padding(.bottom, 26)
+            // 「轻点跳过」要多 4pt 净空；有小入口那一行占位时已经够了，不再加，气泡高度不跳
+            .padding(.bottom, onDismiss != nil && action == nil ? 30 : 26)
             .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.2), in: SpeechBubble())
+            .background {
+                // 说今天那句话时气泡本身不接点按（只有里面的小入口能点），免得挡住别的手势
+                SpeechBubble().fill(.black.opacity(0.2))
+                    .allowsHitTesting(false)
+            }
             // 等 AI 时的小转圈放在角上，不占位置：出现和消失都不会把下面的内容顶来顶去
             .overlay(alignment: .topTrailing) {
                 if isThinking {
@@ -35,11 +60,23 @@ struct DollBubble: View {
                         .accessibilityLabel("偶人在想怎么说")
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                onDismiss?()
+            // 临时说话时：整只气泡点一下就跳过，右下角给一个极轻的提示
+            .overlay(alignment: .bottomTrailing) {
+                if let onDismiss {
+                    ZStack(alignment: .bottomTrailing) {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { onDismiss() }
+                        Text("轻点跳过")
+                            .font(.caption2.weight(.medium))
+                            .opacity(0.45)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 12)
+                            .allowsHitTesting(false)
+                    }
+                    .accessibilityHidden(true)
+                }
             }
-            .allowsHitTesting(onDismiss != nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
         .accessibilityHint(onDismiss == nil ? "" : "点按跳过")
@@ -48,7 +85,34 @@ struct DollBubble: View {
             if let onDismiss {
                 Button("跳过", action: onDismiss)
             }
+            if showsAction, let action {
+                Button(action.title, action: action.run)
+            }
         }
+    }
+
+    /// 气泡底部的一行：细线隔开，整行可点，像卡片下面的操作行。不加底色、不加下划线，和那句话是一体的
+    private func actionButton(_ action: Action) -> some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(.white.opacity(0.14))
+                .frame(height: 0.5)
+            Button(action: action.run) {
+                HStack(spacing: 4) {
+                    Text(action.title)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.6)
+                }
+                .font(.subheadline.weight(.medium))
+                .opacity(0.9)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 12)
+        .padding(.bottom, -16)
     }
 
     private func line(_ text: String) -> some View {
@@ -74,11 +138,12 @@ struct FeelingTile: View {
             VStack(alignment: .trailing, spacing: 0) {
                 if let feeling = summary.feeling {
                     // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
-                    // 标了「心情也不太好」：标签前放一颗小心，一眼能看出标过、点进去能改
-                    HStack(spacing: 3) {
+                    // 标了「心情也不太好」：标签前放一颗淡白小点，克制提醒、不与心率图标混淆
+                    HStack(spacing: 4) {
                         if isLow {
-                            Image(systemName: "heart.fill")
-                                .font(.caption2)
+                            Circle()
+                                .fill(.white.opacity(0.8))
+                                .frame(width: 5, height: 5)
                         }
                         Text("体感")
                     }
@@ -107,7 +172,7 @@ struct FeelingTile: View {
 
 /// 首页的建议动作：「今天适合做什么」的答案，首页唯一的白底实心块。
 /// 练完了底色和字都不变，前面的图标换成绿色对勾、后面加一个 🎉：一眼能看出今天练的是什么、而且练完了。
-/// 21 点以后建议换成了「今晚……」，不给它打勾（`showsDone` 为 false），但长按照样标的是今天的训练。
+/// 晚间建议换成了「今晚……」，不给它打勾（`showsDone` 为 false），但长按照样标的是今天的训练。
 /// 长按标记练完（再长按一次取消）：按住时一层淡绿从左往右铺满，铺满时对勾换上来、按钮鼓一下、
 /// 一圈绿色往外荡开、手机震一下；中途松手就退回去，不会误标。轻点一下会提示「长按标记练完」。
 struct ActionPill: View {
@@ -145,29 +210,36 @@ struct ActionPill: View {
 
     var body: some View {
         let still = reduceMotion
+        let interactive = onToggleDone != nil
         Label {
             Text(showsDone ? text + " 🎉" : text)
         } icon: {
             Image(systemName: symbol)
-                .foregroundStyle(showsDone ? Color.done : Color.ink)
+                .foregroundStyle(showsDone ? Color.done : (interactive ? Color.ink : .white.opacity(0.9)))
                 .contentTransition(.symbolEffect(.replace))
         }
             .font(.body.weight(.semibold))
-            .foregroundStyle(Color.ink)
+            .foregroundStyle(interactive ? Color.ink : .white)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .background {
-                Capsule().fill(.white)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { geo in
-                            Rectangle()
-                                // 要标上时铺淡绿（和对勾同色），要取消时铺淡淡的深蓝
-                                .fill(isDone ? Color.ink.opacity(0.08) : Color.done.opacity(0.18))
-                                .frame(width: geo.size.width * fill)
-                                .opacity(completed ? 0 : 1)
+                if interactive {
+                    Capsule().fill(.white)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { geo in
+                                Rectangle()
+                                    // 要标上时铺淡绿（和对勾同色），要取消时铺淡淡的深蓝
+                                    .fill(isDone ? Color.ink.opacity(0.08) : Color.done.opacity(0.18))
+                                    .frame(width: geo.size.width * fill)
+                                    .opacity(completed ? 0 : 1)
+                            }
                         }
-                    }
-                    .clipShape(Capsule())
+                        .clipShape(Capsule())
+                } else {
+                    // 休息日、雷雨天、晚间早睡建议不能打勾：用半透明深底，不再画成高对比白按钮让人误以为点不动
+                    Capsule().fill(.black.opacity(0.24))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                }
             }
             // 标上的那一下：一圈绿色从按钮边上往外荡开、淡掉
             .overlay {
@@ -207,7 +279,7 @@ struct ActionPill: View {
                         .allowsHitTesting(false)
                 }
             }
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+            .shadow(color: .black.opacity(interactive ? 0.12 : 0), radius: 8, y: 4)
             .scaleEffect(fill > 0 && !completed ? 0.97 : 1)
             // 标上练完：先鼓一下再弹回来
             .keyframeAnimator(initialValue: 1.0, trigger: celebrations) { pill, scale in

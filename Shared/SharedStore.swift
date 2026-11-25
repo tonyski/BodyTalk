@@ -39,7 +39,7 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan
+        case days, today, letters, sport, plan, rhythm
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
@@ -159,6 +159,15 @@ enum SharedStore {
     /// 实际使用的主要运动：手动选的优先，否则用推断的。
     static func effectiveSport(demo: Bool = false) -> Profile.Sport {
         loadProfile()?.sport ?? loadInferredSport(demo: demo)
+    }
+
+    /// 从训练记录推断出来的「习惯晚间训练」（晚上 19 点以后练居多）：用来把晚间模式推迟到 22:30。
+    static func loadEveningTrainer(demo: Bool = false) -> Bool {
+        load(Bool.self, from: DemoFile.rhythm.name(demo: demo)) ?? false
+    }
+
+    static func saveEveningTrainer(_ value: Bool, demo: Bool = false) {
+        save(value, to: DemoFile.rhythm.name(demo: demo))
     }
 
     // MARK: - 偶人记得的事（不分演示和真实：这是用户亲口说的）

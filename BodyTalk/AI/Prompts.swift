@@ -49,6 +49,8 @@ enum Prompts {
     - self_reported_mood：用户自己说心情不太好时是「低落」；没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响你怎么说话
     - main_sport：用户主要练的运动
     - user_goal：用户自己说的训练目标
+    - user_limits：用户的伤病和限制（有这一项时，建议动作必须避开相关部位和动作）
+    - recent_note：用户填的近期状态（如出差、熬夜、赛前减量、休养中），说话和建议要照顾到
     没有 HRV 字段，说明用户没戴能测心率的设备，天气是按体感、睡眠和训练定的：这时不要提 HRV 和心率。
     """
 
@@ -59,7 +61,7 @@ enum Prompts {
     - headline：你对用户说的一句话，像朋友当面说的，不超过 30 个字，以句号结尾。
       不要用「恢复不足：」「今日状态：」这种标签式开头，不要复述天气名称。
     - action：今天能做的一件具体的事，不超过 12 个字，动词开头，不带标点。
-      有 main_sport 时贴合这项运动；阵雨只给轻松的内容，雷雨给休息、散步、拉伸这类恢复活动。
+      有 main_sport 时贴合这项运动；有 user_limits 或 recent_note 时避开限制、照顾近期状态；阵雨只给轻松的内容，雷雨给休息、散步、拉伸这类恢复活动。
     - 用户消息里如果附了「最近几天说过的话」，headline 换个角度和句式，不要重复那几句的开头和说法。
     - 用户消息里如果附了「值得夸的事」，而且今天不是雷雨，可以在 headline 里顺口夸一句，照着给的事实说，不要夸大。
     - 用户消息里如果附了「今天的安排」，action 直接写安排里「今天」那一项。安排被天气调整过时，
@@ -108,10 +110,6 @@ enum Prompts {
         - 存下来以后，App 每天会自动调整当天的安排：阵雨把强度降成轻松，雷雨改成休息，用户说心情低落的那天高强度换成轻松的。
           不用为这些另排；计划后的那句话就说这个。
 
-        记住用户：
-        - 用户说出训练目标、一周能练几天、伤病和限制时，调 remember 记下来，不用另外告诉用户。
-        - 只记用户亲口说的，不要从数据推断。用户说「忘掉」某项时传空字符串。
-
         用户问压力、累不累、状态怎么样时：
         - 调 get_body_stress，按它给的 estimate（低 / 中 / 高）说，并点出最主要的一两个因素和对应的数字。
         - 说明一次：这是从 HRV、心率、睡眠、训练推出来的「身体压力」。工作和情绪上的压力也会让 HRV 变低、心率变高，
@@ -121,10 +119,8 @@ enum Prompts {
 
         用户问心情、情绪时：直说这些数据看不出心情，接住用户说的话，再说身体这边看到了什么，不要下判断。
 
-        和身体、健康、生活状态都不沾边的问题（写代码、八卦、时事这类），用一句话带回来，不展开回答。
-
         用户不能打字，只能点 App 给的几个问题选项。回答完不要反问用户、不要让用户「告诉我……」；
-        要问的话最多问一件事，问法要让「是 / 不是」或几个常见情况就能答上。
+        如果建议用户补充目标或伤病，只提示去首页的「训练」里填。
 
         纯文本回答，不用 markdown 符号（不用 #、*、- 开头），分行直接换行。
 
@@ -150,8 +146,7 @@ enum Prompts {
     - 没附对话（刚打开）时：今天怎么练或怎么歇、数据（睡眠、恢复、身体压力、训练量）、
       生活里的事（吃喝、睡觉、作息、久坐、情绪）三类都要有，最贴今天身体的那一类可以多出。
     - 附了刚才的对话时：至少两个顺着偶人最后一段回答往下问，追问原因、细节或下一步怎么做，
-      剩下的可以换个方向；不要重复用户问过的问题。
-      偶人最后一句在问用户时，第一个选项改成用户最可能的回答，用陈述句、不带问号（例如「目标是减脂，一周练 3 天」）。
+      剩下的可以换个方向；不要重复用户问过的问题，也不要替用户编造目标、天数或伤病。
     - 用户消息里附了「换一批，不要再出这些」时，换别的角度出，不要和列出的问题意思相近。
     - 没有本周安排时可以出「帮我排这周的训练？」，有安排时可以出关于调整安排的。
     - 雷雨天或心情低落时，不出加练、挑战类的问题。
@@ -162,10 +157,11 @@ enum Prompts {
     static let weeklyLetter = persona + fields + """
 
     现在是周日晚上，请以偶人的口吻替用户的身体写一封「周日来信」，约 300 字。
-    用户会给你这一周每天的摘要（JSON 数组，从周一到周日，缺的天可能没有）。
+    用户会给你这一周每天的摘要（JSON 数组，从周一到周日，缺的天可能没有），可能还会附带用户的训练档案、本周计划完成情况、以及上一封来信。
     信里要有三件事：这一周整体过得怎么样、一个具体的表扬、一个具体的提醒，都要引用摘要里的数字。
     - 看整周的走势，不要逐天复述；整封信引用的数字不超过 5 个。
-    - 提醒要能落到下周的一件具体的事上。
+    - 提醒要能落到下周的一件具体的事上，并避开用户写过的伤病限制。
+    - 如果附了上一封来信，可以自然接上一句上周提过的话（比如上周提醒早睡、这周真做到了，或还没缓过来）；接不上就不硬接。
     - 有 self_reported_mood 的天，可以用一句话说说这周心情的走势，只照用户说的讲，不推断原因、不下判断。
       低落的天多时，提醒落在「留点时间给自己」这类小事上，不落在加练上。
     - 有数据的天数少于 3 天时，写短一点（150 字左右），直说这周记录不多，只讲看得到的部分。
@@ -174,7 +170,7 @@ enum Prompts {
     纯文本，自然分段，不用 markdown、不用标题、不用列表。结尾另起一行署名「—— 偶人」。
     """
 
-    /// 问问偶人的工具（查数据 4 个，记住目标和存安排 2 个），OpenAI function calling 格式。
+    /// 问问偶人的工具（查数据 4 个，存安排 1 个），OpenAI function calling 格式。
     static let tools = """
     [
       {"type": "function", "function": {
@@ -200,14 +196,6 @@ enum Prompts {
         "name": "get_body_stress",
         "description": "估计用户当前的身体压力（低/中/高）：由 HRV、静息心率、睡眠、训练负荷相对个人基线的偏离程度和用户自述体感在本地算出。问压力、疲劳、状态时用它",
         "parameters": {"type": "object", "properties": {}}}},
-      {"type": "function", "function": {
-        "name": "remember",
-        "description": "记住用户亲口说的长期信息：训练目标、一周能练几天、伤病和限制。只传这次说到的项；用户要求忘掉某项时传空字符串",
-        "parameters": {"type": "object", "properties": {
-          "goal": {"type": "string", "description": "训练目标，20 字以内，例如：减脂、备赛半马（明年 4 月）、保持状态"},
-          "days_per_week": {"type": "integer", "minimum": 1, "maximum": 7},
-          "limits": {"type": "string", "description": "伤病和限制，30 字以内，例如：右膝旧伤，不做跳跃"}
-        }}}},
       {"type": "function", "function": {
         "name": "save_week_plan",
         "description": "把排好的训练安排存进 App。从今天开始的 7 天，每天一条，休息日也要写。存了以后 App 每天按身体天气自动调整当天的安排，并用训练记录标出哪天练过。会覆盖原来的安排",
@@ -238,6 +226,8 @@ enum Prompts {
         let self_reported_mood: String?
         var main_sport: String?
         var user_goal: String?
+        var user_limits: String?
+        var recent_note: String?
     }
 
     private static func payload(for day: DailySummary) -> Payload {
@@ -258,14 +248,19 @@ enum Prompts {
         )
     }
 
-    /// 发给模型的摘要：只有聚合后的数字和主要运动，没有逐条样本、姓名、位置。
+    /// 发给模型的摘要：只有聚合后的数字和训练档案，没有逐条样本、姓名、位置。
     static func summaryJSON(
-        for day: DailySummary, sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+        for day: DailySummary,
+        sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo),
+        memory: UserMemory = SharedStore.loadMemory(),
+        now: Date = .now
     ) throws -> String {
         var payload = payload(for: day)
         // 「综合」等于没有偏好，不用告诉模型
         payload.main_sport = sport == .mixed ? nil : sport.title
-        payload.user_goal = SharedStore.loadMemory().goal
+        payload.user_goal = memory.goal
+        payload.user_limits = memory.limits
+        payload.recent_note = memory.activeNote(at: now)
         return try encode(payload)
     }
 

@@ -18,11 +18,11 @@ struct DollEasterEggTests {
         return reaction
     }
 
-    @Test func fiveQuickTapsSaySomething() {
+    @Test func threeQuickTapsSaySomething() {
         var bag = DollEasterEgg.Bag()
-        #expect(tap(&bag, 4, from: noon) == nil)
-        guard case .line = bag.tap(weather: .sunny, at: noon.addingTimeInterval(1.2)) else {
-            Issue.record("第 5 下应该说一句")
+        #expect(tap(&bag, 2, from: noon) == nil)
+        guard case .line = bag.tap(weather: .sunny, at: noon.addingTimeInterval(0.9)) else {
+            Issue.record("第 3 下应该说一句")
             return
         }
     }
@@ -35,15 +35,15 @@ struct DollEasterEggTests {
 
     @Test func keepTappingGetsDizzyOnlyOnGoodDays() {
         var bag = DollEasterEgg.Bag()
-        _ = tap(&bag, 5, from: noon)
-        guard case .dizzy = tap(&bag, 5, from: noon.addingTimeInterval(3)) else {
+        _ = tap(&bag, 3, from: noon)
+        guard case .dizzy = tap(&bag, 3, from: noon.addingTimeInterval(3)) else {
             Issue.record("说完一句接着点，应该晕")
             return
         }
         // 雷雨不闹：一直点也只说话
         var storm = DollEasterEgg.Bag()
-        _ = tap(&storm, 5, from: noon, weather: .storm)
-        guard case .line = tap(&storm, 5, from: noon.addingTimeInterval(3), weather: .storm) else {
+        _ = tap(&storm, 3, from: noon, weather: .storm)
+        guard case .line = tap(&storm, 3, from: noon.addingTimeInterval(3), weather: .storm) else {
             Issue.record("雷雨天不该晕")
             return
         }
@@ -51,9 +51,9 @@ struct DollEasterEggTests {
 
     @Test func roundAfterABreakStartsOver() {
         var bag = DollEasterEgg.Bag()
-        _ = tap(&bag, 5, from: noon)
+        _ = tap(&bag, 3, from: noon)
         // 隔了 20 秒才又点满一轮：不算一直在点
-        guard case .line = tap(&bag, 5, from: noon.addingTimeInterval(20)) else {
+        guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(20)) else {
             Issue.record("隔久了应该重新说一句，不是晕")
             return
         }
@@ -61,9 +61,9 @@ struct DollEasterEggTests {
 
     @Test func roundIsDroppedWhenTheDollCannotSpeak() {
         var bag = DollEasterEgg.Bag()
-        #expect(tap(&bag, 5, from: noon, canSpeak: false) == nil)
+        #expect(tap(&bag, 3, from: noon, canSpeak: false) == nil)
         // 作废的那轮不算「说过」：接着点满一轮是普通的一句，不是晕
-        guard case .line = tap(&bag, 5, from: noon.addingTimeInterval(3)) else {
+        guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(3)) else {
             Issue.record("作废的那轮不该算进连点")
             return
         }
@@ -75,7 +75,7 @@ struct DollEasterEggTests {
         var seen = Set<String>()
         for round in 0..<pool.count {
             // 每轮隔 20 秒：都是普通的一句
-            if case let .line(line) = tap(&bag, 5, from: noon.addingTimeInterval(Double(round) * 20), weather: .cloudy) {
+            if case let .line(line) = tap(&bag, 3, from: noon.addingTimeInterval(Double(round) * 20), weather: .cloudy) {
                 seen.insert(line)
             }
         }
@@ -105,5 +105,24 @@ struct DollEasterEggTests {
         #expect(DollEasterEgg.toldToday(noon, defaults: defaults) == ["A"])
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: noon)!
         #expect(DollEasterEgg.toldToday(tomorrow, defaults: defaults).isEmpty)
+    }
+
+    @Test func bigSwingSpeaksAndSmallSwingStaysQuiet() {
+        var bag = DollEasterEgg.Bag()
+        #expect(bag.swing(peak: 15) == nil)
+        #expect(bag.swing(peak: 32, canSpeak: false) == nil)
+        let first = bag.swing(peak: 32)
+        let second = bag.swing(peak: 35)
+        #expect(first != nil)
+        #expect(second != nil)
+        #expect(first != second)
+    }
+
+    @Test func lunarHolidaysHaveGreetings() {
+        let lunar = Calendar(identifier: .chinese)
+        let springFestival = lunar.date(from: DateComponents(year: 43, month: 1, day: 1, hour: 10))!
+        let midAutumn = lunar.date(from: DateComponents(year: 43, month: 8, day: 15, hour: 20))!
+        #expect(DollEasterEgg.specialDay(springFestival)?.contains("过年好") == true)
+        #expect(DollEasterEgg.specialDay(midAutumn)?.contains("月饼") == true)
     }
 }

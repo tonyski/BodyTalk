@@ -69,14 +69,16 @@ final class TodayViewModel {
     /// 演示里看过几封信只记在这次打开里：和真实的计数分开，免得看过演示信后，第一封真实来信没有小点
     private var demoSeenLetters = 0
 
-    /// Debug 构建可以用启动参数 `-debug.hour 22` 看晚间的「明日预报」。
-    private static var currentHour: Int {
+    /// 晚上进入「今晚……」模式：平时 21:00，习惯晚间训练的人推迟到 22:30。
+    /// Debug 构建可以用启动参数 `-debug.hour 22` 测试。
+    private static func isEveningNow(eveningTrainer: Bool) -> Bool {
         #if DEBUG
         if UserDefaults.standard.object(forKey: "debug.hour") != nil {
-            return UserDefaults.standard.integer(forKey: "debug.hour")
+            let hour = UserDefaults.standard.integer(forKey: "debug.hour")
+            return eveningTrainer ? hour >= 23 : hour >= 21
         }
         #endif
-        return Calendar.current.component(.hour, from: Date())
+        return SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
     }
 
     /// 启动时先用上次存下的今天的结果把界面画出来，再在后台刷新。
@@ -88,7 +90,7 @@ final class TodayViewModel {
         else { return }
         snapshot = cached
         days = SharedStore.loadDays(demo: isDemo)
-        isEvening = Self.currentHour >= 21
+        isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
         refreshPlan()
         if cached.summary.weather != nil {
             baseCopy = todayRecord?.copy ?? LocalTemplates.copy(for: cached)
@@ -144,13 +146,13 @@ final class TodayViewModel {
         return today.trend(since: yesterday)
     }
 
-    /// 主屏上偶人说的那句话：白天是今天的话，21 点以后换成晚上的话，和下面「今晚……」的建议对上
+    /// 主屏上偶人说的那句话：白天是今天的话，晚间换成晚安收尾，和下面「今晚……」的建议对上
     var headline: String? {
         guard let weather = snapshot?.summary.weather else { return nil }
-        return isEvening ? LocalTemplates.tonightHeadline(for: weather) : copy?.headline
+        return isEvening ? LocalTemplates.tonightHeadline(for: weather, mood: snapshot?.summary.mood) : copy?.headline
     }
 
-    /// 主屏上的建议动作：白天是今天能做的事，21 点以后换成今晚能做的事。
+    /// 主屏上的建议动作：白天是今天能做的事，晚间换成今晚能做的事。
     var action: String? {
         guard let snapshot, snapshot.summary.weather != nil else { return nil }
         return isEvening ? LocalTemplates.tonightAction(for: snapshot) : copy?.action
@@ -192,7 +194,7 @@ final class TodayViewModel {
             self.days = days
             refreshPlan()
             updatedAt = Date()
-            isEvening = Self.currentHour >= 21
+            isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
             phase = .ready
             // 推送问题在等 AI 写那句话之前就定下来：摘要一变首页就会让偶人开口，那时得已经知道要先问推送
             refreshNudge()
@@ -218,11 +220,12 @@ final class TodayViewModel {
         await load()
     }
 
-    func useDemoData() async {
-        // 每次进演示都从干净的演示数据开始，不带上一次演示里点过的体感
+    func useDemoData(scenario: DemoScenario = .sunny) async {
+        guard !isDemo || DemoScenario.current != scenario else { return }
+        // 每次进演示或切换演示场景都从干净的演示数据开始，不带上一次演示里点过的体感
         SharedStore.eraseDemoData()
         demoSeenLetters = 0
-        DemoScenario.current = .sunny
+        DemoScenario.current = scenario
         await load()
     }
 
@@ -257,11 +260,14 @@ final class TodayViewModel {
     /// 今天练完了：自己标过就听自己的，没标就看「健康」。晚上也算（只是首页换个地方显示，见 TodayView）
     var isDoneToday: Bool { markToday ?? (doneMinutesToday != nil) }
 
-    /// 能不能长按标记，规则见 TrainingDone.canMark
+    /// 能不能长按标记，规则见 TrainingDone.canMark。晚上也能标：晚上才练完的人很常见
     var canMarkDone: Bool {
         TrainingDone.canMark(
             weather: snapshot?.summary.weather, plannedIntensity: planToday?.planned.intensity, isDone: isDoneToday)
     }
+
+    /// 小组件和手表上要不要给建议打勾：和首页同一个口径，休息日、雷雨天练了也不打勾
+    var showsDoneOutside: Bool { isDoneToday && suggestsTraining }
 
     /// 长按建议：在练完和没练之间切换，记成自己标的（优先于「健康」）。
     /// 先改本地记录让首页马上变，再刷新一遍让本周安排的进度跟上。不作废那句话：练没练不改天气
@@ -303,6 +309,8 @@ final class TodayViewModel {
 
     // MARK: - 偶人问推送
 
+    private static let firstWeatherDayKey = "nudge.firstWeatherDay"
+
     private func refreshNudge() {
         // 「通知没打开」是对用户刚才那一下的回应，等用户自己关掉；
         // 系统弹窗收起时会回到前台触发刷新，不能在这里把它冲掉
@@ -311,11 +319,24 @@ final class TodayViewModel {
             if MorningNotifier.isEnabled { nudge = nil }
             return
         }
-        guard !isDemo, snapshot?.summary.weather != nil else {
+        guard !isDemo, let today = snapshot?.summary.date, snapshot?.summary.weather != nil else {
             nudge = nil
             return
         }
-        let wantsNotify = !MorningNotifier.isEnabled && !UserDefaults.standard.bool(forKey: Nudge.notify.dismissedKey)
+        // 首日刚做完「健康」授权、还没建立信任，不立刻连弹通知请求：记下第一天，次日起再温和问一次
+        let defaults = UserDefaults.standard
+        let firstDay: Date
+        if let saved = defaults.object(forKey: Self.firstWeatherDayKey) as? Date {
+            firstDay = saved
+        } else {
+            firstDay = today
+            defaults.set(today, forKey: Self.firstWeatherDayKey)
+        }
+        guard today > firstDay else {
+            nudge = nil
+            return
+        }
+        let wantsNotify = !MorningNotifier.isEnabled && !defaults.bool(forKey: Nudge.notify.dismissedKey)
         nudge = wantsNotify ? .notify : nil
     }
 
@@ -386,6 +407,17 @@ final class TodayViewModel {
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
     }
 
+    /// 点了周日来信通知：只把这周的信备好（已经写过就立刻返回），不重读整份健康数据
+    func prepareLetter() async {
+        // 正在刷新（点通知回到前台时常见）：那一遍里会写信，等它写完，不并发再写一封
+        if let loadTask {
+            await loadTask.value
+            return
+        }
+        await LetterService.generateIfDue(days: days)
+        refreshLetters()
+    }
+
     private func refreshLetters() {
         let count = SharedStore.loadLetters(demo: isDemo).count
         hasUnreadLetter = count > seenLetters
@@ -442,6 +474,11 @@ final class TodayViewModel {
             $0.copy = finalCopy
             $0.copyIsAI = isAI
         }
-        await Outputs.publish(snapshot: snapshot, copy: copy)
+        let published: WeatherCopy? = if isEvening, let h = headline, let a = action {
+            WeatherCopy(headline: h, action: a)
+        } else {
+            copy
+        }
+        await Outputs.publish(snapshot: snapshot, copy: published, isDone: showsDoneOutside, isEvening: isEvening)
     }
 }

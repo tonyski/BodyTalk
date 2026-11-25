@@ -14,13 +14,10 @@ final class DollVoice {
 
     @ObservationIgnored private var reset: Task<Void, Never>?
     @ObservationIgnored private var pendingCheckIn: PendingCheckIn?
-    /// 天气的意思说过了（演示里只在这次打开内记）
-    @ObservationIgnored private var introducedThisSession = false
     /// 演示里说过的今天的事只记在这次打开里：不写进本机，免得换成真实数据后当天同样的话不说了
     @ObservationIgnored private var newsToldInDemo: Set<String> = []
     @ObservationIgnored private let defaults: UserDefaults
 
-    static let introducedKey = "intro.weatherExplained"
     /// 第一次见到偶人的那天，用来说「认识第几天」
     static let firstMetKey = "doll.firstMet"
 
@@ -54,22 +51,6 @@ final class DollVoice {
         withAnimation(.easeInOut(duration: 0.2)) { line = nil }
     }
 
-    // MARK: - 第一次看到天气：说说这种天气是什么意思
-
-    /// 只说一次（演示里每次打开说一次）。正在说别的时不说，免得盖掉
-    func introduce(_ weather: Weather, isDemo: Bool) {
-        guard line == nil, !introducedThisSession,
-              isDemo || !defaults.bool(forKey: Self.introducedKey)
-        else { return }
-        introducedThisSession = true
-        if !isDemo { defaults.set(true, forKey: Self.introducedKey) }
-        say(Self.meaning(of: weather), seconds: 8)
-    }
-
-    static func meaning(of weather: Weather) -> String {
-        "「\(weather.name)」是说你\(weather.advice)。天气从好到差是晴、多云、阵雨、雷雨。"
-    }
-
     // MARK: - 今天值得说的事
 
     /// 第一次见面的日子只记真实数据的，演示不算
@@ -89,36 +70,6 @@ final class DollVoice {
         else { return }
         if isDemo { newsToldInDemo.insert(news) } else { DollEasterEgg.markTold(news, today, defaults: defaults) }
         say(news, seconds: 5)
-    }
-
-    // MARK: - 提示一下彩蛋
-
-    static let eggHintedKey = "doll.eggHinted"
-    /// 手动断成两行：每行在小屏上都放得下，不会把「会说话」拆到两行
-    static let eggHint = "连点几下我会说话，\n按住就是抱抱我。"
-    /// 只提示一次（演示里每次打开一次），排在解释天气和今天的事之后；自己玩出来过就不提示了
-    func hintEasterEgg(isDemo: Bool) {
-        let introduced = isDemo ? introducedThisSession : defaults.bool(forKey: Self.introducedKey)
-        guard line == nil, introduced, !remembered(Self.eggHintedKey, isDemo: isDemo) else { return }
-        eggFound(isDemo: isDemo)
-        // 不算正事：听完马上就能戳着试
-        say(Self.eggHint, seconds: 6, important: false)
-    }
-
-    /// 彩蛋被玩出来了（连点说了话、抱了一下）：以后不用再提示
-    func eggFound(isDemo: Bool) { remember(Self.eggHintedKey, isDemo: isDemo) }
-
-    // MARK: - 只说一次的事记在哪
-
-    /// 真实数据记在本机；演示只记在这次打开里，免得换成真实数据后该说的不说了
-    @ObservationIgnored private var rememberedInDemo: Set<String> = []
-
-    private func remembered(_ key: String, isDemo: Bool) -> Bool {
-        isDemo ? rememberedInDemo.contains(key) : defaults.bool(forKey: key)
-    }
-
-    private func remember(_ key: String, isDemo: Bool) {
-        if isDemo { rememberedInDemo.insert(key) } else { defaults.set(true, forKey: key) }
     }
 
     // MARK: - 标上练完：夸一句
@@ -153,21 +104,25 @@ final class DollVoice {
     // MARK: - 提示一下长按能标练完
 
     static let markDoneHintedKey = "doll.markDoneHinted"
-    /// 手动断成两行，理由同 eggHint
+    /// 手动断成两行：每行在小屏上都放得下
     static let markDoneHint = "练完了，长按下面的建议，\n我就给你打个勾。"
+    /// 演示里提示过只记在这次打开里，免得换成真实数据后该说的不说了
+    @ObservationIgnored private var markDoneHintedInDemo = false
 
-    /// 长按是藏起来的手势，不说没人知道。只提示一次（演示里每次打开一次），排在彩蛋提示之后；
-    /// 只在建议还没打勾、这时能标的时候说。错过了也不要紧：「这一周」里写着长按能补标
+    /// 长按是藏起来的手势，不说没人知道：由偶人在气泡里说一次（演示里每次打开一次），不在首页多占一行字。
+    /// 只在建议还没打勾、这时能标的时候说；自己长按标过就不再说
     func hintMarkDone(canMark: Bool, isDemo: Bool) {
-        guard line == nil, canMark, remembered(Self.eggHintedKey, isDemo: isDemo),
-              !remembered(Self.markDoneHintedKey, isDemo: isDemo)
-        else { return }
+        let hinted = isDemo ? markDoneHintedInDemo : defaults.bool(forKey: Self.markDoneHintedKey)
+        guard line == nil, canMark, !hinted else { return }
         markDoneFound(isDemo: isDemo)
+        // 不算正事：听完马上就能试
         say(Self.markDoneHint, seconds: 6, important: false)
     }
 
     /// 自己长按标过了：以后不用再提示
-    func markDoneFound(isDemo: Bool) { remember(Self.markDoneHintedKey, isDemo: isDemo) }
+    func markDoneFound(isDemo: Bool) {
+        if isDemo { markDoneHintedInDemo = true } else { defaults.set(true, forKey: Self.markDoneHintedKey) }
+    }
 
     // MARK: - 说了体感 / 心情之后，交代结果
 
@@ -216,8 +171,10 @@ final class DollVoice {
             }
             if isSimplified { return "按你说的体感，今天是\(after.name)。" }
             if feeling == .tired { return "记下了你说累。今天已经是\(after.name)，照这个来。" }
-            // 有数据时「精神」「一般」不加分：数据说还没缓过来，感觉好也不放开练
-            return "天气看身体数据，只有说「累」才会让我判得更保守。"
+            // 和身体数据一致时温和接住；数据偏差但感觉还行时，温和解释为什么不放开练
+            return after.isFair
+                ? "记下了，和身体数据对得上。"
+                : "你感觉还行，但身体数据提醒我悠着点，今天照\(after.name)来。"
         case .mood(.low):
             return actionChanged
                 ? "心情不改天气。今天不上强度，换成轻松的，动一动会好受些。"

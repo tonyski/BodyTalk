@@ -4,14 +4,18 @@ import WidgetKit
 
 /// 主屏之外的出口：小组件和推送。每次算出新的天气和文案后调一次 publish。
 enum Outputs {
-    static func publish(snapshot: TodaySnapshot, copy: WeatherCopy?) async {
+    static func publish(
+        snapshot: TodaySnapshot, copy: WeatherCopy?, isDone: Bool = false, isEvening: Bool = false
+    ) async {
         let widget = WidgetSnapshot(
             date: snapshot.summary.date,
             weather: snapshot.summary.weather,
             headline: copy?.headline ?? "告诉我今天感觉怎么样，我来报天气。",
             action: copy?.action ?? "",
             updatedAt: Date(),
-            isDemo: TodayPipeline.isDemo
+            isDemo: TodayPipeline.isDemo,
+            isDone: isDone,
+            isEvening: isEvening
         )
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
@@ -21,9 +25,27 @@ enum Outputs {
 
     /// 后台被 HealthKit 唤醒时：重算、刷新小组件和今天的推送内容。不调 AI。
     static func refreshInBackground() async {
-        guard case let .ready(snapshot, days, _) = await TodayPipeline.run() else { return }
-        let stored = days.last { $0.id == snapshot.summary.date }?.copy
-        await publish(snapshot: snapshot, copy: PlanService.applied(stored ?? LocalTemplates.copy(for: snapshot), for: snapshot.summary))
+        guard case let .ready(snapshot, days, raw) = await TodayPipeline.run() else { return }
+        let todayRecord = days.last { $0.id == snapshot.summary.date }
+        let planToday = PlanService.today(for: snapshot.summary)
+        let recorded = TrainingDone.minutes(
+            on: snapshot.summary.date, workouts: raw.workouts, planned: planToday?.planned.minutes) != nil
+        // 和首页同一个口径：休息日、雷雨天练了只如实记，不在建议上打勾
+        let suggestsTraining = TrainingDone.suggestsTraining(
+            weather: snapshot.summary.weather, plannedIntensity: planToday?.planned.intensity)
+        let isDone = (todayRecord?.markedDone ?? recorded) && suggestsTraining
+        let eveningTrainer = SharedStore.loadEveningTrainer(demo: TodayPipeline.isDemo)
+        let isEvening = SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
+
+        let published: WeatherCopy?
+        if isEvening, let weather = snapshot.summary.weather {
+            published = WeatherCopy(
+                headline: LocalTemplates.tonightHeadline(for: weather, mood: snapshot.summary.mood),
+                action: LocalTemplates.tonightAction(for: snapshot))
+        } else {
+            published = PlanService.applied(todayRecord?.copy ?? LocalTemplates.copy(for: snapshot), for: snapshot.summary)
+        }
+        await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)
     }
 
     /// 撤掉已经发到小组件、手表和推送里的内容（退出演示时用），不动用户的推送开关。
@@ -43,11 +65,31 @@ enum Outputs {
 
 /// 早安推送和周日来信提醒，都是本地通知。
 enum MorningNotifier {
+    static let openWeekNotification = Notification.Name("BodyTalk.openWeek")
+
     private static let enabledKey = "notify.enabled"
     private static let hourKey = "notify.hour"
     private static let minuteKey = "notify.minute"
     private static let morningIDs = (0 ..< 7).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
+    private static let delegate = NotificationRouter()
+    /// 冷启动点周日来信通知时，先记下待跳转；等首页加载并生成完来信后再打开「这一周」
+    @MainActor private static var pendingOpenWeek = false
+
+    @MainActor static func markPendingOpenWeek() {
+        pendingOpenWeek = true
+        NotificationCenter.default.post(name: openWeekNotification, object: nil)
+    }
+
+    @MainActor static func consumePendingOpenWeek() -> Bool {
+        guard pendingOpenWeek else { return false }
+        pendingOpenWeek = false
+        return true
+    }
+
+    static func registerDelegate() {
+        UNUserNotificationCenter.current().delegate = delegate
+    }
 
     static var isEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
@@ -138,10 +180,27 @@ enum MorningNotifier {
         letter.title = "周日来信"
         letter.body = "这周的信到了，点开看看。"
         letter.sound = .default
+        letter.userInfo = ["route": "week"]
         try? await center.add(UNNotificationRequest(
             identifier: letterID, content: letter,
             trigger: UNCalendarNotificationTrigger(
                 dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate),
                 repeats: false)))
+    }
+}
+
+/// 点周日来信通知时直达「这一周」
+private final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if response.notification.request.content.userInfo["route"] as? String == "week" {
+            Task { @MainActor in
+                MorningNotifier.markPendingOpenWeek()
+            }
+        }
+        completionHandler()
     }
 }

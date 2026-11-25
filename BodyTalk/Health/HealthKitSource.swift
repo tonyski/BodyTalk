@@ -66,13 +66,14 @@ struct HealthKitSource: HealthDataSource {
 
     // MARK: - 后台更新
 
-    /// 手表把新的睡眠 / HRV / 静息心率同步过来时唤醒 App，重算天气、刷新小组件和推送。
+    /// 手表把新的睡眠 / HRV / 静息心率 / 体能训练同步过来时唤醒 App，重算天气、刷新小组件和推送。
     /// 需要 HealthKit Background Delivery 能力；系统不保证每次都按时送达。
     func startBackgroundUpdates(onChange: @escaping @Sendable () async -> Void) {
         let types: [HKSampleType] = [
             HKCategoryType(.sleepAnalysis),
             HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.restingHeartRate),
+            HKObjectType.workoutType(),
         ]
         for type in types {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
@@ -123,24 +124,10 @@ struct HealthKitSource: HealthDataSource {
         let samples = try await descriptor.result(for: store)
         let asleepValues = Set(HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue))
         let deepValue = HKCategoryValueSleepAnalysis.asleepDeep.rawValue
-
-        var asleep: [Date: [DateInterval]] = [:]
-        var deep: [Date: [DateInterval]] = [:]
-        for sample in samples where asleepValues.contains(sample.value) {
-            // 18 点以后入睡的算到第二天（醒来那天）
-            let night = calendar.startOfDay(for: sample.startDate.addingTimeInterval(6 * 3600))
-            let interval = DateInterval(start: sample.startDate, end: sample.endDate)
-            asleep[night, default: []].append(interval)
-            if sample.value == deepValue {
-                deep[night, default: []].append(interval)
-            }
-        }
-        return asleep.reduce(into: [:]) { result, entry in
-            result[entry.key] = SleepNight(
-                asleepHours: Self.mergedDuration(entry.value) / 3600,
-                deepHours: Self.mergedDuration(deep[entry.key] ?? []) / 3600
-            )
-        }
+        let entries = samples
+            .filter { asleepValues.contains($0.value) }
+            .map { (interval: DateInterval(start: $0.startDate, end: $0.endDate), isDeep: $0.value == deepValue) }
+        return SummaryBuilder.aggregateSleepNights(asleep: entries, calendar: calendar)
     }
 
     private func workouts(from start: Date, to end: Date) async throws -> [WorkoutEntry] {
@@ -180,21 +167,6 @@ struct HealthKitSource: HealthDataSource {
     static func intensity(kcal: Double?, minutes: Double) -> Double {
         guard let kcal, minutes > 0 else { return 1 }
         return min(max(kcal / minutes / 7, 0.5), 2.5)
-    }
-
-    /// 合并重叠区间后的总时长（iPhone 和 Watch 同时记录睡眠时避免重复计算）。
-    static func mergedDuration(_ intervals: [DateInterval]) -> TimeInterval {
-        var total: TimeInterval = 0
-        var current: DateInterval?
-        for interval in intervals.sorted(by: { $0.start < $1.start }) {
-            if let c = current, interval.start <= c.end {
-                current = DateInterval(start: c.start, end: max(c.end, interval.end))
-            } else {
-                total += current?.duration ?? 0
-                current = interval
-            }
-        }
-        return total + (current?.duration ?? 0)
     }
 }
 

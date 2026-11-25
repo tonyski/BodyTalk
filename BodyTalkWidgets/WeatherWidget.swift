@@ -162,14 +162,17 @@ struct WeatherWidgetView: View {
         }
     }
 
-    /// 建议动作：一行小字，图标小一号。最长 12 个字，放不下先缩一点字号
+    /// 建议动作：一行小字，图标小一号。最长 12 个字，放不下先缩一点字号；已练完换绿色对勾，晚间换月亮图标
     @ViewBuilder private func actionLine(_ font: Font) -> some View {
-        if let action = entry.today?.action, !action.isEmpty {
+        if let today = entry.today, !today.action.isEmpty {
+            let symbol = today.showsDone
+                ? "checkmark.circle.fill"
+                : (today.showsEvening ? "moon.zzz.fill" : (weather?.actionSymbol ?? "figure.run"))
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Image(systemName: weather?.actionSymbol ?? "figure.run")
+                Image(systemName: symbol)
                     .imageScale(.small)
-                    .opacity(0.8)
-                Text(action)
+                    .foregroundStyle(today.showsDone && renderingMode == .fullColor ? Color.done : .white.opacity(0.8))
+                Text(today.action)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }

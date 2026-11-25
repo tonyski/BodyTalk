@@ -5,7 +5,10 @@ protocol AIProvider: Sendable {
     /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error>
-    func weeklyLetter(for week: [DailySummary]) async throws -> String
+    /// `previousLetter`：上一封周日来信（用于跨周呼应，没有时 nil）；`planProgress`：本周计划进度（有计划时传入）。
+    func weeklyLetter(
+        for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
+    ) async throws -> String
     /// 问问偶人里给用户点的问题选项。`history` 为空时是刚打开对话页；
     /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String]
@@ -133,8 +136,11 @@ struct FakeAskProvider: AIProvider {
         try await ChatProvider(onEvidence: nil).weatherCopy(for: day, recentHeadlines: recentHeadlines, highlights: highlights)
     }
 
-    func weeklyLetter(for week: [DailySummary]) async throws -> String {
-        try await ChatProvider(onEvidence: nil).weeklyLetter(for: week)
+    func weeklyLetter(
+        for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
+    ) async throws -> String {
+        try await ChatProvider(onEvidence: nil).weeklyLetter(
+            for: week, previousLetter: previousLetter, planProgress: planProgress)
     }
 
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {

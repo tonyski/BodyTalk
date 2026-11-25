@@ -39,11 +39,28 @@ struct ChatProvider: AIProvider {
         return copy
     }
 
-    func weeklyLetter(for week: [DailySummary]) async throws -> String {
+    func weeklyLetter(
+        for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
+    ) async throws -> String {
+        var user = try Prompts.weekJSON(for: week)
+        let sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+        let memory = SharedStore.loadMemory()
+        var profileParts: [String] = []
+        if sport != .mixed { profileParts.append("主要运动：\(sport.title)") }
+        profileParts += memory.lines(at: Date())
+        if !profileParts.isEmpty {
+            user += "\n用户的训练档案：" + profileParts.joined(separator: "；")
+        }
+        if let planProgress, planProgress.due > 0 {
+            user += "\n本周训练安排：该练 \(planProgress.due) 天，实际练了 \(planProgress.done) 天"
+        }
+        if let previousLetter, !previousLetter.isEmpty {
+            user += "\n\n上一封周日来信（供承接，不要重复写）：\n" + String(previousLetter.prefix(400))
+        }
         let content = try await complete(
             [
                 Message(role: "system", content: Prompts.weeklyLetter),
-                Message(role: "user", content: try Prompts.weekJSON(for: week)),
+                Message(role: "user", content: user),
             ],
             jsonMode: false, maxTokens: 900
         )

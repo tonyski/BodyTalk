@@ -36,6 +36,7 @@ enum TodayPipeline {
         let days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
         SharedStore.saveToday(today, demo: isDemo)
         SharedStore.saveInferredSport(SummaryBuilder.inferSport(from: raw.workouts, now: now), demo: isDemo)
+        SharedStore.saveEveningTrainer(SummaryBuilder.prefersEveningTraining(from: raw.workouts, now: now), demo: isDemo)
         // 本周安排：用训练记录标出哪几天练过
         if let plan = SharedStore.loadPlan(demo: isDemo) {
             let marks = Dictionary(

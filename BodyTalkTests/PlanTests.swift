@@ -152,6 +152,31 @@ struct PlanTests {
         #expect(cleared == UserMemory(goal: nil, daysPerWeek: 4, limits: "右膝旧伤"))
         #expect(cleared.lines == ["一周能练 4 天", "限制：右膝旧伤"])
     }
+
+    @Test func temporaryNoteExpiresAutomaticallyAfterSevenDays() {
+        let now = today
+        let noted = UserMemory().withNote("这周出差", now: now, calendar: calendar)
+        #expect(noted.activeNote(at: now) == "这周出差")
+        #expect(noted.lines(at: now) == ["最近这阵子：这周出差"])
+        let sixDaysLater = calendar.date(byAdding: .day, value: 6, to: now)!
+        #expect(noted.activeNote(at: sixDaysLater) == "这周出差")
+        let sevenDaysLater = calendar.date(byAdding: .day, value: 7, to: now)!
+        #expect(noted.activeNote(at: sevenDaysLater) == nil)
+        #expect(noted.lines(at: sevenDaysLater).isEmpty)
+    }
+
+    @Test func swappingPlanDaysExchangesContentAndKeepsDates() {
+        let plan = WeekPlan(items: [
+            PlanItem(date: day(0), title: "间歇跑", minutes: 40, intensity: .hard),
+            PlanItem(date: day(1), title: "休息", minutes: nil, intensity: .rest),
+        ], createdAt: today)
+        let swapped = plan.swapping(day(0), with: day(1), calendar: calendar)
+        #expect(swapped.items[0].date == day(0))
+        #expect(swapped.items[0].intensity == .rest)
+        #expect(swapped.items[1].date == day(1))
+        #expect(swapped.items[1].text == "间歇跑 40 分钟")
+        #expect(swapped.items[1].intensity == .hard)
+    }
 }
 
 struct MindTests {

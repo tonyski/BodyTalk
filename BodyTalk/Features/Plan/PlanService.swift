@@ -43,8 +43,9 @@ enum PlanService {
     static func askContext(now: Date = Date()) -> String {
         var parts: [String] = []
         let memory = SharedStore.loadMemory()
-        if !memory.isEmpty {
-            parts.append("偶人记得的事：" + memory.lines.joined(separator: "；") + "。")
+        let memoryLines = memory.lines(at: now)
+        if !memoryLines.isEmpty {
+            parts.append("偶人记得的事：" + memoryLines.joined(separator: "；") + "。")
         }
         if let plan = current(now: now) {
             let days = plan.items.map { item in

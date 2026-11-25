@@ -49,6 +49,57 @@ final class AskViewModel {
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-"].joined(separator: "|")
     }
 
+    /// 当天的对话缓存在内存里：下拉关掉再打开还能接着看，不必防误关。跨天或切演示时自动失效。
+    private struct SessionSnapshot {
+        let key: String
+        let turns: [Turn]
+        let options: [String]
+        let canRefresh: Bool
+        let shownThisRound: [String]
+    }
+    private static var sessionCache: SessionSnapshot?
+
+    private static var sessionKey: String {
+        "\(Fmt.date(Date(), "yyyy-MM-dd"))|\(DemoScenario.current.rawValue)"
+    }
+
+    init() {
+        if let cached = Self.sessionCache, cached.key == Self.sessionKey {
+            turns = cached.turns
+            options = cached.options
+            canRefresh = cached.canRefresh
+            shownThisRound = cached.shownThisRound
+        }
+    }
+
+    private func saveSession() {
+        guard !turns.isEmpty else {
+            Self.sessionCache = nil
+            return
+        }
+        Self.sessionCache = SessionSnapshot(
+            key: Self.sessionKey, turns: turns, options: options,
+            canRefresh: canRefresh, shownThisRound: shownThisRound)
+    }
+
+    /// 删除全部数据时清空内存里的对话和开场问题缓存
+    static func clearMemoryCaches() {
+        sessionCache = nil
+        openingCache = nil
+    }
+
+    /// 清空当天对话，重新开始
+    func resetConversation() {
+        cancel()
+        turns = []
+        options = []
+        shownThisRound = []
+        pinned = nil
+        note = nil
+        Self.sessionCache = nil
+        loadOptions()
+    }
+
     /// 正在回答：从接下问题那一刻算起，到回答结束为止。
     /// 只有这一个来源，按钮的可用状态和 submit 的判断不会对不上。
     var isAnswering: Bool { answering != nil }
@@ -71,15 +122,29 @@ final class AskViewModel {
             // 被取消时 cancel() 已经清过了，不再动它
             guard !Task.isCancelled else { return }
             self?.answering = nil
+            self?.saveSession()
             self?.loadOptions()
         }
     }
 
-    /// 页面关掉了：停掉还在进行的回答，用户看不到它，也不该再占提问次数
+    /// 页面关掉了：停掉还在进行的回答；已经答完的对话保留在当天缓存里
     func cancel() {
+        let wasAnswering = answering != nil
         answering?.cancel()
         answering = nil
+        // 正在回答中途被关掉：还没说出字的，连同那一问一起去掉；说了一半的，标成没说完，
+        // 下次打开时选项里给「再问一次」，不把半截话当成完整回答
+        if wasAnswering, let last = turns.last, last.role == .assistant {
+            if last.text.isEmpty {
+                turns.removeLast()
+                if turns.last?.role == .user { turns.removeLast() }
+            } else {
+                turns[turns.count - 1].text += "\n\n（没说完就关掉了）"
+                turns[turns.count - 1].failed = true
+            }
+        }
         stopSuggesting()
+        saveSession()
     }
 
     /// 停掉正在出的选项，清掉跟着这组选项的状态（能不能换、提示）
@@ -150,6 +215,7 @@ final class AskViewModel {
                     self.options = self.withPinned(localLeft)
                 }
                 self.isSuggesting = false
+                self.saveSession()
             }
             self.suggesting = nil
         }
@@ -167,13 +233,16 @@ final class AskViewModel {
     private func send(_ question: String) async {
         let history = self.history
         turns.append(Turn(role: .user, text: question))
-        turns.append(Turn(role: .assistant, text: ""))
-        let index = turns.count - 1
+        let answer = Turn(role: .assistant, text: "")
+        let id = answer.id
+        turns.append(answer)
 
         guard AIAccess.isReady else {
             // 正常情况下到不了这里：没同意时，对话页不显示问题选项
-            turns[index].text = "这个版本还没开通提问。"
-            turns[index].failed = true
+            update(id) {
+                $0.text = "这个版本还没开通提问。"
+                $0.failed = true
+            }
             return
         }
 
@@ -181,28 +250,42 @@ final class AskViewModel {
         let provider = AIAccess.provider { [weak self] evidence in
             Task { @MainActor in
                 withAnimation(.easeOut(duration: 0.2)) {
-                    self?.turns[index].evidence.append(evidence)
+                    self?.update(id) { $0.evidence.append(evidence) }
                 }
             }
         }
         do {
             for try await piece in provider.ask(question, history: history) {
-                turns[index].text += piece
+                // 页面关掉后 cancel() 已经收拾过这条回答，不再往里写
+                guard !Task.isCancelled else { return }
+                update(id) { $0.text += piece }
             }
-            if turns[index].text.isEmpty {
-                turns[index].text = "这个我答不上来，换个问法试试。"
-                turns[index].failed = true
+            guard !Task.isCancelled else { return }
+            update(id) {
+                if $0.text.isEmpty {
+                    $0.text = "这个我答不上来，换个问法试试。"
+                    $0.failed = true
+                }
             }
         } catch {
-            turns[index].rateLimited = (error as? AIError) == .rateLimited
-            // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
-            if turns[index].text.isEmpty {
-                turns[index].text = message(for: error)
-            } else {
-                turns[index].text += "\n\n（" + message(for: error) + "）"
+            guard !Task.isCancelled else { return }
+            update(id) {
+                $0.rateLimited = (error as? AIError) == .rateLimited
+                // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
+                if $0.text.isEmpty {
+                    $0.text = message(for: error)
+                } else {
+                    $0.text += "\n\n（" + message(for: error) + "）"
+                }
+                $0.failed = true
             }
-            turns[index].failed = true
         }
+    }
+
+    /// 按 id 改一条回答：取消、重新开始后这条可能已经不在了，这时什么都不做（用下标会越界闪退）
+    private func update(_ id: Turn.ID, _ change: (inout Turn) -> Void) {
+        guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
+        change(&turns[index])
     }
 
     private func message(for error: Error) -> String {

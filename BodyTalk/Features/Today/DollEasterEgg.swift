@@ -12,7 +12,9 @@ import Foundation
 /// 台词全是原创短句，不引用游戏原文。
 enum DollEasterEgg {
     /// 连点几下说一句
-    static let tapsForLine = 5
+    static let tapsForLine = 3
+    /// 拖着荡到多大角度（度）松手后开口
+    static let swingPeakThreshold = 28.0
     /// 两下隔得比这长，就不算「连点」，重新数
     static let tapGap: TimeInterval = 1.5
     /// 说完一句后这么久之内又凑满一轮，算「一直在点」，晕了
@@ -54,6 +56,12 @@ enum DollEasterEgg {
 
         /// 抱了一下：连点重新数
         mutating func resetTaps() { taps = 0 }
+
+        /// 大力荡秋千松手：摆幅够大且能开口时说一句（不和上一句重复）
+        mutating func swing(peak: Double, canSpeak: Bool = true) -> String? {
+            guard canSpeak, peak >= DollEasterEgg.swingPeakThreshold else { return nil }
+            return draw(from: DollEasterEgg.swings)
+        }
 
         private mutating func draw(from pool: [String]) -> String {
             var fresh = pool.filter { !used.contains($0) && $0 != last }
@@ -121,8 +129,18 @@ enum DollEasterEgg {
         case (12, 24), (12, 25): return "今天的包裹系了蝴蝶结。签收人：你。"
         case (10, 31): return "今晚装成小幽灵也没关系，我认得出你。"
         case (4, 1): return "今天说什么你都别信。除了这句：你挺好的。"
-        default: return nil
+        default: break
         }
+        // 农历春节、中秋（避开闰月）
+        let lunar = Calendar(identifier: .chinese).dateComponents([.month, .day, .isLeapMonth], from: date)
+        if lunar.isLeapMonth != true {
+            switch (lunar.month, lunar.day) {
+            case (1, 1): return "过年好。这几天多吃点，少操心。"
+            case (8, 15): return "今晚月亮圆。不管练没练，先吃口月饼。"
+            default: break
+            }
+        }
+        return nil
     }
 
     // MARK: 今天说过哪些（存在本机，过了今天就清掉）
@@ -174,6 +192,7 @@ enum DollEasterEgg {
         "我的工作是挂着。你的工作是别把自己累坏。",
         "今天也是被你背着出门的一天。谢谢你。",
         "前方路况：大概率顺利。小概率有台阶，抬脚。",
+        "累的时候，按住我一会儿也行。",
     ]
 
     private static func specific(for weather: Weather) -> [String] {
@@ -184,7 +203,7 @@ enum DollEasterEgg {
         case .cloudy:
             ["按计划送货，别抄没走过的近路。", "云多了点，路还是好走的。", "不用冲刺，匀速就是好速度。"]
         case .showers:
-            ["今天货少背点，路慢慢走。", "我在呢。走慢一点也算数。", "歇一下不算掉队。"]
+            ["今天货少背点，路慢慢走。", "我在呢。走慢一点也算数。", "歇一下不算掉队。", "想缓一缓的话，按住我抱一下也行。"]
         case .storm:
             ["这种天气就该待在安全屋里，洗个澡，睡一觉。", "今天哪儿也不用去，我陪你歇着。", "今天什么都不用证明。"]
         }
@@ -221,5 +240,12 @@ enum DollEasterEgg {
         "抱一下。今天辛苦了。",
         "我在。不着急。",
         "靠一会儿吧，路不会跑。",
+    ]
+
+    /// 大力荡秋千松手
+    private static let swings = [
+        "哇——围巾差点飞了。",
+        "挂环还挺结实，再来一下。",
+        "再荡高一点我就够到云了。",
     ]
 }

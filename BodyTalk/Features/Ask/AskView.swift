@@ -76,23 +76,23 @@ struct AskView: View {
             .onChange(of: gate) { _, new in
                 if new == .open { start() }
             }
-            // 对话只存在这一页里，关掉就没了。往上翻看前面的回答时一个猛划会顺势把整页拉下去，
-            // 所以有了对话之后不让下拉关闭，只能点「完成」。
-            .interactiveDismissDisabled(!model.turns.isEmpty)
+            // 对话当天保留，放心允许自然下拉关闭
             .sheet(isPresented: $editingTraining, onDismiss: trainingEdited) {
-                NavigationStack {
-                    TrainingView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("完成") { editingTraining = false }
-                            }
-                        }
-                }
+                TrainingView()
             }
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedback(.selection, trigger: optionTaps)
             .toolbar {
+                if !model.turns.isEmpty, !model.isAnswering {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("新对话") {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                model.resetConversation()
+                            }
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
@@ -109,12 +109,12 @@ struct AskView: View {
                     in: Circle())
             Text("想问什么？")
                 .font(.title3.weight(.semibold))
-            // 还没同意时下面没有能点的问题：说「打开后」会有，而不是说「想了几个」；正在出选项时也如实说明
+            // 保持单行简短，让 5 个问题和「换一批」一屏稳稳放下
             Text(gate != .open
-                 ? "打开后，我会按你今天的身体出几个问题，点一个就能问。"
+                 ? "打开后，按你今天的身体出几个问题"
                  : model.isSuggesting
                      ? "正在按你今天的身体想几个问题…"
-                     : "按你今天的身体想了几个问题，点一个就行。用到你的数据时，我会告诉你查了什么。")
+                     : "按你今天的身体想了几个问题")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -148,7 +148,7 @@ struct AskView: View {
             .padding(.top, 8)
         }
         .padding(.horizontal, 28)
-        .padding(.top, 36)
+        .padding(.top, 20)
         .frame(maxWidth: .infinity)
     }
 
@@ -236,7 +236,7 @@ struct AskView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("有伤病、想换目标？")
                         .font(.subheadline.weight(.medium))
-                    Text("在「你的训练」里填，偶人按它重排")
+                    Text("在「你的训练」里选一下，偶人按它重排")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -281,9 +281,13 @@ struct AskView: View {
         .contentShape(Rectangle())
     }
 
-    /// 打开时（或刚同意时）：有带过来的问题就直接发，否则出问题选项
+    /// 打开时（或刚同意时）：有带过来的问题就直接发（哪怕今天已有旧对话也顺着接着问），
+    /// 已有缓存对话时滚到底部继续看，没选项时补出选项
     private func start() {
-        guard gate == .open, model.turns.isEmpty, !model.isAnswering else { return }
+        guard gate == .open, !model.isAnswering else { return }
+        if !model.turns.isEmpty {
+            position.scrollTo(edge: .bottom)
+        }
         if let question = initialQuestion {
             model.submit(question)
         } else if model.options.isEmpty, !model.isSuggesting {
