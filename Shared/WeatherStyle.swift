@@ -84,6 +84,12 @@ extension Color {
     static let done = Color(red: 0.18, green: 0.64, blue: 0.35)
     /// 天空与深色卡片上的清透翠绿，搭纯白实心对勾，清晰但不抢偶人的戏
     static let doneBright = Color(red: 0.26, green: 0.80, blue: 0.48)
+    #if os(iOS)
+    /// 跟系统浅 / 深色走的半屏卡上用：浅色底用 done，深色底换成 doneBright，免得深绿压在深底上发闷、像按不动
+    static let doneAdaptive = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.26, green: 0.80, blue: 0.48, alpha: 1)
+        : UIColor(red: 0.18, green: 0.64, blue: 0.35, alpha: 1) })
+    #endif
 }
 
 /// 「已练完」圆徽章：系统的实心圆对勾，翠绿圆底配白色对勾。

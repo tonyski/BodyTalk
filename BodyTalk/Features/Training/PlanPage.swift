@@ -359,7 +359,7 @@ struct PlanPage: View {
             }
 
             if item.isDone {
-                DoneBadge(size: 20)
+                DoneBadge(size: 17)
                     .accessibilityLabel("练了")
             } else if isPast, item.intensity != .rest, adjusted == nil {
                 Text("没练")

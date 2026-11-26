@@ -167,9 +167,9 @@ struct DayPlanEditorSheet: View {
                                 .font(.subheadline.weight(.medium))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 42)
-                                .foregroundStyle(isDone ? Color.done : .primary)
+                                .foregroundStyle(isDone ? Color.doneAdaptive : .primary)
                                 .background(
-                                    isDone ? Color.done.opacity(0.14) : Color(.tertiarySystemFill),
+                                    isDone ? Color.doneAdaptive.opacity(0.16) : Color(.tertiarySystemFill),
                                     in: Capsule()
                                 )
                             }
