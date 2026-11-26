@@ -86,38 +86,19 @@ extension Color {
     static let doneBright = Color(red: 0.26, green: 0.80, blue: 0.48)
 }
 
-/// 克制的「已练完」圆徽章：清透翠绿圆底 + 纯白实心粗对勾 + 极细浅白描边，
-/// 直接落在天空文字旁也清晰利落，不加白底胶囊抢偶人视线。
+/// 「已练完」圆徽章：系统的实心圆对勾，翠绿圆底配白色对勾。
+/// 平的，不加投影和描边，和旁边月亮、跑步这些图标同一种分量，落在天空上不显得像贴纸。
 struct DoneBadge: View {
     var size: CGFloat = 15
     /// 锁屏 / 着色主屏等单色渲染环境：改用单色样式，保证清晰
     var monochrome = false
 
     var body: some View {
-        if monochrome {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: size, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: size, height: size)
-        } else {
-            ZStack {
-                Circle()
-                    .fill(LinearGradient(
-                        colors: [Color.doneBright, Color(red: 0.18, green: 0.69, blue: 0.40)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                Image(systemName: "checkmark")
-                    .font(.system(size: size * 0.54, weight: .heavy))
-                    .foregroundStyle(.white)
-            }
-            .overlay {
-                Circle()
-                    .strokeBorder(.white.opacity(0.35), lineWidth: 0.75)
-            }
-            .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+        Image(systemName: "checkmark.circle.fill")
+            .symbolRenderingMode(monochrome ? .monochrome : .palette)
+            .foregroundStyle(.white, monochrome ? Color.white : Color.doneBright)
+            .font(.system(size: size, weight: .semibold))
             .frame(width: size, height: size)
-        }
     }
 }
 
