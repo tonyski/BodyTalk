@@ -1,0 +1,7 @@
+# 商店截图标题（用 Tools/frame-screenshot.swift 生成：swift Tools/frame-screenshot.swift raw/x.png x.png "大标题" "小标题"）
+1-sunny     今天身体是晴是雨 / HRV、睡眠、训练量，一句话说清
+2-showers   状态不好，帮你降一档 / 没缓过来就练轻松的，不硬撑
+3-why       每个判断都有依据 / 只和你自己的平时比
+4-plan      按你的状态，排好这一周 / 每天随身体天气自动调整
+5-builder   想练什么，点一下就排好 / 跑步、力量、瑜伽……可多选
+6-records   每天的身体天气，看得见 / 月历、好消息和周日来信
