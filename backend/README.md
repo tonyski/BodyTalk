@@ -92,7 +92,7 @@ npm run mock
 入口是 `src/worker.ts`，配置在 `wrangler.toml`。
 
 - **存储**：设备记录、当日用量和一次性挑战都放在一个 Durable Object（`StoreObject`，自带 SQLite）里。所有请求共用同一个实例，计数强一致，限额不会因为请求落到不同边缘节点而被绕过。实例放在亚太（`locationHint: "apac"`）。
-- **页面**：`deploy/site/` 作为静态资源上传，`/privacy`、`/support` 直接由 Cloudflare 提供，不经过 Worker。
+- **页面**：`deploy/site/` 作为静态资源上传，首页 `/`、`/privacy`、`/support` 直接由 Cloudflare 提供，不经过 Worker。
 - **配置**：不敏感的写在 `wrangler.toml` 的 `[vars]` 里，包括 Apple 根证书的 PEM 文本（公开证书）。两个密钥用 `wrangler secret` 设置。
 
 第一次部署（在 `backend/` 目录下）：
