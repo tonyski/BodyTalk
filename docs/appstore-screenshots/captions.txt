@@ -5,3 +5,6 @@
 4-plan      按你的状态，排好这一周 / 每天随身体天气自动调整
 5-builder   想练什么，点一下就排好 / 跑步、力量、瑜伽……可多选
 6-records   每天的身体天气，看得见 / 月历、好消息和周日来信
+watch-showers 阵雨首页（已上线）
+watch-done    晴天练完打勾（-debug.sample sunny -debug.done YES）
+watch-says    第二页「偶人说」
