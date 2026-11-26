@@ -396,6 +396,8 @@ struct AnimatedDoll: View {
     @State private var breathing = false
     @State private var blinking = false
     @State private var swing: Double = 0
+    /// 手指还在拖：被外层横向翻页 ScrollView 抢走并取消手势时会自动变回 false，用来把偶人弹回 0°
+    @GestureState private var isSwinging = false
     @State private var swingPeak: Double = 0
     @State private var swingReleases = 0
     /// 小动作改的手臂角度和视线；nil = 姿态默认。都用动画改，DollView 每帧按插值重画
@@ -421,6 +423,12 @@ struct AnimatedDoll: View {
             .background { DollShadow(pose: pose, size: size) }
             .scaleEffect(x: breathing ? 0.99 : 1.01, y: breathing ? 1.025 : 0.99, anchor: .bottom)
             .simultaneousGesture(swingGesture, including: canSwing && !reduceMotion ? .all : .subviews)
+            .onChange(of: isSwinging) { _, active in
+                // 手势被外层横向滚动取消时不会走 onEnded：把偶人弹回原位，免得歪着卡住
+                if !active, swing != 0 {
+                    withAnimation(.interpolatingSpring(stiffness: 90, damping: 3.5)) { swing = 0 }
+                }
+            }
             .sensoryFeedback(.impact(weight: .light), trigger: swingReleases)
             .onAppear {
                 guard !reduceMotion else { return }
@@ -543,6 +551,7 @@ struct AnimatedDoll: View {
 
     private var swingGesture: some Gesture {
         DragGesture(minimumDistance: 12)
+            .updating($isSwinging) { _, active, _ in active = true }
             .onChanged { value in
                 let t = value.translation
                 // 上下拖是在滚页面，不接

@@ -40,7 +40,7 @@ enum Outputs {
         let published: WeatherCopy?
         if isEvening, let weather = snapshot.summary.weather {
             published = WeatherCopy(
-                headline: LocalTemplates.tonightHeadline(for: weather, mood: snapshot.summary.mood),
+                headline: LocalTemplates.tonightHeadline(for: weather, mood: snapshot.summary.mood, trained: isDone),
                 action: LocalTemplates.tonightAction(for: snapshot))
         } else {
             published = PlanService.applied(todayRecord?.copy ?? LocalTemplates.copy(for: snapshot), for: snapshot.summary)
@@ -73,7 +73,7 @@ enum MorningNotifier {
     private static let morningIDs = (0 ..< 7).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
     private static let delegate = NotificationRouter()
-    /// 冷启动点周日来信通知时，先记下待跳转；等首页加载并生成完来信后再打开「这一周」
+    /// 冷启动点周日来信通知时，先记下待跳转；等首页加载并生成完来信后再打开记录页
     @MainActor private static var pendingOpenWeek = false
 
     @MainActor static func markPendingOpenWeek() {
@@ -189,7 +189,7 @@ enum MorningNotifier {
     }
 }
 
-/// 点周日来信通知时直达「这一周」
+/// 点周日来信通知时直达记录页
 private final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,

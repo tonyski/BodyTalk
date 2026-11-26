@@ -25,6 +25,8 @@ final class TodayViewModel {
     private(set) var snapshot: TodaySnapshot?
     /// 本地历史，从旧到新
     private(set) var days: [DayRecord] = []
+    /// 近 7 天真实训练汇总（来自「健康」/ 演示数据，以及手动标记的「练完了」）
+    private(set) var recentTraining: RecentTraining?
     /// AI 写的或本地模板给的那份文案，原样存进历史
     private var baseCopy: WeatherCopy?
     /// 主屏、小组件、推送用的文案：有本周安排时，建议动作换成今天调整后的安排。只在这里套一次
@@ -40,7 +42,7 @@ final class TodayViewModel {
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
-    /// 有没看过的周日来信：顶栏「这一周」的日历上显示一个小点
+    /// 有没看过的周日来信：顶部「记录」右上角显示一个小点
     private(set) var hasUnreadLetter = false
 
     private(set) var nudge: Nudge?
@@ -90,6 +92,9 @@ final class TodayViewModel {
         else { return }
         snapshot = cached
         days = SharedStore.loadDays(demo: isDemo)
+        // 只用和今天同一天的训练缓存：后台 HealthKit 刷新更新了 today.json 但未重写 recent.json 时不展示昨天的 7 日柱
+        let cachedRecent = SharedStore.loadRecentTraining(demo: isDemo)
+        recentTraining = cachedRecent?.days.last?.date == cached.summary.date ? cachedRecent : nil
         isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
         refreshPlan()
         if cached.summary.weather != nil {
@@ -149,13 +154,28 @@ final class TodayViewModel {
     /// 主屏上偶人说的那句话：白天是今天的话，晚间换成晚安收尾，和下面「今晚……」的建议对上
     var headline: String? {
         guard let weather = snapshot?.summary.weather else { return nil }
-        return isEvening ? LocalTemplates.tonightHeadline(for: weather, mood: snapshot?.summary.mood) : copy?.headline
+        return isEvening
+            ? LocalTemplates.tonightHeadline(for: weather, mood: snapshot?.summary.mood, trained: showsDoneOutside)
+            : copy?.headline
     }
 
     /// 主屏上的建议动作：白天是今天能做的事，晚间换成今晚能做的事。
     var action: String? {
         guard let snapshot, snapshot.summary.weather != nil else { return nil }
         return isEvening ? LocalTemplates.tonightAction(for: snapshot) : copy?.action
+    }
+
+    /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
+    /// 让人知道不只能问训练。有安排时，「排」换成「调」。
+    var askSuggestions: [String] {
+        let planText = plan == nil ? "帮我排这周的训练" : "帮我调一下这周的安排"
+        return switch snapshot?.summary.weather {
+        case .sunny: [planText, "这周睡得怎么样？", "练完吃点什么恢复快？"]
+        case .cloudy: [planText, "我最近身体压力大吗？", "下午总犯困怎么办？"]
+        case .showers: ["我为什么没恢复好？", "今天还能练吗？", "今晚怎么睡得更好？"]
+        case .storm: ["哪几项不对劲？", "我要休息几天？", "这两天吃点什么好？"]
+        case nil: []
+        }
     }
 
     // MARK: - 加载
@@ -192,6 +212,8 @@ final class TodayViewModel {
             if reusable == nil { lastRaw = (raw, Date(), DemoScenario.current) }
             self.snapshot = snapshot
             self.days = days
+            recentTraining = Self.buildRecentTraining(from: raw.workouts, days: days, snapshot: snapshot)
+            SharedStore.saveRecentTraining(recentTraining, demo: isDemo)
             refreshPlan()
             updatedAt = Date()
             isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
@@ -300,6 +322,7 @@ final class TodayViewModel {
         snapshot = nil
         baseCopy = nil
         days = []
+        recentTraining = nil
         nudge = nil
         phase = .loading
         // 小组件、手表和推送里还留着演示内容，先清掉；读到真实数据后会重新写入
@@ -405,6 +428,42 @@ final class TodayViewModel {
         plan = PlanService.current()
         sport = SharedStore.effectiveSport(demo: isDemo)
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
+    }
+
+    private static func buildRecentTraining(
+        from workouts: [WorkoutEntry], days records: [DayRecord], snapshot: TodaySnapshot
+    ) -> RecentTraining? {
+        let calendar = Calendar.current
+        let today = snapshot.summary.date
+        var minutesByDay: [Date: Double] = [:]
+        for workout in workouts {
+            minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
+        }
+        let marksByDay = Dictionary(
+            records.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        let days: [RecentTraining.Day] = (0 ..< 7).reversed().compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let mins = Int((minutesByDay[date] ?? 0).rounded())
+            let marked = marksByDay[date] == true
+            return RecentTraining.Day(date: date, minutes: mins, markedDone: marked)
+        }
+        guard days.contains(where: \.didTrain) else { return nil }
+
+        let loadText: String? = if let load = snapshot.summary.load7d, let avg = snapshot.summary.load28dAvg, avg > 0 {
+            if load / avg >= 1.5 {
+                "平时 \(Fmt.one(load / avg)) 倍"
+            } else {
+                switch Int(((load / avg - 1) * 100).rounded()) {
+                case -4 ... 4: "和平时差不多"
+                case let pct where pct > 0: "比平时多 \(pct)%"
+                case let pct: "比平时少 \(-pct)%"
+                }
+            }
+        } else {
+            nil
+        }
+        let loadIsHigh = snapshot.assessment.signals.first { $0.kind == .load }?.isAbnormal == true
+        return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh)
     }
 
     /// 点了周日来信通知：只把这周的信备好（已经写过就立刻返回），不重读整份健康数据

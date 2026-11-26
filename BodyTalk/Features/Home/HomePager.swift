@@ -1,0 +1,281 @@
+import SwiftUI
+
+/// 首页的三页：往左是过去（记录），中间是今天，往右是未来（训练）。
+/// 顶部的「记录 · 今天 · 训练」既是导航，也告诉你现在在时间轴的哪一段。
+enum HomePage: Hashable {
+    case records, today, training
+}
+
+/// 三页左右滑动切换。没走完授权、还没数据时只有今天这一页，免得滑到两张空页。
+///
+/// 切换要像在同一片天空下转头，而不是换了一个 App：
+/// - 三页共用今天的天空，天空和天气动画画在最底层，不跟着页面走；只有每一页自己的内容左右滑动。
+/// - 记录、训练两页内容多，放在半透明的深色卡片上（和首页的数字卡片同一种），字照样看得清。
+/// - 顶部的「记录 · 今天 · 训练」只有一份，固定不动；小圆点跟着手指滑。
+struct HomePager: View {
+    @Bindable var model: TodayViewModel
+    /// 点导航、深链接要翻到哪一页。每次点击都是一条新指令（带 id），交给 ScrollViewReader 去滚：
+    /// 以前把滚动位置存成状态来驱动，翻过一次后状态和实际位置对不上，下一次点导航会被当成「没变」吞掉
+    @State private var jump: Jump?
+    /// 滑到哪儿了：0 = 记录，1 = 今天，2 = 训练，中间的小数是正在滑
+    @State private var progress: CGFloat = 1
+    /// 整屏天空的高度，传给各页的 SkyBarFade 截取严丝合缝的渐变段
+    @State private var screenHeight: CGFloat = 0
+    /// 任一页弹出 sheet 时停下底层天气动画，省电
+    @State private var todaySheet = false
+    @State private var recordsSheet = false
+    @State private var trainingSheet = false
+
+    private struct Jump: Equatable {
+        let page: HomePage
+        var animated = true
+        let id = UUID()
+    }
+
+    private var isReady: Bool { model.phase == .ready }
+    /// 首日停在「问体感」页且还没有历史记录时先只留今天页，避免还没答第一问就滑去两张空页；
+    /// 已经有历史记录的老用户（哪怕今天还没答体感）仍能正常翻看记录与训练
+    private var canPage: Bool {
+        isReady && (model.snapshot?.summary.weather != nil || model.days.contains { $0.summary.weather != nil })
+    }
+    private var anySheetPresented: Bool { todaySheet || recordsSheet || trainingSheet }
+
+    /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
+    private var page: HomePage {
+        guard canPage else { return .today }
+        return [HomePage.records, .today, .training][min(max(Int(progress.rounded()), 0), 2)]
+    }
+
+    /// 页面切换（点导航、深链接）都走这里：带一个和手指滑动差不多的动画
+    private var pageBinding: Binding<HomePage> {
+        Binding(get: { page }, set: { next in
+            guard canPage else { return }
+            jump = Jump(page: next)
+        })
+    }
+
+    /// 离开今天有多远：0 = 在今天，1 = 在记录或训练
+    private var awayFromToday: CGFloat {
+        canPage ? min(abs(progress - 1), 1) : 0
+    }
+
+    var body: some View {
+        let weather = isReady ? model.snapshot?.summary.weather : nil
+        let topBarOpacity = Double(1 - min(awayFromToday * 2, 1))
+        ZStack(alignment: .top) {
+            SkyBackground(weather: weather)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+            if let weather {
+                // 记录、训练两页字多：天气动画淡一半，不在字后面抢眼；弹出 sheet 时暂停绘制
+                WeatherAmbience(weather: weather, paused: anySheetPresented)
+                    .id(weather)
+                    .opacity(1 - 0.5 * awayFromToday)
+                    .transition(.opacity)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    // 今天这一页一直在同一个位置：拿到数据、多出两页时它不会被重建（重建会再跑一遍加载）
+                    HStack(spacing: 0) {
+                        if canPage {
+                            RecordsPage(model: model, page: pageBinding, isSheetPresented: $recordsSheet)
+                                .containerRelativeFrame(.horizontal)
+                                .id(HomePage.records)
+                        }
+                        TodayView(
+                            model: model,
+                            page: pageBinding,
+                            isSheetPresented: $todaySheet,
+                            showsPagerTabs: canPage,
+                            topBarOpacity: topBarOpacity,
+                            isPaging: awayFromToday > 0.01
+                        )
+                        .containerRelativeFrame(.horizontal)
+                        .id(HomePage.today)
+                        if canPage {
+                            PlanPage(model: model, page: pageBinding, isSheetPresented: $trainingSheet)
+                                .containerRelativeFrame(.horizontal)
+                                .id(HomePage.training)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                // 一打开停在中间那页（今天）。只管第一次：不带 for: 时内容尺寸一变（刷新数据、页面变高）
+                // 也会把位置拉回中间，用户刚翻到训练就被弹回今天
+                .defaultScrollAnchor(.center, for: .initialOffset)
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .scrollDisabled(!canPage)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.x / max(geometry.containerSize.width, 1)
+                } action: { _, offset in
+                    // 还没开放三页时只有今天这一页（offset = 0），别把它当成「记录」
+                    guard canPage else { return }
+                    progress = offset
+                }
+                .onChange(of: jump) { _, request in
+                    guard let request else { return }
+                    withAnimation(request.animated ? .smooth(duration: 0.35) : nil) {
+                        proxy.scrollTo(request.page, anchor: .center)
+                    }
+                }
+            }
+            .environment(\.skyScreenHeight, screenHeight)
+
+            if canPage {
+                TimeTabs(progress: progress, unreadRecords: model.hasUnreadLetter) { target in
+                    pageBinding.wrappedValue = target
+                }
+                .transition(.opacity)
+            }
+        }
+        // 刚开放三页时左边多出记录页：停在今天，不被挤到记录上；
+        // 如果加载完立刻有深链接/通知跳转（jump != nil），不要覆盖它
+        .onChange(of: canPage) { _, ready in
+            if ready {
+                if jump == nil {
+                    jump = Jump(page: .today, animated: false)
+                    progress = 1
+                }
+            } else {
+                jump = nil
+                progress = 1
+            }
+        }
+        .sensoryFeedback(.selection, trigger: page)
+    }
+}
+
+/// 顶部的三段导航，三页共用一份、固定不动。小圆点跟着滑动的位置走，离得越近的字越亮。
+/// 记录有新的周日来信时右上角一个小橙点，真正点开信后才消掉。
+struct TimeTabs: View {
+    /// 0 = 记录，1 = 今天，2 = 训练
+    var progress: CGFloat
+    var unreadRecords = false
+    var select: (HomePage) -> Void
+
+    private let tabs: [(page: HomePage, title: String)] = [(.records, "记录"), (.today, "今天"), (.training, "训练")]
+    private static let tabWidth: CGFloat = 60
+
+    var body: some View {
+        let clamped = min(max(progress, 0), 2)
+        HStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
+                // 离当前位置越近越亮：滑到一半时两边各亮一半
+                let closeness = max(0, 1 - abs(clamped - CGFloat(index)))
+                Button { select(tab.page) } label: {
+                    Text(tab.title)
+                        .font(.body.weight(.semibold))
+                        .opacity(0.55 + 0.45 * closeness)
+                        .overlay(alignment: .topTrailing) {
+                            if tab.page == .records, unreadRecords {
+                                Circle()
+                                    .fill(Color.alert)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 7, y: -1)
+                                    .opacity(1 - closeness)
+                            }
+                        }
+                        .padding(.bottom, 6)
+                        .frame(width: Self.tabWidth, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.page == .records && unreadRecords ? "记录，有新的周日来信" : tab.title)
+                .accessibilityAddTraits(closeness > 0.5 ? .isSelected : [])
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            Circle()
+                .frame(width: 4, height: 4)
+                .offset(x: Self.tabWidth * (clamped + 0.5) - 2, y: -6)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(.white)
+    }
+}
+
+// MARK: - 三页共用的天空样式
+
+extension EnvironmentValues {
+    @Entry var skyScreenHeight: CGFloat = 0
+}
+
+/// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
+/// 再往栏外淡出一小截。滚动的内容从下面过去时不会和顶栏的「记录 · 今天 · 训练」叠在一起。
+struct SkyBarFade: View {
+    let edge: VerticalEdge
+    let weather: Weather?
+
+    @Environment(\.skyScreenHeight) private var screenHeight
+
+    var body: some View {
+        // 顶部淡出收紧到 12pt（各页顶部留白均 >= 14pt），静止时绝不盖住首行日期或标题
+        let fade: CGFloat = edge == .top ? 12 : 20
+        Color.clear
+            .overlay(alignment: edge == .top ? .top : .bottom) {
+                LinearGradient(
+                    colors: weather?.skyColors ?? SkyBackground.neutral, startPoint: .top, endPoint: .bottom)
+                    .frame(height: max(screenHeight, 1))
+                    .animation(.easeInOut(duration: 0.6), value: weather)
+            }
+            .clipped()
+            .mask {
+                VStack(spacing: 0) {
+                    if edge == .bottom {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: fade)
+                    }
+                    Color.black
+                    if edge == .top {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: fade)
+                    }
+                }
+            }
+            .padding(edge == .top ? .bottom : .top, -fade)
+            .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
+            .allowsHitTesting(false)
+    }
+}
+
+extension View {
+    /// 天空上的半透明深色卡片：和首页的数字卡片同一种，字多的地方垫上它就看得清
+    func glassCard(cornerRadius: CGFloat = 20) -> some View {
+        background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(.white.opacity(0.1), lineWidth: 1)
+            }
+    }
+
+    /// 记录、训练两页铺在天空上：一律白字，次要文字、系统控件按深色来配
+    func onSky() -> some View {
+        foregroundStyle(.white)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// 天空小圆窗：圆里是那天的天空，偶人站在里面。纸面上的偶人都装在它里面，
+/// 天气的感觉还在，又不像首页那样铺满整屏
+struct SkyOrb: View {
+    let weather: Weather?
+    var size: CGFloat = 84
+
+    var body: some View {
+        Circle()
+            .fill(SkyBackground.gradient(weather))
+            .frame(width: size, height: size)
+            .overlay(alignment: .bottom) {
+                // 躺着的偶人（雷雨）画布矮，按站着的大小画会小一圈，放大些、往上抬一点放在圆心附近
+                let lying = weather == .storm
+                DollView(pose: .init(weather: weather), size: size * (lying ? 0.9 : 0.66), drawsShadow: false)
+                    .padding(.bottom, lying ? size * 0.2 : 0)
+            }
+            .clipShape(Circle())
+            // 圆窗里是另一天的天空，和背后今天的天空隔开一道细边
+            .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1.5) }
+            .accessibilityHidden(true)
+    }
+}

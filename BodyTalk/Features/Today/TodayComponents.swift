@@ -246,7 +246,7 @@ struct ActionPill: View {
                 Capsule()
                     .stroke(Color.done, lineWidth: 2)
                     .keyframeAnimator(initialValue: Ripple(), trigger: celebrations) { ring, v in
-                        // 按钮上没打勾（晚上、休息日，练完写在下面一行）时不荡开：对着「今晚……」荡一圈不对
+                        // 按钮上没打勾（晚上、休息日）时不荡开：对着「今晚……」荡一圈不对
                         ring.scaleEffect(x: v.scaleX, y: v.scaleY).opacity(still || !showsDone ? 0 : v.opacity)
                     } keyframes: { _ in
                         KeyframeTrack(\.scaleX) {
@@ -496,7 +496,7 @@ struct AskBar: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .foregroundStyle(.white)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 20)
         .padding(.bottom, 8)
         .accessibilityLabel("问问偶人")
     }

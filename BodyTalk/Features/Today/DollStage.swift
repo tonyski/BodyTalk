@@ -8,6 +8,8 @@ struct DollStage: View {
     let size: CGFloat
     /// 偶人现在能不能开口：在问体感、在说正事时不插嘴（这时连点只冒点赞，不抽台词）
     let canSpeak: Bool
+    /// 外层正在横向翻页时暂停荡秋千，避免翻页起手把偶人扯歪
+    var canSwing = true
     /// 一直往上加：每加一次，偶人庆祝一下（标上今天练完了）
     var celebrations = 0
     /// 偶人要说一句彩蛋的话
@@ -46,8 +48,8 @@ struct DollStage: View {
         let resting = pose == .resting
         AnimatedDoll(
             pose: pose, size: size, expression: face,
-            // 只在晴和多云时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
-            canSwing: weather.isFair,
+            // 只在晴和多云且没在横向翻页时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
+            canSwing: weather.isFair && canSwing,
             onSwingStart: { if face == nil { face = .happy } },
             onSwingEnd: { peak in
                 showFace(.happy, for: 1.2)

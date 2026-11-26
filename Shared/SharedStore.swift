@@ -39,7 +39,7 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan, rhythm
+        case days, today, letters, sport, plan, rhythm, recent
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
@@ -189,6 +189,16 @@ enum SharedStore {
     /// 传 nil 表示删掉这份安排。
     static func savePlan(_ plan: WeekPlan?, demo: Bool = false) {
         save(plan, orRemove: DemoFile.plan.name(demo: demo))
+    }
+
+    // MARK: - 近 7 天训练汇总（缓存，避免启动时训练页卡片突然插入）
+
+    static func loadRecentTraining(demo: Bool = false) -> RecentTraining? {
+        load(RecentTraining.self, from: DemoFile.recent.name(demo: demo))
+    }
+
+    static func saveRecentTraining(_ recent: RecentTraining?, demo: Bool = false) {
+        save(recent, orRemove: DemoFile.recent.name(demo: demo))
     }
 
     /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。

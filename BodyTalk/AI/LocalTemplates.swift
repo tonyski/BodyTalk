@@ -116,7 +116,11 @@ enum LocalTemplates {
 
     /// 晚间偶人说的话：早上那句讲的是「今天怎么练」，晚上还挂着就和下面「今晚……」的建议对不上。
     /// 心情低落时语气温和，不催保持状态。控制在一行内：两行时系统会对半拆，把「早点睡」拆开。
-    static func tonightHeadline(for weather: Weather, mood: Mood? = nil) -> String {
+    /// `trained`：今天的训练练完了。首页晚上不另起一行写「今天练过了」，由这句话带上
+    static func tonightHeadline(for weather: Weather, mood: Mood? = nil, trained: Bool = false) -> String {
+        if trained {
+            return mood == .low ? "练完了，辛苦了，今晚早点歇着。" : "今天练过了，早点睡，让身体缓一缓。"
+        }
         if mood == .low { return "今天辛苦了，早点歇着，明天慢慢来。" }
         return switch weather {
         case .sunny: "状态不错，早点睡，明天接着保持。"

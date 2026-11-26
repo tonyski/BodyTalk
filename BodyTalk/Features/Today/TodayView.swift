@@ -5,12 +5,20 @@ import SwiftUI
 /// 没有足够的 HRV 数据时，先问一句今天的体感，再出天气。
 struct TodayView: View {
     @Bindable var model: TodayViewModel
+    /// 三页里现在在哪一页（见 HomePager）：深链接、周日来信通知跳转用
+    @Binding var page: HomePage
+    /// 弹出页面时告诉 HomePager 停下底层天气动画
+    @Binding var isSheetPresented: Bool
+    /// 顶部有没有显示三页导航：还没显示时左边照旧写日期
+    var showsPagerTabs = true
+    /// 横滑离开今天时平滑淡出顶栏两侧的「演示」和「设置」，不硬滑出边缘
+    var topBarOpacity: Double = 1
+    /// 正在横向翻页：告诉偶人先不响应荡秋千
+    var isPaging = false
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
     @State private var editingCheckIn = false
-    /// 全屏天空的高度，见 barFade
-    @State private var screenHeight: CGFloat = 0
     /// 偶人临时说的话（正事和彩蛋），见 DollVoice
     @State private var voice = DollVoice()
     /// 标上今天练完了几次：每加一次偶人庆祝一下
@@ -26,7 +34,8 @@ struct TodayView: View {
     @State private var belowDollHeight: CGFloat = 0
     /// 量两条栏位置用的坐标空间名。nonisolated：量位置的回调不在主线程上跑，也要读它
     nonisolated private static let homeSpace = "home"
-    private static let contentTopPadding: CGFloat = 8
+    /// 比顶栏往下淡出的那一截（SkyBarFade 顶部 12pt）多一点：日期和天气不被顶栏淡出底盖住
+    private static let contentTopPadding: CGFloat = 14
     /// 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
     private static let contentBottomPadding: CGFloat = 24
     /// 首页各块之间的间距：三段（上面一组、偶人、下面一组）之间，和两组里面都用它
@@ -36,19 +45,14 @@ struct TodayView: View {
     private static let maxDollSize: CGFloat = 170
     private static let minDollSize: CGFloat = 96
     private static let maxLyingDollWidth: CGFloat = 240
-    /// 从「这一周」点了「让偶人排」：关掉那一页后带着这个问题打开对话
-    @State private var pendingQuestion: String?
-
     private enum Sheet: Identifiable {
-        case settings, training, week, detail, breathe
+        case settings, detail, breathe
         /// 带着问题打开时一进去就发出
         case ask(question: String?)
 
         var id: String {
             switch self {
             case .settings: "settings"
-            case .training: "training"
-            case .week: "week"
             case .detail: "detail"
             case .breathe: "breathe"
             case .ask: "ask"
@@ -57,21 +61,14 @@ struct TodayView: View {
     }
 
     var body: some View {
+        let skyWeather = model.phase == .ready ? model.snapshot?.summary.weather : nil
         ZStack {
-            SkyBackground(weather: model.phase == .ready ? model.snapshot?.summary.weather : nil)
-                // 天空铺满整屏，记下它的高度给顶栏 / 底栏截同一段渐变
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
-            // 天空里的天气动画，压在偶人和卡片后面；换天气时淡入淡出
-            if model.phase == .ready, let weather = model.snapshot?.summary.weather {
-                WeatherAmbience(weather: weather, paused: sheet != nil)
-                    .id(weather)
-                    .transition(.opacity)
-            }
+            // 天空和天气动画由 HomePager 画在最底层，三页共用，滑到别的页时天空不跟着走
             content
         }
         .foregroundStyle(.white)
         .safeAreaInset(edge: .top) {
-            topBar.background { barFade(.top) }
+            topBar.background { SkyBarFade(edge: .top, weather: skyWeather) }
                 // 顶栏的下沿：首页内容从这里开始，见 fitDoll
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.homeSpace)).maxY } action: { visibleTop = $0 }
         }
@@ -80,7 +77,7 @@ struct TodayView: View {
             // 还没同意过也放：第一次点进去时在对话页里问
             Group {
                 if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.isAvailable {
-                    AskBar { sheet = .ask(question: nil) }.background { barFade(.bottom) }
+                    AskBar { sheet = .ask(question: nil) }.background { SkyBarFade(edge: .bottom, weather: skyWeather) }
                 } else {
                     // 没有提问栏时放一个零高度的占位，量安全区的下沿
                     Color.clear.frame(height: 0)
@@ -91,24 +88,13 @@ struct TodayView: View {
         }
         // 两条栏的位置在首页自己的坐标里量：弹出页面、来电状态栏这些挪动整个窗口的事不会让偶人跟着重排
         .coordinateSpace(.named(Self.homeSpace))
+        .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
             switch sheet {
             case .settings:
                 SettingsView()
-            case .training:
-                TrainingView { question in
-                    pendingQuestion = question
-                }
-            case .week:
-                WeekView(week: model.week, days: model.days, highlights: model.highlights, plan: model.plan,
-                         hasUnreadLetter: model.hasUnreadLetter, onReadLetter: {
-                    model.markLettersSeen()
-                }) { question in
-                    // 先关掉「这一周」，关好以后再打开对话（见 onDismiss）
-                    pendingQuestion = question
-                }
             case let .ask(question):
-                AskView(suggestions: suggestions, initialQuestion: question, weather: model.snapshot?.summary.weather)
+                AskView(suggestions: model.askSuggestions, initialQuestion: question, weather: model.snapshot?.summary.weather)
             case .detail:
                 if let snapshot = model.snapshot {
                     DetailView(model: model, snapshot: snapshot)
@@ -121,7 +107,8 @@ struct TodayView: View {
             await model.load()
             voice.rememberFirstMeeting(isDemo: model.isDemo)
             if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
-                sheet = .week
+                // 周日来信的通知点进来：直接翻到记录页（来信在那里）
+                page = .records
             } else {
                 speakUp()
             }
@@ -145,7 +132,8 @@ struct TodayView: View {
         // 从小组件或周日来信通知点进来：按路由打开对应页面
         .onOpenURL { url in
             guard url.scheme == "bodytalk" else { return }
-            sheet = url.host == "week" ? .week : nil
+            sheet = nil
+            page = url.host == "week" ? .records : .today
         }
         .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.openWeekNotification)) { _ in
             // 首页已经加载好时只把信备好就打开（信已写好时是立刻打开）；冷启动时留在 pending 里由 .task 接手
@@ -153,7 +141,8 @@ struct TodayView: View {
             Task {
                 await model.prepareLetter()
                 if MorningNotifier.consumePendingOpenWeek() {
-                    sheet = .week
+                    sheet = nil
+                    page = .records
                 }
             }
         }
@@ -213,10 +202,6 @@ struct TodayView: View {
     }
 
     private func sheetDismissed() {
-        if let question = pendingQuestion {
-            pendingQuestion = nil
-            sheet = .ask(question: question)
-        }
         Task {
             await model.load()
             // 关掉一页回到首页：看看有没有下一件事要说（接着又打开了对话就不说）
@@ -224,14 +209,17 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - 顶栏：日期 + 这一周 + 设置
+    // MARK: - 顶栏：演示 + 记录 · 今天 · 训练 + 设置
 
+    /// 有数据后中间是三页的导航（日期挪到天气上面）；授权、加载时还没有另外两页，左边照旧写日期
     private var topBar: some View {
         HStack(spacing: 0) {
-            Text(model.snapshot?.summary.date ?? .now, format: .dateTime.month().day().weekday(.wide))
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+            if !showsPagerTabs {
+                Text(model.snapshot?.summary.date ?? .now, format: .dateTime.month().day().weekday(.wide))
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
             if model.isDemo {
                 // 演示里可以直接体验四种天气，也可以随时回到真实数据
                 Menu {
@@ -266,61 +254,24 @@ struct TodayView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .padding(.leading, 8)
+                .padding(.leading, showsPagerTabs ? 0 : 8)
+                .opacity(topBarOpacity)
                 .accessibilityLabel("演示模式，切换天气或退出演示")
             }
             Spacer()
-            if model.phase == .ready {
-                // 记录：这周的安排、最近 7 天、周日来信、更早的天气，一直有东西看，所以一直显示。
-                // 来了新信时右上角有个小点；真正点开信后才消掉
-                Button {
-                    sheet = .week
-                } label: {
-                    Text("记录")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.22), in: Capsule())
-                        .overlay(alignment: .topTrailing) {
-                            if model.hasUnreadLetter {
-                                Circle()
-                                    .fill(Color.alert)
-                                    .frame(width: 9, height: 9)
-                                    .offset(x: 2, y: -2)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel(model.hasUnreadLetter ? "记录，有新的周日来信" : "记录")
-
-                // 你的训练：目标、伤病、近期状态只在这里填，偶人说话和排课都靠它。
-                // 写字、和「记录」同样的胶囊：只放跑步小人像「开始训练」，猜不到里面是档案
-                Button { sheet = .training } label: {
-                    Text("训练")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.22), in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .padding(.leading, 8)
-                .accessibilityLabel("你的训练")
-            }
             Button { sheet = .settings } label: {
                 Image(systemName: "gearshape.fill")
                     .frame(width: 40, height: 44)
             }
             .buttonStyle(PressScaleButtonStyle())
+            .opacity(topBarOpacity)
             .accessibilityLabel("设置")
         }
         .font(.body)
         .foregroundStyle(.white)
-        .padding(.leading, 24)
-        .padding(.trailing, 12)
+        .padding(.leading, 20)
+        .padding(.trailing, 8)
+        // 中间留给三页的导航：它由 HomePager 固定画在顶栏正中，不跟着这一页滑走
     }
 
     // MARK: - 内容
@@ -363,7 +314,7 @@ struct TodayView: View {
                             .frame(minHeight: max(visibleBottom - visibleTop - Self.contentTopPadding - Self.contentBottomPadding, 0))
                         }
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 20)
                     .padding(.top, Self.contentTopPadding)
                     // 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
                     .padding(.bottom, Self.contentBottomPadding)
@@ -382,7 +333,7 @@ struct TodayView: View {
             aboveDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
             // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
-            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak, celebrations: celebrations) { line in
+            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak, canSwing: !isPaging, celebrations: celebrations) { line in
                 if eggCanSpeak { voice.say(line, important: false) }
             }
                 .id(weather)
@@ -410,6 +361,11 @@ struct TodayView: View {
                         .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
+                        // 日期原来在顶栏左边，顶栏中间放了三页的导航后挪到这里
+                        Text(snapshot.summary.date, format: .dateTime.month().day().weekday(.wide))
+                            .font(.footnote.weight(.medium))
+                            .opacity(0.85)
+                            .lineLimit(1)
                         Text(weather.name)
                             .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         Text(subtitle(weather))
@@ -457,16 +413,16 @@ struct TodayView: View {
         }
     }
 
-    /// 建议动作、安排的变化、呼吸、连续雷雨的提醒、三个数字
+    /// 建议动作、连续雷雨的提醒、三个数字。
+    /// 安排被身体天气改了时不另起一行说明：建议本身已经是改过的，原计划划掉、改成了什么写在训练页的时间轴上
     private func belowDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         VStack(spacing: Self.forecastSpacing) {
             if let action = model.action {
                 // 练完了：原来的建议不变，前面的图标换成对勾、后面加 🎉，一眼还能看出今天练的是什么。
-                // 建议不是运动时不给它打勾，练完写在下面一行：晚间的「今晚……」（长按照样标的是今天的训练），
-                // 雷雨天、休息日的「休息」（「健康」里记到了也只如实写，不加 🎉、不庆祝：今天本该歇着）
-                let doneBelow = model.isDoneToday && (model.isEvening || !model.suggestsTraining)
-                let showsDone = model.isDoneToday && !doneBelow
-                let note = !model.isEvening ? model.planToday.flatMap(planNote) : nil
+                // 建议不是运动时不给它打勾，也不另起一行写「今天练过了」：
+                // 晚间的「今晚……」由偶人那句晚安带上（见 LocalTemplates.tonightHeadline）；
+                // 雷雨天、休息日的「休息」首页不提，练没练记在训练页的时间轴上
+                let showsDone = model.isDoneToday && !model.isEvening && model.suggestsTraining
                 ActionPill(
                     text: action,
                     symbol: showsDone ? "checkmark.circle.fill" : actionSymbol(weather),
@@ -475,28 +431,6 @@ struct TodayView: View {
                     celebrations: celebrations,
                     onToggleDone: markDoneAction
                 )
-                if doneBelow {
-                    Label {
-                        Text(model.suggestsTraining ? "今天练过了 🎉" : "今天练过了")
-                    } icon: {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.done)
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .transition(.opacity)
-                }
-                // 只在有话要说时提安排：被天气改过、或者已经练完。照计划的日子不多一行字。
-                // 晚上建议换成了今晚的事，也不提
-                if let note {
-                    Button { sheet = .week } label: {
-                        Text(note)
-                            .font(.footnote.weight(.medium))
-                            .multilineTextAlignment(.center)
-                            .opacity(0.85)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("打开记录里的本周安排")
-                }
             }
             if model.stormStreak >= 3 {
                 Text("已经连着 \(model.stormStreak) 天雷雨了。身体不舒服的话，去看看医生。")
@@ -662,37 +596,6 @@ struct TodayView: View {
         return !showsQuestion(snapshot) && model.nudge == nil && !voice.isSayingImportant
     }
 
-    /// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
-    /// 再往栏外淡出一小截。滚动的内容从下面过去时不会和栏里的字叠在一起。
-    private func barFade(_ edge: VerticalEdge) -> some View {
-        let weather = model.phase == .ready ? model.snapshot?.summary.weather : nil
-        let fade: CGFloat = 20
-        return Color.clear
-            .overlay(alignment: edge == .top ? .top : .bottom) {
-                LinearGradient(
-                    colors: weather?.skyColors ?? SkyBackground.neutral, startPoint: .top, endPoint: .bottom)
-                    .frame(height: max(screenHeight, 1))
-                    .animation(.easeInOut(duration: 0.6), value: weather)
-            }
-            .clipped()
-            .mask {
-                VStack(spacing: 0) {
-                    if edge == .bottom {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                            .frame(height: fade)
-                    }
-                    Color.black
-                    if edge == .top {
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: fade)
-                    }
-                }
-            }
-            .padding(edge == .top ? .bottom : .top, -fade)
-            .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
-            .allowsHitTesting(false)
-    }
-
     /// 心情低落或晚间睡前：气泡里跟在偶人的话后面，给一个马上能做的 1 分钟呼吸，不在首页下面另占一行
     private func breatheAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
         let low = snapshot.summary.mood == .low
@@ -719,28 +622,5 @@ struct TodayView: View {
             }
         }
         Task { await model.toggleMarkedDone() }
-    }
-
-    /// 安排被改了才多说一行；练完了的话已经写在建议上了
-    private func planNote(_ plan: PlanAdjuster.Today) -> String? {
-        guard !model.isDoneToday else { return nil }
-        return switch plan.reason {
-        case .weather: "原定「\(plan.planned.text)」，按身体调轻了"
-        case .mood: "原定「\(plan.planned.text)」，心情不太好，换成轻松的"
-        case nil: nil
-        }
-    }
-
-    /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
-    /// 让人知道不只能问训练。有安排时，「排」换成「调」。
-    private var suggestions: [String] {
-        let plan = model.plan == nil ? "帮我排这周的训练" : "帮我调一下这周的安排"
-        return switch model.snapshot?.summary.weather {
-        case .sunny: [plan, "这周睡得怎么样？", "练完吃点什么恢复快？"]
-        case .cloudy: [plan, "我最近身体压力大吗？", "下午总犯困怎么办？"]
-        case .showers: ["我为什么没恢复好？", "今天还能练吗？", "今晚怎么睡得更好？"]
-        case .storm: ["哪几项不对劲？", "我要休息几天？", "这两天吃点什么好？"]
-        case nil: []
-        }
     }
 }

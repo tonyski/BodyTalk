@@ -17,8 +17,8 @@ struct BodyTalkApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // 只有一个主屏；这一周（含周日来信）、设置、对话、详情都从主屏进入
-            TodayView(model: today)
+            // 三页左右滑：记录（过去）· 今天 · 训练（未来）；设置、对话、详情从今天这一页进入
+            HomePager(model: today)
         }
     }
 }

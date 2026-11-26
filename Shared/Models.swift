@@ -194,3 +194,24 @@ struct Profile: Codable, Sendable, Equatable {
     /// 用户在设置里手动选的主要运动。没选过时用训练记录推断（见 SummaryBuilder.inferSport）。
     var sport: Sport = .mixed
 }
+
+/// 近 7 天的训练汇总（负荷与节奏），存盘缓存避免冷启动闪跳。
+/// 既认「健康」里记到的真实分钟数，也认不戴表用户的手动「练完了」标记（不编造分钟数）。
+struct RecentTraining: Codable, Sendable, Equatable {
+    struct Day: Codable, Sendable, Equatable, Identifiable {
+        let date: Date
+        let minutes: Int
+        var markedDone: Bool = false
+
+        var id: Date { date }
+        var didTrain: Bool { minutes > 0 || markedDone }
+    }
+
+    let days: [Day]
+    let loadText: String?
+    let loadIsHigh: Bool
+
+    var activeDays: Int { days.filter(\.didTrain).count }
+    var totalMinutes: Int { days.reduce(0) { $0 + $1.minutes } }
+    var maxMinutes: Int { days.map(\.minutes).max() ?? 0 }
+}
