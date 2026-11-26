@@ -171,7 +171,7 @@ struct FeelingTile: View {
 }
 
 /// 首页的建议动作：「今天适合做什么」的答案，首页唯一的白底实心块。
-/// 练完了底色和字都不变，前面的图标换成绿色对勾、后面加一个 🎉：一眼能看出今天练的是什么、而且练完了。
+/// 练完了底色和字都不变，前面的图标换成绿色对勾：一眼能看出今天练的是什么、而且练完了。不加彩色 emoji，和全 App 的单色图标一致
 /// 晚间建议换成了「今晚……」，不给它打勾（`showsDone` 为 false），但长按照样标的是今天的训练。
 /// 长按标记练完（再长按一次取消）：按住时一层淡绿从左往右铺满，铺满时对勾换上来、按钮鼓一下、
 /// 一圈绿色往外荡开、手机震一下；中途松手就退回去，不会误标。轻点一下会提示「长按标记练完」。
@@ -212,7 +212,7 @@ struct ActionPill: View {
         let still = reduceMotion
         let interactive = onToggleDone != nil
         Label {
-            Text(showsDone ? text + " 🎉" : text)
+            Text(text)
         } icon: {
             Image(systemName: symbol)
                 .foregroundStyle(showsDone ? Color.done : (interactive ? Color.ink : .white.opacity(0.9)))

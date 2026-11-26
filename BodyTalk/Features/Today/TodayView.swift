@@ -425,7 +425,7 @@ struct TodayView: View {
     private func belowDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         VStack(spacing: Self.forecastSpacing) {
             if let action = model.action {
-                // 练完了：原来的建议不变，前面的图标换成对勾、后面加 🎉，一眼还能看出今天练的是什么。
+                // 练完了：原来的建议不变，前面的图标换成对勾，一眼还能看出今天练的是什么。
                 // 建议不是运动时不给它打勾，也不另起一行写「今天练过了」：
                 // 晚间的「今晚……」由偶人那句晚安带上（见 LocalTemplates.tonightHeadline）；
                 // 雷雨天、休息日的「休息」首页不提，练没练记在训练页的时间轴上
