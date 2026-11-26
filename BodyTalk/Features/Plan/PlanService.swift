@@ -43,7 +43,11 @@ enum PlanService {
     static func askContext(now: Date = Date()) -> String {
         var parts: [String] = []
         let memory = SharedStore.loadMemory()
-        let memoryLines = memory.lines(at: now)
+        var memoryLines: [String] = []
+        if let sports = SharedStore.effectiveSportsDescription(demo: demo) {
+            memoryLines.append("常练类型：\(sports)")
+        }
+        memoryLines += memory.lines
         if !memoryLines.isEmpty {
             parts.append("偶人记得的事：" + memoryLines.joined(separator: "；") + "。")
         }

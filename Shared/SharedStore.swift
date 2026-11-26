@@ -138,14 +138,16 @@ enum SharedStore {
 
     // MARK: - 个人资料
 
-    /// 用户手动选的主要运动；没选过是 nil。
+    /// 用户手动选的常练类型；没选过是 nil。
     static func loadProfile() -> Profile? {
-        load(Profile.self, from: "profile.json")
+        guard let profile = load(Profile.self, from: "profile.json"), !profile.sports.isEmpty else { return nil }
+        return profile
     }
 
-    /// 传 nil 表示改回「自动」。
+    /// 传 nil 或空列表表示改回「自动」。
     static func saveProfile(_ profile: Profile?) {
-        save(profile, orRemove: "profile.json")
+        let valid = profile.flatMap { $0.sports.isEmpty ? nil : $0 }
+        save(valid, orRemove: "profile.json")
     }
 
     static func loadInferredSport(demo: Bool = false) -> Profile.Sport {
@@ -156,9 +158,24 @@ enum SharedStore {
         save(sport, to: DemoFile.sport.name(demo: demo))
     }
 
-    /// 实际使用的主要运动：手动选的优先，否则用推断的。
+    /// 实际使用的训练类型列表：手动选的优先，否则用推断出的单项（推断不出时返回空）。
+    static func effectiveSports(demo: Bool = false) -> [Profile.Sport] {
+        if let selected = loadProfile()?.sports, !selected.isEmpty {
+            return selected
+        }
+        let inferred = loadInferredSport(demo: demo)
+        return inferred == .mixed ? [] : [inferred]
+    }
+
+    /// 实际使用的主要运动（单值场景用）：手动选的第一项优先，否则用推断的。
     static func effectiveSport(demo: Bool = false) -> Profile.Sport {
-        loadProfile()?.sport ?? loadInferredSport(demo: demo)
+        loadProfile()?.sports.first ?? loadInferredSport(demo: demo)
+    }
+
+    /// 给摘要、提示词和界面看的运动类型描述，没有具体类型时返回 nil。
+    static func effectiveSportsDescription(demo: Bool = false) -> String? {
+        let list = effectiveSports(demo: demo)
+        return list.isEmpty ? nil : list.map(\.title).joined(separator: "、")
     }
 
     /// 从训练记录推断出来的「习惯晚间训练」（晚上 19 点以后练居多）：用来把晚间模式推迟到 22:30。

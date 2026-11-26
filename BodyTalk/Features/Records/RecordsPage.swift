@@ -47,33 +47,36 @@ struct RecordsPage: View {
         let currentDate = selectedDate(in: records)
         let selectedRecord = currentDate.flatMap { records[$0] }
         let highlights = model.highlights
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let record = selectedRecord {
-                    dayHeader(record)
-                } else {
-                    emptyHeader
+        // 把 .onSky() 留在内容层，不包住 .sheet：周日来信弹窗跟随系统浅/深色，与首页和训练页弹窗一致
+        Group {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let record = selectedRecord {
+                        dayHeader(record)
+                    } else {
+                        emptyHeader
+                    }
+                    if !records.isEmpty {
+                        monthCalendar(records: records, selectedDate: currentDate)
+                    }
+                    if !highlights.isEmpty {
+                        highlightsCard(highlights)
+                    }
+                    lettersRow
                 }
-                if !records.isEmpty {
-                    monthCalendar(records: records, selectedDate: currentDate)
-                }
-                if !highlights.isEmpty {
-                    highlightsCard(highlights)
-                }
-                lettersRow
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 24)
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .onSky()
-        // 顶部导航由 HomePager 固定画在上面，这里让出高度并铺同色淡出底，滚动时字不叠在一起
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear
-                .frame(height: 44)
-                .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .onSky()
+            // 顶部导航由 HomePager 固定画在上面，这里让出高度并铺同色淡出底，滚动时字不叠在一起
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear
+                    .frame(height: 44)
+                    .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
+            }
         }
         .onChange(of: letterSheet != nil) { _, presented in isSheetPresented = presented }
         .sheet(item: $letterSheet) { sheet in
@@ -86,8 +89,13 @@ struct RecordsPage: View {
                     List(letters) { letter in
                         NavigationLink {
                             LetterDetailView(letter: letter)
+                                .onAppear {
+                                    if letter.id == letters.first?.id, model.hasUnreadLetter {
+                                        model.markLettersSeen()
+                                    }
+                                }
                         } label: {
-                            LetterCover(letter: letter)
+                            LetterCover(letter: letter, isNew: letter.id == letters.first?.id && model.hasUnreadLetter)
                         }
                     }
                     .navigationTitle("周日来信")

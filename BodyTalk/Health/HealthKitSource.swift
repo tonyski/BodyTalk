@@ -159,6 +159,11 @@ struct HealthKitSource: HealthDataSource {
         case .cycling: .cycling
         case .swimming: .swimming
         case .basketball, .soccer, .tennis, .badminton, .tableTennis, .volleyball, .pickleball, .squash: .ball
+        case .yoga, .pilates: .yoga
+        // 日常走路（手表自动识别的散步）、练后整理、冥想太极不算「常练类型」：
+        // 记得多，容易盖过真正在练的项目，让推断出的主要运动偏成徒步或拉伸
+        case .hiking: .walking
+        case .flexibility: .mobility
         default: nil
         }
     }

@@ -80,8 +80,45 @@ extension Color {
     static let ink = Color(red: 0.2, green: 0.27, blue: 0.4)
     /// 「不在平时水平」和新信小点的橙色
     static let alert = Color(red: 0.94, green: 0.44, blue: 0.29)
-    /// 练完了的对勾。绿色只用在对勾这一小块上，大面积的绿和天空不搭
+    /// 练完了的对勾（白底上用）。绿色只用在对勾这一小块上，大面积的绿和天空不搭
     static let done = Color(red: 0.18, green: 0.64, blue: 0.35)
+    /// 天空与深色卡片上的清透翠绿，搭纯白实心对勾，清晰但不抢偶人的戏
+    static let doneBright = Color(red: 0.26, green: 0.80, blue: 0.48)
+}
+
+/// 克制的「已练完」圆徽章：清透翠绿圆底 + 纯白实心粗对勾 + 极细浅白描边，
+/// 直接落在天空文字旁也清晰利落，不加白底胶囊抢偶人视线。
+struct DoneBadge: View {
+    var size: CGFloat = 15
+    /// 锁屏 / 着色主屏等单色渲染环境：改用单色样式，保证清晰
+    var monochrome = false
+
+    var body: some View {
+        if monochrome {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+        } else {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(
+                        colors: [Color.doneBright, Color(red: 0.18, green: 0.69, blue: 0.40)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.54, weight: .heavy))
+                    .foregroundStyle(.white)
+            }
+            .overlay {
+                Circle()
+                    .strokeBorder(.white.opacity(0.35), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
+            .frame(width: size, height: size)
+        }
+    }
 }
 
 /// 演示数据的小标记：小组件和手表上跟在标题后面，不占那句话的位置

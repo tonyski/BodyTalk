@@ -48,6 +48,8 @@ struct WeatherWidgetView: View {
 
     private var weather: Weather? { entry.today?.weather }
     private var pose: DollView.Pose { .init(weather: weather) }
+    private var isDone: Bool { entry.today?.showsDone == true }
+    private var dollExpression: DollView.Expression { isDone && pose != .resting ? .happy : .normal }
     /// 标题只说偶人的状态（「还没缓过来」），不单写「阵雨」：
     /// 桌面、锁屏和表盘上一个云雨图标加「阵雨」，会被当成真的天气预报。
     /// 天气由偶人的样子（打伞、躺平）和天空色带出来
@@ -66,8 +68,8 @@ struct WeatherWidgetView: View {
     @ViewBuilder private var content: some View {
         switch family {
         case .accessoryInline:
-            // 一行字里放不下偶人，用小人图标，不用天气图标
-            Label(inlineText, systemImage: "figure.stand")
+            // 一行字里放不下偶人，已练完用对勾，平时用小人图标，不用天气图标
+            Label(inlineText, systemImage: isDone ? "checkmark.circle.fill" : "figure.stand")
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
@@ -83,6 +85,9 @@ struct WeatherWidgetView: View {
                         Text(title)
                             .font(.headline)
                             .lineLimit(1)
+                        if isDone {
+                            DoneBadge(size: 13, monochrome: renderingMode != .fullColor)
+                        }
                         if entry.today?.showsDemoTag == true { DemoTag() }
                     }
                     Text(headline)
@@ -118,7 +123,7 @@ struct WeatherWidgetView: View {
                         .lineLimit(3)
                         .opacity(0.92)
                         .privacySensitive()
-                    actionLine(.caption)
+                    actionLine(compact: false)
                         .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +136,7 @@ struct WeatherWidgetView: View {
             VStack(alignment: .leading, spacing: 2) {
                 header()
                 if entry.today?.action.isEmpty == false {
-                    actionLine(.caption2)
+                    actionLine(compact: true)
                 } else {
                     Text(headline)
                         .font(.caption2.weight(.medium))
@@ -154,7 +159,7 @@ struct WeatherWidgetView: View {
 
     /// 偶人站在坡上。着色、单色时不画坡：一片浅色会被染成一大块
     @ViewBuilder private func groundedDoll(size: CGFloat, groundWidth: CGFloat) -> some View {
-        let doll = DollView(pose: pose, size: size)
+        let doll = DollView(pose: pose, size: size, expression: dollExpression)
         if renderingMode == .fullColor {
             doll.standingOnGround(width: groundWidth, dollHeight: size * DollView.heightRatio(pose))
         } else {
@@ -162,21 +167,24 @@ struct WeatherWidgetView: View {
         }
     }
 
-    /// 建议动作：一行小字，图标小一号。最长 12 个字，放不下先缩一点字号；已练完换绿色对勾，晚间换月亮图标
-    @ViewBuilder private func actionLine(_ font: Font) -> some View {
+    /// 建议动作：保持白字直接落在天空上（不加白底胶囊抢偶人视线）；已练完换成清透翠绿纯白对勾徽章
+    @ViewBuilder private func actionLine(compact: Bool) -> some View {
         if let today = entry.today, !today.action.isEmpty {
-            let symbol = today.showsDone
-                ? "checkmark.circle.fill"
-                : (today.showsEvening ? "moon.zzz.fill" : (weather?.actionSymbol ?? "figure.run"))
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Image(systemName: symbol)
-                    .imageScale(.small)
-                    .foregroundStyle(today.showsDone && renderingMode == .fullColor ? Color.done : .white.opacity(0.8))
+            HStack(alignment: .center, spacing: 5) {
+                if today.showsDone {
+                    DoneBadge(size: compact ? 13 : 14.5, monochrome: renderingMode != .fullColor)
+                } else {
+                    let symbol = today.showsEvening ? "moon.zzz.fill" : (weather?.actionSymbol ?? "figure.run")
+                    Image(systemName: symbol)
+                        .imageScale(.small)
+                        .foregroundStyle(.white.opacity(0.8))
+                }
                 Text(today.action)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+                    .opacity(today.showsDone ? 1 : 0.92)
             }
-            .font(font.weight(.semibold))
+            .font((compact ? Font.caption2 : Font.caption).weight(.semibold))
         }
     }
 
@@ -198,7 +206,7 @@ struct WeatherWidgetView: View {
         GeometryReader { proxy in
             let ratio = DollView.heightRatio(pose)
             let size = min(proxy.size.width, proxy.size.height / ratio) * scale
-            DollView(pose: pose, size: size)
+            DollView(pose: pose, size: size, expression: dollExpression)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

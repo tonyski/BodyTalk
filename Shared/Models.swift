@@ -175,7 +175,12 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
 
 struct Profile: Codable, Sendable, Equatable {
     enum Sport: String, Codable, CaseIterable, Sendable, Identifiable {
-        case running, strength, cycling, swimming, ball, mixed
+        case running, strength, cycling, swimming, ball, yoga, walking, mobility, mixed
+
+        /// 供用户点选的训练类型（不含兜底用的「综合 / 其他」，因为已支持多选）
+        static let selectableCases: [Sport] = [
+            .running, .strength, .cycling, .swimming, .ball, .yoga, .walking, .mobility,
+        ]
 
         var id: String { rawValue }
 
@@ -186,13 +191,85 @@ struct Profile: Codable, Sendable, Equatable {
             case .cycling: "骑行"
             case .swimming: "游泳"
             case .ball: "球类"
+            case .yoga: "瑜伽普拉提"
+            case .walking: "徒步快走"
+            case .mobility: "拉伸恢复"
             case .mixed: "综合 / 其他"
             }
         }
+
+        var symbol: String {
+            switch self {
+            case .running: "figure.run"
+            case .strength: "dumbbell.fill"
+            case .cycling: "bicycle"
+            case .swimming: "figure.pool.swim"
+            case .ball: "sportscourt.fill"
+            case .yoga: "figure.yoga"
+            case .walking: "figure.walk"
+            case .mobility: "figure.cooldown"
+            case .mixed: "figure.mixed.cardio"
+            }
+        }
+
+        /// 从训练名称推断归属类型：兼容旧数据或未标注类型的 AI 安排
+        static func infer(fromTitle title: String) -> Sport? {
+            // 瑜伽普拉提先认：默认课名「普拉提核心」里的「核心」不能把它归成力量
+            if title.contains("瑜伽") || title.contains("普拉提") { return .yoga }
+            if title.contains("跑") || title.contains("马拉松") { return .running }
+            if title.contains("力量") || title.contains("深蹲") || title.contains("卧推")
+                || title.contains("上肢") || title.contains("下肢") || title.contains("核心")
+                || title.contains("器械") { return .strength }
+            if title.contains("骑") || title.contains("单车") { return .cycling }
+            if title.contains("游") { return .swimming }
+            if title.contains("球") || title.contains("羽毛") { return .ball }
+            if title.contains("徒步") || title.contains("快走") || title.contains("散步") || title.contains("爬山") { return .walking }
+            if title.contains("拉伸") || title.contains("灵活") || title.contains("放松") || title.contains("泡沫轴") || title.contains("恢复") { return .mobility }
+            return nil
+        }
     }
 
-    /// 用户在设置里手动选的主要运动。没选过时用训练记录推断（见 SummaryBuilder.inferSport）。
-    var sport: Sport = .mixed
+    /// 用户手动选的常练类型（可多选，按固定展示顺序去重保存）；空数组表示自动按训练记录判断。
+    var sports: [Sport]
+
+    /// 兼容单运动视角：取第一项作为主要运动，未选时为 .mixed
+    var sport: Sport {
+        get { sports.first ?? .mixed }
+        set { sports = Self.normalized([newValue]) }
+    }
+
+    init(sports: [Sport] = []) {
+        self.sports = Self.normalized(sports)
+    }
+
+    init(sport: Sport) {
+        self.sports = Self.normalized([sport])
+    }
+
+    static func normalized(_ raw: [Sport]) -> [Sport] {
+        let set = Set(raw.filter { $0 != .mixed })
+        return Sport.selectableCases.filter { set.contains($0) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sports, sport
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let list = try container.decodeIfPresent([Sport].self, forKey: .sports) {
+            self.sports = Self.normalized(list)
+        } else if let legacy = try container.decodeIfPresent(Sport.self, forKey: .sport) {
+            self.sports = Self.normalized([legacy])
+        } else {
+            self.sports = []
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(sports, forKey: .sports)
+    }
 }
 
 /// 近 7 天的训练汇总（负荷与节奏），存盘缓存避免冷启动闪跳。

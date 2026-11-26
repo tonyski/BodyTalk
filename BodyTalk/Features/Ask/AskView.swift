@@ -14,6 +14,7 @@ struct AskView: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var editingTraining = false
     @State private var memoryBeforeEdit = UserMemory()
+    @State private var profileBeforeEdit: Profile?
     @State private var optionTaps = 0
     @Environment(\.dismiss) private var dismiss
 
@@ -224,17 +225,18 @@ struct AskView: View {
         }
     }
 
-    /// 存好一周安排后：不能打字，伤病和目标说不出来，给一条去「你的训练」改的路
+    /// 存好一周安排后：不能打字，训练类型、伤病和目标说不出来，给一条去「你的训练」改的路
     private var trainingLink: some View {
         Button {
             memoryBeforeEdit = SharedStore.loadMemory()
+            profileBeforeEdit = SharedStore.loadProfile()
             editingTraining = true
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "figure.run")
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("有伤病、想换目标？")
+                    Text("想换类型、目标或有伤病？")
                         .font(.subheadline.weight(.medium))
                     Text("在「你的训练」里选一下，偶人按它重排")
                         .font(.caption)
@@ -326,9 +328,10 @@ struct AskView: View {
         .background(.bar)
     }
 
-    /// 改了目标、天数或伤病：「按刚改的重排」放到选项最前面
+    /// 改了训练类型、目标或伤病：「按刚改的重排」放到选项最前面
     private func trainingEdited() {
-        guard SharedStore.loadMemory() != memoryBeforeEdit, !model.isAnswering else { return }
+        let changed = SharedStore.loadMemory() != memoryBeforeEdit || SharedStore.loadProfile() != profileBeforeEdit
+        guard changed, !model.isAnswering else { return }
         withAnimation { model.pin("按我刚改的，重排这周的训练") }
     }
 

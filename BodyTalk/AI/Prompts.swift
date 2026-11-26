@@ -47,10 +47,9 @@ enum Prompts {
     - training_load_7d / training_load_weekly_avg_28d：近 7 天训练负荷 / 近 4 周的每周平均
     - self_reported_feeling：用户自己说的体感（精神 / 一般 / 累），要当真
     - self_reported_mood：用户自己说心情不太好时是「低落」；没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响你怎么说话
-    - main_sport：用户主要练的运动
+    - main_sport：用户常练的运动类型（可能有多项）
     - user_goal：用户自己说的训练目标
     - user_limits：用户的伤病和限制（有这一项时，建议动作必须避开相关部位和动作）
-    - recent_note：用户填的近期状态（如出差、熬夜、赛前减量、休养中），说话和建议要照顾到
     没有 HRV 字段，说明用户没戴能测心率的设备，天气是按体感、睡眠和训练定的：这时不要提 HRV 和心率。
     """
 
@@ -61,7 +60,7 @@ enum Prompts {
     - headline：你对用户说的一句话，像朋友当面说的，不超过 30 个字，以句号结尾。
       不要用「恢复不足：」「今日状态：」这种标签式开头，不要复述天气名称。
     - action：今天能做的一件具体的事，不超过 12 个字，动词开头，不带标点。
-      有 main_sport 时贴合这项运动；有 user_limits 或 recent_note 时避开限制、照顾近期状态；阵雨只给轻松的内容，雷雨给休息、散步、拉伸这类恢复活动。
+      有 main_sport 时贴合这项运动；有 user_limits 时避开限制；阵雨只给轻松的内容，雷雨给休息、散步、拉伸这类恢复活动。
     - 用户消息里如果附了「最近几天说过的话」，headline 换个角度和句式，不要重复那几句的开头和说法。
     - 用户消息里如果附了「值得夸的事」，而且今天不是雷雨，可以在 headline 里顺口夸一句，照着给的事实说，不要夸大。
     - 用户消息里如果附了「今天的安排」，action 直接写安排里「今天」那一项。安排被天气调整过时，
@@ -204,7 +203,8 @@ enum Prompts {
             "date": {"type": "string", "description": "yyyy-MM-dd"},
             "title": {"type": "string", "description": "8 字以内，例如：间歇跑、上肢力量、休息"},
             "minutes": {"type": "integer", "minimum": 1, "maximum": 300},
-            "intensity": {"type": "string", "enum": ["rest", "easy", "moderate", "hard"]}
+            "intensity": {"type": "string", "enum": ["rest", "easy", "moderate", "hard"]},
+            "sport": {"type": "string", "enum": ["running", "strength", "cycling", "swimming", "ball", "yoga", "walking", "mobility"], "description": "这天的训练类型，休息日省略"}
           }, "required": ["date", "title", "intensity"]}}
         }, "required": ["days"]}}}
     ]
@@ -227,7 +227,6 @@ enum Prompts {
         var main_sport: String?
         var user_goal: String?
         var user_limits: String?
-        var recent_note: String?
     }
 
     private static func payload(for day: DailySummary) -> Payload {
@@ -251,16 +250,13 @@ enum Prompts {
     /// 发给模型的摘要：只有聚合后的数字和训练档案，没有逐条样本、姓名、位置。
     static func summaryJSON(
         for day: DailySummary,
-        sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo),
-        memory: UserMemory = SharedStore.loadMemory(),
-        now: Date = .now
+        sportsDescription: String? = SharedStore.effectiveSportsDescription(demo: TodayPipeline.isDemo),
+        memory: UserMemory = SharedStore.loadMemory()
     ) throws -> String {
         var payload = payload(for: day)
-        // 「综合」等于没有偏好，不用告诉模型
-        payload.main_sport = sport == .mixed ? nil : sport.title
+        payload.main_sport = sportsDescription
         payload.user_goal = memory.goal
         payload.user_limits = memory.limits
-        payload.recent_note = memory.activeNote(at: now)
         return try encode(payload)
     }
 

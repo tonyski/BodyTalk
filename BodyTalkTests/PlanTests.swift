@@ -35,12 +35,18 @@ struct PlanTests {
         #expect(hard.action == "轻松跑 30 分钟")
         #expect(hard.changed)
 
-        let shortModerate = PlanAdjuster.adjust(item(.moderate, minutes: 20), weather: .showers, sport: .cycling)
+        let shortModerate = PlanAdjuster.adjust(item(.moderate, minutes: 20, title: "节奏骑"), weather: .showers, sport: .cycling)
         #expect(shortModerate.action == "轻松骑 20 分钟")
 
         let easy = PlanAdjuster.adjust(item(.easy, minutes: 45, title: "慢跑"), weather: .showers, sport: .running)
         #expect(easy.action == "慢跑 45 分钟")
         #expect(!easy.changed)
+
+        // 单日运动类型优先于全局主要运动：全局是跑步，但今天排的是力量，阵雨应按力量降级而非改成轻松跑
+        let strengthDay = PlanItem(date: today, title: "全身力量", minutes: 45, intensity: .moderate, sport: .strength)
+        let adjustedStrength = PlanAdjuster.adjust(strengthDay, weather: .showers, sport: .running)
+        #expect(adjustedStrength.action == "减量练技术或拉伸")
+        #expect(adjustedStrength.changed)
     }
 
     @Test func stormTurnsEverythingIntoRest() {
@@ -153,29 +159,94 @@ struct PlanTests {
         #expect(cleared.lines == ["一周能练 4 天", "限制：右膝旧伤"])
     }
 
-    @Test func temporaryNoteExpiresAutomaticallyAfterSevenDays() {
-        let now = today
-        let noted = UserMemory().withNote("这周出差", now: now, calendar: calendar)
-        #expect(noted.activeNote(at: now) == "这周出差")
-        #expect(noted.lines(at: now) == ["最近这阵子：这周出差"])
-        let sixDaysLater = calendar.date(byAdding: .day, value: 6, to: now)!
-        #expect(noted.activeNote(at: sixDaysLater) == "这周出差")
-        let sevenDaysLater = calendar.date(byAdding: .day, value: 7, to: now)!
-        #expect(noted.activeNote(at: sevenDaysLater) == nil)
-        #expect(noted.lines(at: sevenDaysLater).isEmpty)
+    @Test func legacyMemoryJSONWithRemovedNoteFieldsStillDecodesCleanly() throws {
+        let legacyJSON = Data(#"{"goal":"减脂","daysPerWeek":4,"limits":"膝盖不适","note":"出差中","noteExpiresAt":1800000000}"#.utf8)
+        let decoded = try JSONDecoder().decode(UserMemory.self, from: legacyJSON)
+        #expect(decoded == UserMemory(goal: "减脂", daysPerWeek: 4, limits: "膝盖不适"))
     }
 
     @Test func swappingPlanDaysExchangesContentAndKeepsDates() {
         let plan = WeekPlan(items: [
-            PlanItem(date: day(0), title: "间歇跑", minutes: 40, intensity: .hard),
+            PlanItem(date: day(0), title: "间歇跑", minutes: 40, intensity: .hard, sport: .running),
             PlanItem(date: day(1), title: "休息", minutes: nil, intensity: .rest),
         ], createdAt: today)
         let swapped = plan.swapping(day(0), with: day(1), calendar: calendar)
         #expect(swapped.items[0].date == day(0))
         #expect(swapped.items[0].intensity == .rest)
+        #expect(swapped.items[0].sport == nil)
         #expect(swapped.items[1].date == day(1))
         #expect(swapped.items[1].text == "间歇跑 40 分钟")
         #expect(swapped.items[1].intensity == .hard)
+        #expect(swapped.items[1].sport == .running)
+    }
+
+    @Test func replacingSingleDayUpdatesTypeAndKeepsDoneState() {
+        var original = PlanItem(date: day(0), title: "休息", minutes: nil, intensity: .rest)
+        original.markedDone = true
+        let plan = WeekPlan(items: [original, PlanItem(date: day(1), title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running)], createdAt: today)
+
+        let edited = plan.replacing(
+            day(0),
+            with: PlanItem.Draft(title: "流瑜伽", minutes: 45, intensity: .moderate, sport: .yoga),
+            calendar: calendar
+        )
+        #expect(edited.items[0].title == "流瑜伽")
+        #expect(edited.items[0].minutes == 45)
+        #expect(edited.items[0].intensity == .moderate)
+        #expect(edited.items[0].sport == .yoga)
+        #expect(edited.items[0].markedDone == true)
+
+        let turnedToRest = edited.replacing(
+            day(1),
+            with: PlanItem.Draft(title: "随便", minutes: 30, intensity: .rest, sport: .running),
+            calendar: calendar
+        )
+        #expect(turnedToRest.items[1].title == "休息")
+        #expect(turnedToRest.items[1].minutes == nil)
+        #expect(turnedToRest.items[1].sport == nil)
+    }
+
+    @Test func markingSingleDayUpdatesDoneState() {
+        let plan = WeekPlan(items: [
+            PlanItem(date: day(0), title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running),
+            PlanItem(date: day(1), title: "全身力量", minutes: 45, intensity: .moderate, sport: .strength),
+        ], createdAt: today)
+        let marked = plan.marking(day(0), done: true, calendar: calendar)
+        #expect(marked.items[0].isDone == true)
+        #expect(marked.items[1].isDone == false)
+        let unmarked = marked.marking(day(0), done: false, calendar: calendar)
+        #expect(unmarked.items[0].isDone == false)
+    }
+
+    @Test func profileSupportsMultiSportAndLegacySingleSportDecoding() throws {
+        // 新格式：多选去重并按固定顺序归一化
+        let multi = Profile(sports: [.strength, .running, .strength, .mixed])
+        #expect(multi.sports == [.running, .strength])
+        #expect(multi.sport == .running)
+        let data = try JSONEncoder().encode(multi)
+        let decoded = try JSONDecoder().decode(Profile.self, from: data)
+        #expect(decoded == multi)
+
+        // 旧格式：只有单个 sport 字段
+        let legacyJSON = Data(#"{"sport":"cycling"}"#.utf8)
+        let legacyDecoded = try JSONDecoder().decode(Profile.self, from: legacyJSON)
+        #expect(legacyDecoded.sports == [.cycling])
+        #expect(legacyDecoded.sport == .cycling)
+
+        let legacyMixed = Data(#"{"sport":"mixed"}"#.utf8)
+        let mixedDecoded = try JSONDecoder().decode(Profile.self, from: legacyMixed)
+        #expect(mixedDecoded.sports.isEmpty)
+        #expect(mixedDecoded.sport == .mixed)
+    }
+
+    @Test func parsesOptionalSportFromWeekPlanArguments() throws {
+        let args: [String: Any] = ["days": [
+            ["date": dateString(0), "title": "上肢训练", "intensity": "moderate", "minutes": 45, "sport": "strength"],
+            ["date": dateString(1), "title": "舒缓瑜伽", "intensity": "easy", "minutes": 30],
+        ]]
+        let plan = try WeekPlan.parse(arguments: args, today: today, calendar: calendar)
+        #expect(plan.items[0].sport == .strength)
+        #expect(plan.items[1].sport == .yoga)
     }
 }
 
@@ -294,7 +365,25 @@ struct PlanTemplateTests {
         #expect(PlanTemplate.make(daysPerWeek: 7, sport: .mixed, today: today, calendar: calendar)
             .items.filter { $0.intensity != .rest }.count == 6)
         #expect(PlanTemplate.make(daysPerWeek: 0, sport: .mixed, today: today, calendar: calendar)
-            .items.filter { $0.intensity != .rest }.count == 2)
+            .items.filter { $0.intensity != .rest }.count == 1)
+    }
+
+    @Test func rotatesAcrossMultipleSelectedSports() {
+        let plan = PlanTemplate.make(daysPerWeek: 4, sports: [.running, .strength], today: today, calendar: calendar)
+        let trainingItems = plan.items.filter { $0.intensity != .rest }
+        #expect(trainingItems.count == 4)
+        #expect(trainingItems.map(\.sport) == [.running, .strength, .strength, .running])
+        // 每一项都至少分到一次不是轻松的课
+        for sport in [Profile.Sport.running, .strength] {
+            #expect(trainingItems.contains { $0.sport == sport && $0.intensity != .easy })
+        }
+    }
+
+    @Test func recoverySportNeverSchedulesHardIntensity() {
+        let plan = PlanTemplate.make(daysPerWeek: 3, sports: [.mobility], today: today, calendar: calendar)
+        let trainingItems = plan.items.filter { $0.intensity != .rest }
+        #expect(trainingItems.count == 3)
+        #expect(trainingItems.allSatisfy { $0.intensity == .easy && $0.sport == .mobility })
     }
 
     @Test func templateDaysStillFollowTheWeather() {
@@ -351,5 +440,11 @@ struct WeatherTrendTests {
         #expect(Weather.cloudy.trend(since: .showers) == "在好转")
         #expect(Weather.showers.trend(since: .sunny) == "比昨天阴一些")
         #expect(Weather.sunny.trend(since: .sunny) == nil)
+    }
+
+    @Test func infersYogaBeforeStrengthKeywords() {
+        #expect(Profile.Sport.infer(fromTitle: "普拉提核心") == .yoga)
+        #expect(Profile.Sport.infer(fromTitle: "核心训练") == .strength)
+        #expect(Profile.Sport.infer(fromTitle: "羽毛球") == .ball)
     }
 }

@@ -43,11 +43,11 @@ struct ChatProvider: AIProvider {
         for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
     ) async throws -> String {
         var user = try Prompts.weekJSON(for: week)
-        let sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+        let sportsDescription = SharedStore.effectiveSportsDescription(demo: TodayPipeline.isDemo)
         let memory = SharedStore.loadMemory()
         var profileParts: [String] = []
-        if sport != .mixed { profileParts.append("主要运动：\(sport.title)") }
-        profileParts += memory.lines(at: Date())
+        if let sportsDescription { profileParts.append("常练类型：\(sportsDescription)") }
+        profileParts += memory.lines
         if !profileParts.isEmpty {
             user += "\n用户的训练档案：" + profileParts.joined(separator: "；")
         }

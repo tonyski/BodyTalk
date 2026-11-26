@@ -100,7 +100,7 @@ struct TodayView: View {
                     DetailView(model: model, snapshot: snapshot)
                 }
             case .breathe:
-                BreatheView()
+                BreatheView(forLowMood: model.snapshot?.summary.mood == .low)
             }
         }
         .task {
@@ -115,7 +115,14 @@ struct TodayView: View {
         }
         .onChange(of: model.snapshot?.summary) {
             let snapshot = model.snapshot
-            voice.explain(weather: snapshot?.summary.weather, isSimplified: snapshot?.isSimplified == true, action: model.action)
+            // 问体感气泡还开着时先把结果算好压着（比如先点了「心情不太好」还没答体感），等气泡收起后再说
+            if let snapshot {
+                if showsQuestion(snapshot) {
+                    voice.hold(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
+                } else {
+                    voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
+                }
+            }
             speakUp()
         }
         // 一句说完、换回今天的话：刚答完第一次的问题时，接着说说天气的意思；然后是今天值得说的事
@@ -529,6 +536,8 @@ struct TodayView: View {
                         editingCheckIn = false
                         if !answered { model.skipCheckIn() }
                     }
+                    // 刚在气泡里点过「心情不太好」后又点了「先不说」：现在气泡收起了，再把心情回应说出来
+                    voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
                     speakUp()
                 } label: {
                     Text(answered ? "不改了" : "先不说")

@@ -145,16 +145,50 @@ final class DollVoice {
         pendingCheckIn = PendingCheckIn(change: change, weatherBefore: weather, actionBefore: action, at: now)
     }
 
-    /// 今天的摘要更新了：如果是刚才点的那一下带来的，交代结果
+    /// 今天的摘要更新了：如果是刚才点的那一下带来的，交代结果；先前因为气泡开着压下的那句一起说
     func explain(weather: Weather?, isSimplified: Bool, action: String?, now: Date = .now) {
-        guard let pending = pendingCheckIn else { return }
+        let current = resolvePending(weather: weather, isSimplified: isSimplified, action: action, now: now)
+        let held = heldLine.flatMap { now.timeIntervalSince($0.at) < Self.heldLineLifetime ? $0 : nil }
+        heldLine = nil
+        // 两句接着说时，压下的那句换成短版：不再重复「心情不改天气」这类前一句已经交代过的话
+        let heldText = current == nil ? held?.text : held?.brief
+        let lines = [current?.text, heldText].compactMap { $0 }
+        guard !lines.isEmpty else { return }
+        say(lines.joined())
+    }
+
+    /// 摘要更新了，但问体感的气泡还开着（比如先点了「心情不太好」还没答体感）：
+    /// 结果按时算好先压着，等气泡收起后的下一次 explain 再说，不被随后点的体感覆盖，也不因为等太久过期
+    func hold(weather: Weather?, isSimplified: Bool, action: String?, now: Date = .now) {
+        guard let resolved = resolvePending(weather: weather, isSimplified: isSimplified, action: action, now: now) else { return }
+        heldLine = (resolved.text, resolved.brief, now)
+    }
+
+    /// 压下的那句最多留这么久：气泡一直没收、过很久才有别的刷新时，不再冒出一句旧话
+    private static let heldLineLifetime: TimeInterval = 120
+    @ObservationIgnored private var heldLine: (text: String, brief: String?, at: Date)?
+
+    private func resolvePending(
+        weather: Weather?, isSimplified: Bool, action: String?, now: Date
+    ) -> (text: String, brief: String?)? {
+        guard let pending = pendingCheckIn else { return nil }
         pendingCheckIn = nil
         // 太久以前的不算：那是后台刷新之类别的原因
-        guard now.timeIntervalSince(pending.at) < 5, let weather,
-              let line = Self.result(of: pending.change, before: pending.weatherBefore, after: weather,
-                                     isSimplified: isSimplified, actionChanged: action != pending.actionBefore)
-        else { return }
-        say(line)
+        guard now.timeIntervalSince(pending.at) < 5, let weather else { return nil }
+        let actionChanged = action != pending.actionBefore
+        guard let text = Self.result(of: pending.change, before: pending.weatherBefore, after: weather,
+                                     isSimplified: isSimplified, actionChanged: actionChanged)
+        else { return nil }
+        return (text, Self.brief(of: pending.change, actionChanged: actionChanged) ?? text)
+    }
+
+    /// 接在体感那句后面说的短版心情回应；关掉「心情不太好」时体感那句已经够了，不再补
+    static func brief(of change: CheckIn, actionChanged: Bool) -> String? {
+        switch change {
+        case .mood(.low): actionChanged ? "心情不好，就换成轻松的。" : "心情不好，就对自己好一点。"
+        case .mood: ""
+        case .feeling: nil
+        }
     }
 
     static func result(

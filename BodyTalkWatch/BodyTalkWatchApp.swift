@@ -46,7 +46,8 @@ final class WatchModel {
             headline: UserDefaults.standard.string(forKey: "debug.headline")
                 ?? (weather == nil ? "告诉我今天感觉怎么样，我来报天气。" : "昨晚睡少了，HRV 也掉了，今天别硬上。"),
             action: UserDefaults.standard.string(forKey: "debug.action") ?? (weather == nil ? "" : "轻松跑 30 分钟"),
-            updatedAt: Date())
+            updatedAt: Date(),
+            isDone: UserDefaults.standard.bool(forKey: "debug.done"))
         #else
         return nil
         #endif
@@ -137,40 +138,62 @@ struct WatchTodayView: View {
             // 有今天的快照但没有天气 = 数据还在积累；没有快照 = iPhone 今天还没算过
             dollPage(
                 pose: .waving, title: "偶人", isDemo: today?.showsDemoTag == true, weather: nil,
-                footer: Text(today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
-                    .font(.footnote.weight(.medium)),
-                // 只有这一页：偶人的话最长 30 个字，给足三行
-                footerLines: 3)
-                .background(sky.ignoresSafeArea())
-                .foregroundStyle(.white)
+                isDone: false, footerHeight: 3 * 18 + 8
+            ) {
+                Text(today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
+                    .font(.footnote.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.8)
+            }
+            .background(sky.ignoresSafeArea())
+            .foregroundStyle(.white)
         }
     }
 
     private func actionSymbol(for today: WidgetSnapshot, weather: Weather) -> String {
-        if today.showsDone { return "checkmark.circle.fill" }
         if today.showsEvening { return "moon.zzz.fill" }
         return weather.actionSymbol
     }
 
     private func dollPage(today: WidgetSnapshot, weather: Weather) -> some View {
-        // 动作是主角，图标小一号、淡一点；已练完换成绿色对勾
-        let icon = Text(Image(systemName: actionSymbol(for: today, weather: weather)))
-            .font(.caption2)
-            .foregroundStyle(today.showsDone ? Color.done : .white.opacity(0.8))
-        let footer = today.action.isEmpty ? nil
-            : Text("\(icon) \(today.action)").font(.footnote.weight(.semibold))
+        let hasAction = !today.action.isEmpty
         return dollPage(
             pose: .init(weather: weather), title: weather.stateText, isDemo: today.showsDemoTag,
-            weather: weather, footer: footer, footerLines: 2)
+            weather: weather, isDone: today.showsDone, footerHeight: hasAction ? 44 : 0
+        ) {
+            if hasAction {
+                if today.showsDone {
+                    HStack(alignment: .center, spacing: 5) {
+                        DoneBadge(size: 15)
+                        Text(today.action)
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.78)
+                            .multilineTextAlignment(.leading)
+                    }
+                } else {
+                    let icon = Text(Image(systemName: actionSymbol(for: today, weather: weather)))
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.8))
+                    Text("\(icon) \(today.action)")
+                        .font(.footnote.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+        }
     }
 
-    private func dollPage(
-        pose: DollView.Pose, title: String, isDemo: Bool, weather: Weather?, footer: Text?, footerLines: Int
+    private func dollPage<Footer: View>(
+        pose: DollView.Pose, title: String, isDemo: Bool, weather: Weather?,
+        isDone: Bool, footerHeight: CGFloat, @ViewBuilder footer: () -> Footer
     ) -> some View {
-        GeometryReader { proxy in
+        let footerView = footer()
+        return GeometryReader { proxy in
             // 偶人能占多大：扣掉脚下的字，宽度不超过屏幕（躺着的又宽又矮，可以更宽）。
             // 字放不下先缩一点，再放不下就截断：动作在第二页还有完整的一份
-            let footerHeight: CGFloat = footer == nil ? 0 : CGFloat(footerLines) * 18 + 8
             let ratio = DollView.heightRatio(pose)
             let size = min(
                 (proxy.size.height - footerHeight - 8) / ratio,
@@ -184,13 +207,10 @@ struct WatchTodayView: View {
                 }
                 VStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    doll(pose, size: size)
+                    doll(pose, size: size, isDone: isDone)
                         .standingOnGround(width: proxy.size.width * 2.2, dollHeight: size * ratio)
-                    if let footer {
-                        footer
-                            .multilineTextAlignment(.center)
-                            .lineLimit(footerLines)
-                            .minimumScaleFactor(0.8)
+                    if footerHeight > 0 {
+                        footerView
                             .frame(height: footerHeight - 8, alignment: .top)
                             .padding(.horizontal, 10)
                     }
@@ -218,18 +238,27 @@ struct WatchTodayView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("偶人说：\(today.headline)")
                     if !today.action.isEmpty {
-                        Label {
-                            Text(today.action)
-                        } icon: {
-                            Image(systemName: actionSymbol(for: today, weather: weather))
-                                .foregroundStyle(today.showsDone ? Color.done : .white)
+                        if today.showsDone {
+                            HStack(alignment: .center, spacing: 6) {
+                                DoneBadge(size: 15)
+                                Text(today.action)
+                                    .font(.footnote.weight(.semibold))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else {
+                            Label {
+                                Text(today.action)
+                            } icon: {
+                                Image(systemName: actionSymbol(for: today, weather: weather))
+                                    .foregroundStyle(.white)
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .opacity(0.85)
                         }
-                        .font(.footnote.weight(.semibold))
-                        .opacity(0.85)
                     }
                     Spacer(minLength: 0)
                     // 偶人站在右下角的坡上，说明这是它说的话；和第一页同一片地
-                    DollView(pose: pose, size: size)
+                    DollView(pose: pose, size: size, expression: today.showsDone && pose != .resting ? .happy : .normal)
                         .standingOnGround(width: proxy.size.width * 2.2, dollHeight: size * DollView.heightRatio(pose))
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
@@ -246,11 +275,12 @@ struct WatchTodayView: View {
         .ignoresSafeArea(edges: .bottom)
     }
 
-    @ViewBuilder private func doll(_ pose: DollView.Pose, size: CGFloat) -> some View {
+    @ViewBuilder private func doll(_ pose: DollView.Pose, size: CGFloat, isDone: Bool) -> some View {
+        let baseExpression: DollView.Expression = isDone && pose != .resting ? .happy : .normal
         if dimmed {
-            DollView(pose: pose, size: size)
+            DollView(pose: pose, size: size, expression: baseExpression)
         } else {
-            AnimatedDoll(pose: pose, size: size, expression: happy ? .happy : nil)
+            AnimatedDoll(pose: pose, size: size, expression: (happy || isDone) && pose != .resting ? .happy : nil)
                 // 和翻页的上下滑同时认：偶人占了大半屏，不能把滑动吃掉
                 .simultaneousGesture(TapGesture().onEnded {
                     taps += 1

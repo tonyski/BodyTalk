@@ -86,16 +86,25 @@ enum LocalTemplates {
         case (.sunny, .cycling): "可以骑一节强度课"
         case (.sunny, .swimming): "可以游强度组"
         case (.sunny, .ball): "可以放开打满全场"
+        case (.sunny, .yoga): "可以练一节流瑜伽或普拉提"
+        case (.sunny, .walking): "适合户外长距离快走或徒步"
+        case (.sunny, .mobility): "活动开全身，加点核心练习"
         case (.sunny, .mixed): "适合高强度，可以冲一冲"
 
         // 有安排时首页换成安排里今天那项（见 PlanAdjuster.finalCopy），走到这里的多半还没排，不说「按计划」
         case (.cloudy, .running): "照平时跑，配速别硬顶"
         case (.cloudy, .strength): "照平时练，重量照常"
+        case (.cloudy, .yoga): "照平时练一节瑜伽或核心"
+        case (.cloudy, .walking): "快走或散步 40 分钟"
+        case (.cloudy, .mobility): "全身拉伸和灵活性练习"
         case (.cloudy, _): "照平时练，中等强度"
 
         case (.showers, .running): "轻松跑 30 分钟或散步"
         case (.showers, .strength): "减量练技术或拉伸"
         case (.showers, .cycling): "轻松骑 30 分钟，别冲坡"
+        case (.showers, .yoga): "舒缓瑜伽或拉伸 25 分钟"
+        case (.showers, .walking): "轻松散步 20 分钟"
+        case (.showers, .mobility): "轻柔拉伸 15 分钟"
         case (.showers, _): "轻松有氧、拉伸或散步"
 
         case (.storm, _): "今天休息，早点睡"
