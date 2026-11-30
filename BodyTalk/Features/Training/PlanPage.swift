@@ -14,6 +14,8 @@ struct PlanPage: View {
     @State private var pendingQuestion: String?
     /// 在已有计划时改过偏好，返回后给出一条轻量提示条
     @State private var showPreferenceChangedBanner = false
+    /// 「没有查到体能训练数据」提示被用户关掉后永久不再出现
+    @AppStorage("training.workoutHintDismissed") private var workoutHintDismissed = false
     @State private var lastSheet: PlanSheet?
     @State private var profileBeforeEdit: Profile?
     @State private var memoryBeforeEdit = UserMemory()
@@ -80,7 +82,8 @@ struct PlanPage: View {
                                 sheet = .recentWorkouts
                             }
                         } : nil)
-                    } else if !model.isDemo, model.updatedAt != nil, model.snapshot?.hasWatchData == true, !model.hasWorkoutHistory {
+                    } else if !model.isDemo, !workoutHintDismissed, model.updatedAt != nil,
+                              model.snapshot?.hasWatchData == true, !model.hasWorkoutHistory {
                         workoutPermissionHint
                     }
                     profileCard
@@ -530,33 +533,53 @@ struct PlanPage: View {
     }
 
     /// 戴了手表却完全读不到体能训练（大概率漏开体能训练权限）时的单行轻提示；不打扰无表用户和休息周用户。
+    /// 读不到权限是否被拒（HealthKit 不告诉 App），也可能只是确实没练：措辞只陈述「没查到」，并允许关掉
     private var workoutPermissionHint: some View {
-        Button {
-            Task {
-                if let url = URL(string: "x-apple-health://") {
-                    await UIApplication.shared.open(url)
+        HStack(spacing: 0) {
+            Button {
+                Task {
+                    if let url = URL(string: "x-apple-health://") {
+                        await UIApplication.shared.open(url)
+                    }
                 }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Text("没同步到体能训练？")
-                    .font(.footnote.weight(.medium))
+            } label: {
+                HStack(spacing: 8) {
+                    Text("没有查到体能训练数据")
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 3) {
+                        Text("去「健康」看看")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.footnote.weight(.semibold))
                     .opacity(0.85)
-                Spacer(minLength: 4)
-                HStack(spacing: 3) {
-                    Text("去「健康」检查")
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
+                    .lineLimit(1)
                 }
-                .font(.footnote.weight(.semibold))
-                .opacity(0.85)
+                .padding(.leading, 16)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .buttonStyle(PressScaleButtonStyle())
+
+            Button {
+                withAnimation(.smooth(duration: 0.25)) { workoutHintDismissed = true }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.6)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("不再提示")
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .padding(.trailing, 2)
         .glassCard(cornerRadius: 16)
+        .transition(.opacity)
     }
 
     // MARK: - 底部：你的训练
