@@ -14,16 +14,18 @@ struct PlanPage: View {
     @State private var pendingQuestion: String?
     /// 在已有计划时改过偏好，返回后给出一条轻量提示条
     @State private var showPreferenceChangedBanner = false
-    @State private var didOpenProfile = false
+    @State private var lastSheet: PlanSheet?
     @State private var profileBeforeEdit: Profile?
     @State private var memoryBeforeEdit = UserMemory()
     @State private var confirmDelete = false
     @State private var choosingAdjustment = false
     /// 过去的日子不再开放未来排课编辑；可补标时点按弹出轻确认
     @State private var pastMarkTarget: PlanItem?
+    /// 防连点「近 7 天」卡片时并发触发补弹授权与半屏卡冲突
+    @State private var openingWorkouts = false
 
     private enum PlanSheet: Identifiable {
-        case builder, profile
+        case builder, profile, recentWorkouts
         case dayEditor(PlanItem)
         case ask(String)
 
@@ -31,6 +33,7 @@ struct PlanPage: View {
             switch self {
             case .builder: "builder"
             case .profile: "profile"
+            case .recentWorkouts: "recentWorkouts"
             case let .dayEditor(item): "day-\(item.date.timeIntervalSince1970)"
             case .ask: "ask"
             }
@@ -52,7 +55,7 @@ struct PlanPage: View {
     var body: some View {
         let weathers = weathersByDate
         let moods = moodsByDate
-        let sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+        let sport = model.sport
         // 把 .onSky() 留在内容层，不包住 .sheet：弹出的半屏卡和「你的训练」「问问偶人」跟随系统浅/深色
         Group {
             ScrollView {
@@ -66,7 +69,19 @@ struct PlanPage: View {
                         scheduleCard(plan, weathers: weathers, moods: moods, sport: sport)
                     }
                     if let recent = model.recentTraining {
-                        RecentTrainingCard(recent: recent, today: today)
+                        let hasRecords = recent.workouts?.isEmpty == false
+                        RecentTrainingCard(recent: recent, today: today, onTap: hasRecords ? {
+                            guard !openingWorkouts else { return }
+                            openingWorkouts = true
+                            // 先补弹新增的健康授权（老用户一次），再打开明细，避免系统授权框叠在半屏卡上
+                            Task {
+                                defer { openingWorkouts = false }
+                                await model.requestAddedHealthTypesIfNeeded()
+                                sheet = .recentWorkouts
+                            }
+                        } : nil)
+                    } else if !model.isDemo, model.updatedAt != nil, model.snapshot?.hasWatchData == true, !model.hasWorkoutHistory {
+                        workoutPermissionHint
                     }
                     profileCard
                 }
@@ -77,6 +92,7 @@ struct PlanPage: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+            .refreshable { await model.load() }
             .onSky()
             .safeAreaInset(edge: .top, spacing: 0) {
                 Color.clear
@@ -93,16 +109,18 @@ struct PlanPage: View {
         .onChange(of: model.isDemo) { reloadPreferences() }
         .onChange(of: page) { _, now in if now == .training { reloadPreferences() } }
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
+        .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
             switch activeSheet {
             case .builder:
                 PlanBuilderSheet(
                     hasExistingPlan: plan != nil,
                     allowsAI: allowsAI,
-                    inferredSport: SharedStore.loadInferredSport(demo: TodayPipeline.isDemo),
+                    inferredSports: SharedStore.loadInferredSports(demo: TodayPipeline.isDemo),
                     hasProfile: profile != nil,
                     initialSports: builderInitialSports,
-                    initialDays: memory.daysPerWeek ?? 3
+                    initialDays: memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3,
+                    inferredDays: memory.daysPerWeek == nil ? model.inferredDaysPerWeek : nil
                 ) { sports, days, useAI in
                     saveBuilderSelection(sports: sports, days: days)
                     if useAI {
@@ -110,6 +128,13 @@ struct PlanPage: View {
                     } else {
                         makeTemplatePlan(sports: sports, days: days)
                     }
+                }
+            case .recentWorkouts:
+                RecentWorkoutsSheet(
+                    workouts: model.recentTraining?.workouts ?? [],
+                    isDemo: model.isDemo
+                ) { id, ignored in
+                    Task { await model.setWorkoutIgnored(id, ignored: ignored) }
                 }
             case let .dayEditor(item):
                 DayPlanEditorSheet(
@@ -154,15 +179,21 @@ struct PlanPage: View {
                     pastMarkTarget = nil
                 }
             }
+        } message: {
+            if let target = pastMarkTarget, !target.isDone, let mins = target.recordedMinutes {
+                let label = target.actualLabel ?? target.actualSport?.title
+                Text("「健康」记到了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? "") + "，要算这天练完了吗？")
+            }
         }
     }
 
     // MARK: - 顶部：标题 + 一句话
 
     private func header(weathers: [Date: Weather]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let lastFinished = plan == nil ? model.lastFinishedPlan : nil
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center) {
-                Text(plan == nil ? "这周还没有安排" : "这周的安排")
+                Text(plan != nil ? "这周的安排" : (lastFinished != nil ? "上一周的安排过完了" : "这周还没有安排"))
                     .font(.system(.title2, design: .rounded).weight(.bold))
                 Spacer(minLength: 8)
                 if plan != nil {
@@ -179,14 +210,14 @@ struct PlanPage: View {
                             .font(.body.weight(.semibold))
                             .frame(width: 36, height: 36)
                             .background(.black.opacity(0.22), in: Circle())
-                            .frame(width: 44, height: 38)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("更多")
                 }
             }
 
-            Text(dollText(weathers: weathers))
+            Text(dollText(weathers: weathers, lastFinished: lastFinished))
                 .font(.subheadline)
                 .lineSpacing(3)
                 .opacity(0.85)
@@ -195,7 +226,7 @@ struct PlanPage: View {
 
             if plan == nil {
                 Button { sheet = .builder } label: {
-                    Text("安排这周")
+                    Text(lastFinished != nil ? "继续安排这周" : "安排这周")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18)
                         .frame(minHeight: 38)
@@ -241,23 +272,30 @@ struct PlanPage: View {
         .glassCard(cornerRadius: 16)
     }
 
-    private func dollText(weathers: [Date: Weather]) -> String {
-        guard let plan else { return "选上你想练的类型，排一份这周的安排；之后每天我会按你的状态帮你调。" }
+    private func dollText(weathers: [Date: Weather], lastFinished: WeekPlan? = nil) -> String {
+        guard let plan else {
+            if let lastFinished {
+                let progress = lastFinished.progress(today: today, weathers: weathers)
+                if progress.due > 0 {
+                    return "上一周练了 \(progress.done) / \(progress.due) 次。要按这个节奏继续排这周吗？"
+                }
+                return "上一周过完了，要顺手排一份这周的安排吗？"
+            }
+            return "选上你想练的类型，排一份这周的安排；之后每天我会按你的状态帮你调。"
+        }
         guard plan.items.contains(where: { $0.intensity != .rest }) else {
             return "点任意一天，选上你想练的类型和时长。"
         }
         var lines: [String] = []
-        if let todayPlan = model.planToday, todayPlan.changed {
+        if let item = plan.item(on: today), item.isDone {
+            lines.append("今天练完了。")
+        } else if let todayPlan = model.planToday, todayPlan.changed {
             let weather = model.snapshot?.summary.weather
             lines.append(todayPlan.reason == .mood
                 ? "今天心情不太好，\(todayPlan.planned.text)换成了\(todayPlan.action)。"
                 : "今天\(weather?.name ?? "")，\(todayPlan.planned.text)改成了\(todayPlan.action)。")
         } else if let item = plan.item(on: today) {
-            if item.isDone {
-                lines.append("今天练完了。")
-            } else {
-                lines.append(item.intensity == .rest ? "今天休息。" : "今天：\(item.text)。")
-            }
+            lines.append(item.intensity == .rest ? "今天休息。" : "今天：\(item.text)。")
         }
         let done = plan.items.filter { $0.intensity != .rest && $0.isDone }.count
         let left = plan.items.filter { item in
@@ -309,8 +347,24 @@ struct PlanPage: View {
         let isPast = item.date < today
         let isEditable = !isPast
         let markable = canMark(item, weathers: weathers)
-        let adjusted = change(for: item, weather: weather, mood: mood, sport: sport)
+        let isStorm = weather.map(PlanAdjuster.restsOn) ?? false
+        let adjustedPlan = (weather != nil && item.intensity != .rest)
+            ? PlanAdjuster.adjust(item, weather: weather!, mood: mood, sport: sport)
+            : nil
+        let adjusted = adjustedNote(for: adjustedPlan, weather: weather)
         let rowSport = item.resolvedSport
+        let showDoneBadge = item.isDone && !(isStorm && item.markedDone != true)
+        let expectedMinutes = adjustedPlan?.adjustedMinutes ?? item.minutes
+        let actualNote = actualSummaryNote(
+            for: item, adjusted: adjusted, expectedMinutes: expectedMinutes, isStorm: isStorm
+        )
+        let adjustedLine: String? = adjusted.map { text in
+            if showDoneBadge, let adjustedPlan {
+                let prefix = adjustedPlan.reason == .mood ? "心情调整" : "\(weather?.name ?? "")调整"
+                return actualNote.map { "\(prefix) · \($0)" } ?? prefix
+            }
+            return actualNote.map { "\(text) · \($0)" } ?? text
+        }
 
         let rowContent = HStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -343,22 +397,36 @@ struct PlanPage: View {
                             .opacity(0.68)
                             .lineLimit(1)
                     }
-                    if let adjusted {
-                        Text(adjusted)
+                    if let adjustedLine {
+                        Text(adjustedLine)
                             .font(.caption.weight(.medium))
                             .opacity(0.85)
+                            .lineLimit(2)
+                    } else if let actualNote {
+                        Text(actualNote)
+                            .font(.caption)
+                            .opacity(0.68)
+                            .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(isPast && !item.isDone ? 0.6 : 1)
+                .opacity(isPast && !item.isDone && item.recordedMinutes == nil ? 0.6 : 1)
             } else {
-                Text("休息")
-                    .font(.subheadline)
-                    .opacity(isPast ? 0.35 : 0.48)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("休息")
+                        .font(.subheadline)
+                        .opacity(isPast ? 0.35 : 0.48)
+                    if let actualNote {
+                        Text(actualNote)
+                            .font(.caption)
+                            .opacity(0.68)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if item.isDone {
+            if showDoneBadge {
                 DoneBadge(size: 17)
                     .accessibilityLabel("练了")
             } else if isPast, item.intensity != .rest, adjusted == nil {
@@ -411,23 +479,91 @@ struct PlanPage: View {
     }
 
     private func meta(_ item: PlanItem) -> String {
-        [item.minutes.map { "\($0) 分钟" }, item.intensity.title].compactMap { $0 }.joined(separator: " · ")
+        let minutesText = item.minutes.map { "\($0) 分钟" }
+        // 标题本身已体现强度（如「轻松跑」「间歇跑」「大重量力量」），有分钟数时省略重复的强度后缀
+        let includeIntensity = minutesText == nil || !Self.titleExpressesIntensity(item.title, intensity: item.intensity)
+        return [minutesText, includeIntensity ? item.intensity.title : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private static func titleExpressesIntensity(_ title: String, intensity: PlanIntensity) -> Bool {
+        let keywords: [String] = switch intensity {
+        case .rest: ["休息"]
+        case .easy: ["轻松", "舒缓", "慢跑", "散步", "拉伸", "放松", "恢复"]
+        case .moderate: ["中等", "节奏", "常规", "流瑜伽", "快走"]
+        case .hard: ["高强度", "间歇", "大重量", "冲刺", "对抗", "深度"]
+        }
+        return keywords.contains { title.contains($0) }
     }
 
     private func change(for item: PlanItem, weather: Weather?, mood: Mood?, sport: Profile.Sport) -> String? {
         guard let weather, item.intensity != .rest else { return nil }
-        let adjusted = PlanAdjuster.adjust(item, weather: weather, mood: mood, sport: sport)
-        guard adjusted.changed else { return nil }
+        return adjustedNote(for: PlanAdjuster.adjust(item, weather: weather, mood: mood, sport: sport), weather: weather)
+    }
+
+    private func adjustedNote(for adjusted: PlanAdjuster.Today?, weather: Weather?) -> String? {
+        guard let adjusted, let weather, adjusted.changed else { return nil }
         if PlanAdjuster.restsOn(weather) { return "\(weather.name)，改成休息" }
         return adjusted.reason == .mood ? "心情不太好，改成 \(adjusted.action)" : "\(weather.name)，改成 \(adjusted.action)"
+    }
+
+    /// 有差异才说话：常规按计划同项目练完（与预期时长差 <10 分钟）不加多余第二行；
+    /// 仅在换项、时长明显出入、未满门槛或休息/雷雨日加练时展示实练说明。
+    private func actualSummaryNote(
+        for item: PlanItem, adjusted: String?, expectedMinutes: Int?, isStorm: Bool
+    ) -> String? {
+        guard item.markedDone != false, let mins = item.recordedMinutes, mins > 0 else { return nil }
+        let label = item.actualLabel ?? item.actualSport?.title
+        if item.intensity == .rest || isStorm {
+            return label.map { "实练 \($0) \(mins) 分钟" } ?? "实练 \(mins) 分钟"
+        }
+        if item.isDone {
+            guard item.doneMinutes != nil else { return nil }
+            if item.switchedSport, let label {
+                return "实际：\(label) \(mins) 分钟"
+            }
+            if adjusted == nil, let target = expectedMinutes, abs(mins - target) < 10 {
+                return nil
+            }
+            return "实练 \(mins) 分钟"
+        }
+        return "已记录 \(mins) 分钟"
+    }
+
+    /// 戴了手表却完全读不到体能训练（大概率漏开体能训练权限）时的单行轻提示；不打扰无表用户和休息周用户。
+    private var workoutPermissionHint: some View {
+        Button {
+            Task {
+                if let url = URL(string: "x-apple-health://") {
+                    await UIApplication.shared.open(url)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text("没同步到体能训练？")
+                    .font(.footnote.weight(.medium))
+                    .opacity(0.85)
+                Spacer(minLength: 4)
+                HStack(spacing: 3) {
+                    Text("去「健康」检查")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                }
+                .font(.footnote.weight(.semibold))
+                .opacity(0.85)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .glassCard(cornerRadius: 16)
     }
 
     // MARK: - 底部：你的训练
 
     private var profileCard: some View {
-        let icon = profile?.sports.first?.symbol ?? SharedStore.effectiveSport(demo: TodayPipeline.isDemo).symbol
+        let icon = profile?.sports.first?.symbol ?? model.sport.symbol
         return Button {
-            didOpenProfile = true
             profileBeforeEdit = SharedStore.loadProfile()
             memoryBeforeEdit = SharedStore.loadMemory()
             sheet = .profile
@@ -481,10 +617,12 @@ struct PlanPage: View {
     }
 
     private func sheetDismissed() {
+        let dismissed = lastSheet
+        lastSheet = nil
         let latestProfile = SharedStore.loadProfile()
         let latestMemory = SharedStore.loadMemory()
-        let wasProfile = didOpenProfile
-        didOpenProfile = false
+        let wasProfile: Bool = if case .profile = dismissed { true } else { false }
+        let wasAsk: Bool = if case .ask = dismissed { true } else { false }
         let preferenceChanged = wasProfile
             && (latestProfile != profileBeforeEdit
                 || latestMemory.goal != memoryBeforeEdit.goal
@@ -501,7 +639,10 @@ struct PlanPage: View {
         if plan != nil, preferenceChanged {
             showPreferenceChangedBanner = true
         }
-        Task { await model.load() }
+        // builder / dayEditor / recentWorkouts 在保存或切换时已各自触发刷新，取消或只读浏览不再重复查 HealthKit
+        if wasAsk || preferenceChanged {
+            Task { await model.load() }
+        }
     }
 
     private func saveBuilderSelection(sports: [Profile.Sport], days: Int) {
@@ -581,13 +722,19 @@ struct PlanPage: View {
             daysPerWeek: days,
             sports: effectiveList,
             today: Date(),
-            todayWeather: model.snapshot?.summary.weather
+            todayWeather: model.snapshot?.summary.weather,
+            todayWorkout: model.todayActualWorkout
         )
         let marks = Dictionary(
             model.days.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
-        if !marks.isEmpty {
-            made = made.updatingProgress(with: [], marks: marks, today: Date())
-        }
+        made = made.updatingProgress(
+            with: model.activeWorkouts,
+            marks: marks,
+            weathers: weathersByDate,
+            moods: moodsByDate,
+            sport: SharedStore.effectiveSport(demo: demo),
+            today: Date()
+        )
         showPreferenceChangedBanner = false
         commitPlan(made, discardTodayCopy: true)
     }

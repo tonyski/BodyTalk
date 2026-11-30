@@ -25,6 +25,7 @@ struct HomePager: View {
     @State private var todaySheet = false
     @State private var recordsSheet = false
     @State private var trainingSheet = false
+    @State private var showSettings = false
 
     private struct Jump: Equatable {
         let page: HomePage
@@ -38,7 +39,7 @@ struct HomePager: View {
     private var canPage: Bool {
         isReady && (model.snapshot?.summary.weather != nil || model.days.contains { $0.summary.weather != nil })
     }
-    private var anySheetPresented: Bool { todaySheet || recordsSheet || trainingSheet }
+    private var anySheetPresented: Bool { todaySheet || recordsSheet || trainingSheet || showSettings }
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
     private var page: HomePage {
@@ -87,8 +88,8 @@ struct HomePager: View {
                             page: pageBinding,
                             isSheetPresented: $todaySheet,
                             showsPagerTabs: canPage,
-                            topBarOpacity: topBarOpacity,
-                            isPaging: awayFromToday > 0.01
+                            isPaging: awayFromToday > 0.01,
+                            onOpenSettings: { showSettings = true }
                         )
                         .containerRelativeFrame(.horizontal)
                         .id(HomePage.today)
@@ -116,6 +117,7 @@ struct HomePager: View {
                 }
                 .onChange(of: jump) { _, request in
                     guard let request else { return }
+                    showSettings = false
                     withAnimation(request.animated ? .smooth(duration: 0.35) : nil) {
                         proxy.scrollTo(request.page, anchor: .center)
                     }
@@ -124,11 +126,33 @@ struct HomePager: View {
             .environment(\.skyScreenHeight, screenHeight)
 
             if canPage {
-                TimeTabs(progress: progress, unreadRecords: model.hasUnreadLetter) { target in
-                    pageBinding.wrappedValue = target
+                // 顶栏左右按钮放在横向 ScrollView 外层，与三页导航同层且位于其下方，既防翻页吞点击也不遮挡中间 Tab
+                ZStack {
+                    HStack(spacing: 0) {
+                        if model.isDemo {
+                            DemoMenuButton(model: model)
+                        }
+                        Spacer()
+                        SettingsGearButton { showSettings = true }
+                    }
+                    .padding(.leading, 20)
+                    .padding(.trailing, 6)
+                    .opacity(topBarOpacity)
+                    .allowsHitTesting(topBarOpacity > 0.5)
+
+                    TimeTabs(progress: progress, unreadRecords: model.hasUnreadLetter) { target in
+                        pageBinding.wrappedValue = target
+                    }
                 }
+                .frame(height: 44)
+                .foregroundStyle(.white)
                 .transition(.opacity)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            Task { await model.load() }
+        } content: {
+            SettingsView()
         }
         // 刚开放三页时左边多出记录页：停在今天，不被挤到记录上；
         // 如果加载完立刻有深链接/通知跳转（jump != nil），不要覆盖它
@@ -144,6 +168,63 @@ struct HomePager: View {
             }
         }
         .sensoryFeedback(.selection, trigger: page)
+    }
+}
+
+/// 首页右上角设置图标：完整 44×44 热区（.contentShape(Rectangle())），避免只命中齿轮矢量像素导致偶尔点不动。
+struct SettingsGearButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "gearshape.fill")
+                .font(.body)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel("设置")
+    }
+}
+
+/// 演示模式切换菜单：三页模式挂在 HomePager 顶栏外层，未开放三页时挂在 TodayView 顶栏。
+struct DemoMenuButton: View {
+    let model: TodayViewModel
+
+    var body: some View {
+        Menu {
+            ForEach([DemoScenario.sunny, .cloudy, .showers, .storm]) { scenario in
+                Button {
+                    Task { await model.useDemoData(scenario: scenario) }
+                } label: {
+                    if DemoScenario.current == scenario {
+                        Label(scenario.title, systemImage: "checkmark")
+                    } else {
+                        Text(scenario.title)
+                    }
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                Task { await model.exitDemo() }
+            } label: {
+                Label("退出演示", systemImage: "xmark.circle")
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text("演示")
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(.footnote.weight(.medium))
+            .opacity(0.8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.18), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("演示模式，切换天气或退出演示")
     }
 }
 

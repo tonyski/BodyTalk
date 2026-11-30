@@ -392,6 +392,32 @@ struct PlanTemplateTests {
         #expect(PlanAdjuster.adjust(hard, weather: .showers, sport: .running).action == "轻松跑 30 分钟")
         #expect(PlanAdjuster.adjust(hard, weather: .storm, sport: .running).reason == .weather)
     }
+
+    @Test func templateRespectsAlreadyTrainedToday() {
+        let doneToday = PlanTemplate.TodayWorkout(sport: .running, minutes: 42, label: "跑步")
+        let plan = PlanTemplate.make(
+            daysPerWeek: 3, sports: [.running, .strength], today: today, todayWorkout: doneToday, calendar: calendar
+        )
+        #expect(plan.items.count == 7)
+        #expect(plan.items[0].isDone == true)
+        #expect(plan.items[0].doneMinutes == 42)
+        #expect(plan.items[0].title == "跑步")
+        #expect(plan.items.filter { $0.intensity != .rest }.count == 3)
+
+        // 阵雨天今天已练完再排课：今天标为轻松，不被 PlanAdjuster 误划删除线
+        let rainyPlan = PlanTemplate.make(
+            daysPerWeek: 3, sports: [.running], today: today, todayWeather: .showers, todayWorkout: doneToday, calendar: calendar
+        )
+        #expect(rainyPlan.items[0].intensity == .easy)
+        #expect(!PlanAdjuster.adjust(rainyPlan.items[0], weather: .showers, sport: .running).changed)
+
+        // 每周只练 1 天但今天已经练过时，把新的一练挪到明天
+        let singleDay = PlanTemplate.make(
+            daysPerWeek: 1, sports: [.running], today: today, todayWorkout: doneToday, calendar: calendar
+        )
+        #expect(singleDay.items[0].intensity == .rest)
+        #expect(singleDay.items[1].intensity != .rest)
+    }
 }
 
 struct TrainingDoneTests {
@@ -420,6 +446,74 @@ struct TrainingDoneTests {
         // 本周安排的进度用同一条规则
         let plan = WeekPlan(items: [PlanItem(date: today, title: "跑", minutes: 40, intensity: .moderate)], createdAt: today)
         #expect(plan.updatingProgress(with: walk, today: today, calendar: calendar).items[0].isDone == false)
+    }
+
+    @Test func casualWalkDoesNotCheckOffStrengthPlanButCountsForWalkingPlan() {
+        let casualWalk = [
+            WorkoutEntry(
+                date: today.addingTimeInterval(3600 * 8), minutes: 20, intensity: 0.7,
+                sport: .walking, activityName: "步行", isCasualActivity: true
+            ),
+        ]
+        // 20 分钟自动散步不该勾掉 30 分钟力量训练，但会保留 recordedMinutes
+        let strengthPlan = WeekPlan(
+            items: [PlanItem(date: today, title: "全身力量", minutes: 30, intensity: .moderate, sport: .strength)],
+            createdAt: today
+        )
+        let strengthUpdated = strengthPlan.updatingProgress(with: casualWalk, today: today, calendar: calendar)
+        #expect(strengthUpdated.items[0].isDone == false)
+        #expect(strengthUpdated.items[0].recordedMinutes == 20)
+
+        // 计划本身就是徒步快走时，20 分钟步行正常打勾
+        let walkPlan = WeekPlan(
+            items: [PlanItem(date: today, title: "快走有氧", minutes: 30, intensity: .moderate, sport: .walking)],
+            createdAt: today
+        )
+        let walkUpdated = walkPlan.updatingProgress(with: casualWalk, today: today, calendar: calendar)
+        #expect(walkUpdated.items[0].isDone == true)
+        #expect(walkUpdated.items[0].doneMinutes == 20)
+    }
+
+    @Test func weatherDowngradeLowersDoneThresholdAndRestOrStormNeverAutoChecks() {
+        // 原定 60 分钟节奏骑，阵雨降级为 30 分钟轻松骑；练了 20 分钟（≥ 30/2）应算完成
+        let ride = [WorkoutEntry(date: today.addingTimeInterval(3600 * 9), minutes: 20, intensity: 1, sport: .cycling, activityName: "骑行")]
+        let plan = WeekPlan(items: [
+            PlanItem(date: today, title: "节奏骑", minutes: 60, intensity: .moderate, sport: .cycling),
+        ], createdAt: today)
+        let showersUpdated = plan.updatingProgress(
+            with: ride, weathers: [today: .showers], sport: .cycling, today: today, calendar: calendar
+        )
+        #expect(showersUpdated.items[0].isDone == true)
+        #expect(showersUpdated.items[0].doneMinutes == 20)
+
+        // 雷雨天改成了休息：即使练了 40 分钟，也只记录 recordedMinutes，不自动打绿勾
+        let stormRun = [WorkoutEntry(date: today.addingTimeInterval(3600 * 9), minutes: 40, intensity: 1.4, sport: .running, activityName: "跑步")]
+        let stormUpdated = plan.updatingProgress(
+            with: stormRun, weathers: [today: .storm], sport: .cycling, today: today, calendar: calendar
+        )
+        #expect(stormUpdated.items[0].isDone == false)
+        #expect(stormUpdated.items[0].recordedMinutes == 40)
+        #expect(stormUpdated.items[0].actualLabel == "跑步")
+
+        // 休息日加练：同样只记录实练分钟数，不给「休息」打绿勾
+        let restPlan = WeekPlan(items: [
+            PlanItem(date: today, title: "休息", minutes: nil, intensity: .rest),
+        ], createdAt: today)
+        let restUpdated = restPlan.updatingProgress(with: stormRun, today: today, calendar: calendar)
+        #expect(restUpdated.items[0].isDone == false)
+        #expect(restUpdated.items[0].recordedMinutes == 40)
+    }
+
+    @Test func detectsSwitchedSportWhenActualDiffersFromPlan() {
+        let run = [WorkoutEntry(date: today.addingTimeInterval(3600 * 18), minutes: 35, intensity: 1.3, sport: .running, activityName: "跑步")]
+        let plan = WeekPlan(items: [
+            PlanItem(date: today, title: "全身力量", minutes: 45, intensity: .moderate, sport: .strength),
+        ], createdAt: today)
+        let updated = plan.updatingProgress(with: run, today: today, calendar: calendar)
+        #expect(updated.items[0].isDone == true)
+        #expect(updated.items[0].switchedSport == true)
+        #expect(updated.items[0].actualSport == .running)
+        #expect(updated.items[0].actualLabel == "跑步")
     }
 
     @Test func canMarkOnlyWhenTheSuggestionIsTraining() {

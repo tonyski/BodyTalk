@@ -4,11 +4,13 @@ import SwiftUI
 struct PlanBuilderSheet: View {
     let hasExistingPlan: Bool
     let allowsAI: Bool
-    let inferredSport: Profile.Sport
-    /// 用户在「你的训练」里自己选过常练类型；没选过时预选的是按训练记录推断的那项
+    let inferredSports: [Profile.Sport]
+    /// 用户在「你的训练」里自己选过常练类型；没选过时预选的是按训练记录推断出的类型
     let hasProfile: Bool
     let initialSports: [Profile.Sport]
     let initialDays: Int
+    /// 按近 4 周训练频率推断出的默认天数（仅用户还没自己选过天数时传入）
+    var inferredDays: Int? = nil
     let onConfirm: (_ sports: [Profile.Sport], _ days: Int, _ useAI: Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -19,18 +21,20 @@ struct PlanBuilderSheet: View {
     init(
         hasExistingPlan: Bool,
         allowsAI: Bool,
-        inferredSport: Profile.Sport,
+        inferredSports: [Profile.Sport],
         hasProfile: Bool,
         initialSports: [Profile.Sport],
         initialDays: Int,
+        inferredDays: Int? = nil,
         onConfirm: @escaping (_ sports: [Profile.Sport], _ days: Int, _ useAI: Bool) -> Void
     ) {
         self.hasExistingPlan = hasExistingPlan
         self.allowsAI = allowsAI
-        self.inferredSport = inferredSport
+        self.inferredSports = Profile.normalized(inferredSports)
         self.hasProfile = hasProfile
         self.initialSports = initialSports
         self.initialDays = initialDays
+        self.inferredDays = inferredDays
         self.onConfirm = onConfirm
         _selectedSports = State(initialValue: Set(initialSports.filter { $0 != .mixed }))
         let clampedDays = min(max(initialDays, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
@@ -50,10 +54,13 @@ struct PlanBuilderSheet: View {
 
     private var sportsHint: String {
         if orderedSports.isEmpty {
-            return inferredSport == .mixed ? "可多选 · 不选按综合排" : "不选按\(inferredSport.title)排"
+            if inferredSports.isEmpty { return "可多选 · 不选按综合排" }
+            return "不选按\(inferredSports.map(\.title).joined(separator: "、"))排"
         }
         // 没自己选过时预选的是推断出来的：说清楚是按记录选的，免得用户纳闷
-        if !hasProfile, orderedSports == [inferredSport] { return "按最近的训练记录选的 · 可多选" }
+        if !hasProfile, !inferredSports.isEmpty, orderedSports == inferredSports {
+            return "按最近的训练记录选的 · 可多选"
+        }
         return "已选 \(orderedSports.count) 项 · 可多选"
     }
 
@@ -82,9 +89,18 @@ struct PlanBuilderSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("一周练几天")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("一周练几天")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if let inferredDays, days == inferredDays {
+                        Text("按近 4 周习惯")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
                 CapsuleOptionRow(options: Array(PlanTemplate.dayOptions), selection: days, label: { "\($0) 天" }) { count in
                     taps += 1
                     days = count

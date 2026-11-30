@@ -36,13 +36,13 @@ struct TrainingView: View {
 
     /// 保留用户上次排课时记住的天数，避免在这里保存偏好时被抹掉
     private let rememberedDays: Int?
-    private let inferredSport: Profile.Sport
+    private let inferredSports: [Profile.Sport]
 
     @State private var editingCustom: CustomField?
     @State private var customDraft = ""
 
     init() {
-        self.inferredSport = SharedStore.loadInferredSport(demo: TodayPipeline.isDemo)
+        self.inferredSports = SharedStore.loadInferredSports(demo: TodayPipeline.isDemo)
         let profile = SharedStore.loadProfile()
         let memory = SharedStore.loadMemory()
         let parsedLimits = Self.parseLimits(memory.limits)
@@ -52,6 +52,10 @@ struct TrainingView: View {
         _goal = State(initialValue: memory.goal ?? "")
         _selectedLimits = State(initialValue: parsedLimits.presets)
         _customLimit = State(initialValue: parsedLimits.custom)
+    }
+
+    private var inferredSportsText: String {
+        inferredSports.isEmpty ? Profile.Sport.mixed.title : inferredSports.map(\.title).joined(separator: "、")
     }
 
     private var currentMemory: UserMemory {
@@ -84,7 +88,7 @@ struct TrainingView: View {
                     Text("常练的类型")
                 } footer: {
                     if selectedSports.isEmpty {
-                        Text("不选时按近期训练记录判断，现在是：\(inferredSport.title)。")
+                        Text("不选时按近期训练记录判断，现在是：\(inferredSportsText)。")
                     } else {
                         Text("可多选。排课、首页建议和周日来信都会贴合这些类型。")
                     }

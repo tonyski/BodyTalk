@@ -106,8 +106,14 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     let intensity: PlanIntensity
     /// 这天安排的训练类型；休息日为 nil，旧数据未存时亦为 nil
     var sport: Profile.Sport? = nil
-    /// 这天「健康」里记到的训练分钟数；还没练或者还没到这天是 nil
+    /// 这天「健康」里记到且达到完成门槛的训练分钟数；还没练、未达门槛或休息/雷雨日是 nil
     var doneMinutes: Int? = nil
+    /// 这天「健康」里实际记录到的有效训练总分钟数（含未满门槛、休息日加练等），用于透明展示
+    var recordedMinutes: Int? = nil
+    /// 当天实际练得最久的那项运动类型
+    var actualSport: Profile.Sport? = nil
+    /// 当天实际练得最久的那项运动名称（如「跑步」「HIIT」「传统力量训练」）
+    var actualLabel: String? = nil
     /// 用户自己标的练没练（见 DayRecord.markedDone）：true 练完、false 没练、nil 跟着「健康」
     var markedDone: Bool? = nil
 
@@ -120,8 +126,20 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
         return Profile.Sport.infer(fromTitle: title) ?? sport
     }
 
-    /// 这天练了：自己标过就听自己的，没标就看「健康」里有没有记到
-    var isDone: Bool { markedDone ?? (doneMinutes != nil) }
+    /// 这天练了：自己标过就听自己的，没标就看「健康」里有没有达标（休息日不自动打绿勾）
+    var isDone: Bool {
+        if let markedDone { return markedDone }
+        guard intensity != .rest else { return false }
+        return doneMinutes != nil
+    }
+
+    /// 实际练的项目和原计划明显不同（如原定力量训练，实际去跑了步）
+    var switchedSport: Bool {
+        guard intensity != .rest, let actualSport, actualSport != .mixed,
+              let planned = resolvedSport, planned != .mixed
+        else { return false }
+        return actualSport != planned
+    }
 
     /// 「间歇跑 40 分钟」
     var text: String {
@@ -147,24 +165,67 @@ struct WeekPlan: Codable, Sendable, Equatable {
     }
 
     /// 用「健康」里的训练记录标出哪几天练过。只看到今天为止的日子。
-    /// `marks`：用户自己标过的日子和标的练没练（见 DayRecord.markedDone）
+    /// - `marks`：用户自己标过的日子和标的练没练（见 DayRecord.markedDone）
+    /// - `weathers` / `moods` / `sport`：用于按当天实际调整后的目标时长判定是否达标，避免阵雨降级后仍按原时长卡门槛；
+    ///   雷雨改成休息的日子与原本休息日一样只记录 `recordedMinutes`，不自动打绿勾。
     func updatingProgress(
-        with workouts: [WorkoutEntry], marks: [Date: Bool] = [:], today: Date, calendar: Calendar = .current
+        with workouts: [WorkoutEntry],
+        marks: [Date: Bool] = [:],
+        weathers: [Date: Weather] = [:],
+        moods: [Date: Mood] = [:],
+        sport: Profile.Sport = .mixed,
+        today: Date,
+        calendar: Calendar = .current
     ) -> WeekPlan {
         let end = calendar.startOfDay(for: today)
-        var minutesByDay: [Date: Double] = [:]
-        for workout in workouts {
-            minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
-        }
+        let byDay = Dictionary(grouping: workouts) { calendar.startOfDay(for: $0.date) }
         let items = items.map { item -> PlanItem in
             var item = item
-            if item.date <= end, let minutes = minutesByDay[item.date],
-               TrainingDone.counts(minutes, planned: item.minutes) {
-                item.doneMinutes = Int(minutes.rounded())
-            } else {
+            guard item.date <= end else {
                 item.doneMinutes = nil
+                item.recordedMinutes = nil
+                item.actualSport = nil
+                item.actualLabel = nil
+                item.markedDone = nil
+                return item
             }
-            item.markedDone = item.date <= end ? marks[item.date] : nil
+
+            let dayWorkouts = byDay[item.date] ?? []
+            let plannedSport = item.resolvedSport
+            let eligible = TrainingDone.eligibleWorkouts(dayWorkouts, for: plannedSport)
+            let eligibleMinutes = eligible.reduce(0) { $0 + $1.minutes }
+            let rawMinutes = dayWorkouts.reduce(0) { $0 + $1.minutes }
+
+            // 优先展示有效训练的主项目，其次回退到当天所有训练里最长的那条
+            let dominant = (eligible.isEmpty ? dayWorkouts : eligible).max { $0.minutes < $1.minutes }
+            let displayMinutes = eligibleMinutes > 0 ? eligibleMinutes : rawMinutes
+            if displayMinutes >= 5 {
+                item.recordedMinutes = Int(displayMinutes.rounded())
+                item.actualSport = dominant?.sport
+                item.actualLabel = dominant?.displayName
+            } else {
+                item.recordedMinutes = nil
+                item.actualSport = nil
+                item.actualLabel = nil
+            }
+
+            let weather = weathers[item.date]
+            let isRestOrStorm = item.intensity == .rest || (weather.map(PlanAdjuster.restsOn) ?? false)
+            if isRestOrStorm {
+                item.doneMinutes = nil
+            } else {
+                let targetMinutes: Int? = if let weather {
+                    PlanAdjuster.adjust(item, weather: weather, mood: moods[item.date], sport: sport).adjustedMinutes
+                } else {
+                    item.minutes
+                }
+                if TrainingDone.counts(eligibleMinutes, planned: targetMinutes) {
+                    item.doneMinutes = Int(eligibleMinutes.rounded())
+                } else {
+                    item.doneMinutes = nil
+                }
+            }
+            item.markedDone = marks[item.date]
             return item
         }
         return WeekPlan(items: items, createdAt: createdAt)
@@ -194,10 +255,12 @@ struct WeekPlan: Codable, Sendable, Equatable {
         let a = items[idxA], b = items[idxB]
         next[idxA] = PlanItem(
             date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity, sport: b.sport,
-            doneMinutes: a.doneMinutes, markedDone: a.markedDone)
+            doneMinutes: a.doneMinutes, recordedMinutes: a.recordedMinutes, actualSport: a.actualSport,
+            actualLabel: a.actualLabel, markedDone: a.markedDone)
         next[idxB] = PlanItem(
             date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity, sport: a.sport,
-            doneMinutes: b.doneMinutes, markedDone: b.markedDone)
+            doneMinutes: b.doneMinutes, recordedMinutes: b.recordedMinutes, actualSport: b.actualSport,
+            actualLabel: b.actualLabel, markedDone: b.markedDone)
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
@@ -218,7 +281,10 @@ struct WeekPlan: Codable, Sendable, Equatable {
             minutes: isRest ? nil : draft.minutes,
             intensity: draft.intensity,
             sport: resolvedSport,
-            doneMinutes: current.doneMinutes,
+            doneMinutes: isRest ? nil : current.doneMinutes,
+            recordedMinutes: current.recordedMinutes,
+            actualSport: current.actualSport,
+            actualLabel: current.actualLabel,
             markedDone: current.markedDone
         )
         return WeekPlan(items: next, createdAt: createdAt)
@@ -301,6 +367,8 @@ enum PlanAdjuster {
         let planned: PlanItem
         /// 今天实际建议做的
         let action: String
+        /// 调整后的建议时长（休息/雷雨为 nil）；用来作为「练完了」的达标门槛
+        var adjustedMinutes: Int? = nil
         /// 没改是 nil
         var reason: Reason? = nil
         var changed: Bool { action != planned.text }
@@ -316,19 +384,29 @@ enum PlanAdjuster {
 
     static func adjust(_ item: PlanItem, weather: Weather, mood: Mood? = nil, sport: Profile.Sport) -> Today {
         if restsOn(weather), item.intensity != .rest {
-            return Today(planned: item, action: "今天休息，早点睡", reason: .weather)
+            return Today(planned: item, action: "今天休息，早点睡", adjustedMinutes: nil, reason: .weather)
         }
         // 优先按当天计划本身的运动类型降级，避免把力量日错降成轻松跑
         let itemSport = item.resolvedSport ?? sport
+        let easyMins = easyMinutes(sport: itemSport, minutes: min(item.minutes ?? 30, 30))
         let easy = easyVersion(sport: itemSport, minutes: min(item.minutes ?? 30, 30))
         switch (weather, item.intensity) {
         case (.showers, .moderate), (.showers, .hard):
-            return Today(planned: item, action: easy, reason: .weather)
+            return Today(planned: item, action: easy, adjustedMinutes: easyMins, reason: .weather)
         // where 只管紧挨着它的那个模式，所以两个模式各写一遍
         case (.sunny, .hard) where mood == .low, (.cloudy, .hard) where mood == .low:
-            return Today(planned: item, action: easy, reason: .mood)
+            return Today(planned: item, action: easy, adjustedMinutes: easyMins, reason: .mood)
         default:
-            return Today(planned: item, action: item.text)
+            return Today(planned: item, action: item.text, adjustedMinutes: item.intensity == .rest ? nil : item.minutes)
+        }
+    }
+
+    /// 降成轻松时的建议时长，与 easyVersion 里的分钟数口径一致
+    static func easyMinutes(sport: Profile.Sport, minutes: Int) -> Int {
+        switch sport {
+        case .swimming, .mobility: min(minutes, 20)
+        case .yoga, .walking: min(minutes, 25)
+        default: minutes
         }
     }
 
@@ -367,9 +445,27 @@ enum TrainingDone {
         minutes > 0 && minutes >= planned.map { Double($0) / 2 } ?? 15
     }
 
+    /// 过滤可用于自动打卡的训练记录：
+    /// 若计划本身就是「徒步快走」或「拉伸恢复」，日常散步/放松全部计入；
+    /// 否则，短于 25 分钟的自动散步/练后整理不用来自动勾掉跑步/力量等正式训练（仍可手动标记或按较长快走计入）。
+    static func eligibleWorkouts(_ workouts: [WorkoutEntry], for plannedSport: Profile.Sport?) -> [WorkoutEntry] {
+        if plannedSport == .walking || plannedSport == .mobility {
+            return workouts
+        }
+        return workouts.filter { !$0.isCasualActivity || $0.minutes >= 25 }
+    }
+
     /// 「健康」里记到的这一天、够算练完的训练分钟数；没记到或不够是 nil。有没有本周安排都一样
-    static func minutes(on day: Date, workouts: [WorkoutEntry], planned: Int? = nil, calendar: Calendar = .current) -> Int? {
-        let total = workouts.filter { calendar.isDate($0.date, inSameDayAs: day) }.reduce(0) { $0 + $1.minutes }
+    static func minutes(
+        on day: Date,
+        workouts: [WorkoutEntry],
+        planned: Int? = nil,
+        plannedSport: Profile.Sport? = nil,
+        calendar: Calendar = .current
+    ) -> Int? {
+        let sameDay = workouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
+        let eligible = eligibleWorkouts(sameDay, for: plannedSport)
+        let total = eligible.reduce(0) { $0 + $1.minutes }
         return counts(total, planned: planned) ? Int(total.rounded()) : nil
     }
 
@@ -403,11 +499,18 @@ enum PlanTemplate {
         make(daysPerWeek: daysPerWeek, sports: [sport], today: today, todayWeather: todayWeather, calendar: calendar)
     }
 
+    struct TodayWorkout: Sendable, Equatable {
+        let sport: Profile.Sport?
+        let minutes: Int
+        let label: String?
+    }
+
     static func make(
         daysPerWeek: Int,
         sports: [Profile.Sport],
         today: Date,
         todayWeather: Weather? = nil,
+        todayWorkout: TodayWorkout? = nil,
         calendar: Calendar = .current
     ) -> WeekPlan {
         let count = min(max(daysPerWeek, dayOptions.lowerBound), dayOptions.upperBound)
@@ -416,10 +519,20 @@ enum PlanTemplate {
             let valid = sports.filter { $0 != .mixed }
             return valid.isEmpty ? [.mixed] : valid
         }()
-        // 7 天里均匀挑 count 天：3 天是第 1、3、5 天，4 天是第 1、2、4、6 天
-        // 今天状态不好就整体往后挪一天；最多 6 练，挪完最后一练还在第 7 天以内
-        let shift = todayWeather == .showers || todayWeather == .storm ? 1 : 0
-        let trainingDays = (0 ..< count).map { Int(Double($0) * 7 / Double(count)) + shift }
+        // 今天已经练过且每周目标 > 1 天：把今天记为本周第 1 练（贴合实际练的项目与时长），剩余 count - 1 练均匀排在未来 6 天；
+        // 每周只练 1 天时今天已练过，则把新的一练排到明天
+        let keepTodayAsDone = todayWorkout != nil && count > 1 && todayWeather != .storm
+        let trainingDays: [Int]
+        if keepTodayAsDone {
+            let remaining = count - 1
+            let upcoming = (0 ..< remaining).map { 1 + Int(Double($0) * 6 / Double(remaining)) }
+            trainingDays = [0] + upcoming
+        } else {
+            // 7 天里均匀挑 count 天：3 天是第 1、3、5 天，4 天是第 1、2、4、6 天
+            // 今天状态不好（或 1 天/周但今天已练过）就整体往后挪一天；最多 6 练，挪完最后一练还在第 7 天以内
+            let shift = (todayWeather == .showers || todayWeather == .storm || todayWorkout != nil) ? 1 : 0
+            trainingDays = (0 ..< count).map { Int(Double($0) * 7 / Double(count)) + shift }
+        }
         let intensities: [PlanIntensity] = switch count {
         case 1: [.moderate]
         case 2: [.moderate, .moderate]
@@ -429,6 +542,23 @@ enum PlanTemplate {
             guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
             guard let index = trainingDays.firstIndex(of: offset) else {
                 return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest)
+            }
+            if keepTodayAsDone, offset == 0, let todayWorkout {
+                let actualSport = (todayWorkout.sport == .mixed) ? nil : todayWorkout.sport
+                let fallbackTitle = actualSport?.title ?? pool[0].title
+                let title = UserMemory.clean(todayWorkout.label ?? "") ?? fallbackTitle
+                return PlanItem(
+                    date: date,
+                    title: String(title.prefix(20)),
+                    minutes: max(todayWorkout.minutes, 1),
+                    // 阵雨天今天已练完时标为轻松，避免刚生成的已完成记录又被 PlanAdjuster 划删除线
+                    intensity: todayWeather == .showers ? .easy : .moderate,
+                    sport: actualSport,
+                    doneMinutes: todayWorkout.minutes,
+                    recordedMinutes: todayWorkout.minutes,
+                    actualSport: actualSport,
+                    actualLabel: title
+                )
             }
             // 蛇形轮排（跑、力、力、跑……）：强度顺序固定为中、轻、高、轻，单纯轮流会让第二项永远落在轻松日
             let lap = index / pool.count, position = index % pool.count

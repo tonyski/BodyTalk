@@ -73,21 +73,25 @@ enum HealthToolbox {
 
         case "get_workouts":
             let start = calendar.date(byAdding: .day, value: -(days - 1), to: today) ?? today
-            let workouts = raw.workouts.filter { $0.date >= start }
+            let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: TodayPipeline.isDemo)
+            let workouts = SummaryBuilder.deduplicateWorkouts(raw.workouts)
+                .filter { $0.date >= start && !ignored.contains($0.stableID) }
             let minutes = workouts.reduce(0) { $0 + $1.minutes }
             let load = workouts.reduce(0) { $0 + $1.load }
             // 各项目练了几次：排计划要知道用户平时练什么，而不只是练了多少
-            let bySport = Dictionary(grouping: workouts, by: { $0.sport?.title ?? "其他" }).mapValues(\.count)
+            let bySport = Dictionary(grouping: workouts, by: { $0.displayName }).mapValues(\.count)
             let object: [String: Any] = [
                 "days": days, "count": workouts.count,
                 "training_days": Set(workouts.map { calendar.startOfDay(for: $0.date) }).count,
                 "total_minutes": minutes.rounded(), "training_load": load.rounded(),
                 "by_sport": bySport,
-                "sessions": workouts.suffix(20).map {
-                    [
-                        "date": dayLabel($0.date), "sport": $0.sport?.title ?? "其他",
-                        "minutes": $0.minutes.rounded(), "intensity": round1($0.intensity),
+                "sessions": workouts.suffix(20).map { workout -> [String: Any] in
+                    var entry: [String: Any] = [
+                        "date": dayLabel(workout.date), "sport": workout.displayName,
+                        "minutes": workout.minutes.rounded(), "intensity": round1(workout.intensity),
                     ]
+                    if let effort = workout.effortScore { entry["effort_score"] = Int(effort.rounded()) }
+                    return entry
                 },
             ]
             var lines = workouts.isEmpty

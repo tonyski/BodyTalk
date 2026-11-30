@@ -54,14 +54,39 @@ struct DemoSource: HealthDataSource {
                 : SleepNight(asleepHours: 7.2 + wobble / 5, deepHours: 1.3)
         }
 
-        // 平时隔天练 45 分钟。都停在昨天：演示一打开，今天还没练，首页的建议才是今天要做的事
+        // 平时隔天练 45 分钟（跑步与力量交替）。都停在昨天：演示一打开，今天还没练，首页的建议才是今天要做的事
         for offset in stride(from: -min(historyDays, 27), through: -1, by: 2) {
-            raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 45, intensity: 1.5, sport: .running))
+            let isStrength = abs(offset) % 4 == 3
+            let start = day(offset).addingTimeInterval(3600 * 19)
+            raw.workouts.append(WorkoutEntry(
+                date: start,
+                minutes: 45,
+                intensity: isStrength ? 1.2 : 1.5,
+                sport: isStrength ? .strength : .running,
+                workoutID: "demo-\(scenario.rawValue)-\(offset)",
+                endDate: start.addingTimeInterval(45 * 60),
+                activityName: isStrength ? "传统力量" : "跑步",
+                sourceName: "Apple Watch",
+                effortScore: isStrength ? 6 : 7,
+                isAppleWatch: true
+            ))
         }
         // 雷雨：到昨天为止连着 5 天加练，负荷突增。不算今天：首页说「今天休息」，底下不能紧跟着「今天练过了」
         if scenario == .storm {
             for offset in -5 ... -1 {
-                raw.workouts.append(WorkoutEntry(date: day(offset), minutes: 60, intensity: 2, sport: .running))
+                let start = day(offset).addingTimeInterval(3600 * 7)
+                raw.workouts.append(WorkoutEntry(
+                    date: start,
+                    minutes: 60,
+                    intensity: 2,
+                    sport: .running,
+                    workoutID: "demo-storm-\(offset)",
+                    endDate: start.addingTimeInterval(60 * 60),
+                    activityName: "跑步",
+                    sourceName: "Apple Watch",
+                    effortScore: 9,
+                    isAppleWatch: true
+                ))
             }
         }
         return raw

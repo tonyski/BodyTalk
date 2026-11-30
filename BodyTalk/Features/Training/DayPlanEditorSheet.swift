@@ -66,17 +66,35 @@ struct DayPlanEditorSheet: View {
 
     var body: some View {
         FittedSheet(title: headingText, closeLabel: "取消", spacing: 18, initialHeight: 460) {
-            if let adjustedNote {
-                HStack(spacing: 8) {
-                    Image(systemName: "cloud.sun")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("当天已按状态调整：\(adjustedNote)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            let recordedMinutes = (item.recordedMinutes ?? 0) > 0 ? item.recordedMinutes : nil
+            if adjustedNote != nil || recordedMinutes != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let adjustedNote {
+                        HStack(spacing: 8) {
+                            Image(systemName: "cloud.sun")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16)
+                            Text("当天已按状态调整：\(adjustedNote)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let mins = recordedMinutes {
+                        let label = item.actualLabel ?? item.actualSport?.title
+                        HStack(spacing: 8) {
+                            Image(systemName: item.actualSport?.symbol ?? "heart.text.square")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16)
+                            Text("「健康」记到当天练了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? ""))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }

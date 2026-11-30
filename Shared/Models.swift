@@ -85,8 +85,41 @@ struct WorkoutEntry: Sendable, Equatable {
     let intensity: Double
     /// 训练类型归到哪一类；认不出来的是 nil
     var sport: Profile.Sport? = nil
+    /// HealthKit 原始 UUID（演示/单元测试可为 nil）；用于忽略单条误判记录
+    var workoutID: String? = nil
+    /// 结束时间；用于多源重叠去重，缺省按 date + minutes 推算
+    var endDate: Date? = nil
+    /// 可读训练名（如「户外跑步」「HIIT」「传统力量训练」）
+    var activityName: String? = nil
+    /// 来源 App（如「Apple Watch」「Keep」「Strava」）
+    var sourceName: String? = nil
+    /// iOS 18 原生「努力程度」（1–10）；没有时为 nil
+    var effortScore: Double? = nil
+    /// 是否由 Apple Watch 记录（多源重叠时优先保留）
+    var isAppleWatch: Bool = false
+    /// 日常低门槛活动（自动识别的散步、练后整理、冥想太极等）：防误勾正式训练与污染常练推断
+    var isCasualActivity: Bool = false
 
     var load: Double { minutes * intensity }
+
+    var effectiveEndDate: Date {
+        endDate ?? date.addingTimeInterval(minutes * 60)
+    }
+
+    /// 稳定标识：有 HealthKit UUID 用 UUID，否则按开始时间+时长+类型生成
+    var stableID: String {
+        workoutID ?? "\(Int(date.timeIntervalSince1970))-\(Int(minutes.rounded()))-\(sport?.rawValue ?? "other")"
+    }
+
+    var displayName: String {
+        activityName ?? sport?.title ?? "体能训练"
+    }
+
+    var intensityLabel: String {
+        if intensity < 0.85 { return "轻松" }
+        if intensity < 1.35 { return "中等" }
+        return "高强度"
+    }
 }
 
 /// 所有按天聚合的字典都以当天 0 点为 key。
@@ -132,6 +165,12 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     /// 用户自己长按标的练没练：true 是练完了，false 是没练（「健康」把散步算成了训练时改回来），
     /// nil 是没标、跟着「健康」。自己标的优先
     var markedDone: Bool?
+    /// 当天从「健康」聚合的训练分钟数（已去重、已排除忽略项）；历史日历回看时不用依赖 7 天计划窗口
+    var workoutMinutes: Int? = nil
+    /// 当天从「健康」聚合的主要训练类型（按时长降序）
+    var workoutSports: [Profile.Sport]? = nil
+    /// 无具体大类归属时保留可读活动名（如「HIIT」「划船机」「椭圆机」）
+    var workoutLabel: String? = nil
 
     var id: Date { summary.date }
 
@@ -284,9 +323,24 @@ struct RecentTraining: Codable, Sendable, Equatable {
         var didTrain: Bool { minutes > 0 || markedDone }
     }
 
+    /// 供「近 7 天训练记录」半屏明细展示的单条记录（含已忽略项，方便用户恢复）
+    struct RecordedWorkout: Codable, Sendable, Equatable, Identifiable {
+        let id: String
+        let date: Date
+        let minutes: Int
+        let sport: Profile.Sport?
+        let name: String
+        let intensityLabel: String
+        var effortScore: Int? = nil
+        var sourceName: String? = nil
+        var isIgnored: Bool = false
+    }
+
     let days: [Day]
     let loadText: String?
     let loadIsHigh: Bool
+    /// 近 7 天逐条训练（从新到旧）；旧缓存未存时为 nil
+    var workouts: [RecordedWorkout]? = nil
 
     var activeDays: Int { days.filter(\.didTrain).count }
     var totalMinutes: Int { days.reduce(0) { $0 + $1.minutes } }

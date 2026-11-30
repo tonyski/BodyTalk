@@ -10,6 +10,17 @@ enum PlanService {
         return plan
     }
 
+    /// 刚刚过完（7 天以内）的一周安排：供训练页在空态时自然承接，而不是冷冰冰地回到「还没有安排」。
+    static func lastFinished(now: Date = Date(), calendar: Calendar = .current) -> WeekPlan? {
+        guard let plan = SharedStore.loadPlan(demo: demo),
+              plan.isOver(today: now, calendar: calendar),
+              let last = plan.items.last?.date,
+              let cutoff = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)),
+              last >= cutoff
+        else { return nil }
+        return plan
+    }
+
     /// 今天按天气调整后的安排。没有安排、今天没排、或者还出不了天气时是 nil。
     static func today(for day: DailySummary) -> PlanAdjuster.Today? {
         today(for: day, plan: current(now: day.date), sport: SharedStore.effectiveSport(demo: demo))

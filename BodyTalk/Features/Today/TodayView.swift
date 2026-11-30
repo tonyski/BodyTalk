@@ -9,12 +9,12 @@ struct TodayView: View {
     @Binding var page: HomePage
     /// 弹出页面时告诉 HomePager 停下底层天气动画
     @Binding var isSheetPresented: Bool
-    /// 顶部有没有显示三页导航：还没显示时左边照旧写日期
+    /// 顶部有没有显示三页导航：还没显示时左边照旧写日期，并由本页承担顶栏按钮
     var showsPagerTabs = true
-    /// 横滑离开今天时平滑淡出顶栏两侧的「演示」和「设置」，不硬滑出边缘
-    var topBarOpacity: Double = 1
     /// 正在横向翻页：告诉偶人先不响应荡秋千
     var isPaging = false
+    /// 打开设置（三页模式下由 HomePager 顶栏外层触发，未开放三页时由本页顶栏触发）
+    var onOpenSettings: () -> Void = {}
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
@@ -46,13 +46,12 @@ struct TodayView: View {
     private static let minDollSize: CGFloat = 96
     private static let maxLyingDollWidth: CGFloat = 240
     private enum Sheet: Identifiable {
-        case settings, detail, breathe
+        case detail, breathe
         /// 带着问题打开时一进去就发出
         case ask(question: String?)
 
         var id: String {
             switch self {
-            case .settings: "settings"
             case .detail: "detail"
             case .breathe: "breathe"
             case .ask: "ask"
@@ -91,8 +90,6 @@ struct TodayView: View {
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
             switch sheet {
-            case .settings:
-                SettingsView()
             case let .ask(question):
                 AskView(suggestions: model.askSuggestions, initialQuestion: question, weather: model.snapshot?.summary.weather)
             case .detail:
@@ -216,69 +213,28 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - 顶栏：演示 + 记录 · 今天 · 训练 + 设置
+    // MARK: - 顶栏：三页模式由 HomePager 统一绘制，避免横向翻页抢走按钮点击
 
-    /// 有数据后中间是三页的导航（日期挪到天气上面）；授权、加载时还没有另外两页，左边照旧写日期
-    private var topBar: some View {
-        HStack(spacing: 0) {
-            if !showsPagerTabs {
+    @ViewBuilder private var topBar: some View {
+        if showsPagerTabs {
+            Color.clear.frame(height: 44)
+        } else {
+            HStack(spacing: 0) {
                 Text(model.snapshot?.summary.date ?? .now, format: .dateTime.month().day().weekday(.wide))
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-            }
-            if model.isDemo {
-                // 演示里可以直接体验四种天气，也可以随时回到真实数据
-                Menu {
-                    ForEach([DemoScenario.sunny, .cloudy, .showers, .storm]) { scenario in
-                        Button {
-                            Task { await model.useDemoData(scenario: scenario) }
-                        } label: {
-                            if DemoScenario.current == scenario {
-                                Label(scenario.title, systemImage: "checkmark")
-                            } else {
-                                Text(scenario.title)
-                            }
-                        }
-                    }
-                    Divider()
-                    Button(role: .destructive) {
-                        Task { await model.exitDemo() }
-                    } label: {
-                        Label("退出演示", systemImage: "xmark.circle")
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Text("演示")
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .font(.footnote.weight(.medium))
-                    .opacity(0.8)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.black.opacity(0.18), in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                if model.isDemo {
+                    DemoMenuButton(model: model)
+                        .padding(.leading, 8)
                 }
-                .padding(.leading, showsPagerTabs ? 0 : 8)
-                .opacity(topBarOpacity)
-                .accessibilityLabel("演示模式，切换天气或退出演示")
+                Spacer()
+                SettingsGearButton(action: onOpenSettings)
             }
-            Spacer()
-            Button { sheet = .settings } label: {
-                Image(systemName: "gearshape.fill")
-                    .frame(width: 40, height: 44)
-            }
-            .buttonStyle(PressScaleButtonStyle())
-            .opacity(topBarOpacity)
-            .accessibilityLabel("设置")
+            .foregroundStyle(.white)
+            .padding(.leading, 20)
+            .padding(.trailing, 6)
         }
-        .font(.body)
-        .foregroundStyle(.white)
-        .padding(.leading, 20)
-        .padding(.trailing, 8)
-        // 中间留给三页的导航：它由 HomePager 固定画在顶栏正中，不跟着这一页滑走
     }
 
     // MARK: - 内容

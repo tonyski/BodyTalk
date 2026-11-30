@@ -365,4 +365,74 @@ struct SummaryBuilderTests {
         #expect(!SummaryBuilder.isEvening(at: time(22, 29), eveningTrainer: true, calendar: calendar))
         #expect(SummaryBuilder.isEvening(at: time(22, 30), eveningTrainer: true, calendar: calendar))
     }
+
+    @Test func deduplicatesOverlappingWorkoutsPreferringWatchAndEffortScore() {
+        let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 7, minute: 30))!
+        let keepRun = WorkoutEntry(
+            date: start.addingTimeInterval(20), minutes: 40, intensity: 1.2,
+            sport: .running, workoutID: "keep-1", sourceName: "Keep", isAppleWatch: false
+        )
+        let watchRun = WorkoutEntry(
+            date: start, minutes: 41, intensity: 1.4,
+            sport: .running, workoutID: "watch-1", sourceName: "Apple Watch", effortScore: 7, isAppleWatch: true
+        )
+        // 紧接着的 10 分钟拉伸（不重叠）应该保留
+        let cooldown = WorkoutEntry(
+            date: start.addingTimeInterval(42 * 60), minutes: 10, intensity: 0.6,
+            sport: .mobility, workoutID: "watch-2", sourceName: "Apple Watch", isAppleWatch: true, isCasualActivity: true
+        )
+        let deduped = SummaryBuilder.deduplicateWorkouts([keepRun, watchRun, cooldown])
+        #expect(deduped.count == 2)
+        #expect(deduped[0].workoutID == "watch-1")
+        #expect(deduped[1].workoutID == "watch-2")
+    }
+
+    @Test func calibratesIntensityWithEffortScoreAndSportBaselines() {
+        // 有 iOS 18 原生努力分时优先按努力分换算（5 分 = 1.0，8 分 = 1.6）
+        #expect(abs(SummaryBuilder.calibratedIntensity(kcal: 150, minutes: 45, sport: .strength, effortScore: 8) - 1.6) < 0.001)
+        // 力量训练 225 kcal / 45 min = 5 kcal/min，校准基准 5.0 → 1.0（中等），不再被压到 0.7
+        #expect(abs(SummaryBuilder.calibratedIntensity(kcal: 225, minutes: 45, sport: .strength) - 1.0) < 0.001)
+        // 跑步 315 kcal / 45 min = 7 kcal/min，校准基准 7.0 → 1.0（中等）
+        #expect(abs(SummaryBuilder.calibratedIntensity(kcal: 315, minutes: 45, sport: .running) - 1.0) < 0.001)
+    }
+
+    @Test func infersMultipleSportsAndWeeklyFrequencyFromHistory() {
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!
+        let today = calendar.startOfDay(for: now)
+        func w(_ offset: Int, _ sport: Profile.Sport?, mins: Double = 40, casual: Bool = false) -> WorkoutEntry {
+            WorkoutEntry(date: day(offset, from: today), minutes: mins, intensity: 1, sport: sport, isCasualActivity: casual)
+        }
+        // 跑步 + 力量各 4 次，穿插日常 15 分钟散步：应同时识别跑步和力量，忽略短散步
+        let hybrid = [
+            w(-1, .running), w(-3, .strength), w(-5, .running), w(-7, .strength),
+            w(-10, .running), w(-12, .strength), w(-15, .running), w(-18, .strength),
+            w(-2, .walking, mins: 15, casual: true), w(-4, .walking, mins: 12, casual: true),
+            w(-6, .walking, mins: 10, casual: true),
+        ]
+        #expect(SummaryBuilder.inferSports(from: hybrid, now: now, calendar: calendar) == [.running, .strength])
+        // 19 天跨度内有 8 个有效训练日 ≈ 每周 3 天
+        #expect(SummaryBuilder.inferDaysPerWeek(from: hybrid, now: now, calendar: calendar) == 3)
+
+        // 真正每次走 40 分钟的快走用户，能识别出徒步快走
+        let walkers = [
+            w(-1, .walking, mins: 40, casual: true),
+            w(-3, .walking, mins: 45, casual: true),
+            w(-5, .walking, mins: 35, casual: true),
+        ]
+        #expect(SummaryBuilder.inferSports(from: walkers, now: now, calendar: calendar) == [.walking])
+
+        // 每日训练摘要按各项目总时长降序排主图标（50 分钟瑜伽排在 10 分钟跑步前面）
+        let mixedDay = [w(0, .running, mins: 10), w(0, .yoga, mins: 50)]
+        let summary = SummaryBuilder.dailyWorkoutSummary(from: mixedDay, on: today, calendar: calendar)
+        #expect(summary?.minutes == 60)
+        #expect(summary?.sports == [.yoga, .running])
+        #expect(summary?.label == nil)
+
+        // 无大类归属（如 HIIT）时保留可读活动名
+        let hiitDay = [WorkoutEntry(date: today, minutes: 30, intensity: 1.6, sport: .mixed, activityName: "HIIT")]
+        let hiitSummary = SummaryBuilder.dailyWorkoutSummary(from: hiitDay, on: today, calendar: calendar)
+        #expect(hiitSummary?.minutes == 30)
+        #expect(hiitSummary?.sports.isEmpty == true)
+        #expect(hiitSummary?.label == "HIIT")
+    }
 }

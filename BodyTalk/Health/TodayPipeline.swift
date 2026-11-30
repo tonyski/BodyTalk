@@ -21,7 +21,16 @@ enum TodayPipeline {
         }
         // 读不到任何数据（没授权，或者没有穿戴设备）也照常往下走：
         // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
-        let raw = if let cached { cached } else { await rawData(now: now) }
+        var raw = if let cached { cached } else { await rawData(now: now) }
+        raw.workouts = SummaryBuilder.deduplicateWorkouts(raw.workouts)
+
+        // 过滤用户手动忽略的体能训练（如误记散步），用于天气负荷、打卡、常练类型与历史摘要；
+        // 返回给 ViewModel 的 raw 仍保留去重后的全部记录，方便用户在明细卡里一键恢复。
+        let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: isDemo)
+        var effectiveRaw = raw
+        if !ignored.isEmpty {
+            effectiveRaw.workouts = raw.workouts.filter { !ignored.contains($0.stableID) }
+        }
 
         // 用户说过的体感和心情记在每天的摘要里，重算时带回去
         let stored = SharedStore.loadDays(demo: isDemo)
@@ -29,19 +38,41 @@ enum TodayPipeline {
             stored.compactMap { day in day.summary.feeling.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
         let moods = Dictionary(
             stored.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
-        let startOfToday = Calendar.current.startOfDay(for: now)
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: now)
 
-        let today = SummaryBuilder.build(from: raw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday])
-        let past = SummaryBuilder.history(from: raw, now: now, days: 6, feelings: feelings, moods: moods)
-        let days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
+        let today = SummaryBuilder.build(
+            from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday])
+        let past = SummaryBuilder.history(from: effectiveRaw, now: now, days: 6, feelings: feelings, moods: moods)
+        var days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
+
+        // 把近 7 天的真实训练摘要轻缓存在 DayRecord 里，历史日历过了一周计划窗口也能看到那天练了什么
+        let syncWindow = Set((0 ..< 7).compactMap { calendar.date(byAdding: .day, value: -$0, to: startOfToday) })
+        var workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:]
+        for day in syncWindow {
+            if let summary = SummaryBuilder.dailyWorkoutSummary(from: effectiveRaw.workouts, on: day, calendar: calendar) {
+                workoutSummaries[day] = summary
+            }
+        }
+        days = SharedStore.syncWorkoutSummaries(workoutSummaries, in: syncWindow, demo: isDemo)
+
         SharedStore.saveToday(today, demo: isDemo)
-        SharedStore.saveInferredSport(SummaryBuilder.inferSport(from: raw.workouts, now: now), demo: isDemo)
-        SharedStore.saveEveningTrainer(SummaryBuilder.prefersEveningTraining(from: raw.workouts, now: now), demo: isDemo)
-        // 本周安排：用训练记录标出哪几天练过
+        SharedStore.saveInferredSports(SummaryBuilder.inferSports(from: effectiveRaw.workouts, now: now), demo: isDemo)
+        SharedStore.saveEveningTrainer(SummaryBuilder.prefersEveningTraining(from: effectiveRaw.workouts, now: now), demo: isDemo)
+        // 本周安排：用训练记录标出哪几天练过，按当天天气调整后的建议时长算达标门槛
         if let plan = SharedStore.loadPlan(demo: isDemo) {
             let marks = Dictionary(
-                stored.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
-            let updated = plan.updatingProgress(with: raw.workouts, marks: marks, today: now)
+                days.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+            let weathers = Dictionary(
+                days.compactMap { day in day.summary.weather.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+            let updated = plan.updatingProgress(
+                with: effectiveRaw.workouts,
+                marks: marks,
+                weathers: weathers,
+                moods: moods,
+                sport: SharedStore.effectiveSport(demo: isDemo),
+                today: now
+            )
             if updated != plan { SharedStore.savePlan(updated, demo: isDemo) }
         }
         return .ready(today, days, raw)

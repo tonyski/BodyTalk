@@ -17,27 +17,15 @@ private func weatherDays(_ letter: Letter) -> [WeatherStrip.Day] {
 }
 
 /// 列表里的一封信：左边是这一周最多的天气，右边是日期和开头一行。整条七天天气留到信里再看。
-struct LetterCover: View {
+private struct LetterCover: View {
     let letter: Letter
-    /// 还没看过的新信：日期后面标一个「新」
-    var isNew = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             WeatherBadge(weather: mainWeather, size: 36)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(weekRange(letter))
-                        .font(.subheadline.weight(.semibold))
-                    if isNew {
-                        Text("新")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .foregroundStyle(.white)
-                            .background(Color.alert, in: Capsule())
-                    }
-                }
+                Text(weekRange(letter))
+                    .font(.subheadline.weight(.semibold))
                 Text(preview)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -61,9 +49,11 @@ struct LetterCover: View {
     }
 }
 
-/// 一封信：上面是那一周的天气，下面是信。和其他页面一样是分组卡片。
+/// 一封信：上面是那一周的天气，下面是信。从记录页点最新一封进来时，底部顺手归档以前的信。
 struct LetterDetailView: View {
     let letter: Letter
+    /// 以前的信（从新到旧，不含当前这封）；点进历史信时为空
+    var archive: [Letter] = []
 
     /// 正文和署名分开：信都以单独一行「—— 偶人」结尾（本地模板和 AI 的写作要求都这样约定）
     private var letterBody: (text: String, signature: String?) {
@@ -104,6 +94,17 @@ struct LetterDetailView: View {
             // 信里会说恢复、睡眠、训练量，出处和其他页面一样放在这里（审核规则 1.4.1）
             Section {
                 SourcesLink(focus: [.hrv, .sleep, .load])
+            }
+            if !archive.isEmpty {
+                Section("以前的信") {
+                    ForEach(archive) { past in
+                        NavigationLink {
+                            LetterDetailView(letter: past)
+                        } label: {
+                            LetterCover(letter: past)
+                        }
+                    }
+                }
             }
         }
         .listStyle(.insetGrouped)

@@ -10,22 +10,12 @@ struct RecordsPage: View {
     @Binding var page: HomePage
     @Binding var isSheetPresented: Bool
 
-    /// 选中的那天（0 点）；nil = 最近一个过完的、有记录的日子（见 selectedDate）
+    /// 选中的那天（0 点）；nil = 最新有记录的那天（默认今天，见 selectedDate）
     @State private var picked: Date?
     /// 日历翻到的那个月（1 号 0 点）；nil = 选中那天所在的月
     @State private var shownMonth: Date?
     @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
-    @State private var letterSheet: LetterSheet?
-
-    private enum LetterSheet: Identifiable {
-        case one(Letter), all
-        var id: String {
-            switch self {
-            case let .one(letter): letter.id.uuidString
-            case .all: "all"
-            }
-        }
-    }
+    @State private var showLetter = false
 
     private let calendar = Calendar.current
 
@@ -34,12 +24,10 @@ struct RecordsPage: View {
         Dictionary(model.days.filter { $0.summary.weather != nil }.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     }
 
-    /// 默认选昨天（最近一个过完的日子）：今天的天气和偶人的话首页已经写着，记录页再摆一遍等于白翻一页。
-    /// 只有今天一条记录时才选今天；今天在日历里照样能点
+    /// 默认选中最新有记录的那天（今天出了天气就是今天，今天还没出天气则自然落到最近一天）。
     private func selectedDate(in records: [Date: DayRecord]) -> Date? {
         if let picked, records[picked] != nil { return picked }
-        let today = calendar.startOfDay(for: Date())
-        return records.keys.filter { $0 < today }.max() ?? records.keys.max()
+        return records.keys.max()
     }
 
     var body: some View {
@@ -78,29 +66,12 @@ struct RecordsPage: View {
                     .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
             }
         }
-        .onChange(of: letterSheet != nil) { _, presented in isSheetPresented = presented }
-        .sheet(item: $letterSheet) { sheet in
-            NavigationStack {
-                switch sheet {
-                case let .one(letter):
-                    LetterDetailView(letter: letter)
+        .onChange(of: showLetter) { _, presented in isSheetPresented = presented }
+        .sheet(isPresented: $showLetter) {
+            if let latest = letters.first {
+                NavigationStack {
+                    LetterDetailView(letter: latest, archive: Array(letters.dropFirst()))
                         .toolbar { doneButton }
-                case .all:
-                    List(letters) { letter in
-                        NavigationLink {
-                            LetterDetailView(letter: letter)
-                                .onAppear {
-                                    if letter.id == letters.first?.id, model.hasUnreadLetter {
-                                        model.markLettersSeen()
-                                    }
-                                }
-                        } label: {
-                            LetterCover(letter: letter, isNew: letter.id == letters.first?.id && model.hasUnreadLetter)
-                        }
-                    }
-                    .navigationTitle("周日来信")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { doneButton }
                 }
             }
         }
@@ -121,7 +92,7 @@ struct RecordsPage: View {
 
     private var doneButton: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
-            Button("完成") { letterSheet = nil }
+            Button("完成") { showLetter = false }
         }
     }
 
@@ -140,7 +111,7 @@ struct RecordsPage: View {
                     .id(summary.weather)
                     .transition(.opacity)
                 VStack(alignment: .leading, spacing: 2) {
-                    // 先写「昨天」「前天」：记录页默认停在昨天，只写日期得自己去算是哪天
+                    // 先写「今天」「昨天」「前天」，一眼知道正在看哪天
                     Text([relative, Fmt.date(record.id, "M月d日 EEEE")].compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote.weight(.medium))
                         .opacity(0.8)
@@ -193,9 +164,24 @@ struct RecordsPage: View {
                     }
                 }
                 if !tags.isEmpty {
-                    Text(tags.joined(separator: " · "))
-                        .font(.footnote)
-                        .opacity(0.75)
+                    if headline != nil || !metrics.isEmpty {
+                        Rectangle().fill(.white.opacity(0.1)).frame(height: 0.5)
+                    }
+                    ChipFlow(spacing: 8) {
+                        ForEach(tags) { tag in
+                            HStack(spacing: 5) {
+                                Image(systemName: tag.icon)
+                                    .font(.caption2.weight(.semibold))
+                                    .opacity(0.85)
+                                Text(tag.text)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(.white.opacity(0.1), in: Capsule())
+                        }
+                    }
                 } else if headline == nil, metrics.isEmpty {
                     // 当天没打开 App 也没记到指标时，用天气说明兜底，不加引号假装偶人说过
                     Text(summary.weather.map { $0.advice + "。" } ?? "这天没有更多记录。")
@@ -219,15 +205,42 @@ struct RecordsPage: View {
         return items
     }
 
-    /// 自己说过的体感、心情，和确定的练没练。
-    /// 记录里没存「健康」的训练明细，看不到时不写「没练」，免得把练了的日子说成没练
-    private func dayTags(_ record: DayRecord) -> [String] {
-        var parts: [String] = []
-        if let feeling = record.summary.feeling { parts.append("体感\(feeling.title)") }
-        if record.summary.mood == .low { parts.append("心情低落") }
-        let planned = model.plan?.item(on: record.id)
-        if record.markedDone == true || (record.markedDone == nil && planned?.isDone == true) {
-            parts.append("练了")
+    private struct DayTag: Identifiable {
+        let icon: String
+        let text: String
+        var id: String { "\(icon)-\(text)" }
+    }
+
+    /// 自己说过的体感、心情，和当天具体练了什么。
+    /// 优先用 DayRecord 缓存在本机的真实训练摘要；没有健康记录但手动标了练完时，有计划则展示计划课名，不显示空洞的「已练完」。
+    private func dayTags(_ record: DayRecord) -> [DayTag] {
+        var parts: [DayTag] = []
+        if record.markedDone != false {
+            let planned = model.plan?.item(on: record.id)
+            if let mins = record.workoutMinutes, mins > 0 {
+                if let sports = record.workoutSports, !sports.isEmpty {
+                    let names = sports.prefix(2).map(\.title).joined(separator: "、")
+                    parts.append(DayTag(icon: sports[0].symbol, text: "\(names) \(mins) 分钟"))
+                } else if let label = record.workoutLabel, !label.isEmpty {
+                    parts.append(DayTag(icon: "figure.mixed.cardio", text: "\(label) \(mins) 分钟"))
+                } else {
+                    parts.append(DayTag(icon: "figure.mixed.cardio", text: "训练 \(mins) 分钟"))
+                }
+            } else if record.markedDone == true || (record.markedDone == nil && planned?.isDone == true),
+                      let planned, planned.intensity != .rest {
+                parts.append(DayTag(icon: planned.resolvedSport?.symbol ?? "figure.mixed.cardio", text: planned.title))
+            }
+        }
+        if let feeling = record.summary.feeling {
+            let icon = switch feeling {
+            case .good: "sun.min"
+            case .ok: "minus.circle"
+            case .tired: "battery.25percent"
+            }
+            parts.append(DayTag(icon: icon, text: "体感\(feeling.title)"))
+        }
+        if record.summary.mood == .low {
+            parts.append(DayTag(icon: "heart.fill", text: "心情低落"))
         }
         return parts
     }
@@ -393,7 +406,7 @@ struct RecordsPage: View {
         } label: {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.semibold))
-                .frame(width: 36, height: 40)
+                .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -510,7 +523,7 @@ struct RecordsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             if let latest = letters.first {
                 Button {
-                    letterSheet = .one(latest)
+                    showLetter = true
                     if model.hasUnreadLetter { model.markLettersSeen() }
                 } label: {
                     HStack(spacing: 12) {
@@ -545,23 +558,6 @@ struct RecordsPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
-                if letters.count > 1 {
-                    Rectangle().fill(.white.opacity(0.12)).frame(height: 1).padding(.leading, 52)
-                    Button { letterSheet = .all } label: {
-                        HStack {
-                            Text("以前的信（\(letters.count - 1) 封）")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).opacity(0.5)
-                        }
-                        .font(.footnote)
-                        .opacity(0.85)
-                        .padding(.leading, 52)
-                        .padding(.trailing, 16)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
             } else {
                 Label("每周日 18:00 写一封信给你，回顾这一周的身体变化。", systemImage: "envelope")
                     .font(.footnote)

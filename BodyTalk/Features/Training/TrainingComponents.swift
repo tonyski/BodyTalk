@@ -198,26 +198,62 @@ struct PrimarySheetButton: View {
     }
 }
 
-/// 训练页「近 7 天」紧凑负荷与节奏卡片。
+/// 训练页「近 7 天」紧凑负荷与节奏卡片；点按可查看同步自「健康」的逐条训练并忽略误判记录。
 struct RecentTrainingCard: View {
     let recent: RecentTraining
     let today: Date
+    var onTap: (() -> Void)? = nil
+
+    private var summaryText: String {
+        if recent.totalMinutes > 0 {
+            return "\(recent.activeDays) 天 · \(recent.totalMinutes) 分钟"
+        }
+        if recent.activeDays > 0 {
+            return "练了 \(recent.activeDays) 天"
+        }
+        return "暂无计入的训练"
+    }
 
     var body: some View {
+        let card = cardContent
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .glassCard()
+
+        if let onTap {
+            Button(action: onTap) { card }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityHint("点按查看近 7 天从健康同步的训练明细")
+        } else {
+            card
+        }
+    }
+
+    private var cardContent: some View {
         let peak = max(recent.maxMinutes, 30)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("近 7 天")
                     .font(.subheadline.weight(.semibold))
-                Text(recent.totalMinutes > 0 ? "\(recent.activeDays) 天 · \(recent.totalMinutes) 分钟" : "练了 \(recent.activeDays) 天")
+                Text(summaryText)
                     .font(.footnote.weight(.medium))
                     .opacity(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
                 if let loadText = recent.loadText {
-                    Text(recent.loadIsHigh ? "偏多 · \(loadText)" : loadText)
+                    // 橙色本身即提示偏多，不再重复「偏多 · 」前缀，窄屏更从容；读屏保留完整语义
+                    Text(loadText)
                         .font(.footnote.weight(recent.loadIsHigh ? .semibold : .regular))
                         .foregroundStyle(recent.loadIsHigh ? Color(red: 1, green: 0.65, blue: 0.5) : .white.opacity(0.72))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .accessibilityLabel(recent.loadIsHigh ? "偏多，\(loadText)" : loadText)
+                }
+                if onTap != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .opacity(0.45)
                 }
             }
 
@@ -270,8 +306,132 @@ struct RecentTrainingCard: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .glassCard()
+    }
+}
+
+/// 近 7 天同步自 Apple Health / 健身的训练明细：让负荷与自动打卡完全透明，支持一键忽略误判的日常散步。
+struct RecentWorkoutsSheet: View {
+    let workouts: [RecentTraining.RecordedWorkout]
+    let isDemo: Bool
+    let onToggleIgnore: (_ id: String, _ ignored: Bool) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var toggleCount = 0
+    private let calendar = Calendar.current
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if workouts.isEmpty {
+                    Section {
+                        Text("近 7 天没有从「健康」读到体能训练记录。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section {
+                        ForEach(workouts) { workout in
+                            HStack(spacing: 12) {
+                                Image(systemName: workout.sport?.symbol ?? "figure.mixed.cardio")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(workout.isIgnored ? .tertiary : .primary)
+                                    .frame(width: 26)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(workout.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .strikethrough(workout.isIgnored)
+                                            .foregroundStyle(workout.isIgnored ? .secondary : .primary)
+                                        Text("\(workout.minutes) 分钟")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(metaLine(for: workout))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Button {
+                                    toggleCount += 1
+                                    onToggleIgnore(workout.id, !workout.isIgnored)
+                                } label: {
+                                    Image(systemName: workout.isIgnored ? "circle" : "checkmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(workout.isIgnored ? Color(.tertiaryLabel) : Color.accentColor)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, -10)
+                                .accessibilityLabel(workout.isIgnored ? "恢复计入" : "不计入训练")
+                            }
+                            .padding(.vertical, 2)
+                            .swipeActions(edge: .trailing) {
+                                Button(workout.isIgnored ? "恢复计入" : "不计入训练") {
+                                    toggleCount += 1
+                                    onToggleIgnore(workout.id, !workout.isIgnored)
+                                }
+                                .tint(workout.isIgnored ? .accentColor : .gray)
+                            }
+                        }
+                    } header: {
+                        Text("同步自「健康」")
+                    } footer: {
+                        Text("点右侧圆圈可取消计入，不影响「健康」里的原记录。")
+                    }
+                }
+
+                if !isDemo {
+                    Section {
+                        Button {
+                            Task {
+                                if let url = URL(string: "x-apple-health://") {
+                                    await UIApplication.shared.open(url)
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text("在「健康」里查看")
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            }
+            .navigationTitle("近 7 天训练记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .sensoryFeedback(.selection, trigger: toggleCount)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func metaLine(for workout: RecentTraining.RecordedWorkout) -> String {
+        var parts = [dateText(workout.date)]
+        if let effort = workout.effortScore {
+            parts.append("努力 \(effort)/10")
+        } else {
+            parts.append(workout.intensityLabel)
+        }
+        if let source = workout.sourceName, !source.isEmpty {
+            parts.append(source)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func dateText(_ date: Date) -> String {
+        let time = Fmt.date(date, "HH:mm")
+        if calendar.isDateInToday(date) { return "今天 \(time)" }
+        if calendar.isDateInYesterday(date) { return "昨天 \(time)" }
+        return "\(Fmt.date(date, "M/d EEE")) \(time)"
     }
 }

@@ -118,12 +118,134 @@ enum SummaryBuilder {
     static func inferSport(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Profile.Sport {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return .mixed }
-        let recent = workouts.filter { $0.date >= start }
+        let recent = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 25) }
         let counts = Dictionary(grouping: recent.compactMap(\.sport), by: { $0 }).mapValues(\.count)
         guard let top = counts.max(by: { $0.value < $1.value }),
               top.key != .mixed, top.value >= 3, top.value * 2 >= recent.count
         else { return .mixed }
         return top.key
+    }
+
+    /// 从近 28 天的训练记录推断常练类型（支持多选，最多 3 项）：
+    /// 排除短时日常散步/放松（<25 分钟）；某类至少 2 次且占已识别训练 ≥25% 即入选。
+    /// 解决「跑步 + 力量」双修用户单项不过半被退化成「综合」的问题。
+    static func inferSports(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> [Profile.Sport] {
+        let today = calendar.startOfDay(for: now)
+        guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return [] }
+        let eligible = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 25) }
+        let recognized = eligible.compactMap(\.sport).filter { $0 != .mixed }
+        guard !recognized.isEmpty else { return [] }
+        let counts = Dictionary(grouping: recognized, by: { $0 }).mapValues(\.count)
+        let total = recognized.count
+        let picked = counts
+            .filter { $0.value >= 2 && $0.value * 4 >= total }
+            .sorted { lhs, rhs in
+                if lhs.value != rhs.value { return lhs.value > rhs.value }
+                return (Profile.Sport.selectableCases.firstIndex(of: lhs.key) ?? 99)
+                    < (Profile.Sport.selectableCases.firstIndex(of: rhs.key) ?? 99)
+            }
+            .prefix(3)
+            .map(\.key)
+        return Profile.normalized(Array(picked))
+    }
+
+    /// 从近 28 天的训练记录推断平时每周练几天（夹在 1...6 天）；记录不足或时间跨度太短返回 nil。
+    static func inferDaysPerWeek(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Int? {
+        let today = calendar.startOfDay(for: now)
+        guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return nil }
+        let eligible = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 20) }
+        let activeDays = Set(eligible.map { calendar.startOfDay(for: $0.date) })
+        guard activeDays.count >= 4, let earliest = activeDays.min() else { return nil }
+        let spanDays = (calendar.dateComponents([.day], from: earliest, to: today).day ?? 0) + 1
+        guard spanDays >= 8 else { return nil }
+        let weeks = min(max(Double(spanDays) / 7.0, 2.0), 4.0)
+        let avg = Int((Double(activeDays.count) / weeks).rounded())
+        return min(max(avg, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
+    }
+
+    /// 多源体能训练去重（如 Apple Watch + Keep / Strava 同时写入同一场训练）：
+    /// 两段训练时间重叠达到较短那一段的 50% 以上，或开始时间相差 3 分钟内且时长相近（差 ≤20%），视为同一场训练，
+    /// 优先保留带努力分 > Apple Watch 来源 > 有明确类型 > 强度非默认 > 时长更长的记录。
+    static func deduplicateWorkouts(_ workouts: [WorkoutEntry]) -> [WorkoutEntry] {
+        guard workouts.count > 1 else { return workouts }
+        let sorted = workouts.sorted { $0.date < $1.date }
+        var kept: [WorkoutEntry] = []
+        for entry in sorted {
+            if let idx = kept.lastIndex(where: { isDuplicateWorkout($0, entry) }) {
+                if workoutPriority(entry) > workoutPriority(kept[idx]) {
+                    kept[idx] = entry
+                }
+            } else {
+                kept.append(entry)
+            }
+        }
+        return kept
+    }
+
+    private static func isDuplicateWorkout(_ a: WorkoutEntry, _ b: WorkoutEntry) -> Bool {
+        let durA = max(a.minutes * 60, 1)
+        let durB = max(b.minutes * 60, 1)
+        let overlapStart = max(a.date, b.date)
+        let overlapEnd = min(a.effectiveEndDate, b.effectiveEndDate)
+        let overlap = overlapEnd.timeIntervalSince(overlapStart)
+        if overlap >= 0.5 * min(durA, durB) { return true }
+        let startDiff = abs(a.date.timeIntervalSince(b.date))
+        let ratio = min(durA, durB) / max(durA, durB)
+        return startDiff <= 180 && ratio >= 0.8
+    }
+
+    private static func workoutPriority(_ w: WorkoutEntry) -> (Int, Int, Int, Int, Double) {
+        (
+            w.effortScore != nil ? 1 : 0,
+            w.isAppleWatch ? 1 : 0,
+            (w.sport != nil && w.sport != .mixed) ? 1 : 0,
+            abs(w.intensity - 1.0) > 0.01 ? 1 : 0,
+            w.minutes
+        )
+    }
+
+    /// 估算单次训练强度（1 = 中等，范围 0.5–2.5）：
+    /// 优先用 iOS 18 原生努力程度（1–10 分，5 分 = 中等 1.0）；
+    /// 没有努力分时按运动类型校准每分钟活动千卡基准，避免力量训练和瑜伽因燃脂低被系统性低估。
+    static func calibratedIntensity(
+        kcal: Double?, minutes: Double, sport: Profile.Sport?, effortScore: Double? = nil
+    ) -> Double {
+        if let effortScore, effortScore > 0 {
+            return min(max(effortScore / 5.0, 0.5), 2.5)
+        }
+        guard let kcal, minutes > 0 else { return 1 }
+        let referenceKcalPerMin: Double = switch sport {
+        case .strength: 5.0
+        case .walking: 4.5
+        case .yoga, .mobility: 3.5
+        case .ball: 6.5
+        case .running, .cycling, .swimming, .mixed, nil: 7.0
+        }
+        return min(max(kcal / minutes / referenceKcalPerMin, 0.5), 2.5)
+    }
+
+    /// 某天的训练摘要（总分钟数、按时长降序排列的主要类型，及无大类归属时的活动名），供历史记录轻缓存。
+    static func dailyWorkoutSummary(
+        from workouts: [WorkoutEntry], on day: Date, calendar: Calendar = .current
+    ) -> (minutes: Int, sports: [Profile.Sport], label: String?)? {
+        let dayWorkouts = workouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
+        guard !dayWorkouts.isEmpty else { return nil }
+        let total = Int(dayWorkouts.reduce(0) { $0 + $1.minutes }.rounded())
+        guard total > 0 else { return nil }
+        var minutesBySport: [Profile.Sport: Double] = [:]
+        for w in dayWorkouts {
+            guard let sport = w.sport, sport != .mixed else { continue }
+            minutesBySport[sport, default: 0] += w.minutes
+        }
+        let sports = minutesBySport
+            .sorted { lhs, rhs in
+                if lhs.value != rhs.value { return lhs.value > rhs.value }
+                return (Profile.Sport.selectableCases.firstIndex(of: lhs.key) ?? 99)
+                    < (Profile.Sport.selectableCases.firstIndex(of: rhs.key) ?? 99)
+            }
+            .map(\.key)
+        let label = sports.isEmpty ? dayWorkouts.max(by: { $0.minutes < $1.minutes })?.displayName : nil
+        return (total, sports, label)
     }
 
     /// 从近 28 天的训练记录判断是否习惯晚间训练（19 点及以后开始，至少 4 次训练且占一半以上）。

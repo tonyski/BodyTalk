@@ -28,8 +28,14 @@ enum Outputs {
         guard case let .ready(snapshot, days, raw) = await TodayPipeline.run() else { return }
         let todayRecord = days.last { $0.id == snapshot.summary.date }
         let planToday = PlanService.today(for: snapshot.summary)
+        let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: TodayPipeline.isDemo)
+        let activeWorkouts = raw.workouts.filter { !ignored.contains($0.stableID) }
         let recorded = TrainingDone.minutes(
-            on: snapshot.summary.date, workouts: raw.workouts, planned: planToday?.planned.minutes) != nil
+            on: snapshot.summary.date,
+            workouts: activeWorkouts,
+            planned: planToday?.adjustedMinutes,
+            plannedSport: planToday?.planned.resolvedSport
+        ) != nil
         // 和首页同一个口径：休息日、雷雨天练了只如实记，不在建议上打勾
         let suggestsTraining = TrainingDone.suggestsTraining(
             weather: snapshot.summary.weather, plannedIntensity: planToday?.planned.intensity)

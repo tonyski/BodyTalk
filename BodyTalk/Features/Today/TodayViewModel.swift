@@ -27,6 +27,10 @@ final class TodayViewModel {
     private(set) var days: [DayRecord] = []
     /// 近 7 天真实训练汇总（来自「健康」/ 演示数据，以及手动标记的「练完了」）
     private(set) var recentTraining: RecentTraining?
+    /// 近 42 天内是否读到过任何体能训练（用于区分「没开权限/无记录」和「只是近 7 天在休息」）
+    private(set) var hasWorkoutHistory = false
+    /// 从近 28 天训练记录推断出的每周训练天数（未设偏好时用于排课预选）
+    private(set) var inferredDaysPerWeek: Int?
     /// AI 写的或本地模板给的那份文案，原样存进历史
     private var baseCopy: WeatherCopy?
     /// 主屏、小组件、推送用的文案：有本周安排时，建议动作换成今天调整后的安排。只在这里套一次
@@ -48,10 +52,14 @@ final class TodayViewModel {
     private(set) var nudge: Nudge?
     /// 还没过完的本周安排
     private(set) var plan: WeekPlan?
+    /// 刚过完（7 天内）的一周安排，缓存起来避免训练页 body 重绘时读盘
+    private(set) var lastFinishedPlan: WeekPlan?
     /// 今天按天气调整后的安排（没有安排时 nil）。每次加载算一次，界面重画时不再读盘
     private(set) var planToday: PlanAdjuster.Today?
     /// 主要运动（降成轻松时说得具体些），和安排一起每次加载读一次
-    private var sport: Profile.Sport = .mixed
+    private(set) var sport: Profile.Sport = .mixed
+    /// 用户忽略的体能训练 ID 缓存，避免首页重绘时反复读盘
+    private var ignoredWorkoutIDs: Set<String> = []
 
     /// 正在跑的那次刷新。刷新途中又有人要刷新（点了体感、下拉、回到前台），
     /// 不直接丢掉，记一笔，等这次跑完立刻再跑一次，调用方也一直等到最新结果出来。
@@ -212,7 +220,13 @@ final class TodayViewModel {
             if reusable == nil { lastRaw = (raw, Date(), DemoScenario.current) }
             self.snapshot = snapshot
             self.days = days
-            recentTraining = Self.buildRecentTraining(from: raw.workouts, days: days, snapshot: snapshot)
+            let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: isDemo)
+            ignoredWorkoutIDs = ignored
+            let active = raw.workouts.filter { !ignored.contains($0.stableID) }
+            hasWorkoutHistory = !raw.workouts.isEmpty
+            inferredDaysPerWeek = SummaryBuilder.inferDaysPerWeek(from: active, now: Date())
+            recentTraining = Self.buildRecentTraining(
+                from: raw.workouts, ignored: ignored, days: days, snapshot: snapshot)
             SharedStore.saveRecentTraining(recentTraining, demo: isDemo)
             refreshPlan()
             updatedAt = Date()
@@ -267,11 +281,39 @@ final class TodayViewModel {
     /// 今天自己长按标的练没练；nil 是没标，跟着「健康」
     var markToday: Bool? { todayRecord?.markedDone }
 
+    /// 当前场景下已去重且未被用户忽略的体能训练记录（读内存缓存，不触发磁盘 I/O）
+    var activeWorkouts: [WorkoutEntry] {
+        guard let lastRaw, lastRaw.scenario == DemoScenario.current else { return [] }
+        if ignoredWorkoutIDs.isEmpty { return lastRaw.raw.workouts }
+        return lastRaw.raw.workouts.filter { !ignoredWorkoutIDs.contains($0.stableID) }
+    }
+
+    /// 今天从「健康」里读到的有效训练（用于排课时感知「今天已经练过了」）
+    var todayActualWorkout: PlanTemplate.TodayWorkout? {
+        guard let day = snapshot?.summary.date, markToday != false else { return nil }
+        let calendar = Calendar.current
+        let todayWorkouts = activeWorkouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
+        let eligible = TrainingDone.eligibleWorkouts(todayWorkouts, for: planToday?.planned.resolvedSport)
+        let total = eligible.reduce(0) { $0 + $1.minutes }
+        guard total >= 15 else { return nil }
+        let dominant = eligible.max { $0.minutes < $1.minutes }
+        return PlanTemplate.TodayWorkout(
+            sport: dominant?.sport,
+            minutes: Int(total.rounded()),
+            label: dominant?.displayName
+        )
+    }
+
     /// 「健康」里记到的今天的训练分钟数，没记到或不够算练完（见 TrainingDone.counts）是 nil。直接看这次读到的原始数据。
-    /// 「今天」按首页显示的那一天算（和手动标记记在同一天上）；换了演示场景、上次读的不是这个场景的就不用
+    /// 「今天」按首页显示的那一天算（和手动标记记在同一天上）；按天气调整后的目标时长判定，避免降级后仍按原时长卡门槛。
     var doneMinutesToday: Int? {
-        guard let lastRaw, lastRaw.scenario == DemoScenario.current, let day = snapshot?.summary.date else { return nil }
-        return TrainingDone.minutes(on: day, workouts: lastRaw.raw.workouts, planned: planToday?.planned.minutes)
+        guard let day = snapshot?.summary.date else { return nil }
+        return TrainingDone.minutes(
+            on: day,
+            workouts: activeWorkouts,
+            planned: planToday?.adjustedMinutes,
+            plannedSport: planToday?.planned.resolvedSport
+        )
     }
 
     /// 今天的建议是不是一项运动（雷雨天、安排里的休息日不是）
@@ -312,6 +354,23 @@ final class TodayViewModel {
         await load()
     }
 
+    /// 打开「近 7 天训练记录」前：老用户补弹一次新增的「努力程度」授权；
+    /// 授权框关掉后在后台异步重读数据，不阻塞半屏卡弹出。
+    func requestAddedHealthTypesIfNeeded() async {
+        guard !isDemo else { return }
+        if await HealthKitSource().requestAddedTypesIfNeeded() {
+            Task { await load() }
+        }
+    }
+
+    /// 在「近 7 天训练记录」里忽略或恢复某条体能训练，立刻重算打卡、柱图与负荷。
+    func setWorkoutIgnored(_ id: String, ignored: Bool) async {
+        SharedStore.setWorkoutIgnored(id, ignored: ignored, demo: isDemo)
+        if ignored { ignoredWorkoutIDs.insert(id) } else { ignoredWorkoutIDs.remove(id) }
+        reuseRawRequested = true
+        await load()
+    }
+
     /// 退出演示，回到真实数据（还没授权的话回到引导页）。
     func exitDemo() async {
         guard isDemo else { return }
@@ -323,6 +382,10 @@ final class TodayViewModel {
         baseCopy = nil
         days = []
         recentTraining = nil
+        lastFinishedPlan = nil
+        ignoredWorkoutIDs = []
+        hasWorkoutHistory = false
+        inferredDaysPerWeek = nil
         nudge = nil
         phase = .loading
         // 小组件、手表和推送里还留着演示内容，先清掉；读到真实数据后会重新写入
@@ -426,30 +489,58 @@ final class TodayViewModel {
 
     private func refreshPlan() {
         plan = PlanService.current()
+        lastFinishedPlan = plan == nil ? PlanService.lastFinished() : nil
         sport = SharedStore.effectiveSport(demo: isDemo)
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
     }
 
     private static func buildRecentTraining(
-        from workouts: [WorkoutEntry], days records: [DayRecord], snapshot: TodaySnapshot
+        from workouts: [WorkoutEntry], ignored: Set<String>, days records: [DayRecord], snapshot: TodaySnapshot
     ) -> RecentTraining? {
         let calendar = Calendar.current
         let today = snapshot.summary.date
+        let active = workouts.filter { !ignored.contains($0.stableID) }
         var minutesByDay: [Date: Double] = [:]
-        for workout in workouts {
+        for workout in active {
             minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
         }
         let marksByDay = Dictionary(
             records.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
         let days: [RecentTraining.Day] = (0 ..< 7).reversed().compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            let mins = Int((minutesByDay[date] ?? 0).rounded())
+            // 用户主动标了「没练」（markedDone == false）时，与上方计划行保持一致，不画柱子、不计入活跃天数
+            let unmarked = marksByDay[date] == false
+            let mins = unmarked ? 0 : Int((minutesByDay[date] ?? 0).rounded())
             let marked = marksByDay[date] == true
             return RecentTraining.Day(date: date, minutes: mins, markedDone: marked)
         }
-        guard days.contains(where: \.didTrain) else { return nil }
 
-        let loadText: String? = if let load = snapshot.summary.load7d, let avg = snapshot.summary.load28dAvg, avg > 0 {
+        let startOfWindow = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+        let recentWorkouts: [RecentTraining.RecordedWorkout] = workouts
+            .filter { calendar.startOfDay(for: $0.date) >= startOfWindow && calendar.startOfDay(for: $0.date) <= today }
+            .sorted { $0.date > $1.date }
+            .map { w in
+                RecentTraining.RecordedWorkout(
+                    id: w.stableID,
+                    date: w.date,
+                    minutes: max(Int(w.minutes.rounded()), 1),
+                    sport: w.sport,
+                    name: w.displayName,
+                    intensityLabel: w.intensityLabel,
+                    effortScore: w.effortScore.map { Int($0.rounded()) },
+                    sourceName: w.sourceName,
+                    isIgnored: ignored.contains(w.stableID)
+                )
+            }
+
+        guard days.contains(where: \.didTrain) || !recentWorkouts.isEmpty else { return nil }
+
+        // 与「为什么是这个天气」保持同一口径：训练记录还不够判断负荷时不展示容易误导的倍数
+        let loadSignal = snapshot.assessment.signals.first { $0.kind == .load }
+        let loadText: String? = if loadSignal?.hasData == true,
+                                   let load = snapshot.summary.load7d,
+                                   let avg = snapshot.summary.load28dAvg,
+                                   avg > 0 {
             if load / avg >= 1.5 {
                 "平时 \(Fmt.one(load / avg)) 倍"
             } else {
@@ -462,8 +553,8 @@ final class TodayViewModel {
         } else {
             nil
         }
-        let loadIsHigh = snapshot.assessment.signals.first { $0.kind == .load }?.isAbnormal == true
-        return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh)
+        let loadIsHigh = loadSignal?.isAbnormal == true
+        return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh, workouts: recentWorkouts)
     }
 
     /// 点了周日来信通知：只把这周的信备好（已经写过就立刻返回），不重读整份健康数据

@@ -39,7 +39,7 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan, rhythm, recent
+        case days, today, letters, sport, plan, rhythm, recent, ignored
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
@@ -101,6 +101,56 @@ enum SharedStore {
         return days
     }
 
+    /// 同步聚合后的每日训练摘要到历史记录，不动那天的天气与文案；
+    /// `window` 内的日子若已无有效训练（如用户忽略了误记散步），同步清空其训练摘要。
+    @discardableResult
+    static func syncWorkoutSummaries(
+        _ summaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)],
+        in window: Set<Date>,
+        demo: Bool = false
+    ) -> [DayRecord] {
+        var days = loadDays(demo: demo)
+        var changed = false
+        for index in days.indices {
+            let day = days[index].id
+            guard window.contains(day) else { continue }
+            let summary = summaries[day]
+            let minutes = summary?.minutes
+            let sports: [Profile.Sport]? = (summary?.sports.isEmpty == false) ? summary?.sports : nil
+            let label = sports == nil ? summary?.label : nil
+            if days[index].workoutMinutes != minutes
+                || days[index].workoutSports != sports
+                || days[index].workoutLabel != label {
+                days[index].workoutMinutes = minutes
+                days[index].workoutSports = sports
+                days[index].workoutLabel = label
+                changed = true
+            }
+        }
+        if changed { saveDays(days, demo: demo) }
+        return days
+    }
+
+    // MARK: - 忽略的体能训练（如误记的日常散步），只保留近 60 天防止无限增长
+
+    static func loadIgnoredWorkoutIDs(demo: Bool = false) -> Set<String> {
+        let map = load([String: Date].self, from: DemoFile.ignored.name(demo: demo)) ?? [:]
+        return Set(map.keys)
+    }
+
+    static func setWorkoutIgnored(_ id: String, ignored: Bool, demo: Bool = false, now: Date = Date()) {
+        let file = DemoFile.ignored.name(demo: demo)
+        var map = load([String: Date].self, from: file) ?? [:]
+        let cutoff = now.addingTimeInterval(-60 * 86_400)
+        map = map.filter { $0.value >= cutoff }
+        if ignored {
+            map[id] = now
+        } else {
+            map.removeValue(forKey: id)
+        }
+        save(map.isEmpty ? nil : map, orRemove: file)
+    }
+
     // MARK: - 今天的快照（下次启动时先显示它，不用等数据读完）
 
     static func loadToday(demo: Bool = false) -> TodaySnapshot? {
@@ -150,26 +200,33 @@ enum SharedStore {
         save(valid, orRemove: "profile.json")
     }
 
-    static func loadInferredSport(demo: Bool = false) -> Profile.Sport {
-        load(Profile.Sport.self, from: DemoFile.sport.name(demo: demo)) ?? .mixed
+    /// 从训练记录推断出来的常练类型（支持多项，兼容旧版单值 sport.json）。
+    static func loadInferredSports(demo: Bool = false) -> [Profile.Sport] {
+        let file = DemoFile.sport.name(demo: demo)
+        if let list = load([Profile.Sport].self, from: file) {
+            return Profile.normalized(list)
+        }
+        if let legacy = load(Profile.Sport.self, from: file), legacy != .mixed {
+            return [legacy]
+        }
+        return []
     }
 
-    static func saveInferredSport(_ sport: Profile.Sport, demo: Bool = false) {
-        save(sport, to: DemoFile.sport.name(demo: demo))
+    static func saveInferredSports(_ sports: [Profile.Sport], demo: Bool = false) {
+        save(Profile.normalized(sports), to: DemoFile.sport.name(demo: demo))
     }
 
-    /// 实际使用的训练类型列表：手动选的优先，否则用推断出的单项（推断不出时返回空）。
+    /// 实际使用的训练类型列表：手动选的优先，否则用推断出的类型列表。
     static func effectiveSports(demo: Bool = false) -> [Profile.Sport] {
         if let selected = loadProfile()?.sports, !selected.isEmpty {
             return selected
         }
-        let inferred = loadInferredSport(demo: demo)
-        return inferred == .mixed ? [] : [inferred]
+        return loadInferredSports(demo: demo)
     }
 
-    /// 实际使用的主要运动（单值场景用）：手动选的第一项优先，否则用推断的。
+    /// 实际使用的主要运动（单值场景用）：手动选的第一项优先，否则用推断的第一项。
     static func effectiveSport(demo: Bool = false) -> Profile.Sport {
-        loadProfile()?.sports.first ?? loadInferredSport(demo: demo)
+        effectiveSports(demo: demo).first ?? .mixed
     }
 
     /// 给摘要、提示词和界面看的运动类型描述，没有具体类型时返回 nil。
