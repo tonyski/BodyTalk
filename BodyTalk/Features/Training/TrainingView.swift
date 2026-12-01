@@ -22,13 +22,23 @@ struct TrainingView: View {
         }
     }
 
+    /// 自定义训练类型的名字是胶囊上的短词，比目标、伤病短得多
+    private static let maxSportChars = 6
+
     private static let maxChars = 60
     private static let goalPresets = ["保持状态", "减脂", "增肌", "提升耐力", "备赛"]
-    private static let limitPresets = ["膝盖不适", "脚踝不适", "腰背不适", "肩肘不适", "不做跳跃", "不跑坡"]
+    /// 5 个预设 +「补充」正好两行；旧版选过的「不跑坡」等会按补充内容保留，不会丢
+    private static let limitPresets = ["膝盖不适", "脚踝不适", "腰背不适", "肩肘不适", "不做跳跃"]
 
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedSports: Set<Profile.Sport>
+    /// 大类之外的具体项目里选中的，保持添加顺序
+    @State private var customSports: [String]
+    /// 用户自己加过的项目：取消选中后这一格还留在页面上，想再选不用重新输入
+    @State private var addedSports: [String]
+    @State private var addingSport = false
+    @State private var sportDraft = ""
     @State private var goal: String
     @State private var selectedLimits: Set<String>
     @State private var customLimit: String
@@ -49,6 +59,8 @@ struct TrainingView: View {
 
         self.rememberedDays = memory.daysPerWeek
         _selectedSports = State(initialValue: Set(profile?.sports ?? []))
+        _customSports = State(initialValue: profile?.custom ?? [])
+        _addedSports = State(initialValue: (profile?.custom ?? []).filter { !Profile.customPresets.contains($0) })
         _goal = State(initialValue: memory.goal ?? "")
         _selectedLimits = State(initialValue: parsedLimits.presets)
         _customLimit = State(initialValue: parsedLimits.custom)
@@ -70,7 +82,7 @@ struct TrainingView: View {
         NavigationStack {
             Form {
                 Section {
-                    ChipFlow(spacing: 8) {
+                    ChipGrid {
                         ForEach(Profile.Sport.selectableCases) { sport in
                             let selected = selectedSports.contains(sport)
                             ChoiceChip(title: sport.title, icon: sport.symbol, selected: selected) {
@@ -82,12 +94,19 @@ struct TrainingView: View {
                                 }
                             }
                         }
+                        ForEach(customSportOptions, id: \.self) { name in
+                            customSportChip(name)
+                        }
+                        ChoiceChip(title: "自定义", selected: false, dashed: true) {
+                            sportDraft = ""
+                            addingSport = true
+                        }
                     }
                     .padding(.vertical, 4)
                 } header: {
                     Text("常练的类型")
                 } footer: {
-                    if selectedSports.isEmpty {
+                    if selectedSports.isEmpty && customSports.isEmpty {
                         Text("不选时按近期训练记录判断，现在是：\(inferredSportsText)。")
                     } else {
                         Text("可多选。排课、首页建议和周日来信都会贴合这些类型。")
@@ -95,7 +114,7 @@ struct TrainingView: View {
                 }
 
                 Section("训练目标") {
-                    ChipFlow(spacing: 8) {
+                    ChipGrid {
                         ForEach(Self.goalPresets, id: \.self) { preset in
                             let selected = goal == preset
                             ChoiceChip(title: preset, selected: selected) {
@@ -112,7 +131,7 @@ struct TrainingView: View {
                 }
 
                 Section {
-                    ChipFlow(spacing: 8) {
+                    ChipGrid {
                         ForEach(Self.limitPresets, id: \.self) { preset in
                             let selected = selectedLimits.contains(preset)
                             ChoiceChip(title: preset, selected: selected) {
@@ -155,9 +174,13 @@ struct TrainingView: View {
                 }
                 Button("取消", role: .cancel) {}
             }
-            .onChange(of: selectedSports) { _, sports in
-                saveSports(sports)
+            .alert("添加训练类型", isPresented: $addingSport) {
+                TextField("例如：飞盘、攀岩（6 个字以内）", text: $sportDraft)
+                Button("添加") { addCustomSport(sportDraft) }
+                Button("取消", role: .cancel) {}
             }
+            .onChange(of: selectedSports) { saveSports() }
+            .onChange(of: customSports) { saveSports() }
             .onChange(of: goal) { saveMemory() }
             .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
             .onChange(of: customLimit) { saveMemory(discardCopy: true) }
@@ -166,11 +189,39 @@ struct TrainingView: View {
 
     // MARK: - 自定义输入弹窗
 
+    /// 具体项目：常见项目固定在前、位置不跳；用户自己加的跟在后面
+    private var customSportOptions: [String] {
+        Profile.customPresets + addedSports
+    }
+
+    private func customSportChip(_ name: String) -> some View {
+        let selected = customSports.contains(name)
+        return ChoiceChip(title: name, icon: Profile.symbol(forCustom: name), selected: selected) {
+            chipTaps += 1
+            if selected {
+                customSports.removeAll { $0 == name }
+            } else {
+                customSports.append(name)
+            }
+        }
+    }
+
     private var hasSavedCustom: Bool {
         switch editingCustom {
         case .goal: !goal.isEmpty && !Self.goalPresets.contains(goal)
         case .limits: !customLimit.isEmpty
         case nil: false
+        }
+    }
+
+    private func addCustomSport(_ text: String) {
+        let name = String((UserMemory.clean(text) ?? "").prefix(Self.maxSportChars))
+        // 写的正好是某个大类（如「游泳」），直接选上那个大类，不另起一个
+        if let sport = Profile.Sport.selectableCases.first(where: { $0.title == name }) {
+            selectedSports.insert(sport)
+        } else if !name.isEmpty {
+            if !customSports.contains(name) { customSports.append(name) }
+            if !Profile.customPresets.contains(name), !addedSports.contains(name) { addedSports.append(name) }
         }
     }
 
@@ -206,12 +257,11 @@ struct TrainingView: View {
         }
     }
 
-    private func saveSports(_ sports: Set<Profile.Sport>) {
+    private func saveSports() {
         let demo = TodayPipeline.isDemo
-        let previous = SharedStore.effectiveSports(demo: demo)
-        let normalized = Profile.normalized(Array(sports))
-        SharedStore.saveProfile(normalized.isEmpty ? nil : Profile(sports: normalized))
-        guard SharedStore.effectiveSports(demo: demo) != previous,
+        let previous = SharedStore.effectiveSportsDescription(demo: demo)
+        SharedStore.saveProfile(Profile(sports: Array(selectedSports), custom: customSports))
+        guard SharedStore.effectiveSportsDescription(demo: demo) != previous,
               let today = SharedStore.loadDays(demo: demo).last?.id
         else { return }
         SharedStore.discardCopy(on: today, demo: demo)

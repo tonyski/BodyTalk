@@ -42,12 +42,15 @@ enum Outputs {
         let isDone = (todayRecord?.markedDone ?? recorded) && suggestsTraining
         let eveningTrainer = SharedStore.loadEveningTrainer(demo: TodayPipeline.isDemo)
         let isEvening = SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
+        let trainedHard = WorkoutRecovery.trainedHard(
+            on: snapshot.summary.date, markedDone: todayRecord?.markedDone, in: activeWorkouts)
 
         let published: WeatherCopy?
         if isEvening, let weather = snapshot.summary.weather {
             published = WeatherCopy(
-                headline: LocalTemplates.tonightHeadline(for: weather, mood: snapshot.summary.mood, trained: isDone),
-                action: LocalTemplates.tonightAction(for: snapshot))
+                headline: LocalTemplates.tonightHeadline(
+                    for: weather, mood: snapshot.summary.mood, trained: isDone, trainedHard: trainedHard),
+                action: LocalTemplates.tonightAction(for: snapshot, trainedHard: trainedHard))
         } else {
             published = PlanService.applied(
                 todayRecord?.copy ?? LocalTemplates.copy(for: snapshot, plan: planToday), for: snapshot.summary)

@@ -101,9 +101,9 @@ extension Color {
         : UIColor(red: 0.18, green: 0.64, blue: 0.35, alpha: 1) })
 
     /// 叠加在 `Color.accentColor` 填充按钮/胶囊/气泡上的前景色：
-    /// 浅色模式 AccentColor 深蓝配纯白；深色模式 AccentColor 为浅灰蓝，配深墨蓝保证 AAA 级对比度，同时保留 AccentColor 在深底文字上的清晰度。
+    /// 浅色模式柔和石墨黑配纯白字；深色模式柔白配深石墨字。
     static let onAccent = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.07, green: 0.11, blue: 0.17, alpha: 1)
+        ? UIColor(red: 0.122, green: 0.129, blue: 0.149, alpha: 1)
         : UIColor.white })
     #endif
 }

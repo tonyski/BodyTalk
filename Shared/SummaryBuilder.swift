@@ -172,9 +172,12 @@ enum SummaryBuilder {
         var kept: [WorkoutEntry] = []
         for entry in sorted {
             if let idx = kept.lastIndex(where: { isDuplicateWorkout($0, entry) }) {
-                if workoutPriority(entry) > workoutPriority(kept[idx]) {
-                    kept[idx] = entry
-                }
+                var winner = workoutPriority(entry) > workoutPriority(kept[idx]) ? entry : kept[idx]
+                let loser = workoutPriority(entry) > workoutPriority(kept[idx]) ? kept[idx] : entry
+                // 多源重叠时顺手补齐缺失的距离和消耗（例如手表室内跑无距离、第三方 App 有距离）
+                if winner.distanceMeters == nil { winner.distanceMeters = loser.distanceMeters }
+                if winner.kcal == nil { winner.kcal = loser.kcal }
+                kept[idx] = winner
             } else {
                 kept.append(entry)
             }
@@ -194,8 +197,10 @@ enum SummaryBuilder {
         return startDiff <= 180 && ratio >= 0.8
     }
 
-    private static func workoutPriority(_ w: WorkoutEntry) -> (Int, Int, Int, Int, Double) {
+    /// 手动补记排最后：它的努力分是按「轻松/刚好/挺累」估的，和「健康」里同一场重叠时应让位给真实记录
+    private static func workoutPriority(_ w: WorkoutEntry) -> (Int, Int, Int, Int, Int, Double) {
         (
+            ManualWorkout.isManualID(w.stableID) ? 0 : 1,
             w.effortScore != nil ? 1 : 0,
             w.isAppleWatch ? 1 : 0,
             (w.sport != nil && w.sport != .mixed) ? 1 : 0,

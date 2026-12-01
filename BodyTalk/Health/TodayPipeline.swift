@@ -21,7 +21,8 @@ enum TodayPipeline {
         }
         // 读不到任何数据（没授权，或者没有穿戴设备）也照常往下走：
         // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
-        var raw = if let cached { cached } else { await rawData(now: now) }
+        var raw = if let cached { cached } else { await sourceRawData(now: now) }
+        raw = mergingManualWorkouts(into: raw, now: now)
         raw.workouts = SummaryBuilder.deduplicateWorkouts(raw.workouts)
 
         // 过滤用户手动忽略的体能训练（如误记散步），用于天气负荷、打卡、常练类型与历史摘要；
@@ -78,9 +79,27 @@ enum TodayPipeline {
         return .ready(today, days, raw)
     }
 
-    /// 原始数据：演示模式用演示数据，否则读 HealthKit。「问问身体」的工具也用它。
+    /// 原始数据（已合并本地手动补记训练）：演示模式用演示数据，否则读 HealthKit。「问问身体」的工具也用它。
     static func rawData(now: Date = Date()) async -> RawHealthData {
+        let raw = await sourceRawData(now: now)
+        return mergingManualWorkouts(into: raw, now: now)
+    }
+
+    private static func sourceRawData(now: Date) async -> RawHealthData {
         let source: any HealthDataSource = isDemo ? DemoSource(scenario: DemoScenario.current) : HealthKitSource()
         return (try? await source.fetch(now: now)) ?? RawHealthData()
+    }
+
+    /// 把本机手动补记的训练并进 RawHealthData；先清掉旧缓存里可能残留的 manual 条目，保证增删即时生效。
+    private static func mergingManualWorkouts(into raw: RawHealthData, now: Date) -> RawHealthData {
+        let calendar = Calendar.current
+        let cutoff = calendar.date(byAdding: .day, value: -ManualWorkout.keepDays, to: calendar.startOfDay(for: now)) ?? now
+        let manuals = SharedStore.loadManualWorkouts(demo: isDemo)
+            .filter { $0.date >= cutoff && $0.date <= now.addingTimeInterval(3600) }
+            .map(\.asWorkoutEntry)
+        var merged = raw
+        merged.workouts.removeAll { ManualWorkout.isManualID($0.stableID) }
+        merged.workouts.append(contentsOf: manuals)
+        return merged
     }
 }

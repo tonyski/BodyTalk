@@ -431,21 +431,25 @@ private struct TurnView: View {
                         NavigationLink {
                             SourcesView(focus: focusTopics)
                         } label: {
-                            HStack(spacing: 3) {
+                            HStack(spacing: 4) {
                                 Image(systemName: "book.closed")
                                 Text("依据与参考")
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.bold))
+                                    .opacity(0.65)
                             }
                             .font(.caption.weight(.medium))
-                            // 用强调色而不是灰字：审核要求出处「容易找到」，一眼要看得出能点
+                            // 极简石墨色主题下用浅底胶囊明确按钮边界：审核要求出处「容易找到」，一眼看得出能点
                             .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
                             .frame(minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .padding(.leading, 4)
-                        .padding(.top, -6)
+                        .padding(.leading, 2)
+                        .padding(.top, -4)
                     }
                 }
             }

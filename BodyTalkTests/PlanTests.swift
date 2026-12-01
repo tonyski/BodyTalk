@@ -218,6 +218,26 @@ struct PlanTests {
         #expect(unmarked.items[0].isDone == false)
     }
 
+    @Test func profileCustomSportsMapToCategoriesAndKeepNames() throws {
+        let profile = Profile(sports: [.running], custom: [" 跳绳 ", "登山", "跳绳", ""])
+        #expect(profile.custom == ["跳绳", "登山"])
+        // 「登山」认出是徒步快走，「跳绳」在常练设置里归到跑步
+        #expect(profile.categories == [.running, .walking])
+        #expect(Profile(custom: ["HIIT"]).categories == [.strength])
+        #expect(Profile(custom: ["登山"]).sport == .walking)
+        #expect(profile.summaryText == "跑步、跳绳、登山")
+        let decoded = try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(profile))
+        #expect(decoded == profile)
+
+        // 只选了具体项目也算设过，不会被当成「自动」丢掉
+        #expect(!Profile(custom: ["划船"]).isEmpty)
+        #expect(Profile().isEmpty)
+
+        // 旧数据没有 custom 字段
+        let legacy = try JSONDecoder().decode(Profile.self, from: Data(#"{"sports":["swimming"]}"#.utf8))
+        #expect(legacy.custom.isEmpty)
+    }
+
     @Test func profileSupportsMultiSportAndLegacySingleSportDecoding() throws {
         // 新格式：多选去重并按固定顺序归一化
         let multi = Profile(sports: [.strength, .running, .strength, .mixed])

@@ -39,7 +39,7 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan, rhythm, recent, ignored
+        case days, today, letters, sport, plan, rhythm, recent, ignored, manual
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
@@ -190,13 +190,13 @@ enum SharedStore {
 
     /// 用户手动选的常练类型；没选过是 nil。
     static func loadProfile() -> Profile? {
-        guard let profile = load(Profile.self, from: "profile.json"), !profile.sports.isEmpty else { return nil }
+        guard let profile = load(Profile.self, from: "profile.json"), !profile.isEmpty else { return nil }
         return profile
     }
 
     /// 传 nil 或空列表表示改回「自动」。
     static func saveProfile(_ profile: Profile?) {
-        let valid = profile.flatMap { $0.sports.isEmpty ? nil : $0 }
+        let valid = profile.flatMap { $0.isEmpty ? nil : $0 }
         save(valid, orRemove: "profile.json")
     }
 
@@ -218,7 +218,8 @@ enum SharedStore {
 
     /// 实际使用的训练类型列表：手动选的优先，否则用推断出的类型列表。
     static func effectiveSports(demo: Bool = false) -> [Profile.Sport] {
-        if let selected = loadProfile()?.sports, !selected.isEmpty {
+        // 只选了认不出大类的具体项目（如「划船」）时，大类仍按训练记录判断
+        if let selected = loadProfile()?.categories, !selected.isEmpty {
             return selected
         }
         return loadInferredSports(demo: demo)
@@ -231,6 +232,7 @@ enum SharedStore {
 
     /// 给摘要、提示词和界面看的运动类型描述，没有具体类型时返回 nil。
     static func effectiveSportsDescription(demo: Bool = false) -> String? {
+        if let text = loadProfile()?.summaryText { return text }
         let list = effectiveSports(demo: demo)
         return list.isEmpty ? nil : list.map(\.title).joined(separator: "、")
     }
@@ -273,6 +275,29 @@ enum SharedStore {
 
     static func saveRecentTraining(_ recent: RecentTraining?, demo: Bool = false) {
         save(recent, orRemove: DemoFile.recent.name(demo: demo))
+    }
+
+    // MARK: - 手动补记训练（无手表 / 没戴表时用，只存本地、不写 Apple 健康）
+
+    static func loadManualWorkouts(demo: Bool = false) -> [ManualWorkout] {
+        (load([ManualWorkout].self, from: DemoFile.manual.name(demo: demo)) ?? []).sorted { $0.date < $1.date }
+    }
+
+    @discardableResult
+    static func addManualWorkout(_ workout: ManualWorkout, demo: Bool = false, now: Date = Date()) -> [ManualWorkout] {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -(ManualWorkout.keepDays + 3), to: now) ?? now
+        var list = loadManualWorkouts(demo: demo).filter { $0.date >= cutoff && $0.id != workout.id }
+        list.append(workout)
+        list.sort { $0.date < $1.date }
+        save(list, to: DemoFile.manual.name(demo: demo))
+        return list
+    }
+
+    @discardableResult
+    static func deleteManualWorkout(id: String, demo: Bool = false) -> [ManualWorkout] {
+        let list = loadManualWorkouts(demo: demo).filter { $0.id != id }
+        save(list.isEmpty ? nil : list, orRemove: DemoFile.manual.name(demo: demo))
+        return list
     }
 
     /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。

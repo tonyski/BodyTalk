@@ -390,11 +390,12 @@ struct TodayView: View {
                 }
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.headline {
-                // 偶人临时说一句时，气泡至少保持今天那句话的高度：气泡一变高变矮，下面的偶人就跟着上下跳，
-                // 连点时偶人会从手指底下跑开。临时消息支持点击跳过
+                // 只在点偶人彩蛋（非正事）时按今天那句话留高度，防止连点时偶人从手指底下跳走；
+                // 刚打开说正事时紧贴当前文字，不因下一句更长而在底部留出空白。临时消息支持点击跳过
+                let reserveForEgg = voice.line != nil && !voice.isSayingImportant
                 DollBubble(
                     text: headline,
-                    reserving: voice.line == nil ? nil : model.headline,
+                    reserving: reserveForEgg ? model.headline : nil,
                     isThinking: model.isAskingAI && !model.isEvening,
                     onDismiss: voice.line == nil ? nil : { voice.dismiss() },
                     action: bubbleAction(snapshot)

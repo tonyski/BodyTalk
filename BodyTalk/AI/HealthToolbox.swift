@@ -87,10 +87,22 @@ enum HealthToolbox {
                 "by_sport": bySport,
                 "sessions": workouts.suffix(20).map { workout -> [String: Any] in
                     var entry: [String: Any] = [
-                        "date": dayLabel(workout.date), "sport": workout.displayName,
+                        "date": dayLabel(workout.date), "time": Fmt.date(workout.date, "HH:mm"),
+                        "sport": workout.displayName,
                         "minutes": workout.minutes.rounded(), "intensity": round1(workout.intensity),
                     ]
-                    if let effort = workout.effortScore { entry["effort_score"] = Int(effort.rounded()) }
+                    if let km = workout.distanceKm { entry["distance_km"] = round1(km) }
+                    if let pace = workout.paceText(includeUnit: false) { entry["pace_min_per_km"] = pace }
+                    if let kcal = workout.kcal, kcal >= 20 { entry["kcal"] = Int(kcal.rounded()) }
+                    // 手动补记的努力分是按用户选的感觉估的，给模型看原话，别当成手表测的
+                    if ManualWorkout.isManualID(workout.stableID) {
+                        entry["manual_log"] = true
+                        if let feel = ManualWorkout.Feel(effortScore: workout.effortScore) {
+                            entry["feel"] = feel.title
+                        }
+                    } else if let effort = workout.effortScore {
+                        entry["effort_score"] = Int(effort.rounded())
+                    }
                     return entry
                 },
             ]
@@ -100,7 +112,7 @@ enum HealthToolbox {
             if !bySport.isEmpty {
                 lines.append(bySport.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) 次" }.joined(separator: "，"))
             }
-            return Output(json: json(object), evidence: Evidence(title: "训练 · 近 \(days) 天", lines: lines, topics: [.load, .activity]))
+            return Output(json: json(object), evidence: Evidence(title: "训练 · 近 \(days) 天", lines: lines, topics: [.load, .activity, .recovery]))
 
         case "get_body_stress":
             let demo = TodayPipeline.isDemo

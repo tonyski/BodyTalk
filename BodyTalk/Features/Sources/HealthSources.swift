@@ -3,7 +3,7 @@ import SwiftUI
 /// 偶人说的健康相关结论出自哪里（审核规则 1.4.1：健康建议要给出处，而且要好找）。
 /// 只放公开、能核实的来源，链接指向 PubMed 或发布机构；每条都写清它支撑的是 App 里哪一个判断。
 enum SourceTopic: String, CaseIterable, Identifiable, Sendable {
-    case hrv, restingHR, sleep, load, stress, activity, breathing
+    case hrv, restingHR, sleep, load, stress, activity, recovery, breathing
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum SourceTopic: String, CaseIterable, Identifiable, Sendable {
         case .load: "训练量"
         case .stress: "身体压力"
         case .activity: "运动建议"
+        case .recovery: "恢复与补给"
         case .breathing: "呼吸练习"
         }
     }
@@ -28,6 +29,7 @@ enum SourceTopic: String, CaseIterable, Identifiable, Sendable {
         case .load: "训练量短期内猛增，受伤和过度疲劳的风险会上升；循序渐进地加量更安全。"
         case .stress: "工作和情绪上的压力也会让 HRV 下降，所以数据能看出身体在扛事，但分不出是哪件事。"
         case .activity: "成年人每周建议 150–300 分钟中等强度或 75–150 分钟较高强度的运动，并做力量练习。"
+        case .recovery: "运动后及时补水，在高强度或较长时间训练后补充碳水化合物和优质蛋白质，有助于糖原与肌肉恢复。"
         case .breathing: "放慢呼吸、呼气比吸气长，有助于放松，是常见的放松练习。"
         }
     }
@@ -79,6 +81,10 @@ struct HealthSource: Identifiable, Sendable {
             topic: .activity, citation: "Bull 等，2020，British Journal of Sports Medicine",
             title: "World Health Organization 2020 guidelines on physical activity and sedentary behaviour",
             url: pubmed(33239350)),
+        HealthSource(
+            topic: .recovery, citation: "Thomas 等，2016，Medicine & Science in Sports & Exercise（ACSM / AND / DC 联合立场）",
+            title: "Position of the Academy of Nutrition and Dietetics, Dietitians of Canada, and the American College of Sports Medicine: Nutrition and Athletic Performance",
+            url: pubmed(26891166)),
         HealthSource(
             topic: .breathing, citation: "Zaccaro 等，2018，Frontiers in Human Neuroscience",
             title: "How Breath-Control Can Change Your Life: A Systematic Review on Psycho-Physiological Correlates of Slow Breathing",

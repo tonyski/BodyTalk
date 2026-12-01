@@ -174,6 +174,7 @@ struct HealthKitSource: HealthDataSource {
         let entries = samples.map { workout -> WorkoutEntry in
             let minutes = workout.duration / 60
             let kcal = workout.statistics(for: energyType)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+            let distanceMeters = workout.totalDistance?.doubleValue(for: .meter())
             let sport = Self.sport(for: workout.workoutActivityType)
             let effort = efforts[workout.uuid]
             let isWatch = workout.sourceRevision.productType?.hasPrefix("Watch") == true
@@ -189,7 +190,9 @@ struct HealthKitSource: HealthDataSource {
                 sourceName: workout.sourceRevision.source.name,
                 effortScore: effort,
                 isAppleWatch: isWatch,
-                isCasualActivity: Self.isCasualActivity(for: workout.workoutActivityType)
+                isCasualActivity: Self.isCasualActivity(for: workout.workoutActivityType),
+                distanceMeters: distanceMeters,
+                kcal: kcal
             )
         }
         return SummaryBuilder.deduplicateWorkouts(entries)

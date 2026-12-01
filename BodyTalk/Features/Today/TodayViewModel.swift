@@ -167,21 +167,30 @@ final class TodayViewModel {
     var headline: String? {
         guard let weather = snapshot?.summary.weather else { return nil }
         return isEvening
-            ? LocalTemplates.tonightHeadline(for: weather, mood: snapshot?.summary.mood, trained: showsDoneOutside)
+            ? LocalTemplates.tonightHeadline(
+                for: weather, mood: snapshot?.summary.mood, trained: showsDoneOutside, trainedHard: todayTrainedHard)
             : copy?.headline
     }
 
     /// 主屏上的建议动作：白天是今天能做的事，晚间换成今晚能做的事。
     var action: String? {
         guard let snapshot, snapshot.summary.weather != nil else { return nil }
-        return isEvening ? LocalTemplates.tonightAction(for: snapshot) : copy?.action
+        return isEvening ? LocalTemplates.tonightAction(for: snapshot, trainedHard: todayTrainedHard) : copy?.action
     }
 
     /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
-    /// 让人知道不只能问训练。有安排时，「排」换成「调」。
+    /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）；有安排时，「排」换成「调」。
     var askSuggestions: [String] {
         let planText = plan == nil ? "帮我排这周的训练" : "帮我调一下这周的安排"
-        return switch snapshot?.summary.weather {
+        var base = weatherSuggestions(planText: planText)
+        if isDoneToday, base.count == 3, !base[2].contains("练完") {
+            base[2] = "今天练完怎么恢复？"
+        }
+        return base
+    }
+
+    private func weatherSuggestions(planText: String) -> [String] {
+        switch snapshot?.summary.weather {
         case .sunny: [planText, "这周睡得怎么样？", "练完吃点什么恢复快？"]
         case .cloudy: [planText, "我最近身体压力大吗？", "下午总犯困怎么办？"]
         case .showers: ["我为什么没恢复好？", "今天还能练吗？", "今晚怎么睡得更好？"]
@@ -221,7 +230,8 @@ final class TodayViewModel {
         case .needsAuthorization:
             phase = .onboarding
         case let .ready(snapshot, days, raw):
-            if reusable == nil { lastRaw = (raw, Date(), DemoScenario.current) }
+            // 复用时也要换成这次的 raw（里面合并了刚补记/删除的手动训练），但读取时间不变，不延长复用窗口
+            lastRaw = (raw, reusable == nil ? Date() : (lastRaw?.at ?? Date()), DemoScenario.current)
             self.snapshot = snapshot
             self.days = days
             let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: isDemo)
@@ -337,6 +347,12 @@ final class TodayViewModel {
     /// 小组件和手表上要不要给建议打勾：和首页同一个口径，休息日、雷雨天练了也不打勾
     var showsDoneOutside: Bool { isDoneToday && suggestsTraining }
 
+    /// 今天有没有较重的有效训练（时长 ≥45 分钟、高强度或努力分 ≥7）：用于晚间收尾文案
+    var todayTrainedHard: Bool {
+        guard let day = snapshot?.summary.date else { return false }
+        return WorkoutRecovery.trainedHard(on: day, markedDone: markToday, in: activeWorkouts)
+    }
+
     /// 长按建议：在练完和没练之间切换，记成自己标的（优先于「健康」）。
     /// 先改本地记录让首页马上变，再刷新一遍让本周安排的进度跟上。不作废那句话：练没练不改天气
     func toggleMarkedDone() async {
@@ -371,6 +387,24 @@ final class TodayViewModel {
     func setWorkoutIgnored(_ id: String, ignored: Bool) async {
         SharedStore.setWorkoutIgnored(id, ignored: ignored, demo: isDemo)
         if ignored { ignoredWorkoutIDs.insert(id) } else { ignoredWorkoutIDs.remove(id) }
+        reuseRawRequested = true
+        await load()
+    }
+
+    /// 手动补记一次刚完成的训练（无手表或没戴表时用），立刻刷新复盘卡、打卡、柱图与负荷。
+    func logManualWorkout(_ workout: ManualWorkout) async {
+        SharedStore.addManualWorkout(workout, demo: isDemo)
+        // 如果之前手动点过「今天没练」，顺手清除覆盖标记，让刚记下的训练正常生效
+        if let today = snapshot?.summary.date, todayRecord?.markedDone == false {
+            days = SharedStore.update(today, demo: isDemo) { $0.markedDone = nil }
+        }
+        reuseRawRequested = true
+        await load()
+    }
+
+    /// 删除一条手动补记的训练，立刻重算。
+    func deleteManualWorkout(id: String) async {
+        SharedStore.deleteManualWorkout(id: id, demo: isDemo)
         reuseRawRequested = true
         await load()
     }
@@ -530,19 +564,7 @@ final class TodayViewModel {
         let recentWorkouts: [RecentTraining.RecordedWorkout] = workouts
             .filter { calendar.startOfDay(for: $0.date) >= startOfWindow && calendar.startOfDay(for: $0.date) <= today }
             .sorted { $0.date > $1.date }
-            .map { w in
-                RecentTraining.RecordedWorkout(
-                    id: w.stableID,
-                    date: w.date,
-                    minutes: max(Int(w.minutes.rounded()), 1),
-                    sport: w.sport,
-                    name: w.displayName,
-                    intensityLabel: w.intensityLabel,
-                    effortScore: w.effortScore.map { Int($0.rounded()) },
-                    sourceName: w.sourceName,
-                    isIgnored: ignored.contains(w.stableID)
-                )
-            }
+            .map { RecentTraining.RecordedWorkout(entry: $0, isIgnored: ignored.contains($0.stableID)) }
 
         guard days.contains(where: \.didTrain) || !recentWorkouts.isEmpty else { return nil }
 

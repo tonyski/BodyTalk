@@ -59,7 +59,15 @@ struct WeatherWidgetView: View {
     var body: some View {
         #if os(iOS)
         // 点哪种尺寸都回到首页（关掉上次留着没关的设置、对话这类页面）
-        content.widgetURL(URL(string: "bodytalk://today"))
+        // 桌面小组件固定浅色，和 App 一致（App 不适配深色）。锁屏小组件不设：
+        // 系统按亮度把它们染成单色，强制浅色会让字变成深色，落在锁屏上看不清
+        if renderingMode == .fullColor, family == .systemSmall || family == .systemMedium {
+            content
+                .environment(\.colorScheme, .light)
+                .widgetURL(URL(string: "bodytalk://today"))
+        } else {
+            content.widgetURL(URL(string: "bodytalk://today"))
+        }
         #else
         content
         #endif

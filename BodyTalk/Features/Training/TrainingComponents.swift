@@ -7,6 +7,9 @@ struct ChoiceChip: View {
     let selected: Bool
     var dashed = false
     let action: () -> Void
+    /// 放在 `ChipGrid` 里时由网格统一撑满列宽，这里只负责居中、放不下就略缩字号
+    @Environment(\.chipFillsColumn) private var fillsColumn
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
@@ -19,11 +22,14 @@ struct ChoiceChip: View {
                         .font(.caption.weight(.semibold))
                 }
                 Text(title)
-                    .lineLimit(1)
+                    // 网格里默认一行、放不下略缩字号，格子高度保持一致；辅助功能大字号才换行，不截成「力…」
+                    .lineLimit(fillsColumn && typeSize.isAccessibilitySize ? 2 : 1)
+                    .minimumScaleFactor(fillsColumn ? 0.75 : 1)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, fillsColumn ? 8 : 12)
             .padding(.vertical, 8)
+            .frame(maxWidth: fillsColumn ? .infinity : nil)
             .foregroundStyle(selected ? Color.onAccent : (dashed ? .secondary : .primary))
             .background {
                 if selected {
@@ -38,6 +44,36 @@ struct ChoiceChip: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// 等宽三列的胶囊网格：选项多时比流式排列整齐，列和行都对得上
+struct ChipGrid<Content: View>: View {
+    @ViewBuilder let content: Content
+    /// 辅助功能大字号下三列放不下，改两列
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        LazyVGrid(
+            columns: Array(
+                repeating: GridItem(.flexible(), spacing: 8),
+                count: typeSize.isAccessibilitySize ? 2 : 3),
+            spacing: 8
+        ) {
+            content
+        }
+        .environment(\.chipFillsColumn, true)
+    }
+}
+
+private struct ChipFillsColumnKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var chipFillsColumn: Bool {
+        get { self[ChipFillsColumnKey.self] }
+        set { self[ChipFillsColumnKey.self] = newValue }
     }
 }
 
@@ -162,8 +198,12 @@ struct CapsuleOptionRow<Value: Hashable>: View {
                 Button { onSelect(value) } label: {
                     Text(label(value))
                         .font(.subheadline.weight(selected ? .semibold : .regular))
+                        // 大字号下宁可缩一点，也不要变成「20…」看不出选的是什么
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(.horizontal, 4)
                         .frame(maxWidth: .infinity)
-                        .frame(height: height)
+                        .frame(minHeight: height)
                         .foregroundStyle(selected ? Color.onAccent : .primary)
                         .background {
                             if selected {
@@ -195,6 +235,78 @@ struct PrimarySheetButton: View {
                 .background(Color.accentColor, in: Capsule())
         }
         .buttonStyle(PressScaleButtonStyle())
+    }
+}
+
+/// 训练页上的两行轻卡：圆形图标 + 标题 + 一行说明 + 右箭头，整张可点
+struct TwoLineCardButton: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .frame(width: 32, height: 32)
+                    .background(.white.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Text(subtitle)
+                        .font(.footnote)
+                        .opacity(0.75)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .opacity(0.5)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .glassCard()
+        .accessibilityLabel("\(title)，\(subtitle)")
+    }
+}
+
+/// 训练页顶部「最近这一练」：今天或昨天练过才出现，点开看恢复、吃喝与下次建议
+struct LatestWorkoutReviewCard: View {
+    let workout: RecentTraining.RecordedWorkout
+    let onTap: () -> Void
+
+    private var isToday: Bool { Calendar.current.isDateInToday(workout.date) }
+
+    private var title: String {
+        var parts = ["\(isToday ? "今天" : "昨天") · \(workout.name) \(workout.minutes) 分钟"]
+        if let distance = workout.distanceText { parts.append(distance) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 今天练完的（含跨零点刚练完）要看怎么恢复；昨天的只剩下次怎么接
+    private var subtitle: String {
+        workout.finishedToday() ? "看怎么恢复、吃什么" : (workout.sport == .running ? "看下次怎么跑" : "看下次怎么练")
+    }
+
+    var body: some View {
+        TwoLineCardButton(
+            icon: workout.sport?.symbol ?? "figure.mixed.cardio", title: title, subtitle: subtitle, action: onTap)
+    }
+}
+
+/// 读不到训练时（没戴表、没开权限）的补记入口：点一下补一条，立刻出恢复建议
+struct QuickLogPromptCard: View {
+    let onTap: () -> Void
+
+    var body: some View {
+        TwoLineCardButton(icon: "plus", title: "补一条训练", subtitle: "没戴表也能记，马上看怎么恢复", action: onTap)
     }
 }
 
@@ -309,14 +421,22 @@ struct RecentTrainingCard: View {
     }
 }
 
-/// 近 7 天同步自 Apple Health / 健身的训练明细：让负荷与自动打卡完全透明，支持一键忽略误判的日常散步。
+/// 近 7 天训练明细：管理同步自「健康」或手动补记的逐条训练，点一条看单次恢复，也可忽略误判或删除手动记录。
 struct RecentWorkoutsSheet: View {
     let workouts: [RecentTraining.RecordedWorkout]
+    let context: WorkoutRecovery.Context
+    let allowsAI: Bool
     let isDemo: Bool
+    let onAskReview: (_ question: String) -> Void
     let onToggleIgnore: (_ id: String, _ ignored: Bool) -> Void
+    let onDeleteManual: (_ id: String) -> Void
+    var onQuickLog: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var toggleCount = 0
+    @State private var selectedWorkoutID: String?
+    /// 图标列跟着字号放大：固定 26pt 时大字号下哑铃图标会压到文字
+    @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = 26
     private let calendar = Calendar.current
 
     var body: some View {
@@ -324,61 +444,62 @@ struct RecentWorkoutsSheet: View {
             List {
                 if workouts.isEmpty {
                     Section {
-                        Text("近 7 天没有从「健康」读到体能训练记录。")
+                        Text("近 7 天还没有训练记录。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                 } else {
                     Section {
+                        // 一行只做一件事：点进去看这次的简报；不计入、删除放在左滑和详情页里
                         ForEach(workouts) { workout in
-                            HStack(spacing: 12) {
-                                Image(systemName: workout.sport?.symbol ?? "figure.mixed.cardio")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(workout.isIgnored ? .tertiary : .primary)
-                                    .frame(width: 26)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(workout.name)
-                                            .font(.subheadline.weight(.semibold))
-                                            .strikethrough(workout.isIgnored)
-                                            .foregroundStyle(workout.isIgnored ? .secondary : .primary)
-                                        Text("\(workout.minutes) 分钟")
-                                            .font(.subheadline)
+                            let isManual = workout.isManual == true
+                            Button {
+                                selectedWorkoutID = workout.id
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: workout.sport?.symbol ?? "figure.mixed.cardio")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(workout.isIgnored ? .tertiary : .primary)
+                                        .frame(width: iconColumn)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(workout.name)
+                                                .font(.subheadline.weight(.semibold))
+                                                .strikethrough(workout.isIgnored)
+                                                .foregroundStyle(workout.isIgnored ? .secondary : .primary)
+                                            Text("\(workout.minutes) 分钟")
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Text(metaLine(for: workout))
+                                            .font(.caption)
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(2)
                                     }
-                                    Text(metaLine(for: workout))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
                                 }
-                                Spacer(minLength: 8)
-                                Button {
-                                    toggleCount += 1
-                                    onToggleIgnore(workout.id, !workout.isIgnored)
-                                } label: {
-                                    Image(systemName: workout.isIgnored ? "circle" : "checkmark.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(workout.isIgnored ? Color(.tertiaryLabel) : Color.accentColor)
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.trailing, -10)
-                                .accessibilityLabel(workout.isIgnored ? "恢复计入" : "不计入训练")
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 2)
+                            .buttonStyle(.plain)
                             .swipeActions(edge: .trailing) {
-                                Button(workout.isIgnored ? "恢复计入" : "不计入训练") {
-                                    toggleCount += 1
-                                    onToggleIgnore(workout.id, !workout.isIgnored)
+                                if isManual {
+                                    Button("删除", role: .destructive) {
+                                        toggleCount += 1
+                                        onDeleteManual(workout.id)
+                                    }
+                                } else {
+                                    Button(workout.isIgnored ? "恢复计入" : "不计入") {
+                                        toggleCount += 1
+                                        onToggleIgnore(workout.id, !workout.isIgnored)
+                                    }
+                                    .tint(workout.isIgnored ? Color.doneAdaptive : .gray)
                                 }
-                                .tint(workout.isIgnored ? .accentColor : .gray)
                             }
                         }
-                    } header: {
-                        Text("同步自「健康」")
-                    } footer: {
-                        Text("点右侧圆圈可取消计入，不影响「健康」里的原记录。")
                     }
                 }
 
@@ -406,7 +527,24 @@ struct RecentWorkoutsSheet: View {
             .navigationTitle("近 7 天训练记录")
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedback(.selection, trigger: toggleCount)
+            .navigationDestination(item: $selectedWorkoutID) { id in
+                if let workout = workouts.first(where: { $0.id == id }) {
+                    WorkoutDetailView(
+                        workout: workout,
+                        context: context,
+                        allowsAI: allowsAI,
+                        onAskReview: onAskReview,
+                        onToggleIgnore: onToggleIgnore,
+                        onDeleteManual: onDeleteManual
+                    )
+                }
+            }
             .toolbar {
+                if let onQuickLog {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("补一条", action: onQuickLog)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
@@ -415,23 +553,14 @@ struct RecentWorkoutsSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    /// 列表里只放时间、距离和强度；来源名进详情页看，避免被截成「Appl…」
     private func metaLine(for workout: RecentTraining.RecordedWorkout) -> String {
-        var parts = [dateText(workout.date)]
-        if let effort = workout.effortScore {
-            parts.append("努力 \(effort)/10")
-        } else {
-            parts.append(workout.intensityLabel)
+        var parts = [Fmt.workoutTime(workout.date, calendar: calendar)]
+        if workout.isIgnored { parts.insert("不计入", at: 0) }
+        if let distance = workout.distanceText {
+            parts.append(distance)
         }
-        if let source = workout.sourceName, !source.isEmpty {
-            parts.append(source)
-        }
+        parts.append(workout.effortText)
         return parts.joined(separator: " · ")
-    }
-
-    private func dateText(_ date: Date) -> String {
-        let time = Fmt.date(date, "HH:mm")
-        if calendar.isDateInToday(date) { return "今天 \(time)" }
-        if calendar.isDateInYesterday(date) { return "昨天 \(time)" }
-        return "\(Fmt.date(date, "M/d EEE")) \(time)"
     }
 }

@@ -26,6 +26,8 @@ struct HomePager: View {
     @State private var trainingSheet = false
     @State private var showSettings = false
     @State private var showLetters = false
+    /// 点训练页顶栏右上角偏好图标时递增，交给 PlanPage 打开「你的训练」以保留偏好变更提示与动画暂停
+    @State private var trainingProfileRequest = 0
 
     private struct Jump: Equatable {
         let page: HomePage
@@ -63,6 +65,7 @@ struct HomePager: View {
     var body: some View {
         let weather = isReady ? model.snapshot?.summary.weather : nil
         let topBarOpacity = Double(1 - min(awayFromToday * 2, 1))
+        let trainingBarOpacity = canPage ? Double(max(0, min(1, (progress - 1.5) * 2))) : 0
         ZStack(alignment: .top) {
             SkyBackground(weather: weather)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
@@ -95,9 +98,14 @@ struct HomePager: View {
                         .containerRelativeFrame(.horizontal)
                         .id(HomePage.today)
                         if canPage {
-                            PlanPage(model: model, page: pageBinding, isSheetPresented: $trainingSheet)
-                                .containerRelativeFrame(.horizontal)
-                                .id(HomePage.training)
+                            PlanPage(
+                                model: model,
+                                page: pageBinding,
+                                isSheetPresented: $trainingSheet,
+                                openProfileRequest: trainingProfileRequest
+                            )
+                            .containerRelativeFrame(.horizontal)
+                            .id(HomePage.training)
                         }
                     }
                     .scrollTargetLayout()
@@ -135,15 +143,21 @@ struct HomePager: View {
                             DemoMenuButton(model: model)
                         }
                         Spacer()
-                        HStack(spacing: 0) {
-                            if model.hasLetters {
-                                LetterMailboxButton(unread: model.hasUnreadLetter) { openLetters() }
-                                    .transition(.opacity)
+                        ZStack(alignment: .trailing) {
+                            HStack(spacing: 0) {
+                                if model.hasLetters {
+                                    LetterMailboxButton(unread: model.hasUnreadLetter) { openLetters() }
+                                        .transition(.opacity)
+                                }
+                                SettingsGearButton { showSettings = true }
                             }
-                            SettingsGearButton { showSettings = true }
+                            .opacity(topBarOpacity)
+                            .allowsHitTesting(topBarOpacity > 0.5)
+
+                            TrainingPreferencesButton { trainingProfileRequest += 1 }
+                                .opacity(trainingBarOpacity)
+                                .allowsHitTesting(trainingBarOpacity > 0.5)
                         }
-                        .opacity(topBarOpacity)
-                        .allowsHitTesting(topBarOpacity > 0.5)
                     }
                     .padding(.leading, 20)
                     .padding(.trailing, 6)
@@ -247,6 +261,22 @@ struct SettingsGearButton: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("设置")
+    }
+}
+
+/// 训练页右上角「你的训练」偏好图标：与首页设置图标对称，点按弹出常练类型、目标与伤病设置。
+struct TrainingPreferencesButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "slider.horizontal.3")
+                .font(.body.weight(.medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel("你的训练")
     }
 }
 

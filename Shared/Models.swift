@@ -99,8 +99,25 @@ struct WorkoutEntry: Sendable, Equatable {
     var isAppleWatch: Bool = false
     /// 日常低门槛活动（自动识别的散步、练后整理、冥想太极等）：防误勾正式训练与污染常练推断
     var isCasualActivity: Bool = false
+    /// 本次训练总距离（米）；仅跑步、骑行、游泳、徒步等有距离的项目有值
+    var distanceMeters: Double? = nil
+    /// 本次训练活动消耗（千卡）
+    var kcal: Double? = nil
 
     var load: Double { minutes * intensity }
+
+    /// 距离（公里）；不足 100 米视为无有效距离
+    var distanceKm: Double? { WorkoutMetrics.distanceKm(distanceMeters) }
+
+    /// 跑步 / 徒步快走的平均配速文案
+    func paceText(includeUnit: Bool = true) -> String? {
+        Fmt.pace(minutes: minutes, distanceMeters: distanceMeters, sport: sport, includeUnit: includeUnit)
+    }
+
+    /// 单次强度较高或时长较长：用于晚间收尾文案与恢复建议加码
+    var isHardSession: Bool {
+        WorkoutMetrics.isHard(minutes: minutes, intensity: intensity, effort: effortScore)
+    }
 
     var effectiveEndDate: Date {
         endDate ?? date.addingTimeInterval(minutes * 60)
@@ -230,7 +247,7 @@ struct Profile: Codable, Sendable, Equatable {
             case .cycling: "骑行"
             case .swimming: "游泳"
             case .ball: "球类"
-            case .yoga: "瑜伽普拉提"
+            case .yoga: "瑜伽"
             case .walking: "徒步快走"
             case .mobility: "拉伸恢复"
             case .mixed: "综合 / 其他"
@@ -262,7 +279,8 @@ struct Profile: Codable, Sendable, Equatable {
             if title.contains("骑") || title.contains("单车") { return .cycling }
             if title.contains("游") { return .swimming }
             if title.contains("球") || title.contains("羽毛") { return .ball }
-            if title.contains("徒步") || title.contains("快走") || title.contains("散步") || title.contains("爬山") { return .walking }
+            if title.contains("徒步") || title.contains("快走") || title.contains("散步") || title.contains("爬山")
+                || title.contains("登山") { return .walking }
             if title.contains("拉伸") || title.contains("灵活") || title.contains("放松") || title.contains("泡沫轴") || title.contains("恢复") { return .mobility }
             return nil
         }
@@ -270,15 +288,66 @@ struct Profile: Codable, Sendable, Equatable {
 
     /// 用户手动选的常练类型（可多选，按固定展示顺序去重保存）；空数组表示自动按训练记录判断。
     var sports: [Sport]
+    /// 大类之外的具体项目（「跳绳」「HIIT」或用户自己写的）：给偶人看原话，排课时按 `infer` 归到大类
+    var custom: [String] = []
 
-    /// 兼容单运动视角：取第一项作为主要运动，未选时为 .mixed
+    /// 常练里的更多项目：大类之外常见的几种，点选即可，不用自己打字
+    static let customPresets = ["HIIT", "跳绳", "登山"]
+
+    /// 具体项目归到哪个大类：预设里认不出大类的两项单独指定（只用于常练设置，
+    /// 不改通用的 `infer`，免得手表记的 HIIT、「间歇骑」这类课在打卡时被归错）；其余按名字推断
+    static func category(forCustom name: String) -> Sport? {
+        switch name {
+        case "HIIT": .strength
+        case "跳绳": .running
+        default: Sport.infer(fromTitle: name)
+        }
+    }
+
+    /// 具体项目的图标：常见项目用对应的系统运动图标，自己写的按归属大类，认不出用通用图标
+    static func symbol(forCustom name: String) -> String {
+        switch name {
+        case "HIIT": "figure.highintensity.intervaltraining"
+        // 不在预设里，但练普拉提的人常会自己加：给它专属图标，不和「瑜伽」用同一个
+        case "普拉提": "figure.pilates"
+        case "跳绳": "figure.jumprope"
+        case "登山": "figure.hiking"
+        default: category(forCustom: name)?.symbol ?? "figure.mixed.cardio"
+        }
+    }
+
+    var isEmpty: Bool { sports.isEmpty && custom.isEmpty }
+
+    /// 排课、模板用的大类：手选的大类，加上具体项目能认出的大类
+    var categories: [Sport] {
+        Self.normalized(sports + custom.compactMap(Self.category(forCustom:)))
+    }
+
+    /// 给人看、给偶人看的描述：大类名 + 具体项目原话
+    var summaryText: String? {
+        let names = sports.map(\.title) + custom
+        return names.isEmpty ? nil : names.joined(separator: "、")
+    }
+
+    /// 兼容单运动视角：取第一项作为主要运动（含具体项目归到的大类），未选时为 .mixed
     var sport: Sport {
-        get { sports.first ?? .mixed }
+        get { categories.first ?? .mixed }
         set { sports = Self.normalized([newValue]) }
     }
 
-    init(sports: [Sport] = []) {
+    init(sports: [Sport] = [], custom: [String] = []) {
         self.sports = Self.normalized(sports)
+        self.custom = Self.cleaned(custom)
+    }
+
+    /// 具体项目去空白、去重，保持用户添加的顺序
+    static func cleaned(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        return raw.compactMap { name in
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
+            return trimmed
+        }
     }
 
     init(sport: Sport) {
@@ -291,7 +360,7 @@ struct Profile: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sports, sport
+        case sports, sport, custom
     }
 
     init(from decoder: Decoder) throws {
@@ -303,11 +372,13 @@ struct Profile: Codable, Sendable, Equatable {
         } else {
             self.sports = []
         }
+        self.custom = Self.cleaned(try container.decodeIfPresent([String].self, forKey: .custom) ?? [])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(sports, forKey: .sports)
+        if !custom.isEmpty { try container.encode(custom, forKey: .custom) }
     }
 }
 
@@ -323,8 +394,8 @@ struct RecentTraining: Codable, Sendable, Equatable {
         var didTrain: Bool { minutes > 0 || markedDone }
     }
 
-    /// 供「近 7 天训练记录」半屏明细展示的单条记录（含已忽略项，方便用户恢复）
-    struct RecordedWorkout: Codable, Sendable, Equatable, Identifiable {
+    /// 供「近 7 天训练记录」半屏明细与单次简报展示的单条记录（含已忽略项，方便用户恢复）
+    struct RecordedWorkout: Codable, Sendable, Equatable, Identifiable, Hashable {
         let id: String
         let date: Date
         let minutes: Int
@@ -334,6 +405,65 @@ struct RecentTraining: Codable, Sendable, Equatable {
         var effortScore: Int? = nil
         var sourceName: String? = nil
         var isIgnored: Bool = false
+        /// 兼容旧缓存：可选新增字段，旧版 `recent.json` 缺省解码为 nil
+        var distanceMeters: Double? = nil
+        var kcal: Double? = nil
+        var intensity: Double? = nil
+        var isCasualActivity: Bool? = nil
+        /// 是否为用户在偶人里手动补记（只存本地，不写入 Apple 健康）
+        var isManual: Bool? = nil
+
+        /// 距离（公里）；不足 100 米不展示
+        var distanceKm: Double? { WorkoutMetrics.distanceKm(distanceMeters) }
+
+        /// 距离拆成数值和单位（简报页大字要分开排）：游泳不足 1 公里按米，其余按公里
+        var distanceParts: (value: String, unit: String)? {
+            guard let km = distanceKm else { return nil }
+            if sport == .swimming, km < 1 { return ("\(Int((km * 1000).rounded()))", "米") }
+            return (Fmt.one(km), "公里")
+        }
+
+        /// 给人看的距离：「7.2 公里」「800 米」
+        var distanceText: String? { distanceParts.map { "\($0.value) \($0.unit)" } }
+
+        /// 跑步 / 徒步快走的平均配速文案：「5'48"/km」
+        var paceText: String? {
+            Fmt.pace(minutes: Double(minutes), distanceMeters: distanceMeters, sport: sport)
+        }
+
+        /// 不带单位的配速：「5'48"」
+        var paceValue: String? {
+            Fmt.pace(minutes: Double(minutes), distanceMeters: distanceMeters, sport: sport, includeUnit: false)
+        }
+
+        /// 正式训练：非日常短散步/练后整理，或时长达到 25 分钟
+        var isFormal: Bool {
+            isCasualActivity != true || minutes >= 25
+        }
+
+        /// 手动补记时用户自己选的感觉（轻松/刚好/挺累）；努力分是按它估的，不能当真实数据展示
+        var manualFeel: ManualWorkout.Feel? {
+            guard isManual == true else { return nil }
+            return ManualWorkout.Feel(effortScore: effortScore.map(Double.init))
+        }
+
+        /// 给人看的强度：手动记录写「感觉刚好」，有努力分写「努力 7/10」，否则用强度档
+        var effortText: String {
+            if let feel = manualFeel { return "感觉\(feel.title)" }
+            if let effortScore { return "努力 \(effortScore)/10" }
+            return intensityLabel
+        }
+
+        /// 本次训练是否较重（时长 ≥45 分钟、校准强度 ≥1.35 或努力分 ≥7）
+        var isHardSession: Bool {
+            WorkoutMetrics.isHard(minutes: Double(minutes), intensity: intensity ?? 1, effort: effortScore.map(Double.init))
+        }
+
+        /// 结束时间落在今天（含昨晚跨零点练完的夜练）：这时才展示「恢复 / 吃喝」建议
+        func finishedToday(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+            let end = date.addingTimeInterval(Double(minutes) * 60)
+            return calendar.isDate(end, inSameDayAs: now)
+        }
     }
 
     let days: [Day]
@@ -345,4 +475,127 @@ struct RecentTraining: Codable, Sendable, Equatable {
     var activeDays: Int { days.filter(\.didTrain).count }
     var totalMinutes: Int { days.reduce(0) { $0 + $1.minutes } }
     var maxMinutes: Int { days.map(\.minutes).max() ?? 0 }
+}
+
+/// 放在扩展里：保留编译器自动生成的逐字段初始化方法，不用再手写一遍
+extension RecentTraining.RecordedWorkout {
+    /// 从 `WorkoutEntry` 统一构建列表与简报用的记录，避免多处手写字段映射漂移
+    init(entry: WorkoutEntry, isIgnored: Bool = false) {
+        self.init(
+            id: entry.stableID,
+            date: entry.date,
+            minutes: max(Int(entry.minutes.rounded()), 1),
+            sport: entry.sport,
+            name: entry.displayName,
+            intensityLabel: entry.intensityLabel,
+            effortScore: entry.effortScore.map { Int($0.rounded()) },
+            sourceName: entry.sourceName,
+            isIgnored: isIgnored,
+            distanceMeters: entry.distanceMeters,
+            kcal: entry.kcal,
+            intensity: entry.intensity,
+            isCasualActivity: entry.isCasualActivity,
+            isManual: ManualWorkout.isManualID(entry.stableID)
+        )
+    }
+}
+
+/// 两种训练记录（`WorkoutEntry`、`RecordedWorkout`）共用的口径：阈值只写这一处
+enum WorkoutMetrics {
+    /// 不足 100 米视为没有有效距离
+    static func distanceKm(_ meters: Double?) -> Double? {
+        guard let meters, meters >= 100 else { return nil }
+        return meters / 1000
+    }
+
+    /// 较重的一次：时长 ≥45 分钟、校准强度 ≥1.35 或努力分 ≥7
+    static func isHard(minutes: Double, intensity: Double, effort: Double?) -> Bool {
+        minutes >= 45 || intensity >= 1.35 || (effort ?? 0) >= 7
+    }
+}
+
+/// 用户在偶人里手动点选记下的一次训练（无手表或没戴表时用）。
+/// 只保存在本机 App Group，绝不写入 Apple「健康」，在流水线里与健康数据统一合并参与负荷、打卡与复盘。
+struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
+    enum Feel: String, Codable, CaseIterable, Sendable, Identifiable {
+        case easy, moderate, hard
+
+        var id: String { rawValue }
+
+        /// 从努力分认回用户当时选的感觉（手动记录的努力分就是按感觉估的）
+        init?(effortScore: Double?) {
+            guard let effortScore,
+                  let feel = Self.allCases.first(where: { Int($0.effortScore) == Int(effortScore.rounded()) })
+            else { return nil }
+            self = feel
+        }
+
+        var title: String {
+            switch self {
+            case .easy: "轻松"
+            case .moderate: "刚好"
+            case .hard: "挺累"
+            }
+        }
+
+        /// 对应本地强度系数，与 HealthKit 努力分口径一致
+        var intensity: Double {
+            switch self {
+            case .easy: 0.7
+            case .moderate: 1.0
+            case .hard: 1.5
+            }
+        }
+
+        /// 映射成 1–10 努力程度，便于统一复盘与传给偶人
+        var effortScore: Double {
+            switch self {
+            case .easy: 3
+            case .moderate: 5
+            case .hard: 8
+            }
+        }
+    }
+
+    static let idPrefix = "manual-"
+    /// 并进健康数据时看多久：和 HealthKit 读的 42 天窗口对齐；本地清理时多留 3 天余量，免得边界那天的记录被提前删掉
+    static let keepDays = 42
+
+    let id: String
+    let date: Date
+    let sport: Profile.Sport
+    let minutes: Int
+    let feel: Feel
+
+    init(id: String = ManualWorkout.idPrefix + UUID().uuidString, date: Date = Date(), sport: Profile.Sport, minutes: Int, feel: Feel) {
+        self.id = id
+        self.date = date
+        self.sport = sport
+        self.minutes = max(minutes, 1)
+        self.feel = feel
+    }
+
+    var asWorkoutEntry: WorkoutEntry {
+        WorkoutEntry(
+            date: date,
+            minutes: Double(minutes),
+            intensity: feel.intensity,
+            sport: sport,
+            workoutID: id,
+            endDate: date.addingTimeInterval(Double(minutes) * 60),
+            activityName: sport.title,
+            sourceName: "手动记录",
+            effortScore: feel.effortScore,
+            isAppleWatch: false,
+            isCasualActivity: false
+        )
+    }
+
+    var asRecordedWorkout: RecentTraining.RecordedWorkout {
+        RecentTraining.RecordedWorkout(entry: asWorkoutEntry)
+    }
+
+    static func isManualID(_ id: String) -> Bool {
+        id.hasPrefix(idPrefix)
+    }
 }

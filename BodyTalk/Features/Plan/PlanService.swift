@@ -72,6 +72,26 @@ enum PlanService {
         } else {
             parts.append("还没有本周安排。")
         }
+        if let todayWorkouts = todayWorkoutsLine(now: now) {
+            parts.append(todayWorkouts)
+        }
         return "\n" + parts.joined(separator: "\n")
+    }
+
+    /// 从本地缓存读今天已经记录的正式训练，避免对话前额外同步查询 HealthKit。
+    private static func todayWorkoutsLine(now: Date, calendar: Calendar = .current) -> String? {
+        guard let workouts = SharedStore.loadRecentTraining(demo: demo)?.workouts else { return nil }
+        let today = workouts
+            .filter { !$0.isIgnored && $0.isFormal && calendar.isDate($0.date, inSameDayAs: now) }
+            .sorted { $0.date < $1.date }
+        guard !today.isEmpty else { return nil }
+        let items = today.map { w -> String in
+            var detail = ["\(Fmt.date(w.date, "HH:mm")) \(w.name) \(w.minutes) 分钟"]
+            if let distance = w.distanceText { detail.append(distance) }
+            if let pace = w.paceText { detail.append("配速 \(pace)") }
+            detail.append(w.effortText)
+            return detail.joined(separator: "，")
+        }
+        return "今天已记录的训练：" + items.joined(separator: "；") + "。"
     }
 }

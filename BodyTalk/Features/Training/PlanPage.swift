@@ -5,13 +5,15 @@ struct PlanPage: View {
     @Bindable var model: TodayViewModel
     @Binding var page: HomePage
     @Binding var isSheetPresented: Bool
+    /// 顶栏右上角偏好图标点击触发，打开「你的训练」
+    var openProfileRequest = 0
 
     @State private var plan: WeekPlan?
     @State private var memory = SharedStore.loadMemory()
     @State private var profile = SharedStore.loadProfile()
     @State private var sheet: PlanSheet?
-    /// 从「安排这周」选了让偶人排：关掉排课面板后顺滑弹出对话
-    @State private var pendingQuestion: String?
+    /// 当前面板关掉后接力弹出的下一个面板（如排课/复盘跳对话、补记完直接看简报），避免叠双层弹窗
+    @State private var nextSheet: PlanSheet?
     /// 在已有计划时改过偏好，返回后给出一条轻量提示条
     @State private var showPreferenceChangedBanner = false
     /// 「没有查到体能训练数据」提示被用户关掉后永久不再出现
@@ -27,7 +29,8 @@ struct PlanPage: View {
     @State private var openingWorkouts = false
 
     private enum PlanSheet: Identifiable {
-        case builder, profile, recentWorkouts
+        case builder, profile, recentWorkouts, quickLog
+        case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
         case ask(String)
 
@@ -36,6 +39,8 @@ struct PlanPage: View {
             case .builder: "builder"
             case .profile: "profile"
             case .recentWorkouts: "recentWorkouts"
+            case .quickLog: "quickLog"
+            case let .workoutDetail(workout): "workout-\(workout.id)"
             case let .dayEditor(item): "day-\(item.date.timeIntervalSince1970)"
             case .ask: "ask"
             }
@@ -67,6 +72,10 @@ struct PlanPage: View {
                         preferenceUpdatedBanner
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
+                    // 刚练完最想看的就是这一练，放在最上面；没有安排时多留一点距离，
+                    // 免得看起来像是「安排这周」按钮的一部分
+                    latestWorkoutSection
+                        .padding(.top, plan == nil ? 10 : 0)
                     if let plan {
                         scheduleCard(plan, weathers: weathers, moods: moods, sport: sport)
                     }
@@ -86,7 +95,6 @@ struct PlanPage: View {
                               model.snapshot?.hasWatchData == true, !model.hasWorkoutHistory {
                         workoutPermissionHint
                     }
-                    profileCard
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
@@ -111,6 +119,11 @@ struct PlanPage: View {
         .onChange(of: model.updatedAt) { reloadPreferences() }
         .onChange(of: model.isDemo) { reloadPreferences() }
         .onChange(of: page) { _, now in if now == .training { reloadPreferences() } }
+        .onChange(of: openProfileRequest) {
+            profileBeforeEdit = SharedStore.loadProfile()
+            memoryBeforeEdit = SharedStore.loadMemory()
+            sheet = .profile
+        }
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
         .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
@@ -127,7 +140,7 @@ struct PlanPage: View {
                 ) { sports, days, useAI in
                     saveBuilderSelection(sports: sports, days: days)
                     if useAI {
-                        pendingQuestion = Self.planQuestion(sports: sports, days: days)
+                        nextSheet = .ask(Self.planQuestion(sports: sports, days: days))
                     } else {
                         makeTemplatePlan(sports: sports, days: days)
                     }
@@ -135,10 +148,58 @@ struct PlanPage: View {
             case .recentWorkouts:
                 RecentWorkoutsSheet(
                     workouts: model.recentTraining?.workouts ?? [],
-                    isDemo: model.isDemo
-                ) { id, ignored in
-                    Task { await model.setWorkoutIgnored(id, ignored: ignored) }
+                    context: recoveryContext,
+                    allowsAI: allowsAI,
+                    isDemo: model.isDemo,
+                    onAskReview: { question in
+                        nextSheet = .ask(question)
+                        sheet = nil
+                    },
+                    onToggleIgnore: { id, ignored in
+                        Task { await model.setWorkoutIgnored(id, ignored: ignored) }
+                    },
+                    onDeleteManual: { id in
+                        Task { await model.deleteManualWorkout(id: id) }
+                    },
+                    onQuickLog: {
+                        nextSheet = .quickLog
+                        sheet = nil
+                    }
+                )
+            case .quickLog:
+                QuickLogWorkoutSheet(
+                    initialSport: quickLogInitialSport,
+                    initialMinutes: quickLogInitialMinutes,
+                    initialFeel: quickLogInitialFeel
+                ) { workout in
+                    nextSheet = .workoutDetail(workout.asRecordedWorkout)
+                    Task { await model.logManualWorkout(workout) }
                 }
+            case let .workoutDetail(workout):
+                NavigationStack {
+                    WorkoutDetailView(
+                        // 按 id 取最新一份：在详情里取消计入后，页面要跟着变
+                        workout: model.recentTraining?.workouts?.first { $0.id == workout.id } ?? workout,
+                        context: recoveryContext,
+                        allowsAI: allowsAI,
+                        onAskReview: { question in
+                            nextSheet = .ask(question)
+                            sheet = nil
+                        },
+                        onToggleIgnore: { id, ignored in
+                            Task { await model.setWorkoutIgnored(id, ignored: ignored) }
+                        },
+                        onDeleteManual: { id in
+                            Task { await model.deleteManualWorkout(id: id) }
+                        }
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { sheet = nil }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
             case let .dayEditor(item):
                 DayPlanEditorSheet(
                     item: item,
@@ -314,6 +375,55 @@ struct PlanPage: View {
         }
         if lines.isEmpty { lines.append("点任意一天可以调整类型或时长。") }
         return lines.joined(separator: "")
+    }
+
+    // MARK: - 顶部轻卡：最近这一练（今天或昨天练过才出现）
+
+    /// 补记入口只给读不到训练的人：没戴表，或近 7 天「健康」里一条训练都没有。
+    /// 有手表记录的人补记从近 7 天明细里进，不在页面上常驻一张卡。
+    private var needsQuickLogPrompt: Bool {
+        model.snapshot?.hasWatchData != true || model.recentTraining?.workouts?.isEmpty != false
+    }
+
+    @ViewBuilder
+    private var latestWorkoutSection: some View {
+        if let latest = WorkoutRecovery.latestReviewable(in: model.recentTraining?.workouts) {
+            LatestWorkoutReviewCard(workout: latest) {
+                sheet = .workoutDetail(latest)
+            }
+        } else if needsQuickLogPrompt {
+            QuickLogPromptCard {
+                sheet = .quickLog
+            }
+        }
+    }
+
+    private var recoveryContext: WorkoutRecovery.Context {
+        WorkoutRecovery.Context(
+            history: model.activeWorkouts,
+            weather: model.snapshot?.summary.weather,
+            sleepHours: model.snapshot?.summary.sleepHours,
+            sleepBaseline: model.snapshot?.sleepBaselineHours,
+            memory: memory
+        )
+    }
+
+    private var quickLogInitialSport: Profile.Sport {
+        if let planned = model.planToday?.planned.resolvedSport, planned != .mixed {
+            return planned
+        }
+        return SharedStore.effectiveSports(demo: TodayPipeline.isDemo).first ?? .running
+    }
+
+    private var quickLogInitialMinutes: Int {
+        model.planToday?.adjustedMinutes ?? model.planToday?.planned.minutes ?? 30
+    }
+
+    private var quickLogInitialFeel: ManualWorkout.Feel {
+        if model.snapshot?.summary.weather == .showers || model.planToday?.planned.intensity == .easy {
+            return .easy
+        }
+        return .moderate
     }
 
     // MARK: - 7 天安排
@@ -582,52 +692,6 @@ struct PlanPage: View {
         .transition(.opacity)
     }
 
-    // MARK: - 底部：你的训练
-
-    private var profileCard: some View {
-        let icon = profile?.sports.first?.symbol ?? model.sport.symbol
-        return Button {
-            profileBeforeEdit = SharedStore.loadProfile()
-            memoryBeforeEdit = SharedStore.loadMemory()
-            sheet = .profile
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.body.weight(.semibold))
-                    .frame(width: 32, height: 32)
-                    .background(.white.opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("你的训练")
-                        .font(.subheadline.weight(.semibold))
-                    Text(profileLine ?? "设好常练类型、目标和伤病")
-                        .font(.footnote)
-                        .opacity(0.75)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .opacity(0.5)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
-        .glassCard()
-        .accessibilityLabel("你的训练：\(profileLine ?? "还没设")")
-    }
-
-    private var profileLine: String? {
-        var parts: [String] = []
-        if let sports = profile?.sports, !sports.isEmpty {
-            parts.append(sports.map(\.title).joined(separator: "、"))
-        }
-        if let goal = memory.goal { parts.append(goal) }
-        if let limits = memory.limits { parts.append("避开 \(limits)") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
     // MARK: - 规则与操作
 
     private var builderInitialSports: [Profile.Sport] {
@@ -653,9 +717,9 @@ struct PlanPage: View {
         profile = latestProfile
         memory = latestMemory
 
-        if let question = pendingQuestion {
-            pendingQuestion = nil
-            sheet = .ask(question)
+        if let next = nextSheet {
+            nextSheet = nil
+            sheet = next
             return
         }
 

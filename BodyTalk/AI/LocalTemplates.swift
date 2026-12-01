@@ -130,10 +130,11 @@ enum LocalTemplates {
     /// 21 点以后，建议动作换成今晚能做的一件小事（今天已经过完了，再说「去跑间歇」没有意义）。
     /// 每句都以「今晚」开头：建议是悄悄换的，得让人一眼看出这是晚上的建议。
     /// 这是按今天的信号给的经验建议，不是预测。
-    static func tonightAction(for snapshot: TodaySnapshot) -> String {
+    static func tonightAction(for snapshot: TodaySnapshot, trainedHard: Bool = false) -> String {
         let abnormal = Set(snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind))
         if abnormal.contains(.sleep) { return "今晚提前 30 分钟上床" }
         if abnormal.contains(.load) { return "今晚睡前拉伸 10 分钟" }
+        if trainedHard { return "今晚拉伸 10 分钟，早点睡" }
         if abnormal.contains(.hrv) || abnormal.contains(.restingHR) { return "今晚别熬夜，按时睡" }
         if abnormal.contains(.feeling) { return "今晚早点躺下" }
         return "今晚按平时的时间睡"
@@ -142,9 +143,14 @@ enum LocalTemplates {
     /// 晚间偶人说的话：早上那句讲的是「今天怎么练」，晚上还挂着就和下面「今晚……」的建议对不上。
     /// 心情低落时语气温和，不催保持状态。控制在一行内：两行时系统会对半拆，把「早点睡」拆开。
     /// `trained`：今天的训练练完了。首页晚上不另起一行写「今天练过了」，由这句话带上
-    static func tonightHeadline(for weather: Weather, mood: Mood? = nil, trained: Bool = false) -> String {
+    static func tonightHeadline(
+        for weather: Weather, mood: Mood? = nil, trained: Bool = false, trainedHard: Bool = false
+    ) -> String {
         if trained {
-            return mood == .low ? "练完了，辛苦了，今晚早点歇着。" : "今天练过了，早点睡，让身体缓一缓。"
+            if mood == .low { return "练完了，辛苦了，今晚早点歇着。" }
+            return trainedHard
+                ? "今天练得不轻，早点睡，明天会缓得更快。"
+                : "今天练过了，早点睡，让身体缓一缓。"
         }
         if mood == .low { return "今天辛苦了，早点歇着，明天慢慢来。" }
         return switch weather {

@@ -17,7 +17,7 @@ struct DollBubble: View {
     var isThinking = false
     /// 临时说话时传入：点一下气泡提前跳过
     var onDismiss: (() -> Void)? = nil
-    /// 说今天那句话时，话下面跟一个小入口；临时说话时这一行照样占位（只是看不见），气泡不忽高忽低
+    /// 说今天那句话时，话下面跟一个小入口；临时说话时不提前占位，避免气泡底部出现大段空白
     var action: Action? = nil
 
     private var showsAction: Bool { action != nil && onDismiss == nil }
@@ -33,18 +33,18 @@ struct DollBubble: View {
             }
             // 字本身不接点按：说今天那句话时气泡里只有小入口能点，和以前整只气泡不挡手势一致
             .allowsHitTesting(false)
-            if let action {
+            if showsAction, let action {
                 actionButton(action)
-                    .opacity(showsAction ? 1 : 0)
-                    .allowsHitTesting(showsAction)
+                    .transition(.opacity)
                     .accessibilityHidden(true)
             }
         }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            // 「轻点跳过」要多 4pt 净空；有小入口那一行占位时已经够了，不再加，气泡高度不跳
-            .padding(.bottom, onDismiss != nil && action == nil ? 30 : 26)
+            // 「轻点跳过」要多 4pt 净空
+            .padding(.bottom, onDismiss != nil ? 30 : 26)
             .frame(maxWidth: .infinity)
+            .animation(.easeInOut(duration: 0.2), value: showsAction)
             .background {
                 // 说今天那句话时气泡本身不接点按（只有里面的小入口能点），免得挡住别的手势
                 SpeechBubble().fill(.black.opacity(0.2))

@@ -42,11 +42,18 @@ final class AskViewModel {
     /// 刚打开时的选项当天只请求一次：反复打开对话页不重复占次数。
     /// key 里带上本地推荐问题，天气或有没有安排变了就重新出。
     private static var openingCache: (key: String, questions: [String])?
-    /// key 里还带上今天的体感和心情：打开过一次之后才说「累」或心情不好，问题要跟着重出
+    /// key 里带上今天的体感、心情与今日训练状态：上午打开过、中午去跑完步后下午再开，开场问题会跟着切到练后复盘与补给
     private var openingKey: String {
-        let today = SharedStore.loadDays(demo: TodayPipeline.isDemo).last?.summary
+        let demo = TodayPipeline.isDemo
+        let record = SharedStore.loadDays(demo: demo).last
+        let today = record?.summary
+        let calendar = Calendar.current
+        let todayWorkoutID = SharedStore.loadRecentTraining(demo: demo)?.workouts?
+            .first { !$0.isIgnored && $0.isFormal && calendar.isDateInToday($0.date) }?.id ?? "-"
+        let marked = record?.markedDone.map { $0 ? "1" : "0" } ?? "-"
         return [Fmt.date(Date(), "yyyy-MM-dd"), fallback.joined(),
-                today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-"].joined(separator: "|")
+                today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
+                todayWorkoutID, marked].joined(separator: "|")
     }
 
     /// 当天的对话缓存在内存里：下拉关掉再打开还能接着看，不必防误关。跨天或切演示时自动失效。
@@ -192,7 +199,9 @@ final class AskViewModel {
             options = localLeft
             return
         }
-        if !refresh, turns.isEmpty, let cached = Self.openingCache, cached.key == openingKey {
+        // 只算一次：openingKey 要读两份本地 JSON
+        let key = openingKey
+        if !refresh, turns.isEmpty, let cached = Self.openingCache, cached.key == key {
             options = cached.questions
             shownThisRound = cached.questions
             canRefresh = true
@@ -201,7 +210,6 @@ final class AskViewModel {
 
         let history = self.history
         let isOpening = turns.isEmpty
-        let key = openingKey
         // 只带最近几个，提示词不会越换越长
         let avoid = refresh ? Array(shownThisRound.suffix(15)) : []
         options = []

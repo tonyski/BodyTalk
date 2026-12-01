@@ -68,7 +68,9 @@ struct DemoSource: HealthDataSource {
                 activityName: isStrength ? "传统力量" : "跑步",
                 sourceName: "Apple Watch",
                 effortScore: isStrength ? 6 : 7,
-                isAppleWatch: true
+                isAppleWatch: true,
+                distanceMeters: isStrength ? nil : 7500,
+                kcal: isStrength ? 260 : 460
             ))
         }
         // 雷雨：到昨天为止连着 5 天加练，负荷突增。不算今天：首页说「今天休息」，底下不能紧跟着「今天练过了」
@@ -85,7 +87,9 @@ struct DemoSource: HealthDataSource {
                     activityName: "跑步",
                     sourceName: "Apple Watch",
                     effortScore: 9,
-                    isAppleWatch: true
+                    isAppleWatch: true,
+                    distanceMeters: 10800,
+                    kcal: 640
                 ))
             }
         }
