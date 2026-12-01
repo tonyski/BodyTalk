@@ -58,13 +58,15 @@ enum LetterService {
         var isAI = false
         let previousText = letters.first(where: { $0.weekEnd < weekEnd })?.text
         let weathers = Dictionary(summaries.compactMap { s in s.weather.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
+        let conditions = Dictionary(
+            summaries.compactMap { s in s.condition.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
         let weekStart = calendar.date(byAdding: .day, value: -6, to: weekEnd) ?? weekEnd
         // 只在计划确实覆盖了这一周时才带入完成进度，避免拿几周前的过期计划充当「本周安排」
         // 计划从哪天排起都有可能横跨两周：只数落在这一周里的那几天
         let planProgress: (done: Int, due: Int)? = SharedStore.loadPlan(demo: demo).flatMap { plan in
             let inWeek = plan.items.filter { $0.date >= weekStart && $0.date <= weekEnd }
             guard !inWeek.isEmpty else { return nil }
-            return WeekPlan(items: inWeek, createdAt: plan.createdAt).progress(today: weekEnd, weathers: weathers)
+            return WeekPlan(items: inWeek, createdAt: plan.createdAt).progress(today: weekEnd, weathers: weathers, conditions: conditions)
         }
         if AIAccess.isReady,
            let written = try? await AIAccess.provider().weeklyLetter(

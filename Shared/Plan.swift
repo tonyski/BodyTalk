@@ -173,6 +173,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
         marks: [Date: Bool] = [:],
         weathers: [Date: Weather] = [:],
         moods: [Date: Mood] = [:],
+        conditions: [Date: Condition] = [:],
         sport: Profile.Sport = .mixed,
         today: Date,
         calendar: Calendar = .current
@@ -209,16 +210,16 @@ struct WeekPlan: Codable, Sendable, Equatable {
                 item.actualLabel = nil
             }
 
-            let weather = weathers[item.date]
-            let isRestOrStorm = item.intensity == .rest || (weather.map(PlanAdjuster.restsOn) ?? false)
+            let adjusted = weathers[item.date].map {
+                PlanAdjuster.adjust(
+                    item, weather: $0, mood: moods[item.date], condition: conditions[item.date], sport: sport)
+            }
+            // 雷雨、生病改成休息的日子，和原本的休息日一样不自动打勾
+            let isRestOrStorm = item.intensity == .rest || (adjusted?.restsInstead ?? false)
             if isRestOrStorm {
                 item.doneMinutes = nil
             } else {
-                let targetMinutes: Int? = if let weather {
-                    PlanAdjuster.adjust(item, weather: weather, mood: moods[item.date], sport: sport).adjustedMinutes
-                } else {
-                    item.minutes
-                }
+                let targetMinutes: Int? = adjusted.map(\.adjustedMinutes) ?? item.minutes
                 if TrainingDone.counts(eligibleMinutes, planned: targetMinutes) {
                     item.doneMinutes = Int(eligibleMinutes.rounded())
                 } else {
@@ -232,13 +233,19 @@ struct WeekPlan: Codable, Sendable, Equatable {
     }
 
     /// 到今天为止该练的天里练了几天。今天还没练不算没完成；
-    /// 被身体天气改成休息的日子（`weathers` 里那天是雷雨）没练是对的，也不算进「该练」。
-    func progress(today: Date, weathers: [Date: Weather] = [:], calendar: Calendar = .current) -> (done: Int, due: Int) {
+    /// 被身体天气改成休息的日子（`weathers` 里那天是雷雨）没练是对的，也不算进「该练」；
+    /// 生病时中高强度改成了休息，同样不算（`conditions`）。
+    func progress(
+        today: Date, weathers: [Date: Weather] = [:], conditions: [Date: Condition] = [:],
+        calendar: Calendar = .current
+    ) -> (done: Int, due: Int) {
         let day = calendar.startOfDay(for: today)
         let due = items.filter { item in
             guard item.intensity != .rest else { return false }
             if item.isDone { return item.date <= day }
-            return item.date < day && !(weathers[item.date].map(PlanAdjuster.restsOn) ?? false)
+            let rested = (weathers[item.date].map(PlanAdjuster.restsOn) ?? false)
+                || PlanAdjuster.restsOn(conditions[item.date], intensity: item.intensity)
+            return item.date < day && !rested
         }
         return (due.filter(\.isDone).count, due.count)
     }
@@ -357,10 +364,13 @@ struct WeekPlan: Codable, Sendable, Equatable {
 /// - 雷雨：除了休息，一律改成休息。
 /// - 心情低落（用户自己说的）：不改天气，但当天不上高强度，高强度换成轻松的。
 ///   情绪低的时候恢复也差，轻松到中等的运动对心情最友好；中等强度照旧。
+/// - 最近这阵子（用户自己说的，管几天）：同样不改天气，只改安排。
+///   生病：中等和高强度改成休息，轻松的换成散步；酸痛：高强度换成拉伸；生理期、熬夜：高强度换成轻松的。
 enum PlanAdjuster {
     /// 为什么改了安排
     enum Reason: Sendable, Equatable {
         case weather, mood
+        case condition(Condition)
     }
 
     struct Today: Sendable, Equatable {
@@ -372,6 +382,8 @@ enum PlanAdjuster {
         /// 没改是 nil
         var reason: Reason? = nil
         var changed: Bool { action != planned.text }
+        /// 改成了休息（雷雨、生病）：不算该练，也不自动打勾
+        var restsInstead: Bool { changed && adjustedMinutes == nil && planned.intensity != .rest }
 
         /// 有安排时，建议动作以安排为准：话还是那句话，动作换成今天调整后的安排。
         func applied(to copy: WeatherCopy) -> WeatherCopy {
@@ -382,9 +394,37 @@ enum PlanAdjuster {
     /// 这种天气下，除了已经是休息的，一律改成休息。
     static func restsOn(_ weather: Weather) -> Bool { weather == .storm }
 
-    static func adjust(_ item: PlanItem, weather: Weather, mood: Mood? = nil, sport: Profile.Sport) -> Today {
+    /// 生病时，中等和高强度的安排改成休息
+    static func restsOn(_ condition: Condition?, intensity: PlanIntensity) -> Bool {
+        condition == .sick && (intensity == .moderate || intensity == .hard)
+    }
+
+    /// 首页判断「建议是不是一项运动」用的强度：生病且安排改成了休息（或者没安排）时按休息算，
+    /// 不配跑步小人，也不能长按打勾
+    static func effectiveIntensity(plan: Today?, condition: Condition?) -> PlanIntensity? {
+        if condition == .sick, plan == nil || plan?.restsInstead == true { return .rest }
+        return plan?.planned.intensity
+    }
+
+    /// 生病时轻松的安排也只留散步
+    static let sickWalkMinutes = 15
+
+    static func adjust(
+        _ item: PlanItem, weather: Weather, mood: Mood? = nil, condition: Condition? = nil, sport: Profile.Sport
+    ) -> Today {
         if restsOn(weather), item.intensity != .rest {
             return Today(planned: item, action: "今天休息，早点睡", adjustedMinutes: nil, reason: .weather)
+        }
+        if restsOn(condition, intensity: item.intensity) {
+            return Today(planned: item, action: "今天养病，歇着", adjustedMinutes: nil, reason: .condition(.sick))
+        }
+        if condition == .sick, item.intensity == .easy {
+            let walk = "轻松散步 \(sickWalkMinutes) 分钟"
+            // 本来就是短散步不算改
+            if item.resolvedSport == .walking, (item.minutes ?? 0) <= sickWalkMinutes {
+                return Today(planned: item, action: item.text, adjustedMinutes: item.minutes)
+            }
+            return Today(planned: item, action: walk, adjustedMinutes: sickWalkMinutes, reason: .condition(.sick))
         }
         // 优先按当天计划本身的运动类型降级，避免把力量日错降成轻松跑
         let itemSport = item.resolvedSport ?? sport
@@ -393,6 +433,14 @@ enum PlanAdjuster {
         switch (weather, item.intensity) {
         case (.showers, .moderate), (.showers, .hard):
             return Today(planned: item, action: easy, adjustedMinutes: easyMins, reason: .weather)
+        // 酸痛：高强度换成拉伸，让肌肉缓过来
+        case (_, .hard) where condition == .sore:
+            let mins = min(item.minutes ?? 20, 20)
+            return Today(
+                planned: item, action: easyVersion(sport: .mobility, minutes: mins),
+                adjustedMinutes: easyMinutes(sport: .mobility, minutes: mins), reason: .condition(.sore))
+        case (_, .hard) where condition == .period || condition == .lateNights:
+            return Today(planned: item, action: easy, adjustedMinutes: easyMins, reason: condition.map(Reason.condition))
         // where 只管紧挨着它的那个模式，所以两个模式各写一遍
         case (.sunny, .hard) where mood == .low, (.cloudy, .hard) where mood == .low:
             return Today(planned: item, action: easy, adjustedMinutes: easyMins, reason: .mood)
@@ -410,14 +458,28 @@ enum PlanAdjuster {
         }
     }
 
-    /// 主屏、小组件、推送最终用的文案：有安排按安排（已经按天气和心情调过）；
-    /// 没安排时，心情低落的晴天不按「上强度」的建议来，换成轻松的。阵雨、雷雨的建议本来就不高。
+    /// 主屏、小组件、推送最终用的文案：有安排按安排（已经按天气、心情和最近这阵子调过）；
+    /// 没安排时，晴天的「上强度」不给心情低落、生理期、熬夜的人，换成轻松的；酸痛换成拉伸。
+    /// 生病不论天气都只建议歇着。阵雨、雷雨的建议本来就不高。
     static func finalCopy(
-        _ copy: WeatherCopy, plan: Today?, weather: Weather?, mood: Mood?, sport: Profile.Sport
+        _ copy: WeatherCopy, plan: Today?, weather: Weather?, mood: Mood?, condition: Condition? = nil,
+        sport: Profile.Sport
     ) -> WeatherCopy {
         if let plan { return plan.applied(to: copy) }
-        guard mood == .low, weather == .sunny else { return copy }
-        return WeatherCopy(headline: copy.headline, action: easyVersion(sport: sport, minutes: 30))
+        guard let weather else { return copy }
+        if condition == .sick, weather != .storm {
+            return WeatherCopy(headline: copy.headline, action: "今天养病，歇着")
+        }
+        guard weather == .sunny else { return copy }
+        switch condition {
+        case .sore:
+            return WeatherCopy(headline: copy.headline, action: easyVersion(sport: .mobility, minutes: 20))
+        case .period, .lateNights:
+            return WeatherCopy(headline: copy.headline, action: easyVersion(sport: sport, minutes: 30))
+        case .sick, nil:
+            guard mood == .low else { return copy }
+            return WeatherCopy(headline: copy.headline, action: easyVersion(sport: sport, minutes: 30))
+        }
     }
 
     /// 降成轻松时说什么：按对应运动说具体一点。

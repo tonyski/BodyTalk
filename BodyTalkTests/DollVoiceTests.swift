@@ -16,7 +16,9 @@ struct DollVoiceTests {
         let today = Calendar.current.startOfDay(for: noon)
         let first = DollVoice(defaults: defaults)
         #expect(first.cheerRecorded(minutes: 45, day: today, isDemo: false))
-        #expect(first.line == "看到你练了 45 分钟，漂亮！")
+        // 不抢着说：排在今天那句后面，点了才说
+        #expect(first.line == nil)
+        #expect(first.queued == ["看到你练了 45 分钟，漂亮！"])
         // 同一天再打开不再夸，第二天照常
         #expect(!DollVoice(defaults: defaults).cheerRecorded(minutes: 45, day: today, isDemo: false))
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
@@ -55,30 +57,30 @@ struct DollVoiceTests {
     @Test func markDoneHintIsSaidOnce() {
         let voice = DollVoice(defaults: defaults)
         voice.hintMarkDone(canMark: false, isDemo: false)
-        #expect(voice.line == nil)
+        #expect(voice.queued.isEmpty)
         voice.hintMarkDone(canMark: true, isDemo: false)
-        #expect(voice.line == DollVoice.markDoneHint)
-        #expect(!voice.isSayingImportant)
+        #expect(voice.queued == [DollVoice.markDoneHint])
 
         // 下次打开 App 不再说
         let next = DollVoice(defaults: defaults)
         next.hintMarkDone(canMark: true, isDemo: false)
-        #expect(next.line == nil)
+        #expect(next.queued.isEmpty)
     }
 
     @Test func noMarkDoneHintOnceFoundOrInDemoAgain() {
         let voice = DollVoice(defaults: defaults)
         voice.markDoneFound(isDemo: false)
         voice.hintMarkDone(canMark: true, isDemo: false)
-        #expect(voice.line == nil)
+        #expect(voice.queued.isEmpty)
 
         // 演示里说过只记在这次打开里，不影响真实数据
         let demo = DollVoice(defaults: UserDefaults(suiteName: "demo-hint-\(UUID())")!)
         demo.hintMarkDone(canMark: true, isDemo: true)
-        #expect(demo.line == DollVoice.markDoneHint)
+        #expect(demo.queued == [DollVoice.markDoneHint])
         demo.dismiss()
+        #expect(demo.line == DollVoice.markDoneHint)
         demo.hintMarkDone(canMark: true, isDemo: true)
-        #expect(demo.line == nil)
+        #expect(demo.queued.isEmpty)
     }
 
     // MARK: - 今天的事每件只说一遍
@@ -92,9 +94,9 @@ struct DollVoiceTests {
         let third = DollVoice(defaults: defaults)
         third.tellNews(highlights, isDemo: false, today: noon)
 
-        #expect(first.line == DollEasterEgg.line(for: .hrvBack(52)))
-        #expect(second.line == DollEasterEgg.line(for: .sleepStreak(3)))
-        #expect(third.line == nil)
+        #expect(first.queued == [DollEasterEgg.line(for: .hrvBack(52))])
+        #expect(second.queued == [DollEasterEgg.line(for: .sleepStreak(3))])
+        #expect(third.queued.isEmpty)
     }
 
     @Test func demoNewsIsNotWrittenToDevice() {
@@ -123,7 +125,9 @@ struct DollVoiceTests {
         #expect(rainy == "你感觉还行，但身体数据提醒我悠着点，今天照阵雨来。")
 
         let fair = DollVoice.result(of: .feeling(.good), before: .sunny, after: .sunny, isSimplified: false, actionChanged: false)
-        #expect(fair == "记下了，和身体数据对得上。")
+        // 和数据对得上、什么都没变：不开口
+        #expect(fair == nil)
+        #expect(DollVoice.result(of: .feeling(.tired), before: .cloudy, after: .cloudy, isSimplified: false, actionChanged: false) == nil)
     }
 
     @Test func simplifiedFollowsFeeling() {
@@ -156,12 +160,72 @@ struct DollVoiceTests {
 
     @Test func explainsOnlyOnce() {
         let voice = DollVoice(defaults: defaults)
-        voice.expect(.mood(nil), weather: .sunny, action: "跑步", now: noon)
+        voice.expect(.mood(nil), weather: .sunny, action: "轻松跑", now: noon)
         voice.explain(weather: .sunny, isSimplified: false, action: "跑步", now: noon)
-        #expect(voice.line == "好，记下了。")
+        #expect(voice.line == "好，那就按身体来。")
         voice.say("别的")
         voice.explain(weather: .sunny, isSimplified: false, action: "跑步", now: noon)
         #expect(voice.line == "别的")
+    }
+
+    // MARK: - 一次只说一句，后面的排队
+
+    @Test func queuedLinesWaitForTapsAndAreCapped() {
+        let voice = DollVoice(defaults: defaults)
+        #expect(voice.enqueue("一"))
+        #expect(voice.enqueue("二"))
+        #expect(!voice.enqueue("三"))
+        #expect(!voice.enqueue("一"))
+        #expect(voice.line == nil)
+        #expect(voice.hasMore)
+        voice.dismiss()
+        #expect(voice.line == "一")
+        #expect(voice.hasMore)
+        voice.dismiss()
+        #expect(voice.line == "二")
+        // 排队的最后一句也有三个点：点一下回到今天的话
+        #expect(voice.hasMore)
+        voice.dismiss()
+        #expect(voice.line == nil)
+        #expect(!voice.hasMore)
+        // 这次回到首页已经排过两句：说完也不再排新的，等下次回来
+        #expect(!voice.enqueue("三"))
+        voice.newVisit()
+        #expect(voice.enqueue("三"))
+    }
+
+    @Test func countdownFollowsReadingTimeAndResumesAfterPause() {
+        let voice = DollVoice(defaults: defaults)
+        // 后面没话：不倒计时
+        voice.armCountdown(for: "今天那句", now: noon)
+        #expect(voice.countdown == nil)
+
+        voice.enqueue("下一句")
+        voice.armCountdown(for: "今天那句", now: noon)
+        #expect(voice.countdown?.duration == DollVoice.readingTime("今天那句"))
+
+        // 翻到别的页：停下；回来接着走，不从头来
+        voice.pauseCountdown(now: noon.addingTimeInterval(2))
+        #expect(voice.countdown == nil)
+        voice.armCountdown(for: "今天那句", now: noon.addingTimeInterval(60))
+        #expect(voice.countdown?.start == noon.addingTimeInterval(58))
+
+        // 点了换下一句：倒计时重来
+        voice.dismiss()
+        #expect(voice.line == "下一句")
+        #expect(voice.countdown == nil)
+    }
+
+    @Test func readingTimeGrowsWithLength() {
+        #expect(DollVoice.readingTime("短") == 3.5)
+        #expect(DollVoice.readingTime(String(repeating: "字", count: 30)) > 5)
+    }
+
+    @Test func clearingMoodOrConditionWithoutChangeSaysNothing() {
+        #expect(DollVoice.result(of: .mood(nil), before: .sunny, after: .sunny, isSimplified: false, actionChanged: false) == nil)
+        #expect(DollVoice.result(of: .condition(nil), before: .sunny, after: .sunny, isSimplified: false, actionChanged: false) == nil)
+        #expect(DollVoice.result(of: .condition(.sick), before: .sunny, after: .sunny, isSimplified: false, actionChanged: true)
+            == DollVoice.conditionLine(.sick))
     }
 
     @Test func briefCheckInConfirmationUsesShorterDuration() {

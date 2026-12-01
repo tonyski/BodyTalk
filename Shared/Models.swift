@@ -29,6 +29,8 @@ struct DailySummary: Codable, Sendable, Equatable {
     var feeling: Feeling? = nil
     /// 用户今天自己说的心情；没说是 nil。不参与天气判定，只影响偶人怎么说话
     var mood: Mood? = nil
+    /// 这天落在用户说的「最近这阵子」里（生病、酸痛……）；没说是 nil。和心情一样不改天气，只改建议和语气
+    var condition: Condition? = nil
 }
 
 /// 用户自己报的心情。身体数据看不出心情，所以只认用户自己说的。
@@ -37,6 +39,102 @@ enum Mood: String, Codable, Sendable {
     case low
 
     var title: String { "低落" }
+}
+
+/// 用户自己说的「最近这阵子」：管好几天的事，到期自己失效，不用手动关。
+/// 和心情一样只认用户说的，不改天气等级，只影响当天的安排和偶人的语气。
+enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
+    case sick, sore, period, lateNights
+
+    var id: String { rawValue }
+
+    /// 气泡里的胶囊，像跟偶人说话的口吻
+    var title: String {
+        switch self {
+        case .sick: "生病了"
+        case .sore: "肌肉酸"
+        case .period: "生理期"
+        case .lateNights: "熬夜了"
+        }
+    }
+
+    /// 首页体感旁的两个字：说的是这几天在做什么，而不是贴病名
+    var tag: String {
+        switch self {
+        case .sick: "养病"
+        case .sore: "拉伸"
+        case .period: "经期"
+        case .lateNights: "补觉"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sick: "facemask"
+        case .sore: "figure.cooldown"
+        case .period: "drop"
+        case .lateNights: "moon.zzz"
+        }
+    }
+
+    /// 管几天（含说的那天）
+    var days: Int {
+        switch self {
+        case .sick, .period: 5
+        case .lateNights: 4
+        case .sore: 3
+        }
+    }
+
+    /// 给模型、记录页看的说法
+    var summaryText: String {
+        switch self {
+        case .sick: "生病恢复中"
+        case .sore: "肌肉酸痛"
+        case .period: "生理期"
+        case .lateNights: "出差熬夜"
+        }
+    }
+
+    /// 第二天起每天早上偶人先问一句：问题、说好了、说还没
+    var recoveryQuestion: (title: String, better: String, notYet: String) {
+        switch self {
+        case .sick: ("身体好点没？", "好多了", "还没")
+        case .sore: ("肌肉还酸吗？", "不酸了", "还酸")
+        case .period: ("生理期结束了吗？", "结束了", "还没")
+        case .lateNights: ("觉补回来了吗？", "补回来了", "还没")
+        }
+    }
+}
+
+/// 「最近这阵子」从哪天到哪天（都是当天 0 点，含首尾）
+struct ConditionSpan: Codable, Sendable, Equatable {
+    let kind: Condition
+    let since: Date
+    var until: Date
+
+    static let extensionDays = 2
+
+    static func starting(_ kind: Condition, on day: Date, calendar: Calendar = .current) -> ConditionSpan {
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: kind.days - 1, to: start) ?? start
+        return ConditionSpan(kind: kind, since: start, until: end)
+    }
+
+    func covers(_ day: Date, calendar: Calendar = .current) -> Bool {
+        let day = calendar.startOfDay(for: day)
+        return day >= since && day <= until
+    }
+
+    func endsOn(_ day: Date, calendar: Calendar = .current) -> Bool {
+        calendar.startOfDay(for: day) == until
+    }
+
+    func extended(calendar: Calendar = .current) -> ConditionSpan {
+        var next = self
+        next.until = calendar.date(byAdding: .day, value: Self.extensionDays, to: until) ?? until
+        return next
+    }
 }
 
 /// 用户自己报的体感。没有 HRV 数据时靠它出天气；有 HRV 时，「累」算一项偏离。

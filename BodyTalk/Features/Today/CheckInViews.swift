@@ -32,3 +32,38 @@ struct FeelingPicker: View {
         .sensoryFeedback(.selection, trigger: selected)
     }
 }
+
+/// 偶人追问的一组短回答（「怎么了？」「好点没？」）：和体感三个按钮同一种样子，
+/// 两到三列等宽排开，选上的白底。点了就算答完，由调用方收起问题。
+struct AnswerGrid: View {
+    struct Option: Identifiable {
+        let title: String
+        var isOn = false
+        let run: () -> Void
+        var id: String { title }
+    }
+
+    let options: [Option]
+    var columns = 3
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+            ForEach(options) { option in
+                Button(action: option.run) {
+                    Text(option.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                        .foregroundStyle(option.isOn ? Color.ink : .white)
+                        .background(option.isOn ? .white : .black.opacity(0.2),
+                                    in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 13))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityAddTraits(option.isOn ? .isSelected : [])
+            }
+        }
+        .sensoryFeedback(.selection, trigger: options.map(\.isOn))
+    }
+}

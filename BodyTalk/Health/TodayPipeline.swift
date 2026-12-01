@@ -41,10 +41,17 @@ enum TodayPipeline {
             stored.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
+        // 「最近这阵子」：过去的日子照当天记下的；今天按现在那一段算，到期或取消了今天就没有
+        var conditions = Dictionary(
+            stored.compactMap { day in day.summary.condition.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        let span = SharedStore.loadCondition(demo: isDemo)
+        conditions[startOfToday] = span.flatMap { $0.covers(startOfToday, calendar: calendar) ? $0.kind : nil }
 
         let today = SummaryBuilder.build(
-            from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday])
-        let past = SummaryBuilder.history(from: effectiveRaw, now: now, days: 6, feelings: feelings, moods: moods)
+            from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday],
+            condition: conditions[startOfToday])
+        let past = SummaryBuilder.history(
+            from: effectiveRaw, now: now, days: 6, feelings: feelings, moods: moods, conditions: conditions)
         var days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
 
         // 把近 7 天的真实训练摘要轻缓存在 DayRecord 里，历史日历过了一周计划窗口也能看到那天练了什么
@@ -71,6 +78,7 @@ enum TodayPipeline {
                 marks: marks,
                 weathers: weathers,
                 moods: moods,
+                conditions: conditions,
                 sport: SharedStore.effectiveSport(demo: isDemo),
                 today: now
             )

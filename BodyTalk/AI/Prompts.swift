@@ -11,7 +11,7 @@ enum Prompts {
     - 晴：可以俏皮，开个小玩笑。
     - 多云：像平常聊天。
     - 阵雨：收着说，少开玩笑，多给能马上做的办法。
-    - 雷雨，或者用户说不舒服、心情不好（包括 self_reported_mood 是低落）：不开玩笑，话说短、说暖。
+    - 雷雨，或者用户说不舒服、心情不好（包括 self_reported_mood 是低落、recent_condition 是生病恢复中）：不开玩笑，话说短、说暖。
 
     说数据的规矩：
     - 只用给到的数据，不编数字，也不估算没给的数。没给的项就当不知道，不要提。
@@ -47,6 +47,8 @@ enum Prompts {
     - training_load_7d / training_load_weekly_avg_28d：近 7 天训练负荷 / 近 4 周的每周平均
     - self_reported_feeling：用户自己说的体感（精神 / 一般 / 累），要当真
     - self_reported_mood：用户自己说心情不太好时是「低落」；没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响你怎么说话
+    - recent_condition：用户自己说的最近这几天的状态（生病恢复中 / 肌肉酸痛 / 生理期 / 出差熬夜），过几天自己失效；
+      没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响建议和语气；只照用户说的讲，不诊断、不追问细节
     - main_sport：用户常练的运动类型（可能有多项）
     - user_goal：用户自己说的训练目标
     - user_limits：用户的伤病和限制（有这一项时，建议动作必须避开相关部位和动作）
@@ -68,6 +70,10 @@ enum Prompts {
       没附「今天的安排」时用户还没排，headline 和 action 都不要说「按计划」「照计划」。
     - self_reported_mood 是低落时，action 不给高强度（不要间歇、冲刺、大重量），给轻松的有氧、散步、拉伸这类；
       App 也会把晴天的高强度换成轻松的。
+    - 有 recent_condition 时，action 跟着它走（App 也会照这个改安排）：
+      生病恢复中给休息、散步，不给任何训练；肌肉酸痛不给高强度，优先拉伸放松；
+      生理期不给高强度，避开剧烈跳跃和冲刺；出差熬夜不给高强度，优先补觉。
+      headline 顺着这件事说一句怎么照顾自己（不说病名以外的猜测，不问怎么了），再顺口说身体。
     - self_reported_mood 是低落时，headline 先接住心情（一句话，不追问原因，不说「别难过」「开心点」），
       再顺口说身体；不夸、不开玩笑。
     - 有 self_reported_feeling 时，headline 要接住它。体感和数据对不上时（比如说精神，数据却偏差），
@@ -169,6 +175,8 @@ enum Prompts {
     - 如果附了上一封来信，可以自然接上一句上周提过的话（比如上周提醒早睡、这周真做到了，或还没缓过来）；接不上就不硬接。
     - 有 self_reported_mood 的天，可以用一句话说说这周心情的走势，只照用户说的讲，不推断原因、不下判断。
       低落的天多时，提醒落在「留点时间给自己」这类小事上，不落在加练上。
+    - 有 recent_condition 的天，说明那几天用户在养病、酸痛、生理期或熬夜，练得少是对的，不算没坚持；
+      可以一句话带过，不评判、不推断原因。
     - 有数据的天数少于 3 天时，写短一点（150 字左右），直说这周记录不多，只讲看得到的部分。
     - 开头直接进正文，不用「亲爱的」这类称呼。
     - 署名前会自动加一行「本周之最」，你不用写这一项。
@@ -230,6 +238,7 @@ enum Prompts {
         let training_load_weekly_avg_28d: Double?
         let self_reported_feeling: String?
         let self_reported_mood: String?
+        let recent_condition: String?
         var main_sport: String?
         var user_goal: String?
         var user_limits: String?
@@ -249,7 +258,8 @@ enum Prompts {
             training_load_7d: day.load7d?.rounded(),
             training_load_weekly_avg_28d: day.load28dAvg?.rounded(),
             self_reported_feeling: day.feeling?.title,
-            self_reported_mood: day.mood?.title
+            self_reported_mood: day.mood?.title,
+            recent_condition: day.condition?.summaryText
         )
     }
 

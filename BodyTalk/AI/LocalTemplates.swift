@@ -9,8 +9,11 @@ enum LocalTemplates {
     ) -> WeatherCopy? {
         guard let weather = snapshot.summary.weather else { return nil }
         var headline = headline(for: weather, in: snapshot, plan: plan)
-        // 心情低落：先接住心情，不夸、不催练
-        if snapshot.summary.mood == .low {
+        // 最近这阵子：先顺着用户说的那件事说，不夸、不催练
+        if let condition = snapshot.summary.condition {
+            headline = conditionHeadline(condition, weather: weather, plan: plan, moodLow: snapshot.summary.mood == .low)
+        } else if snapshot.summary.mood == .low {
+            // 心情低落：先接住心情，不夸、不催练
             if let plan, plan.changed, plan.reason == .mood {
                 headline = "心情不太好的话，原定的\(plan.planned.title)先放一放，轻松动一动就行。"
             } else {
@@ -23,6 +26,29 @@ enum LocalTemplates {
             headline: headline,
             action: action(for: weather, sport: sport)
         )
+    }
+
+    /// 说了「最近这阵子」时的那句话：不诊断、不追问，说清楚这几天怎么照顾自己。
+    /// 安排因此改了时顺口说原定的先放一放；心情也不好时多接一句
+    static func conditionHeadline(
+        _ condition: Condition, weather: Weather, plan: PlanAdjuster.Today?, moodLow: Bool
+    ) -> String {
+        let postponed = plan.flatMap { $0.changed && $0.reason == .condition(condition) ? $0.planned.title : nil }
+        let base: String = switch condition {
+        case .sick:
+            postponed.map { "还在养病，原定的\($0)先放一放，多喝水、早点睡。" }
+                ?? "还在养病，这几天不练也没关系，多喝水、早点睡。"
+        case .sore:
+            postponed.map { "肌肉还酸着，原定的\($0)换成拉伸，让它缓一缓。" }
+                ?? "肌肉还酸着，今天多拉伸，别再加量。"
+        case .period:
+            postponed.map { "这几天在生理期，原定的\($0)先放轻，不跳不冲。" }
+                ?? (weather.isFair ? "这几天在生理期，想动就轻松动，不跳不冲。" : "这几天在生理期，身体也还没缓过来，好好歇着。")
+        case .lateNights:
+            postponed.map { "最近熬得多，原定的\($0)先放轻，今晚把觉补回来。" }
+                ?? "最近熬得多，今天别硬上，今晚把觉补回来。"
+        }
+        return moodLow ? "心情也不太好的话，对自己好一点。" + base : base
     }
 
     /// 一句话按当天具体偏离了什么来写，而不是每种天气固定一句：
@@ -144,8 +170,14 @@ enum LocalTemplates {
     /// 心情低落时语气温和，不催保持状态。控制在一行内：两行时系统会对半拆，把「早点睡」拆开。
     /// `trained`：今天的训练练完了。首页晚上不另起一行写「今天练过了」，由这句话带上
     static func tonightHeadline(
-        for weather: Weather, mood: Mood? = nil, trained: Bool = false, trainedHard: Bool = false
+        for weather: Weather, mood: Mood? = nil, condition: Condition? = nil,
+        trained: Bool = false, trainedHard: Bool = false
     ) -> String {
+        switch condition {
+        case .sick: return trained ? "养病还动了一下，今晚早点睡。" : "养病要紧，今晚早点睡。"
+        case .lateNights: return "今晚把觉补回来，早点睡。"
+        case .sore, .period, nil: break
+        }
         if trained {
             if mood == .low { return "练完了，辛苦了，今晚早点歇着。" }
             return trainedHard

@@ -53,6 +53,7 @@ final class AskViewModel {
         let marked = record?.markedDone.map { $0 ? "1" : "0" } ?? "-"
         return [Fmt.date(Date(), "yyyy-MM-dd"), fallback.joined(),
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
+                today?.condition?.rawValue ?? "-",
                 todayWorkoutID, marked].joined(separator: "|")
     }
 

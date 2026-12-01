@@ -382,9 +382,10 @@ struct SkyBarFade: View {
         let fade: CGFloat = edge == .top ? 12 : 20
         Color.clear
             .overlay(alignment: edge == .top ? .top : .bottom) {
+                // 宽度写死：不然进演示时宽度变化也被下面的动画带上，顶栏会从左往右「刷」一下
                 LinearGradient(
                     colors: weather?.skyColors ?? SkyBackground.neutral, startPoint: .top, endPoint: .bottom)
-                    .frame(height: max(screenHeight, 1))
+                    .frame(width: 3000, height: max(screenHeight, 1))
                     .animation(.easeInOut(duration: 0.6), value: weather)
             }
             .clipped()

@@ -59,9 +59,15 @@ struct PlanPage: View {
         Dictionary(model.days.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
     }
 
+    private var conditionsByDate: [Date: Condition] {
+        Dictionary(
+            model.days.compactMap { day in day.summary.condition.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+    }
+
     var body: some View {
         let weathers = weathersByDate
         let moods = moodsByDate
+        let conditions = conditionsByDate
         let sport = model.sport
         // 把 .onSky() 留在内容层，不包住 .sheet：弹出的半屏卡和「你的训练」「问问偶人」跟随系统浅/深色
         Group {
@@ -77,7 +83,7 @@ struct PlanPage: View {
                     latestWorkoutSection
                         .padding(.top, plan == nil ? 10 : 0)
                     if let plan {
-                        scheduleCard(plan, weathers: weathers, moods: moods, sport: sport)
+                        scheduleCard(plan, weathers: weathers, moods: moods, conditions: conditions, sport: sport)
                     }
                     if let recent = model.recentTraining {
                         let hasRecords = recent.workouts?.isEmpty == false
@@ -204,7 +210,9 @@ struct PlanPage: View {
                 DayPlanEditorSheet(
                     item: item,
                     isToday: item.date == today,
-                    adjustedNote: change(for: item, weather: weathers[item.date], mood: moods[item.date], sport: sport),
+                    adjustedNote: change(
+                        for: item, weather: weathers[item.date], mood: moodsByDate[item.date],
+                        condition: conditionsByDate[item.date], sport: sport),
                     canMark: canMark(item, weathers: weathers),
                     swapTargets: plan?.items.filter { $0.date >= today && $0.date != item.date } ?? [],
                     onSave: { draft, markedDoneChanged in
@@ -355,9 +363,12 @@ struct PlanPage: View {
             lines.append("今天练完了。")
         } else if let todayPlan = model.planToday, todayPlan.changed {
             let weather = model.snapshot?.summary.weather
-            lines.append(todayPlan.reason == .mood
-                ? "今天心情不太好，\(todayPlan.planned.text)换成了\(todayPlan.action)。"
-                : "今天\(weather?.name ?? "")，\(todayPlan.planned.text)改成了\(todayPlan.action)。")
+            let why = switch todayPlan.reason {
+            case .mood: "心情不太好"
+            case let .condition(condition): Self.conditionWhy(condition)
+            case .weather, nil: weather?.name ?? ""
+            }
+            lines.append("今天\(why)，\(todayPlan.planned.text)换成了\(todayPlan.action)。")
         } else if let item = plan.item(on: today) {
             lines.append(item.intensity == .rest ? "今天休息。" : "今天：\(item.text)。")
         }
@@ -365,6 +376,7 @@ struct PlanPage: View {
         let left = plan.items.filter { item in
             guard item.intensity != .rest, !item.isDone, item.date >= today else { return false }
             if item.date == today, let w = weathers[today], PlanAdjuster.restsOn(w) { return false }
+            if item.date == today, model.planToday?.restsInstead == true { return false }
             return true
         }.count
         switch (done, left) {
@@ -432,6 +444,7 @@ struct PlanPage: View {
         _ plan: WeekPlan,
         weathers: [Date: Weather],
         moods: [Date: Mood],
+        conditions: [Date: Condition],
         sport: Profile.Sport
     ) -> some View {
         VStack(spacing: 0) {
@@ -442,7 +455,9 @@ struct PlanPage: View {
                         .frame(height: 0.5)
                         .padding(.horizontal, 14)
                 }
-                row(item, weather: weathers[item.date], mood: moods[item.date], sport: sport, weathers: weathers)
+                row(
+                    item, weather: weathers[item.date], mood: moods[item.date], condition: conditions[item.date],
+                    sport: sport, weathers: weathers)
             }
         }
         .padding(.vertical, 4)
@@ -453,6 +468,7 @@ struct PlanPage: View {
         _ item: PlanItem,
         weather: Weather?,
         mood: Mood?,
+        condition: Condition?,
         sport: Profile.Sport,
         weathers: [Date: Weather]
     ) -> some View {
@@ -462,7 +478,7 @@ struct PlanPage: View {
         let markable = canMark(item, weathers: weathers)
         let isStorm = weather.map(PlanAdjuster.restsOn) ?? false
         let adjustedPlan = (weather != nil && item.intensity != .rest)
-            ? PlanAdjuster.adjust(item, weather: weather!, mood: mood, sport: sport)
+            ? PlanAdjuster.adjust(item, weather: weather!, mood: mood, condition: condition, sport: sport)
             : nil
         let adjusted = adjustedNote(for: adjustedPlan, weather: weather)
         let rowSport = item.resolvedSport
@@ -473,7 +489,11 @@ struct PlanPage: View {
         )
         let adjustedLine: String? = adjusted.map { text in
             if showDoneBadge, let adjustedPlan {
-                let prefix = adjustedPlan.reason == .mood ? "心情调整" : "\(weather?.name ?? "")调整"
+                let prefix = switch adjustedPlan.reason {
+                case .mood: "心情调整"
+                case let .condition(condition): "\(condition.tag)调整"
+                case .weather, nil: "\(weather?.name ?? "")调整"
+                }
                 return actualNote.map { "\(prefix) · \($0)" } ?? prefix
             }
             return actualNote.map { "\(text) · \($0)" } ?? text
@@ -608,15 +628,33 @@ struct PlanPage: View {
         return keywords.contains { title.contains($0) }
     }
 
-    private func change(for item: PlanItem, weather: Weather?, mood: Mood?, sport: Profile.Sport) -> String? {
+    private func change(
+        for item: PlanItem, weather: Weather?, mood: Mood?, condition: Condition?, sport: Profile.Sport
+    ) -> String? {
         guard let weather, item.intensity != .rest else { return nil }
-        return adjustedNote(for: PlanAdjuster.adjust(item, weather: weather, mood: mood, sport: sport), weather: weather)
+        return adjustedNote(
+            for: PlanAdjuster.adjust(item, weather: weather, mood: mood, condition: condition, sport: sport),
+            weather: weather)
+    }
+
+    /// 为什么改：按用户说的「最近这阵子」说人话
+    static func conditionWhy(_ condition: Condition) -> String {
+        switch condition {
+        case .sick: "还在养病"
+        case .sore: "肌肉还酸"
+        case .period: "在生理期"
+        case .lateNights: "最近熬夜"
+        }
     }
 
     private func adjustedNote(for adjusted: PlanAdjuster.Today?, weather: Weather?) -> String? {
         guard let adjusted, let weather, adjusted.changed else { return nil }
         if PlanAdjuster.restsOn(weather) { return "\(weather.name)，改成休息" }
-        return adjusted.reason == .mood ? "心情不太好，改成 \(adjusted.action)" : "\(weather.name)，改成 \(adjusted.action)"
+        return switch adjusted.reason {
+        case .mood: "心情不太好，改成 \(adjusted.action)"
+        case let .condition(condition): "\(Self.conditionWhy(condition))，改成 \(adjusted.action)"
+        case .weather, nil: "\(weather.name)，改成 \(adjusted.action)"
+        }
     }
 
     /// 有差异才说话：常规按计划同项目练完（与预期时长差 <10 分钟）不加多余第二行；
@@ -756,7 +794,12 @@ struct PlanPage: View {
     private func canMark(_ item: PlanItem, weathers: [Date: Weather]) -> Bool {
         item.date <= today
             && model.days.contains { $0.id == item.date }
-            && TrainingDone.canMark(weather: weathers[item.date], plannedIntensity: item.intensity, isDone: item.isDone)
+            && TrainingDone.canMark(
+                weather: weathers[item.date],
+                // 生病改成休息的日子和雷雨、休息日一样：没练不给标，和首页一致
+                plannedIntensity: PlanAdjuster.restsOn(conditionsByDate[item.date], intensity: item.intensity)
+                    ? .rest : item.intensity,
+                isDone: item.isDone)
     }
 
     /// 统一落盘、更新动画并通知主模型刷新，避免每个修改操作重复同一套收尾逻辑
@@ -819,6 +862,7 @@ struct PlanPage: View {
             marks: marks,
             weathers: weathersByDate,
             moods: moodsByDate,
+            conditions: conditionsByDate,
             sport: SharedStore.effectiveSport(demo: demo),
             today: Date()
         )

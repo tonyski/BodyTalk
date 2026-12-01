@@ -290,6 +290,21 @@ struct SummaryBuilderTests {
         #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today) == merged)
     }
 
+    @Test func staleRecomputeDoesNotOverwriteWhatUserJustTapped() {
+        let today = calendar.startOfDay(for: calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!)
+        var raw = RawHealthData()
+        for offset in -30 ... 0 { raw.hrvDaily[calendar.date(byAdding: .day, value: offset, to: today)!] = 50 }
+        // 重算开始时读到的：没说心情
+        let stale = SummaryBuilder.build(from: raw, now: today.addingTimeInterval(3600), calendar: calendar)
+        var stored = SharedStore.merged([], with: [stale], today: today)
+        // 重算途中用户点了「心情不好」「累」，已经写进本地
+        stored[0].summary.mood = .low
+        stored[0].summary.feeling = .tired
+        let merged = SharedStore.merged(stored, with: [stale], today: today)
+        #expect(merged[0].summary.mood == .low)
+        #expect(merged[0].summary.feeling == .tired)
+    }
+
     @Test func infersMainSportFromRecentWorkouts() {
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!
         let today = calendar.startOfDay(for: now)

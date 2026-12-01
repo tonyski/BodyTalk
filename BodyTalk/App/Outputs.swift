@@ -38,7 +38,8 @@ enum Outputs {
         ) != nil
         // 和首页同一个口径：休息日、雷雨天练了只如实记，不在建议上打勾
         let suggestsTraining = TrainingDone.suggestsTraining(
-            weather: snapshot.summary.weather, plannedIntensity: planToday?.planned.intensity)
+            weather: snapshot.summary.weather,
+            plannedIntensity: PlanAdjuster.effectiveIntensity(plan: planToday, condition: snapshot.summary.condition))
         let isDone = (todayRecord?.markedDone ?? recorded) && suggestsTraining
         let eveningTrainer = SharedStore.loadEveningTrainer(demo: TodayPipeline.isDemo)
         let isEvening = SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
@@ -49,7 +50,8 @@ enum Outputs {
         if isEvening, let weather = snapshot.summary.weather {
             published = WeatherCopy(
                 headline: LocalTemplates.tonightHeadline(
-                    for: weather, mood: snapshot.summary.mood, trained: isDone, trainedHard: trainedHard),
+                    for: weather, mood: snapshot.summary.mood, condition: snapshot.summary.condition,
+                    trained: isDone, trainedHard: trainedHard),
                 action: LocalTemplates.tonightAction(for: snapshot, trainedHard: trainedHard))
         } else {
             published = PlanService.applied(

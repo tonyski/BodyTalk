@@ -37,7 +37,9 @@ final class TodayViewModel {
     var copy: WeatherCopy? {
         guard let baseCopy else { return nil }
         let summary = snapshot?.summary
-        return PlanAdjuster.finalCopy(baseCopy, plan: planToday, weather: summary?.weather, mood: summary?.mood, sport: sport)
+        return PlanAdjuster.finalCopy(
+            baseCopy, plan: planToday, weather: summary?.weather, mood: summary?.mood,
+            condition: summary?.condition, sport: sport)
     }
     /// 主屏文字是不是 AI 写的（否则是本地模板）
     private var copyIsAI = false
@@ -60,6 +62,15 @@ final class TodayViewModel {
     private(set) var lastFinishedPlan: WeekPlan?
     /// 今天按天气调整后的安排（没有安排时 nil）。每次加载算一次，界面重画时不再读盘
     private(set) var planToday: PlanAdjuster.Today?
+    /// 用户说的「最近这阵子」那一段（可能已经过期），和安排一起每次加载读一次
+    private(set) var conditionSpan: ConditionSpan?
+    /// 今天是「最近这阵子」的最后一天：这天早上说「还没」就再延两天
+    var conditionEndsToday: Condition? {
+        guard let span = conditionSpan, let today = snapshot?.summary.date,
+              snapshot?.summary.condition == span.kind, span.endsOn(today)
+        else { return nil }
+        return span.kind
+    }
     /// 主要运动（降成轻松时说得具体些），和安排一起每次加载读一次
     private(set) var sport: Profile.Sport = .mixed
     /// 用户忽略的体能训练 ID 缓存，避免首页重绘时反复读盘
@@ -168,7 +179,8 @@ final class TodayViewModel {
         guard let weather = snapshot?.summary.weather else { return nil }
         return isEvening
             ? LocalTemplates.tonightHeadline(
-                for: weather, mood: snapshot?.summary.mood, trained: showsDoneOutside, trainedHard: todayTrainedHard)
+                for: weather, mood: snapshot?.summary.mood, condition: snapshot?.summary.condition,
+                trained: showsDoneOutside, trainedHard: todayTrainedHard)
             : copy?.headline
     }
 
@@ -332,7 +344,12 @@ final class TodayViewModel {
 
     /// 今天的建议是不是一项运动（雷雨天、安排里的休息日不是）
     var suggestsTraining: Bool {
-        TrainingDone.suggestsTraining(weather: snapshot?.summary.weather, plannedIntensity: planToday?.planned.intensity)
+        TrainingDone.suggestsTraining(weather: snapshot?.summary.weather, plannedIntensity: effectiveIntensity)
+    }
+
+    /// 今天建议的强度：生病改成休息时按休息算
+    var effectiveIntensity: PlanIntensity? {
+        PlanAdjuster.effectiveIntensity(plan: planToday, condition: snapshot?.summary.condition)
     }
 
     /// 今天练完了：自己标过就听自己的，没标就看「健康」。晚上也算（只是首页换个地方显示，见 TodayView）
@@ -341,7 +358,7 @@ final class TodayViewModel {
     /// 能不能长按标记，规则见 TrainingDone.canMark。晚上也能标：晚上才练完的人很常见
     var canMarkDone: Bool {
         TrainingDone.canMark(
-            weather: snapshot?.summary.weather, plannedIntensity: planToday?.planned.intensity, isDone: isDoneToday)
+            weather: snapshot?.summary.weather, plannedIntensity: effectiveIntensity, isDone: isDoneToday)
     }
 
     /// 小组件和手表上要不要给建议打勾：和首页同一个口径，休息日、雷雨天练了也不打勾
@@ -372,6 +389,63 @@ final class TodayViewModel {
         }
         reuseRawRequested = true
         await load()
+    }
+
+    /// 用户说最近这阵子的状态：从今天起算一段，到期自己失效；传 nil 是好了，今天起就不算。
+    /// 和心情一样不改天气，今天的安排和那句话要重写。过去的日子保持当天记下的样子
+    func setCondition(_ condition: Condition?) async {
+        guard let date = snapshot?.summary.date else { return }
+        let span = condition.map { ConditionSpan.starting($0, on: date) }
+        SharedStore.saveCondition(span, demo: isDemo)
+        conditionSpan = span
+        SharedStore.update(date, demo: isDemo) {
+            $0.summary.condition = condition
+            $0.discardCopy()
+        }
+        reuseRawRequested = true
+        await load()
+    }
+
+    /// 问过「好点没」的那天：演示和真实分开记，免得演示里答过、当天真实数据就不问了
+    private static func recoveryAskedKey(demo: Bool) -> String { demo ? "condition.askedDay.demo" : "condition.askedDay" }
+    private var recoveryAskedDay: Date? {
+        get {
+            access(keyPath: \.recoveryAskedStamp)
+            return UserDefaults.standard.object(forKey: Self.recoveryAskedKey(demo: isDemo)) as? Date
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.recoveryAskedKey(demo: isDemo))
+            withMutation(keyPath: \.recoveryAskedStamp) { recoveryAskedStamp += 1 }
+        }
+    }
+    /// 只为让界面观察到「问过了」：值本身没用
+    @ObservationIgnored private var recoveryAskedStamp = 0
+
+    /// 最近这阵子的第二天起，每天第一次打开先问一句「好点没」；说的当天不问
+    var needsRecoveryAsk: Bool {
+        guard let today = snapshot?.summary.date, let span = conditionSpan,
+              snapshot?.summary.condition == span.kind, span.since < today
+        else { return false }
+        return recoveryAskedDay != today
+    }
+
+    /// 答了「好点没」：好了就从今天起不算；还没好就照旧，最后一天再延两天
+    func answerRecovery(better: Bool) async {
+        guard let today = snapshot?.summary.date else { return }
+        recoveryAskedDay = today
+        if better {
+            await setCondition(nil)
+        } else if conditionEndsToday != nil {
+            extendCondition()
+        }
+    }
+
+    /// 最后一天还没好：再延两天。今天本来就在这段里，安排和那句话都不用变
+    func extendCondition() {
+        guard let span = conditionSpan else { return }
+        let next = span.extended()
+        SharedStore.saveCondition(next, demo: isDemo)
+        conditionSpan = next
     }
 
     /// 打开「近 7 天训练记录」前：老用户补弹一次新增的「努力程度」授权；
@@ -421,6 +495,7 @@ final class TodayViewModel {
         days = []
         recentTraining = nil
         lastFinishedPlan = nil
+        conditionSpan = nil
         ignoredWorkoutIDs = []
         hasWorkoutHistory = false
         inferredDaysPerWeek = nil
@@ -535,6 +610,7 @@ final class TodayViewModel {
     private func refreshPlan() {
         plan = PlanService.current()
         lastFinishedPlan = plan == nil ? PlanService.lastFinished() : nil
+        conditionSpan = SharedStore.loadCondition(demo: isDemo)
         sport = SharedStore.effectiveSport(demo: isDemo)
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
     }

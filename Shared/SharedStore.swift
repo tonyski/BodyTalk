@@ -39,31 +39,41 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan, rhythm, recent, ignored, manual
+        case days, today, letters, sport, plan, rhythm, recent, ignored, manual, condition
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
 
     // MARK: - 每日记录
 
+    /// 每日记录是整份文件读出来、改完再整份写回去。主线程的点按（体感、心情、练完）和后台刷新会同时改它：
+    /// 不排队的话，后写的会把先写的盖掉。所有「读—改—写」都在这把锁里做（可重入：merge 里还会调 loadDays/saveDays）
+    private static let daysLock = NSRecursiveLock()
+
     private static func daysFile(demo: Bool) -> String { DemoFile.days.name(demo: demo) }
 
     /// 从旧到新。
     static func loadDays(demo: Bool = false) -> [DayRecord] {
-        (load([DayRecord].self, from: daysFile(demo: demo)) ?? []).sorted { $0.id < $1.id }
+        daysLock.withLock {
+            (load([DayRecord].self, from: daysFile(demo: demo)) ?? []).sorted { $0.id < $1.id }
+        }
     }
 
     static func saveDays(_ days: [DayRecord], demo: Bool = false) {
-        // 留一年，够回看也够调阈值
-        save(Array(days.sorted { $0.id < $1.id }.suffix(366)), to: daysFile(demo: demo))
+        daysLock.withLock {
+            // 留一年，够回看也够调阈值
+            save(Array(days.sorted { $0.id < $1.id }.suffix(366)), to: daysFile(demo: demo))
+        }
     }
 
     /// 用新算出的摘要更新历史并存盘。
     @discardableResult
     static func merge(_ snapshots: [TodaySnapshot], today: Date, demo: Bool = false) -> [DayRecord] {
-        let days = merged(loadDays(demo: demo), with: snapshots, today: today)
-        saveDays(days, demo: demo)
-        return days
+        daysLock.withLock {
+            let days = merged(loadDays(demo: demo), with: snapshots, today: today)
+            saveDays(days, demo: demo)
+            return days
+        }
     }
 
     /// 合并规则（纯函数）：只有今天的记录会随数据更新；过去的日子一旦记下就不再改写，
@@ -74,6 +84,12 @@ enum SharedStore {
             let date = snapshot.summary.date
             guard var record = byDate[date] else {
                 byDate[date] = DayRecord(summary: snapshot.summary)
+                continue
+            }
+            // 体感、心情只有用户点按会改，重算只是把它们带回去。和本地记的对不上，说明这次重算读完之后用户又点了：
+            // 这份摘要已经过时，不拿它覆盖（点按那边会再刷新一次），免得把刚点的又改回去
+            if date == today, record.summary.feeling != snapshot.summary.feeling
+                || record.summary.mood != snapshot.summary.mood {
                 continue
             }
             if date == today, record.summary != snapshot.summary {
@@ -94,11 +110,13 @@ enum SharedStore {
     /// 改某天的记录并存盘；返回改完后的全部记录（从旧到新），调用方不用再读一遍
     @discardableResult
     static func update(_ date: Date, demo: Bool = false, _ change: (inout DayRecord) -> Void) -> [DayRecord] {
-        var days = loadDays(demo: demo)
-        guard let index = days.firstIndex(where: { $0.id == date }) else { return days }
-        change(&days[index])
-        saveDays(days, demo: demo)
-        return days
+        daysLock.withLock {
+            var days = loadDays(demo: demo)
+            guard let index = days.firstIndex(where: { $0.id == date }) else { return days }
+            change(&days[index])
+            saveDays(days, demo: demo)
+            return days
+        }
     }
 
     /// 同步聚合后的每日训练摘要到历史记录，不动那天的天气与文案；
@@ -109,6 +127,8 @@ enum SharedStore {
         in window: Set<Date>,
         demo: Bool = false
     ) -> [DayRecord] {
+        daysLock.lock()
+        defer { daysLock.unlock() }
         var days = loadDays(demo: demo)
         var changed = false
         for index in days.indices {
@@ -254,6 +274,17 @@ enum SharedStore {
 
     static func saveMemory(_ memory: UserMemory) {
         save(memory.isEmpty ? nil : memory, orRemove: "memory.json")
+    }
+
+    // MARK: - 最近这阵子（生病、酸痛……），只存一段
+
+    static func loadCondition(demo: Bool = false) -> ConditionSpan? {
+        load(ConditionSpan.self, from: DemoFile.condition.name(demo: demo))
+    }
+
+    /// 传 nil 表示没有了
+    static func saveCondition(_ span: ConditionSpan?, demo: Bool = false) {
+        save(span, orRemove: DemoFile.condition.name(demo: demo))
     }
 
     // MARK: - 本周安排

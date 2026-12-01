@@ -21,6 +21,8 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
     @State private var editingCheckIn = false
+    /// 答了「累」：偶人接着问一句「怎么了？」
+    @State private var askingWhy = false
     /// 偶人临时说的话（正事和彩蛋），见 DollVoice
     @State private var voice = DollVoice()
     /// 标上今天练完了几次：每加一次偶人庆祝一下
@@ -123,6 +125,11 @@ struct TodayView: View {
         // 量到的四个高度任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
         .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
+        // 换了一天（或切了演示）：昨天没答完的追问不带到今天
+        .onChange(of: model.snapshot?.summary.date) {
+            askingWhy = false
+            editingCheckIn = false
+        }
         // 推送问完了（好 / 不用）：接着说今天的事
         .onChange(of: model.nudge) { _, nudge in
             if nudge == nil { speakUp() }
@@ -149,6 +156,7 @@ struct TodayView: View {
             // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
             // 之前点了要推送、通知被拒，去系统设置打开后回来：直接开上，并说一声
             if phase == .active {
+                voice.newVisit()
                 Task {
                     let notifyTurnedOn = await MorningNotifier.enableIfNowAuthorized()
                     await model.load()
@@ -296,9 +304,9 @@ struct TodayView: View {
                                 snapshot: snapshot,
                                 isDemo: model.isDemo,
                                 isThinking: model.isAskingAI,
-                                onDemo: { Task { await model.useDemoData() } },
-                                onMood: { mood in Task { await model.setMood(mood) } }
+                                onDemo: { Task { await model.useDemoData() } }
                             ) { feeling in
+                                askingWhy = feeling == .tired
                                 Task { await model.setFeeling(feeling) }
                             }
                             // 一屏放得下时放在中间，不全挤在上半屏、下面空着
@@ -397,10 +405,16 @@ struct TodayView: View {
                     text: headline,
                     reserving: reserveForEgg ? model.headline : nil,
                     isThinking: model.isAskingAI && !model.isEvening,
-                    onDismiss: voice.line == nil ? nil : { voice.dismiss() },
+                    onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
+                    hasMore: voice.hasMore,
                     action: bubbleAction(snapshot)
                 )
                     .transition(.opacity)
+                    // 后面还有话时读完自己换下一句；看不到气泡时（翻页、弹出页面、在后台）停下，回来接着走
+                    .task(id: CountdownKey(text: headline, hasMore: voice.hasMore, visible: bubbleVisible)) {
+                        if bubbleVisible { voice.armCountdown(for: headline) } else { voice.pauseCountdown() }
+                    }
+                    .onDisappear { voice.pauseCountdown() }
             }
         }
     }
@@ -492,53 +506,67 @@ struct TodayView: View {
         }
     }
 
+    /// 首页气泡这会儿看得见：在「今天」这一页、没弹出别的页面、App 在前台
+    private var bubbleVisible: Bool {
+        page == .today && sheet == nil && scenePhase == .active
+    }
+
+    private struct CountdownKey: Equatable {
+        let text: String
+        let hasMore: Bool
+        let visible: Bool
+    }
+
     // MARK: - 偶人问：今天身体感觉怎么样
 
     /// 有数据的人：今天还没说、也没点「先不说」时问；点了右上角的「体感」要说或要改时也问。
-    /// 没数据的人（简化判定）在出天气之前就答过了，这里只在要改时才问。
+    /// 没数据的人（简化判定）在出天气之前就答过了，这里只在要改、或接着问「怎么了」时才问。
+    /// 说过最近这阵子的，第二天起每天先问一句「好点没」。
     private func showsQuestion(_ snapshot: TodaySnapshot) -> Bool {
-        editingCheckIn || (snapshot.summary.feeling == nil && !model.skippedCheckInToday)
+        editingCheckIn || askingWhy || model.needsRecoveryAsk
+            || (snapshot.summary.feeling == nil && !model.skippedCheckInToday)
     }
 
-    /// 问题直接放在偶人的气泡里：是偶人在问你，答案也是说给它听的。
-    private func questionBubble(_ snapshot: TodaySnapshot) -> some View {
-        let isLow = snapshot.summary.mood == .low
+    /// 问题直接放在偶人的气泡里：是偶人在问你，答案也是说给它听的。一次只问一句：
+    /// 先问「好点没」（说过最近这阵子时），再问体感；答「累」再追问一句「怎么了」
+    @ViewBuilder private func questionBubble(_ snapshot: TodaySnapshot) -> some View {
+        Group {
+            if model.needsRecoveryAsk, let condition = snapshot.summary.condition {
+                recoveryQuestion(condition)
+            } else if askingWhy {
+                whyQuestion(snapshot)
+            } else {
+                feelingQuestion(snapshot)
+            }
+        }
+        .askingBubble()
+    }
+
+    private func feelingQuestion(_ snapshot: TodaySnapshot) -> some View {
+        let answered = snapshot.summary.feeling != nil
         return VStack(spacing: 12) {
             Text("今天身体感觉怎么样？")
                 .font(.title3.weight(.medium))
             FeelingPicker(selected: snapshot.summary.feeling) { feeling in
-                withAnimation { editingCheckIn = false }
+                // 只有说「累」才追问怎么了；再点一下已选的是取消：问题留着不收，
+                // 不然会先收起、等摘要更新发现没答又弹回来，闪一下
+                withAnimation {
+                    editingCheckIn = feeling == nil
+                    askingWhy = feeling == .tired
+                }
                 changeFeeling(feeling)
             }
             HStack {
-                // 心情是附带的一问。第一次问时点了不关：身体还没答。已经答过身体（在改）时，点了就算改完，收起问题
-                Button {
-                    changeMood(isLow ? nil : .low)
-                    if snapshot.summary.feeling != nil {
-                        withAnimation { editingCheckIn = false }
-                    }
-                } label: {
-                    Label("心情也不太好", systemImage: isLow ? "heart.fill" : "heart")
-                        .font(.footnote.weight(.semibold))
-                        .opacity(isLow ? 1 : 0.8)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isLow ? .isSelected : [])
                 Spacer()
-                // 已经说过体感（在改）时是「不改了」；还没说体感但刚点了「心情不太好」时是「好了」；其余是「先不说」
-                let answered = snapshot.summary.feeling != nil
+                // 已经说过体感（在改）时是「不改了」，其余是「先不说」
                 Button {
                     withAnimation {
                         editingCheckIn = false
                         if !answered { model.skipCheckIn() }
                     }
-                    // 刚在气泡里点过「心情不太好」后又点了「好了」：现在气泡收起了，再把心情回应说出来
-                    voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
                     speakUp()
                 } label: {
-                    Text(answered ? "不改了" : (isLow ? "好了" : "先不说"))
+                    Text(answered ? "不改了" : "先不说")
                         .font(.footnote.weight(.semibold))
                         .opacity(0.8)
                         .frame(minHeight: 32)
@@ -546,8 +574,56 @@ struct TodayView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.bottom, -8)
         }
-        .askingBubble()
+    }
+
+    /// 「怎么了？」：点一个就算答完。再点已选的那个是取消（好了、心情好了）
+    private func whyQuestion(_ snapshot: TodaySnapshot) -> some View {
+        let isLow = snapshot.summary.mood == .low
+        let current = snapshot.summary.condition
+        let done = { withAnimation { askingWhy = false } }
+        let conditions: [Condition] = [.lateNights, .sore, .sick, .period]
+        var options = conditions.map { kind in
+            AnswerGrid.Option(title: kind.title, isOn: current == kind) {
+                changeCondition(current == kind ? nil : kind)
+                done()
+            }
+        }
+        options.append(AnswerGrid.Option(title: "心情不好", isOn: isLow) {
+            changeMood(isLow ? nil : .low)
+            done()
+        })
+        options.append(AnswerGrid.Option(title: "就是累") {
+            done()
+            // 前面答体感时压着的那句，现在气泡收起了再说
+            voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
+            speakUp()
+        })
+        return VStack(spacing: 12) {
+            Text("怎么了？")
+                .font(.title3.weight(.medium))
+            AnswerGrid(options: options)
+        }
+    }
+
+    /// 第二天起每天早上先问一句：好了就从今天起不算，还没好就照旧（最后一天再延两天）
+    private func recoveryQuestion(_ condition: Condition) -> some View {
+        let question = condition.recoveryQuestion
+        return VStack(spacing: 12) {
+            Text(question.title)
+                .font(.title3.weight(.medium))
+            AnswerGrid(options: [
+                .init(title: question.better) {
+                    voice.expect(.condition(nil), weather: model.snapshot?.summary.weather, action: model.action)
+                    Task { await model.answerRecovery(better: true) }
+                },
+                // 还没好：不多说，接着问体感
+                .init(title: question.notYet) {
+                    Task { await model.answerRecovery(better: false) }
+                },
+            ], columns: 2)
+        }
     }
 
     private func subtitle(_ weather: Weather) -> String {
@@ -560,7 +636,7 @@ struct TodayView: View {
     private func actionSymbol(_ weather: Weather) -> String {
         if model.isEvening { return "moon.zzz.fill" }
         // 安排里今天本来就是休息：别配跑步的小人，和雷雨天的「休息」用同一个图标
-        if model.planToday?.planned.intensity == .rest { return Weather.storm.actionSymbol }
+        if model.effectiveIntensity == .rest { return Weather.storm.actionSymbol }
         return weather.actionSymbol
     }
 
@@ -575,6 +651,11 @@ struct TodayView: View {
     private func changeMood(_ mood: Mood?) {
         voice.expect(.mood(mood), weather: model.snapshot?.summary.weather, action: model.action)
         Task { await model.setMood(mood) }
+    }
+
+    private func changeCondition(_ condition: Condition?) {
+        voice.expect(.condition(condition), weather: model.snapshot?.summary.weather, action: model.action)
+        Task { await model.setCondition(condition) }
     }
 
     /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），只说真正值得说的事：

@@ -15,8 +15,10 @@ struct DollBubble: View {
     var reserving: String? = nil
     /// 正在等 AI 写那句话
     var isThinking = false
-    /// 临时说话时传入：点一下气泡提前跳过
+    /// 临时说话、或后面还有话时传入：点一下气泡换下一句（或换回今天的话）
     var onDismiss: (() -> Void)? = nil
+    /// 点一下会换内容（后面还排着话，或正在说排队点出来的那句）：右下角三个点轻轻呼吸
+    var hasMore = false
     /// 说今天那句话时，话下面跟一个小入口；临时说话时不提前占位，避免气泡底部出现大段空白
     var action: Action? = nil
 
@@ -41,8 +43,7 @@ struct DollBubble: View {
         }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            // 「轻点跳过」要多 4pt 净空
-            .padding(.bottom, onDismiss != nil ? 30 : 26)
+            .padding(.bottom, 26)
             .frame(maxWidth: .infinity)
             .background {
                 // 说今天那句话时气泡本身不接点按（只有里面的小入口能点），免得挡住别的手势
@@ -61,30 +62,32 @@ struct DollBubble: View {
                         .accessibilityLabel("偶人在想怎么说")
                 }
             }
-            // 临时说话时：整只气泡点一下就跳过，右下角给一个极轻的提示
+            // 临时说话或后面还有话时：整只气泡点一下换下一句；还有话时右下角三个点轻轻呼吸，不写字
             .overlay(alignment: .bottomTrailing) {
                 if let onDismiss {
                     ZStack(alignment: .bottomTrailing) {
                         Color.clear
                             .contentShape(Rectangle())
                             .onTapGesture { onDismiss() }
-                        Text("轻点跳过")
-                            .font(.caption2.weight(.medium))
-                            .opacity(0.45)
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 12)
-                            .allowsHitTesting(false)
+                        if hasMore {
+                            MoreDots()
+                                .padding(.trailing, 20)
+                                .padding(.bottom, 17)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                        }
                     }
                     .accessibilityHidden(true)
                 }
             }
+            .animation(.easeInOut(duration: 0.2), value: hasMore)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
-        .accessibilityHint(onDismiss == nil ? "" : "点按跳过")
+        .accessibilityHint(onDismiss == nil ? "" : (hasMore ? "后面还有一句，点按继续" : "点按跳过"))
         .accessibilityAddTraits(onDismiss == nil ? [] : .isButton)
         .accessibilityActions {
             if let onDismiss {
-                Button("跳过", action: onDismiss)
+                Button(hasMore ? "下一句" : "跳过", action: onDismiss)
             }
             if showsAction, let action {
                 Button(action.title, action: action.run)
@@ -127,7 +130,7 @@ struct DollBubble: View {
 
 /// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
 /// 状态的字号比左边的天气小一档：天气是结论，体感是你补充的。
-/// 心情不在这里显示：记下就行，偶人说话和当天的建议会照顾到。
+/// 心情、最近这阵子不在这里显示：记下就行，偶人说话、当天的建议和第二天早上那句「好点没」会照顾到。
 /// 还没说时只放一个大字「体感」。点一下偶人问（或重新问）。正在问的时候不显示。
 struct FeelingTile: View {
     let summary: DailySummary
@@ -135,18 +138,14 @@ struct FeelingTile: View {
 
     var body: some View {
         let isLow = summary.mood == .low
+        let condition = summary.condition
         Button(action: onTap) {
             VStack(alignment: .trailing, spacing: 0) {
                 if let feeling = summary.feeling {
                     // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
                     // 标了「心情也不太好」：标签前放一颗淡白小点，克制提醒、不与心率图标混淆
                     HStack(spacing: 3) {
-                        if isLow {
-                            Circle()
-                                .fill(.white.opacity(0.8))
-                                .frame(width: 5, height: 5)
-                                .padding(.trailing, 1)
-                        }
+                        marks(isLow: isLow)
                         Text("体感")
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .bold))
@@ -160,11 +159,7 @@ struct FeelingTile: View {
                 } else {
                     // 还没说：用极轻半透明胶囊提示可点，同时和已填态、左边的天气保持视觉克制
                     HStack(spacing: 3) {
-                        if isLow {
-                            Circle()
-                                .fill(.white.opacity(0.85))
-                                .frame(width: 5, height: 5)
-                        }
+                        marks(isLow: isLow)
                         Text("说体感")
                     }
                     .font(.subheadline.weight(.semibold))
@@ -181,9 +176,53 @@ struct FeelingTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel(summary.feeling.map { "体感\($0.title)\(isLow ? "，心情不太好" : "")" }
-            ?? (isLow ? "还没说今天的体感，心情不太好" : "还没说今天的体感"))
+        .accessibilityLabel(accessibilityText(isLow: isLow, condition: condition))
         .accessibilityHint("点按修改")
+    }
+
+    /// 心情不太好：标签前一颗淡白小点，克制提醒、不与心率图标混淆
+    @ViewBuilder private func marks(isLow: Bool) -> some View {
+        if isLow {
+            Circle()
+                .fill(.white.opacity(0.85))
+                .frame(width: 5, height: 5)
+                .padding(.trailing, 1)
+        }
+    }
+
+    private func accessibilityText(isLow: Bool, condition: Condition?) -> String {
+        var parts = [summary.feeling.map { "体感\($0.title)" } ?? "还没说今天的体感"]
+        if isLow { parts.append("心情不太好") }
+        if let condition { parts.append("最近\(condition.summaryText)") }
+        return parts.joined(separator: "，")
+    }
+}
+
+/// 气泡里「后面还有话」的提示：三个小白点依次亮一下，像对方还在打字。减弱动态效果时静止
+private struct MoreDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0 ..< 3, id: \.self) { index in
+                    let phase = reduceMotion ? 0 : Self.pulse(t - Double(index) * 0.2)
+                    Circle()
+                        .fill(.white)
+                        .frame(width: 5, height: 5)
+                        .opacity(0.3 + 0.6 * phase)
+                        .offset(y: -2 * phase)
+                }
+            }
+        }
+    }
+
+    /// 1.4 秒一轮，每个点只在前 0.6 秒里亮一下
+    static func pulse(_ t: Double) -> Double {
+        let x = t.truncatingRemainder(dividingBy: 1.4)
+        let p = (x < 0 ? x + 1.4 : x) / 0.6
+        return p < 1 ? sin(p * .pi) : 0
     }
 }
 
@@ -421,12 +460,10 @@ struct CheckInView: View {
     let isThinking: Bool
     /// 读不到数据时给的「先看演示」：授权后才发现没数据的人，过了欢迎页就再也找不到演示
     var onDemo: (() -> Void)? = nil
-    let onMood: (Mood?) -> Void
     let onFeeling: (Feeling?) -> Void
 
     var body: some View {
         let needed = WeatherConfig.standard.minBaselineDays
-        let isLow = snapshot.summary.mood == .low
         let message = if snapshot.lacksHealthData {
             "我读不到你的健康数据，今天就先听你的。"
         } else if snapshot.hasWatchData {
@@ -442,21 +479,6 @@ struct CheckInView: View {
             DollBubble(text: message, isThinking: isThinking)
             AnimatedDoll(pose: .waving)
             FeelingPicker(selected: nil, onSelect: onFeeling)
-            Button {
-                onMood(isLow ? nil : .low)
-            } label: {
-                Label("心情也不太好", systemImage: isLow ? "heart.fill" : "heart")
-                    .font(.footnote.weight(.semibold))
-                    .opacity(isLow ? 1 : 0.8)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(isLow ? .black.opacity(0.22) : .clear, in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: isLow)
-            .accessibilityAddTraits(isLow ? .isSelected : [])
             if snapshot.hasWatchData {
                 // 攒够了就不用每天问体感，直接看数据
                 VStack(spacing: 6) {

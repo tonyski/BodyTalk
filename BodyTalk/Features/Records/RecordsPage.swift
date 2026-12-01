@@ -210,6 +210,9 @@ struct RecordsPage: View {
         if record.summary.mood == .low {
             parts.append(DayTag(icon: "heart.fill", text: "心情低落"))
         }
+        if let condition = record.summary.condition {
+            parts.append(DayTag(icon: condition.symbol, text: condition.summaryText))
+        }
         return parts
     }
 

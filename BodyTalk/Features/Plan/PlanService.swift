@@ -29,7 +29,7 @@ enum PlanService {
     /// 已经读好了安排和主要运动时用这个，不再读盘（主屏每次加载读一次）
     static func today(for day: DailySummary, plan: WeekPlan?, sport: Profile.Sport) -> PlanAdjuster.Today? {
         guard let weather = day.weather, let item = plan?.item(on: day.date) else { return nil }
-        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, sport: sport)
+        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, condition: day.condition, sport: sport)
     }
 
     /// 后台刷新用（主屏在 TodayViewModel.copy 里套，规则同一个 PlanAdjuster.finalCopy）。
@@ -37,7 +37,8 @@ enum PlanService {
         guard let copy else { return nil }
         let sport = SharedStore.effectiveSport(demo: demo)
         let plan = today(for: day, plan: current(now: day.date), sport: sport)
-        return PlanAdjuster.finalCopy(copy, plan: plan, weather: day.weather, mood: day.mood, sport: sport)
+        return PlanAdjuster.finalCopy(
+            copy, plan: plan, weather: day.weather, mood: day.mood, condition: day.condition, sport: sport)
     }
 
     /// 写今天的一句话时附给模型的一行。
@@ -46,6 +47,8 @@ enum PlanService {
         return switch today.reason {
         case .weather: "今天的安排：原定「\(today.planned.text)」，按今天的天气改成「\(today.action)」"
         case .mood: "今天的安排：原定「\(today.planned.text)」，你说心情低落，换成「\(today.action)」"
+        case let .condition(condition):
+            "今天的安排：原定「\(today.planned.text)」，你说最近\(condition.summaryText)，换成「\(today.action)」"
         case nil: "今天的安排：「\(today.action)」，照原计划"
         }
     }

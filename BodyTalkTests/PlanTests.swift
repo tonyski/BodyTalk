@@ -562,3 +562,90 @@ struct WeatherTrendTests {
         #expect(Profile.Sport.infer(fromTitle: "羽毛球") == .ball)
     }
 }
+
+struct RecentConditionTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private var today: Date { calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) }
+    private func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
+    private func item(_ intensity: PlanIntensity, minutes: Int? = 45, title: String = "间歇跑", on date: Date? = nil) -> PlanItem {
+        PlanItem(date: date ?? today, title: title, minutes: minutes, intensity: intensity)
+    }
+
+    @Test func spanCoversItsDaysAndEndsOnItsOwn() {
+        let span = ConditionSpan.starting(.sick, on: today, calendar: calendar)
+        #expect((0 ..< 5).allSatisfy { span.covers(day($0), calendar: calendar) })
+        #expect(!span.covers(day(5), calendar: calendar))
+        #expect(!span.covers(day(-1), calendar: calendar))
+        #expect(span.endsOn(day(4), calendar: calendar))
+        let extended = span.extended(calendar: calendar)
+        #expect(extended.covers(day(6), calendar: calendar))
+        #expect(!extended.covers(day(7), calendar: calendar))
+        #expect(ConditionSpan.starting(.sore, on: today, calendar: calendar).until == day(2))
+        #expect(ConditionSpan.starting(.lateNights, on: today, calendar: calendar).until == day(3))
+    }
+
+    @Test func sickRestsModerateAndHardAndWalksOnEasyDays() {
+        for intensity in [PlanIntensity.moderate, .hard] {
+            let result = PlanAdjuster.adjust(item(intensity), weather: .sunny, condition: .sick, sport: .running)
+            #expect(result.action == "今天养病，歇着")
+            #expect(result.reason == .condition(.sick))
+            #expect(result.restsInstead)
+        }
+        let easy = PlanAdjuster.adjust(item(.easy, minutes: 30, title: "轻松跑"), weather: .cloudy, condition: .sick, sport: .running)
+        #expect(easy.action == "轻松散步 15 分钟")
+        #expect(easy.adjustedMinutes == 15)
+        #expect(!easy.restsInstead)
+        // 雷雨照样是天气说了算
+        #expect(PlanAdjuster.adjust(item(.hard), weather: .storm, condition: .sick, sport: .running).reason == .weather)
+        // 休息日不动
+        #expect(!PlanAdjuster.adjust(item(.rest, minutes: nil, title: "休息"), weather: .sunny, condition: .sick, sport: .running).changed)
+    }
+
+    @Test func soreTurnsHardIntoStretchingOnly() {
+        let result = PlanAdjuster.adjust(item(.hard), weather: .sunny, condition: .sore, sport: .running)
+        #expect(result.action == "轻柔拉伸 20 分钟")
+        #expect(result.reason == .condition(.sore))
+        #expect(!PlanAdjuster.adjust(item(.moderate), weather: .sunny, condition: .sore, sport: .running).changed)
+    }
+
+    @Test func periodAndLateNightsSoftenHardOnly() {
+        for condition in [Condition.period, .lateNights] {
+            let result = PlanAdjuster.adjust(item(.hard), weather: .cloudy, condition: condition, sport: .running)
+            #expect(result.action == "轻松跑 30 分钟")
+            #expect(result.reason == .condition(condition))
+            #expect(!PlanAdjuster.adjust(item(.moderate), weather: .sunny, condition: condition, sport: .running).changed)
+        }
+        // 阵雨还是天气的理由
+        #expect(PlanAdjuster.adjust(item(.hard), weather: .showers, condition: .period, sport: .running).reason == .weather)
+    }
+
+    @Test func conditionWinsOverMoodAsTheReason() {
+        let result = PlanAdjuster.adjust(item(.hard), weather: .sunny, mood: .low, condition: .lateNights, sport: .running)
+        #expect(result.reason == .condition(.lateNights))
+    }
+
+    @Test func finalCopyWithoutPlanFollowsTheCondition() {
+        let copy = WeatherCopy(headline: "放开练。", action: "可以跑间歇或节奏跑")
+        #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .cloudy, mood: nil, condition: .sick, sport: .running).action == "今天养病，歇着")
+        #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: nil, condition: .sore, sport: .running).action == "轻柔拉伸 20 分钟")
+        #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: nil, condition: .period, sport: .running).action == "轻松跑 30 分钟")
+        #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .cloudy, mood: nil, condition: .period, sport: .running) == copy)
+        let storm = WeatherCopy(headline: "歇着。", action: "今天休息")
+        #expect(PlanAdjuster.finalCopy(storm, plan: nil, weather: .storm, mood: nil, condition: .sick, sport: .running) == storm)
+    }
+
+    @Test func sickRestDaysAreNotDueAndNotAutoDone() {
+        let plan = WeekPlan(items: [
+            item(.hard, title: "间歇跑", on: day(-1)),
+            item(.easy, minutes: 30, title: "轻松跑", on: day(0)),
+        ], createdAt: today)
+        let run = [WorkoutEntry(date: day(-1).addingTimeInterval(3600 * 8), minutes: 40, intensity: 1)]
+        let updated = plan.updatingProgress(
+            with: run, weathers: [day(-1): .sunny, day(0): .sunny], conditions: [day(-1): .sick],
+            today: today, calendar: calendar)
+        #expect(updated.items[0].doneMinutes == nil)
+        #expect(updated.items[0].recordedMinutes == 40)
+        #expect(updated.progress(today: today, conditions: [day(-1): .sick], calendar: calendar) == (0, 0))
+        #expect(updated.progress(today: today, calendar: calendar) == (0, 1))
+    }
+}
