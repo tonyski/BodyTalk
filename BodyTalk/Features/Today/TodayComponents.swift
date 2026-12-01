@@ -44,12 +44,13 @@ struct DollBubble: View {
             // 「轻点跳过」要多 4pt 净空
             .padding(.bottom, onDismiss != nil ? 30 : 26)
             .frame(maxWidth: .infinity)
-            .animation(.easeInOut(duration: 0.2), value: showsAction)
             .background {
                 // 说今天那句话时气泡本身不接点按（只有里面的小入口能点），免得挡住别的手势
                 SpeechBubble().fill(.black.opacity(0.2))
                     .allowsHitTesting(false)
             }
+            // 动画挂在背景之后：操作行出现/收起时，气泡底框和文字同步缩放，不会出现底框先缩、文字悬空的残影
+            .animation(.easeInOut(duration: 0.2), value: showsAction)
             // 等 AI 时的小转圈放在角上，不占位置：出现和消失都不会把下面的内容顶来顶去
             .overlay(alignment: .topTrailing) {
                 if isThinking {

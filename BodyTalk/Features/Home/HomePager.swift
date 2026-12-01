@@ -176,7 +176,10 @@ struct HomePager: View {
         } content: {
             SettingsView()
         }
-        .sheet(isPresented: $showLetters) {
+        .sheet(isPresented: $showLetters, onDismiss: {
+            // 看完关掉信件后再标已读，避免点开瞬间背后的气泡缩一下再弹出弹窗
+            if model.hasUnreadLetter { model.markLettersSeen() }
+        }) {
             if let latest = model.letters.first {
                 NavigationStack {
                     LetterDetailView(letter: latest, archive: Array(model.letters.dropFirst()))
@@ -214,11 +217,9 @@ struct HomePager: View {
                 try? await Task.sleep(for: .milliseconds(350))
                 guard model.hasLetters else { return }
                 showLetters = true
-                if model.hasUnreadLetter { model.markLettersSeen() }
             }
         } else {
             showLetters = true
-            if model.hasUnreadLetter { model.markLettersSeen() }
         }
     }
 }
