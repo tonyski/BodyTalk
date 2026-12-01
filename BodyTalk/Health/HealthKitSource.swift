@@ -101,6 +101,8 @@ struct HealthKitSource: HealthDataSource {
             HKQuantityType(.restingHeartRate),
             HKObjectType.workoutType(),
         ]
+        // 4 种数据各有一个监听，启动和后台推送时常常一起回调：合并成一次刷新，不同时跑好几遍
+        let gate = RefreshGate(work: onChange)
         for type in types {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
                 guard error == nil else {
@@ -110,7 +112,7 @@ struct HealthKitSource: HealthDataSource {
                 // HealthKit 的 completion 不是 Sendable，包一层带进 Task；必须调用，否则系统会停止唤醒
                 let done = CompletionBox(completion)
                 Task {
-                    await onChange()
+                    await gate.refresh()
                     done.call()
                 }
             }
@@ -291,6 +293,37 @@ struct HealthKitSource: HealthDataSource {
         case .swimBikeRun: "铁人三项"
         default: "体能训练"
         }
+    }
+}
+
+/// 后台刷新同一时间只跑一次。
+/// 正在跑时又来了请求：排一次在它之后跑（新数据可能来得晚，这一次要看得到）；
+/// 已经排着一次还没开始，后来的请求直接等它，不再多排。
+private actor RefreshGate {
+    private let work: @Sendable () async -> Void
+    /// 最近排上的那次刷新
+    private var latest: Task<Void, Never>?
+    /// latest 是否已经开始跑：开始后才读数据，之后来的请求就不能再搭它
+    private var latestStarted = false
+
+    init(work: @escaping @Sendable () async -> Void) {
+        self.work = work
+    }
+
+    func refresh() async {
+        if let latest, !latestStarted {
+            await latest.value
+            return
+        }
+        let previous = latest
+        let task = Task {
+            await previous?.value
+            latestStarted = true
+            await work()
+        }
+        latest = task
+        latestStarted = false
+        await task.value
     }
 }
 
