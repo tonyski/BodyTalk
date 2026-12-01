@@ -125,6 +125,12 @@ struct PlanBuilderSheet: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    if AIConsent.current == .unknown {
+                        Text("首次让偶人排，需在下一页开启联网")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    }
                 } else {
                     Text("每天按身体天气自动调整，点任意一天也能随时改")
                         .font(.caption)

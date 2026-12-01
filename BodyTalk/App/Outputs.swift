@@ -49,7 +49,8 @@ enum Outputs {
                 headline: LocalTemplates.tonightHeadline(for: weather, mood: snapshot.summary.mood, trained: isDone),
                 action: LocalTemplates.tonightAction(for: snapshot))
         } else {
-            published = PlanService.applied(todayRecord?.copy ?? LocalTemplates.copy(for: snapshot), for: snapshot.summary)
+            published = PlanService.applied(
+                todayRecord?.copy ?? LocalTemplates.copy(for: snapshot, plan: planToday), for: snapshot.summary)
         }
         await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)
     }
@@ -195,7 +196,7 @@ enum MorningNotifier {
     }
 }
 
-/// 点周日来信通知时直达记录页
+/// 点周日来信通知时直接打开最新来信
 private final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,

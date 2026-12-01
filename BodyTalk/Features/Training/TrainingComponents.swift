@@ -24,7 +24,7 @@ struct ChoiceChip: View {
             .font(.subheadline.weight(selected ? .semibold : .regular))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .foregroundStyle(selected ? .white : (dashed ? .secondary : .primary))
+            .foregroundStyle(selected ? Color.onAccent : (dashed ? .secondary : .primary))
             .background {
                 if selected {
                     Capsule().fill(Color.accentColor)
@@ -164,7 +164,7 @@ struct CapsuleOptionRow<Value: Hashable>: View {
                         .font(.subheadline.weight(selected ? .semibold : .regular))
                         .frame(maxWidth: .infinity)
                         .frame(height: height)
-                        .foregroundStyle(selected ? .white : .primary)
+                        .foregroundStyle(selected ? Color.onAccent : .primary)
                         .background {
                             if selected {
                                 Capsule().fill(Color.accentColor)
@@ -191,7 +191,7 @@ struct PrimarySheetButton: View {
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onAccent)
                 .background(Color.accentColor, in: Capsule())
         }
         .buttonStyle(PressScaleButtonStyle())

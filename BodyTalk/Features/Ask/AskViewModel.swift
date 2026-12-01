@@ -147,6 +147,24 @@ final class AskViewModel {
         saveSession()
     }
 
+    /// 出选项给一个更短的等待上限：既容纳首次 App Attest + 生成，又避免弱网下盯着骨架屏干等 15 秒
+    private static let suggestTimeout: Duration = .seconds(8)
+
+    private static func fetchSuggestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
+        let provider = AIAccess.provider()
+        return try await withThrowingTaskGroup(of: [String].self) { group in
+            group.addTask {
+                try await provider.suggestQuestions(history: history, avoid: avoid)
+            }
+            group.addTask {
+                try await Task.sleep(for: Self.suggestTimeout)
+                throw CancellationError()
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? []
+        }
+    }
+
     /// 停掉正在出的选项，清掉跟着这组选项的状态（能不能换、提示）
     private func stopSuggesting() {
         suggesting?.cancel()
@@ -192,7 +210,7 @@ final class AskViewModel {
             var generated: [String] = []
             var limited = false
             do {
-                generated = try await AIAccess.provider().suggestQuestions(history: history, avoid: avoid)
+                generated = try await Self.fetchSuggestions(history: history, avoid: avoid)
             } catch AIError.rateLimited {
                 limited = true
             } catch {}
@@ -210,9 +228,16 @@ final class AskViewModel {
                     // 出选项的次数和提问的次数分开算，出不了选项时提问多半还能问
                     self.options = previous
                     self.canRefresh = !limited
-                    self.note = limited ? "今天换不了了，先从这几个里挑" : "没换出来，稍后再试"
+                    self.note = limited
+                        ? (previous.isEmpty ? "今天换不了了" : "今天换不了了，先从这几个里挑")
+                        : "没换出来，稍后再试"
                 } else {
                     self.options = self.withPinned(localLeft)
+                    // 首次出选项超时/断网回落本地后，仍保留「换一批」供网络恢复时重试
+                    self.canRefresh = !limited
+                    if self.options.isEmpty {
+                        self.note = limited ? "今天换不了了" : "没连上，点换一批再试"
+                    }
                 }
                 self.isSuggesting = false
                 self.saveSession()

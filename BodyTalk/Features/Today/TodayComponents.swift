@@ -139,24 +139,39 @@ struct FeelingTile: View {
                 if let feeling = summary.feeling {
                     // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
                     // 标了「心情也不太好」：标签前放一颗淡白小点，克制提醒、不与心率图标混淆
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         if isLow {
                             Circle()
                                 .fill(.white.opacity(0.8))
                                 .frame(width: 5, height: 5)
+                                .padding(.trailing, 1)
                         }
                         Text("体感")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .opacity(0.7)
                     }
                     .font(.subheadline.weight(.medium))
-                    .opacity(0.75)
+                    .opacity(0.78)
                     // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论
                     Text(feeling.title)
                         .font(.system(.title2, design: .rounded).weight(.bold))
                 } else {
-                    // 还没说：只放大字「体感」，调淡一些表示还空着，点它就是去说
-                    Text("体感")
-                        .font(.system(.title, design: .rounded).weight(.bold))
-                        .opacity(0.55)
+                    // 还没说：用极轻半透明胶囊提示可点，同时和已填态、左边的天气保持视觉克制
+                    HStack(spacing: 3) {
+                        if isLow {
+                            Circle()
+                                .fill(.white.opacity(0.85))
+                                .frame(width: 5, height: 5)
+                        }
+                        Text("说体感")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .opacity(0.88)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.18), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
                 }
             }
             .lineLimit(1)
@@ -165,14 +180,15 @@ struct FeelingTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel(summary.feeling.map { "体感\($0.title)\(isLow ? "，心情不太好" : "")" } ?? "还没说今天的体感")
+        .accessibilityLabel(summary.feeling.map { "体感\($0.title)\(isLow ? "，心情不太好" : "")" }
+            ?? (isLow ? "还没说今天的体感，心情不太好" : "还没说今天的体感"))
         .accessibilityHint("点按修改")
     }
 }
 
 /// 首页的建议动作：「今天适合做什么」的答案，首页唯一的白底实心块。
 /// 练完了底色和字都不变，前面的图标换成绿色对勾：一眼能看出今天练的是什么、而且练完了。不加彩色 emoji，和全 App 的单色图标一致
-/// 晚间建议换成了「今晚……」，不给它打勾（`showsDone` 为 false），但长按照样标的是今天的训练。
+/// 晚间建议换成了「今晚……」，与休息日、雷雨天一样不可长按打勾（半透明深底）；晚练党可在「训练」页今天那一行补标。
 /// 长按标记练完（再长按一次取消）：按住时一层淡绿从左往右铺满，铺满时对勾换上来、按钮鼓一下、
 /// 一圈绿色往外荡开、手机震一下；中途松手就退回去，不会误标。轻点一下会提示「长按标记练完」。
 struct ActionPill: View {
@@ -404,10 +420,12 @@ struct CheckInView: View {
     let isThinking: Bool
     /// 读不到数据时给的「先看演示」：授权后才发现没数据的人，过了欢迎页就再也找不到演示
     var onDemo: (() -> Void)? = nil
+    let onMood: (Mood?) -> Void
     let onFeeling: (Feeling?) -> Void
 
     var body: some View {
         let needed = WeatherConfig.standard.minBaselineDays
+        let isLow = snapshot.summary.mood == .low
         let message = if snapshot.lacksHealthData {
             "我读不到你的健康数据，今天就先听你的。"
         } else if snapshot.hasWatchData {
@@ -423,6 +441,21 @@ struct CheckInView: View {
             DollBubble(text: message, isThinking: isThinking)
             AnimatedDoll(pose: .waving)
             FeelingPicker(selected: nil, onSelect: onFeeling)
+            Button {
+                onMood(isLow ? nil : .low)
+            } label: {
+                Label("心情也不太好", systemImage: isLow ? "heart.fill" : "heart")
+                    .font(.footnote.weight(.semibold))
+                    .opacity(isLow ? 1 : 0.8)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(isLow ? .black.opacity(0.22) : .clear, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.selection, trigger: isLow)
+            .accessibilityAddTraits(isLow ? .isSelected : [])
             if snapshot.hasWatchData {
                 // 攒够了就不用每天问体感，直接看数据
                 VStack(spacing: 6) {

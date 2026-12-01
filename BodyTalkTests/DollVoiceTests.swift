@@ -163,4 +163,9 @@ struct DollVoiceTests {
         voice.explain(weather: .sunny, isSimplified: false, action: "跑步", now: noon)
         #expect(voice.line == "别的")
     }
+
+    @Test func briefCheckInConfirmationUsesShorterDuration() {
+        #expect(DollVoice.explainDuration(for: "记下了，和身体数据对得上。") < 3)
+        #expect(DollVoice.explainDuration(for: "你说累，我判得保守点：从晴变成多云。") == 4)
+    }
 }

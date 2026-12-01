@@ -23,9 +23,9 @@ struct HomePager: View {
     @State private var screenHeight: CGFloat = 0
     /// 任一页弹出 sheet 时停下底层天气动画，省电
     @State private var todaySheet = false
-    @State private var recordsSheet = false
     @State private var trainingSheet = false
     @State private var showSettings = false
+    @State private var showLetters = false
 
     private struct Jump: Equatable {
         let page: HomePage
@@ -39,7 +39,7 @@ struct HomePager: View {
     private var canPage: Bool {
         isReady && (model.snapshot?.summary.weather != nil || model.days.contains { $0.summary.weather != nil })
     }
-    private var anySheetPresented: Bool { todaySheet || recordsSheet || trainingSheet || showSettings }
+    private var anySheetPresented: Bool { todaySheet || trainingSheet || showSettings || showLetters }
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
     private var page: HomePage {
@@ -79,7 +79,7 @@ struct HomePager: View {
                     // 今天这一页一直在同一个位置：拿到数据、多出两页时它不会被重建（重建会再跑一遍加载）
                     HStack(spacing: 0) {
                         if canPage {
-                            RecordsPage(model: model, page: pageBinding, isSheetPresented: $recordsSheet)
+                            RecordsPage(model: model)
                                 .containerRelativeFrame(.horizontal)
                                 .id(HomePage.records)
                         }
@@ -89,7 +89,8 @@ struct HomePager: View {
                             isSheetPresented: $todaySheet,
                             showsPagerTabs: canPage,
                             isPaging: awayFromToday > 0.01,
-                            onOpenSettings: { showSettings = true }
+                            onOpenSettings: { showSettings = true },
+                            onOpenLatestLetter: { openLetters() }
                         )
                         .containerRelativeFrame(.horizontal)
                         .id(HomePage.today)
@@ -130,17 +131,24 @@ struct HomePager: View {
                 ZStack {
                     HStack(spacing: 0) {
                         if model.isDemo {
+                            // 演示标识在记录、训练页保持可见，避免用户把演示数据误认成自己的真实记录
                             DemoMenuButton(model: model)
                         }
                         Spacer()
-                        SettingsGearButton { showSettings = true }
+                        HStack(spacing: 0) {
+                            if model.hasLetters {
+                                LetterMailboxButton(unread: model.hasUnreadLetter) { openLetters() }
+                                    .transition(.opacity)
+                            }
+                            SettingsGearButton { showSettings = true }
+                        }
+                        .opacity(topBarOpacity)
+                        .allowsHitTesting(topBarOpacity > 0.5)
                     }
                     .padding(.leading, 20)
                     .padding(.trailing, 6)
-                    .opacity(topBarOpacity)
-                    .allowsHitTesting(topBarOpacity > 0.5)
 
-                    TimeTabs(progress: progress, unreadRecords: model.hasUnreadLetter) { target in
+                    TimeTabs(progress: progress) { target in
                         pageBinding.wrappedValue = target
                     }
                 }
@@ -153,6 +161,18 @@ struct HomePager: View {
             Task { await model.load() }
         } content: {
             SettingsView()
+        }
+        .sheet(isPresented: $showLetters) {
+            if let latest = model.letters.first {
+                NavigationStack {
+                    LetterDetailView(letter: latest, archive: Array(model.letters.dropFirst()))
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { showLetters = false }
+                            }
+                        }
+                }
+            }
         }
         // 刚开放三页时左边多出记录页：停在今天，不被挤到记录上；
         // 如果加载完立刻有深链接/通知跳转（jump != nil），不要覆盖它
@@ -168,6 +188,49 @@ struct HomePager: View {
             }
         }
         .sensoryFeedback(.selection, trigger: page)
+    }
+
+    /// 打开最新一封周日来信；若当前有其他弹窗正在收起，略等收起完成避免系统吞掉弹窗
+    private func openLetters() {
+        guard model.hasLetters, !showLetters else { return }
+        let needsDelay = todaySheet || trainingSheet || showSettings
+        showSettings = false
+        if needsDelay {
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard model.hasLetters else { return }
+                showLetters = true
+                if model.hasUnreadLetter { model.markLettersSeen() }
+            }
+        } else {
+            showLetters = true
+            if model.hasUnreadLetter { model.markLettersSeen() }
+        }
+    }
+}
+
+/// 首页右上角周日来信信箱图标：收到过至少一封信后显示，有未读新信时右上角亮起小橙点。
+struct LetterMailboxButton: View {
+    let unread: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "envelope.fill")
+                .font(.body)
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        Circle()
+                            .fill(Color.alert)
+                            .frame(width: 7, height: 7)
+                            .offset(x: 4, y: -3)
+                    }
+                }
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel(unread ? "周日来信，有新信" : "周日来信")
     }
 }
 
@@ -229,15 +292,14 @@ struct DemoMenuButton: View {
 }
 
 /// 顶部的三段导航，三页共用一份、固定不动。小圆点跟着滑动的位置走，离得越近的字越亮。
-/// 记录有新的周日来信时右上角一个小橙点，真正点开信后才消掉。
 struct TimeTabs: View {
     /// 0 = 记录，1 = 今天，2 = 训练
     var progress: CGFloat
-    var unreadRecords = false
     var select: (HomePage) -> Void
 
     private let tabs: [(page: HomePage, title: String)] = [(.records, "记录"), (.today, "今天"), (.training, "训练")]
-    private static let tabWidth: CGFloat = 60
+    /// 收紧到 54pt：保持充足热区，同时给右上角「信封 + 设置」留出宽裕间距（含 iPhone SE）
+    private static let tabWidth: CGFloat = 54
 
     var body: some View {
         let clamped = min(max(progress, 0), 2)
@@ -248,22 +310,15 @@ struct TimeTabs: View {
                 Button { select(tab.page) } label: {
                     Text(tab.title)
                         .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .opacity(0.55 + 0.45 * closeness)
-                        .overlay(alignment: .topTrailing) {
-                            if tab.page == .records, unreadRecords {
-                                Circle()
-                                    .fill(Color.alert)
-                                    .frame(width: 7, height: 7)
-                                    .offset(x: 7, y: -1)
-                                    .opacity(1 - closeness)
-                            }
-                        }
                         .padding(.bottom, 6)
                         .frame(width: Self.tabWidth, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(tab.page == .records && unreadRecords ? "记录，有新的周日来信" : tab.title)
+                .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(closeness > 0.5 ? .isSelected : [])
             }
         }

@@ -7,8 +7,12 @@ struct BreatheView: View {
     private static let exhale = 6.0
     private static let rounds = 6
 
-    /// 呼吸练习进入场景：心情低落 vs 睡前放松，决定结束时的收尾文案
-    var forLowMood = true
+    /// 呼吸练习进入场景：心情低落 / 睡前放松 / 雷雨歇一歇，决定结束时的收尾文案
+    enum Context {
+        case lowMood, evening, storm
+    }
+
+    var context: Context = .lowMood
 
     private enum Phase: Equatable {
         case ready, inhale, exhale, done
@@ -122,9 +126,14 @@ struct BreatheView: View {
         case .inhale, .exhale:
             "第 \(round) / \(Self.rounds) 轮 · \(secondsLeft) 秒"
         case .done:
-            forLowMood
-                ? "心情不好的日子，能停下来一分钟已经很好了。\n要是一直这样，和信任的人聊聊。"
-                : "呼吸慢下来了，身体也松一些了。\n早点休息，晚安。"
+            switch context {
+            case .lowMood:
+                "心情不好的日子，能停下来一分钟已经很好了。\n要是一直这样，和信任的人聊聊。"
+            case .evening:
+                "呼吸慢下来了，身体也松一些了。\n早点休息，晚安。"
+            case .storm:
+                "呼吸慢下来了，身体也松一些了。\n今天就安心歇着。"
+            }
         }
     }
 

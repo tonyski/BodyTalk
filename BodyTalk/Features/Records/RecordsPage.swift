@@ -3,19 +3,15 @@ import SwiftUI
 /// 记录（过去）：身体天气的日记。
 /// - 顶部：选中的那一天（天空小圆窗、天气，和那天的文案 + 迷你三指标 / 体感心情标记）
 /// - 中间：按月的天气日历，底部带当月四色天色分布条与月均指标
-/// - 底下：最近的好消息（有触发时才显示）与周日来信
+/// - 底下：最近的好消息（有触发时才显示）
 /// 只放记下来的真东西，不编造数字、不打分。
 struct RecordsPage: View {
     @Bindable var model: TodayViewModel
-    @Binding var page: HomePage
-    @Binding var isSheetPresented: Bool
 
     /// 选中的那天（0 点）；nil = 最新有记录的那天（默认今天，见 selectedDate）
     @State private var picked: Date?
     /// 日历翻到的那个月（1 号 0 点）；nil = 选中那天所在的月
     @State private var shownMonth: Date?
-    @State private var letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
-    @State private var showLetter = false
 
     private let calendar = Calendar.current
 
@@ -35,64 +31,36 @@ struct RecordsPage: View {
         let currentDate = selectedDate(in: records)
         let selectedRecord = currentDate.flatMap { records[$0] }
         let highlights = model.highlights
-        // 把 .onSky() 留在内容层，不包住 .sheet：周日来信弹窗跟随系统浅/深色，与首页和训练页弹窗一致
-        Group {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let record = selectedRecord {
-                        dayHeader(record)
-                    } else {
-                        emptyHeader
-                    }
-                    if !records.isEmpty {
-                        monthCalendar(records: records, selectedDate: currentDate)
-                    }
-                    if !highlights.isEmpty {
-                        highlightsCard(highlights)
-                    }
-                    lettersRow
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let record = selectedRecord {
+                    dayHeader(record)
+                } else {
+                    emptyHeader
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 14)
-                .padding(.bottom, 24)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .onSky()
-            // 顶部导航由 HomePager 固定画在上面，这里让出高度并铺同色淡出底，滚动时字不叠在一起
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear
-                    .frame(height: 44)
-                    .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
-            }
-        }
-        .onChange(of: showLetter) { _, presented in isSheetPresented = presented }
-        .sheet(isPresented: $showLetter) {
-            if let latest = letters.first {
-                NavigationStack {
-                    LetterDetailView(letter: latest, archive: Array(letters.dropFirst()))
-                        .toolbar { doneButton }
+                if !records.isEmpty {
+                    monthCalendar(records: records, selectedDate: currentDate)
+                }
+                if !highlights.isEmpty {
+                    highlightsCard(highlights)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 24)
         }
-        // 新信生成、刷新完成、切回记录页或清空数据时同步来信列表
-        .onChange(of: model.hasUnreadLetter) { reloadLetters() }
-        .onChange(of: model.updatedAt) { reloadLetters() }
-        .onChange(of: page) { _, now in if now == .records { reloadLetters() } }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .onSky()
+        // 顶部导航由 HomePager 固定画在上面，这里让出高度并铺同色淡出底，滚动时字不叠在一起
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear
+                .frame(height: 44)
+                .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
+        }
         .onChange(of: model.isDemo) {
             picked = nil
             shownMonth = nil
-            reloadLetters()
-        }
-    }
-
-    private func reloadLetters() {
-        letters = SharedStore.loadLetters(demo: TodayPipeline.isDemo)
-    }
-
-    private var doneButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            Button("完成") { showLetter = false }
         }
     }
 
@@ -334,7 +302,7 @@ struct RecordsPage: View {
         .glassCard()
     }
 
-    /// 本月四色天色分布条 + 真实月均指标（只统计记录里实际存在的数字）
+    /// 本月四色天色分布条 + 图例 + 真实月均指标（只统计记录里实际存在的数字）
     private func monthOverview(_ monthRecords: [DayRecord]) -> some View {
         let weathers = monthRecords.compactMap(\.summary.weather)
         let counts: [(weather: Weather, count: Int)] = Weather.allCases.compactMap { weather in
@@ -342,7 +310,7 @@ struct RecordsPage: View {
             return n > 0 ? (weather, n) : nil
         }
         let total = max(weathers.count, 1)
-        let overviewLine = monthStatsLine(monthRecords, counts: counts)
+        let overviewLine = monthStatsLine(monthRecords)
         return VStack(alignment: .leading, spacing: 7) {
             Rectangle()
                 .fill(.white.opacity(0.08))
@@ -354,8 +322,7 @@ struct RecordsPage: View {
                 HStack(spacing: gap) {
                     ForEach(counts, id: \.weather) { item in
                         Capsule()
-                            .fill(LinearGradient(
-                                colors: item.weather.skyColors, startPoint: .leading, endPoint: .trailing))
+                            .fill(item.weather.barColor)
                             .frame(width: max(6, usable * CGFloat(item.count) / CGFloat(total)))
                     }
                 }
@@ -363,6 +330,22 @@ struct RecordsPage: View {
             .frame(height: 5)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(counts.map { "\($0.weather.name) \($0.count) 天" }.joined(separator: "，"))
+
+            HStack(spacing: 10) {
+                ForEach(counts, id: \.weather) { item in
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(item.weather.barColor)
+                            .frame(width: 6, height: 6)
+                        Text("\(item.weather.name) \(item.count)")
+                    }
+                }
+            }
+            .font(.caption2.weight(.medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .opacity(0.78)
+            .accessibilityHidden(true)
 
             if !overviewLine.isEmpty {
                 Text(overviewLine)
@@ -374,7 +357,7 @@ struct RecordsPage: View {
         }
     }
 
-    private func monthStatsLine(_ monthRecords: [DayRecord], counts: [(weather: Weather, count: Int)]) -> String {
+    private func monthStatsLine(_ monthRecords: [DayRecord]) -> String {
         var parts: [String] = []
         let sleeps = monthRecords.compactMap(\.summary.sleepHours)
         if sleeps.count >= 2, let avg = Baseline.mean(sleeps) {
@@ -388,11 +371,7 @@ struct RecordsPage: View {
         if hrs.count >= 2, let avg = Baseline.mean(hrs) {
             parts.append("均心率 \(Fmt.int(avg))")
         }
-        if !parts.isEmpty {
-            return parts.joined(separator: " · ")
-        }
-        // 没有穿戴/睡眠数据时，展示本月各天气天数，依然全是真东西
-        return counts.map { "\($0.weather.name) \($0.count)" }.joined(separator: " · ")
+        return parts.joined(separator: " · ")
     }
 
     private func monthButton(_ symbol: String, label: String, target: Date?, records: [Date: DayRecord]) -> some View {
@@ -431,14 +410,15 @@ struct RecordsPage: View {
     private func dayCell(_ date: Date, record: DayRecord?, isPicked: Bool) -> some View {
         let weather = record?.summary.weather
         let isToday = calendar.isDateInToday(date)
+        let isFuture = date > calendar.startOfDay(for: Date())
         let day = calendar.component(.day, from: date)
         return Button {
             withAnimation(.easeInOut(duration: 0.25)) { picked = date }
         } label: {
-            // 每天一小块那天的天空：一个月看下来就是一片天气
+            // 每天一小块那天的天空：一个月看下来就是一片天气；未来日期比过去无记录更淡，一眼分清本月进度
             Text("\(day)")
                 .font(.footnote.weight(isPicked || isToday ? .bold : .medium))
-                .opacity(weather == nil ? 0.35 : 1)
+                .opacity(weather == nil ? (isFuture ? 0.18 : 0.38) : 1)
                 .frame(width: 34, height: 34)
                 .background {
                     if let weather {
@@ -513,58 +493,6 @@ struct RecordsPage: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
-    }
-
-    // MARK: - 周日来信
-
-    @ViewBuilder private var lettersRow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let latest = letters.first {
-                Button {
-                    showLetter = true
-                    if model.hasUnreadLetter { model.markLettersSeen() }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "envelope.fill")
-                            .font(.body)
-                            .opacity(0.85)
-                            .frame(width: 24)
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text("周日来信")
-                                    .font(.subheadline.weight(.semibold))
-                                if model.hasUnreadLetter {
-                                    Text("新")
-                                        .font(.caption2.weight(.bold))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.alert, in: Capsule())
-                                }
-                            }
-                            Text(latest.text.replacingOccurrences(of: "\n", with: ""))
-                                .font(.footnote)
-                                .opacity(0.7)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .opacity(0.5)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-            } else {
-                Label("每周日 18:00 写一封信给你，回顾这一周的身体变化。", systemImage: "envelope")
-                    .font(.footnote)
-                    .opacity(0.8)
-                    .padding(16)
-            }
-        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
     }

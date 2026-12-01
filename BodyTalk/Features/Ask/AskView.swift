@@ -7,6 +7,8 @@ struct AskView: View {
     var initialQuestion: String? = nil
     /// 今天的身体天气：偶人头像的底色跟着它走，和首页的天空接上
     var weather: Weather? = nil
+    /// 存好一周安排后，点「查看这周安排」的出口（从首页进来时可顺滑翻到训练页；未传则直接关掉当前页）
+    var onViewPlan: (() -> Void)? = nil
     private var sky: [Color] { (weather ?? .cloudy).skyColors }
 
     @State private var model = AskViewModel()
@@ -156,6 +158,7 @@ struct AskView: View {
     /// 答完一轮后接着问的选项：靠右放，和用户自己的问题同一边，点了就是用户说的话。
     @ViewBuilder private var followUps: some View {
         if let last = model.turns.last, last.savedPlan {
+            viewPlanButton
             trainingLink
         }
         if model.isSuggesting {
@@ -223,6 +226,36 @@ struct AskView: View {
                 .disabled(model.isSuggesting)
             }
         }
+    }
+
+    /// 存好一周安排后：给一条直接回到日程表的明确出口
+    private var viewPlanButton: some View {
+        Button {
+            if let onViewPlan {
+                onViewPlan()
+            } else {
+                dismiss()
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar.badge.checkmark")
+                    .font(.subheadline.weight(.semibold))
+                Text("查看这周安排")
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.75)
+            }
+            .foregroundStyle(Color.onAccent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        // 和偶人的回答左边对齐（让开小头像）
+        .padding(.leading, 38)
     }
 
     /// 存好一周安排后：不能打字，训练类型、伤病和目标说不出来，给一条去「你的训练」改的路
@@ -313,6 +346,7 @@ struct AskView: View {
                 } label: {
                     Text("同意并打开")
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
@@ -360,7 +394,7 @@ private struct TurnView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onAccent)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: 8) {

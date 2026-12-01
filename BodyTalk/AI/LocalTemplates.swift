@@ -3,15 +3,21 @@ import Foundation
 /// 离线降级：没网、没同意、或接口报错时，偶人的话用本地模板。
 enum LocalTemplates {
     static func copy(
-        for snapshot: TodaySnapshot, sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo)
+        for snapshot: TodaySnapshot,
+        sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo),
+        plan: PlanAdjuster.Today? = nil
     ) -> WeatherCopy? {
         guard let weather = snapshot.summary.weather else { return nil }
-        var headline = headline(for: weather, in: snapshot)
+        var headline = headline(for: weather, in: snapshot, plan: plan)
         // 心情低落：先接住心情，不夸、不催练
         if snapshot.summary.mood == .low {
-            headline = weather.isFair
-                ? "心情不太好的话，今天先对自己好一点，动一动也行，不勉强。"
-                : "心情不太好，身体也还没缓过来，今天就好好歇着。"
+            if let plan, plan.changed, plan.reason == .mood {
+                headline = "心情不太好的话，原定的\(plan.planned.title)先放一放，轻松动一动就行。"
+            } else {
+                headline = weather.isFair
+                    ? "心情不太好的话，今天先对自己好一点，动一动也行，不勉强。"
+                    : "心情不太好，身体也还没缓过来，今天就好好歇着。"
+            }
         }
         return WeatherCopy(
             headline: headline,
@@ -21,7 +27,7 @@ enum LocalTemplates {
 
     /// 一句话按当天具体偏离了什么来写，而不是每种天气固定一句：
     /// 这样不开 AI 的人每天看到的话也跟着自己的数据变。
-    static func headline(for weather: Weather, in snapshot: TodaySnapshot) -> String {
+    static func headline(for weather: Weather, in snapshot: TodaySnapshot, plan: PlanAdjuster.Today? = nil) -> String {
         let s = snapshot.summary
         let abnormal = snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind)
         // 偏离项的短说法，按「最容易感受到」的顺序排
@@ -67,10 +73,20 @@ enum LocalTemplates {
             }
 
         case .showers:
-            if phrases.isEmpty { return "今天悠着点。" }
-            return phrases.prefix(2).joined(separator: "，") + "，今天悠着点。"
+            let suffix = if let plan, plan.changed, plan.reason == .weather {
+                "原定的\(plan.planned.title)先放一放。"
+            } else {
+                "今天悠着点。"
+            }
+            if phrases.isEmpty { return suffix }
+            return phrases.prefix(2).joined(separator: "，") + "，" + suffix
 
         case .storm:
+            if let plan, plan.changed, plan.reason == .weather {
+                let tail = "原定的\(plan.planned.title)先不练，今天歇着。"
+                if phrases.isEmpty { return tail }
+                return phrases.prefix(2).joined(separator: "，") + "，" + tail
+            }
             if phrases.isEmpty { return "听我的，今天歇着。" }
             // 只点最容易感受到的两项，一句话里塞三四项读不下来
             return phrases.prefix(2).joined(separator: "，")

@@ -145,6 +145,11 @@ final class DollVoice {
         pendingCheckIn = PendingCheckIn(change: change, weatherBefore: weather, actionBefore: action, at: now)
     }
 
+    /// 简短确认（如「记下了，和身体数据对得上。」）快一点交还给今天的正文；解释变化或较长的话照常留 4 秒
+    static func explainDuration(for message: String) -> Double {
+        message.count <= 14 ? 2.2 : 4
+    }
+
     /// 今天的摘要更新了：如果是刚才点的那一下带来的，交代结果；先前因为气泡开着压下的那句一起说
     func explain(weather: Weather?, isSimplified: Bool, action: String?, now: Date = .now) {
         let current = resolvePending(weather: weather, isSimplified: isSimplified, action: action, now: now)
@@ -154,7 +159,8 @@ final class DollVoice {
         let heldText = current == nil ? held?.text : held?.brief
         let lines = [current?.text, heldText].compactMap { $0 }
         guard !lines.isEmpty else { return }
-        say(lines.joined())
+        let message = lines.joined()
+        say(message, seconds: Self.explainDuration(for: message))
     }
 
     /// 摘要更新了，但问体感的气泡还开着（比如先点了「心情不太好」还没答体感）：

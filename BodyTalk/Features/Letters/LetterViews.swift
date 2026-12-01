@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 周日来信在「这一周」页的「周日来信」一节里：一封一行，点进去看全文。
+// 周日来信从首页顶栏信封（或新信提示）打开：直接读最新一封，底部归档以前的信。
 
 private func weekRange(_ letter: Letter) -> String {
     let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
@@ -110,5 +110,13 @@ struct LetterDetailView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(weekRange(letter))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: letter.text, subject: Text("偶人 · 周日来信（\(weekRange(letter))）")) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("分享这封信")
+            }
+        }
     }
 }

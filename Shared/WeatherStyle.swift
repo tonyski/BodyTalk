@@ -51,6 +51,16 @@ extension Weather {
         case .storm: [Color(red: 0.11, green: 0.13, blue: 0.24), Color(red: 0.33, green: 0.34, blue: 0.47)]
         }
     }
+
+    /// 月历分布条与图例用的单色代表色：在半透明深色卡上彼此清晰区分，不因晴天蓝橙渐变与多云混淆。
+    var barColor: Color {
+        switch self {
+        case .sunny: Color(red: 0.96, green: 0.67, blue: 0.34)
+        case .cloudy: Color(red: 0.56, green: 0.76, blue: 0.96)
+        case .showers: Color(red: 0.44, green: 0.57, blue: 0.72)
+        case .storm: Color(red: 0.45, green: 0.41, blue: 0.68)
+        }
+    }
 }
 
 struct SkyBackground: View {
@@ -89,6 +99,12 @@ extension Color {
     static let doneAdaptive = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.26, green: 0.80, blue: 0.48, alpha: 1)
         : UIColor(red: 0.18, green: 0.64, blue: 0.35, alpha: 1) })
+
+    /// 叠加在 `Color.accentColor` 填充按钮/胶囊/气泡上的前景色：
+    /// 浅色模式 AccentColor 深蓝配纯白；深色模式 AccentColor 为浅灰蓝，配深墨蓝保证 AAA 级对比度，同时保留 AccentColor 在深底文字上的清晰度。
+    static let onAccent = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.07, green: 0.11, blue: 0.17, alpha: 1)
+        : UIColor.white })
     #endif
 }
 

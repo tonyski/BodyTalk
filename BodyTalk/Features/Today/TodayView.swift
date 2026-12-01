@@ -15,6 +15,8 @@ struct TodayView: View {
     var isPaging = false
     /// 打开设置（三页模式下由 HomePager 顶栏外层触发，未开放三页时由本页顶栏触发）
     var onOpenSettings: () -> Void = {}
+    /// 点击周日来信推送时通知记录页直接打开最新来信
+    var onOpenLatestLetter: () -> Void = {}
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
@@ -88,24 +90,16 @@ struct TodayView: View {
         // 两条栏的位置在首页自己的坐标里量：弹出页面、来电状态栏这些挪动整个窗口的事不会让偶人跟着重排
         .coordinateSpace(.named(Self.homeSpace))
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
-        .sheet(item: $sheet, onDismiss: sheetDismissed) { sheet in
-            switch sheet {
-            case let .ask(question):
-                AskView(suggestions: model.askSuggestions, initialQuestion: question, weather: model.snapshot?.summary.weather)
-            case .detail:
-                if let snapshot = model.snapshot {
-                    DetailView(model: model, snapshot: snapshot)
-                }
-            case .breathe:
-                BreatheView(forLowMood: model.snapshot?.summary.mood == .low)
-            }
+        .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
+            sheetContent(activeSheet)
         }
         .task {
             await model.load()
             voice.rememberFirstMeeting(isDemo: model.isDemo)
             if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
-                // 周日来信的通知点进来：直接翻到记录页（来信在那里）
-                page = .records
+                // 周日来信的通知点进来：停在首页并直接打开最新来信
+                page = .today
+                onOpenLatestLetter()
             } else {
                 speakUp()
             }
@@ -146,7 +140,8 @@ struct TodayView: View {
                 await model.prepareLetter()
                 if MorningNotifier.consumePendingOpenWeek() {
                     sheet = nil
-                    page = .records
+                    page = .today
+                    onOpenLatestLetter()
                 }
             }
         }
@@ -203,6 +198,34 @@ struct TodayView: View {
             dollPadding = padding
         }
         dollFitted = true
+    }
+
+    @ViewBuilder private func sheetContent(_ activeSheet: Sheet) -> some View {
+        switch activeSheet {
+        case let .ask(question):
+            AskView(
+                suggestions: model.askSuggestions,
+                initialQuestion: question,
+                weather: model.snapshot?.summary.weather,
+                onViewPlan: {
+                    // 提前触发刷新，避免收起对话并切到训练页的瞬间闪一下旧空态
+                    Task { await model.load() }
+                    sheet = nil
+                    page = .training
+                }
+            )
+        case .detail:
+            if let snapshot = model.snapshot {
+                DetailView(model: model, snapshot: snapshot)
+            }
+        case .breathe:
+            BreatheView(context: breatheContext)
+        }
+    }
+
+    private var breatheContext: BreatheView.Context {
+        if model.snapshot?.summary.mood == .low { return .lowMood }
+        return model.isEvening ? .evening : .storm
     }
 
     private func sheetDismissed() {
@@ -269,8 +292,13 @@ struct TodayView: View {
                         if let weather = snapshot.summary.weather {
                             forecast(weather, snapshot: snapshot)
                         } else {
-                            CheckInView(snapshot: snapshot, isDemo: model.isDemo, isThinking: model.isAskingAI,
-                                        onDemo: { Task { await model.useDemoData() } }) { feeling in
+                            CheckInView(
+                                snapshot: snapshot,
+                                isDemo: model.isDemo,
+                                isThinking: model.isAskingAI,
+                                onDemo: { Task { await model.useDemoData() } },
+                                onMood: { mood in Task { await model.setMood(mood) } }
+                            ) { feeling in
                                 Task { await model.setFeeling(feeling) }
                             }
                             // 一屏放得下时放在中间，不全挤在上半屏、下面空着
@@ -369,7 +397,7 @@ struct TodayView: View {
                     reserving: voice.line == nil ? nil : model.headline,
                     isThinking: model.isAskingAI && !model.isEvening,
                     onDismiss: voice.line == nil ? nil : { voice.dismiss() },
-                    action: breatheAction(snapshot)
+                    action: bubbleAction(snapshot)
                 )
                     .transition(.opacity)
             }
@@ -409,8 +437,8 @@ struct TodayView: View {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
                     .padding(.top, 10)
             } else if !model.isDemo {
-                // 两条链接是一组：都是给读不到数据的人的出路，挨着放
-                VStack(spacing: 0) {
+                // 两条出路并排放在一张紧凑轻条里：新装无数据时保持直接可见（满足 5.1.1(iv)），同时给偶人留出垂直空间
+                HStack(spacing: 0) {
                     Button {
                         Task {
                             if let url = URL(string: "x-apple-health://") {
@@ -419,33 +447,46 @@ struct TodayView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("已经有设备？去「健康」里检查权限")
+                            Text("检查健康权限")
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.bold))
                         }
                         .font(.footnote.weight(.medium))
-                        .opacity(0.8)
-                        .frame(minHeight: 44)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .opacity(0.85)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressScaleButtonStyle())
-                    // 授权后才发现没数据的人，过了欢迎页就找不到演示了：在这里也留一个
+                    .accessibilityLabel("已经有设备？去「健康」里检查权限")
+
+                    Rectangle()
+                        .fill(.white.opacity(0.18))
+                        .frame(width: 1, height: 18)
+
                     Button {
                         Task { await model.useDemoData() }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("还没有？先看演示")
+                            Text("先看演示")
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.bold))
                         }
                         .font(.footnote.weight(.medium))
-                        .opacity(0.8)
-                        .frame(minHeight: 44)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .opacity(0.85)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressScaleButtonStyle())
+                    .accessibilityLabel("还没有设备？先看演示")
                 }
-                .padding(.top, 4)
+                .glassCard(cornerRadius: 16)
+                .padding(.top, 6)
             }
         }
     }
@@ -485,18 +526,18 @@ struct TodayView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isLow ? .isSelected : [])
                 Spacer()
-                // 已经说过（在改）时是「不改了」；还没说过（第一次问，或先不说之后又点开）都是「先不说」
+                // 已经说过体感（在改）时是「不改了」；还没说体感但刚点了「心情不太好」时是「好了」；其余是「先不说」
                 let answered = snapshot.summary.feeling != nil
                 Button {
                     withAnimation {
                         editingCheckIn = false
                         if !answered { model.skipCheckIn() }
                     }
-                    // 刚在气泡里点过「心情不太好」后又点了「先不说」：现在气泡收起了，再把心情回应说出来
+                    // 刚在气泡里点过「心情不太好」后又点了「好了」：现在气泡收起了，再把心情回应说出来
                     voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
                     speakUp()
                 } label: {
-                    Text(answered ? "不改了" : "先不说")
+                    Text(answered ? "不改了" : (isLow ? "好了" : "先不说"))
                         .font(.footnote.weight(.semibold))
                         .opacity(0.8)
                         .frame(minHeight: 32)
@@ -561,19 +602,26 @@ struct TodayView: View {
         return !showsQuestion(snapshot) && model.nudge == nil && !voice.isSayingImportant
     }
 
-    /// 心情低落或晚间睡前：气泡里跟在偶人的话后面，给一个马上能做的 1 分钟呼吸，不在首页下面另占一行
-    private func breatheAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
-        let low = snapshot.summary.mood == .low
-        guard low || model.isEvening else { return nil }
-        // 放在气泡底部，细线隔开，和偶人这句话是一体的
-        return DollBubble.Action(
-            title: model.isEvening && !low ? "睡前跟我呼吸 1 分钟" : "跟我呼吸 1 分钟"
-        ) { sheet = .breathe }
+    /// 气泡底部的轻操作行：情绪低落优先呼吸，其次递上未读的周日来信（拆完即消失），其余在晚间或雷雨天给 1 分钟呼吸
+    private func bubbleAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
+        if snapshot.summary.mood == .low {
+            return DollBubble.Action(title: "跟我呼吸 1 分钟") { sheet = .breathe }
+        }
+        if model.hasUnreadLetter {
+            return DollBubble.Action(title: "这周的信写好了，拆开看看") { onOpenLatestLetter() }
+        }
+        if model.isEvening {
+            return DollBubble.Action(title: "睡前跟我呼吸 1 分钟") { sheet = .breathe }
+        }
+        if snapshot.summary.weather == .storm {
+            return DollBubble.Action(title: "跟我呼吸 1 分钟") { sheet = .breathe }
+        }
+        return nil
     }
 
-    /// 长按建议：标上时偶人蹦一下、夸一句；取消就安安静静地取消。这时不能标就不给长按
+    /// 长按建议：标上时偶人蹦一下、夸一句；取消就安安静静地取消。晚间早睡建议和休息日不给长按（晚练补标留在训练页）
     private var markDoneAction: (() -> Void)? {
-        guard model.canMarkDone else { return nil }
+        guard model.canMarkDone, !model.isEvening else { return nil }
         return { toggleDone() }
     }
 

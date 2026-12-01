@@ -46,8 +46,12 @@ final class TodayViewModel {
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
-    /// 有没看过的周日来信：顶部「记录」右上角显示一个小点
+    /// 已收到的周日来信（从新到旧）
+    private(set) var letters: [Letter] = []
+    /// 有没看过的周日来信：首页顶栏信封显示小橙点，偶人气泡轻提示拆信
     private(set) var hasUnreadLetter = false
+
+    var hasLetters: Bool { !letters.isEmpty }
 
     private(set) var nudge: Nudge?
     /// 还没过完的本周安排
@@ -106,7 +110,7 @@ final class TodayViewModel {
         isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
         refreshPlan()
         if cached.summary.weather != nil {
-            baseCopy = todayRecord?.copy ?? LocalTemplates.copy(for: cached)
+            baseCopy = todayRecord?.copy ?? LocalTemplates.copy(for: cached, plan: planToday)
             copyIsAI = todayRecord?.copy != nil && todayRecord?.copyIsAI == true
         }
         refreshLetters()
@@ -386,6 +390,8 @@ final class TodayViewModel {
         ignoredWorkoutIDs = []
         hasWorkoutHistory = false
         inferredDaysPerWeek = nil
+        letters = []
+        hasUnreadLetter = false
         nudge = nil
         phase = .loading
         // 小组件、手表和推送里还留着演示内容，先清掉；读到真实数据后会重新写入
@@ -473,10 +479,15 @@ final class TodayViewModel {
         guard let date = snapshot?.summary.date else { return }
         UserDefaults.standard.set(date, forKey: Self.skippedCheckInKey)
         skippedCheckInDay = date
+        // 问体感期间暂缓了当日 AI 文案请求；点「先不说」收起后补发一次，复用缓存的原始数据
+        if AIAccess.isReady, !copyIsAI, !isEvening {
+            reuseRawRequested = true
+            Task { await load() }
+        }
     }
 
     func markLettersSeen() {
-        seenLetters = SharedStore.loadLetters(demo: isDemo).count
+        seenLetters = letters.count
         hasUnreadLetter = false
     }
 
@@ -569,8 +580,9 @@ final class TodayViewModel {
     }
 
     private func refreshLetters() {
-        let count = SharedStore.loadLetters(demo: isDemo).count
-        hasUnreadLetter = count > seenLetters
+        let loaded = SharedStore.loadLetters(demo: isDemo)
+        letters = loaded
+        hasUnreadLetter = loaded.count > seenLetters
     }
 
     // MARK: - 文案：先本地模板，AI 成功了再替换
@@ -587,12 +599,15 @@ final class TodayViewModel {
             baseCopy = stored
             copyIsAI = true
         } else {
-            baseCopy = LocalTemplates.copy(for: snapshot)
+            baseCopy = LocalTemplates.copy(for: snapshot, plan: planToday)
             copyIsAI = false
+            // 正在等用户答每日体感（气泡被问题占着看不到正文），或已是晚间模式（不展示白天 AI 文案）时，
+            // 先用本地模板发布到小组件/手表，暂不发 AI 请求，避免答完体感作废重算导致一天发两次请求
+            let waitingCheckIn = snapshot.summary.feeling == nil && !skippedCheckInToday
             // 同一份摘要 10 分钟内只问一次 AI：断网或限额时，每次回到前台都重试没有意义
             let recentlyTried = lastAIAttempt.map { $0.summary == snapshot.summary && Date().timeIntervalSince($0.at) < 600 } ?? false
             // 已经有人要重新刷新了：这份摘要马上作废，不用再问 AI
-            if AIAccess.isReady, !recentlyTried, !reloadRequested {
+            if !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !reloadRequested {
                 lastAIAttempt = (snapshot.summary, Date())
                 isAskingAI = true
                 defer { isAskingAI = false }
