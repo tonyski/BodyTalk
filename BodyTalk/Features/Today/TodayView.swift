@@ -349,6 +349,21 @@ struct TodayView: View {
                 if eggCanSpeak { voice.say(line, important: false) }
             }
                 .id(weather)
+                .frame(maxWidth: .infinity)
+                // 有未读周日来信时浮在偶人右肩旁，拆阅后消失；挂在偶人外层不影响 fitDoll 高度测算
+                .overlay(alignment: .top) {
+                    if model.hasUnreadLetter {
+                        DollLetterBubble(isActive: bubbleVisible) {
+                            onOpenLatestLetter()
+                        }
+                        .offset(
+                            x: min(dollSize * 0.44 + 22, 112),
+                            y: weather == .storm ? -14 : dollSize * 0.08
+                        )
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.hasUnreadLetter)
                 // 偶人长到最大还有空：多出来的高度放在偶人下面，偶人贴着气泡，不和它隔开
                 .padding(.bottom, dollPadding)
             belowDoll(weather, snapshot: snapshot)
@@ -392,11 +407,15 @@ struct TodayView: View {
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
-                if !showsQuestion(snapshot) {
-                    FeelingTile(summary: snapshot.summary) {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { editingCheckIn = true }
+                let asking = showsQuestion(snapshot)
+                FeelingTile(
+                    summary: snapshot.summary,
+                    isEditing: asking,
+                    isInteractive: !asking || editingCheckIn
+                ) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        editingCheckIn.toggle()
                     }
-                        .transition(.opacity)
                 }
             }
             .padding(.bottom, 4)
@@ -722,13 +741,10 @@ struct TodayView: View {
         return !showsQuestion(snapshot) && model.nudge == nil && !voice.isSayingImportant
     }
 
-    /// 气泡底部的轻操作行：情绪低落优先呼吸，其次递上未读的周日来信（拆完即消失），其余在晚间或雷雨天给 1 分钟呼吸
+    /// 气泡底部的轻操作行：情绪低落、晚间或雷雨天给 1 分钟呼吸（未读周日来信由偶人右肩旁信封气泡承接）
     private func bubbleAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
         if snapshot.summary.mood == .low {
             return DollBubble.Action(title: "跟我呼吸 1 分钟") { sheet = .breathe }
-        }
-        if model.hasUnreadLetter {
-            return DollBubble.Action(title: "这周的信写好了，拆开看看") { onOpenLatestLetter() }
         }
         if model.isEvening {
             return DollBubble.Action(title: "睡前跟我呼吸 1 分钟") { sheet = .breathe }

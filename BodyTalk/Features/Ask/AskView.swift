@@ -43,7 +43,7 @@ struct AskView: View {
                     // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(model.turns) { turn in
-                            TurnView(turn: turn, isStreaming: isStreaming(turn), sky: sky[0])
+                            TurnView(turn: turn, isStreaming: isStreaming(turn), sky: sky)
                         }
                         if gate == .open, !model.isAnswering {
                             followUps
@@ -270,37 +270,30 @@ struct AskView: View {
         .padding(.leading, 38)
     }
 
-    /// 存好一周安排后：不能打字，训练类型、伤病和目标说不出来，给一条去「你的训练」改的路
+    /// 存好一周安排后：收轻为一行次级入口，避免再堆一张大描边卡和「查看这周安排」抢主焦点
     private var trainingLink: some View {
         Button {
             memoryBeforeEdit = SharedStore.loadMemory()
             profileBeforeEdit = SharedStore.loadProfile()
             editingTraining = true
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "figure.run")
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("想换类型、目标或有伤病？")
-                        .font(.subheadline.weight(.medium))
-                    Text("在「你的训练」里选一下，偶人按它重排")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
+            HStack(spacing: 6) {
+                Image(systemName: "slider.horizontal.3")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                Text("调整训练类型、目标或伤病")
+                    .font(.footnote.weight(.medium))
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .opacity(0.65)
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color(.separator)))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        // 和偶人的回答左边对齐（让开小头像）
-        .padding(.leading, 38)
+        // 和偶人的回答左边对齐（让开小头像），收紧与上方主按钮的距离形成一组
+        .padding(.leading, 40)
+        .padding(.top, -6)
     }
 
     /// 问题选项的样子：描边、右边一个小箭头，一看就是能点的，不会当成已经发出去的消息。
@@ -386,8 +379,8 @@ struct AskView: View {
 private struct TurnView: View {
     let turn: AskViewModel.Turn
     let isStreaming: Bool
-    /// 偶人小头像的底色（今天天气的天空色）
-    let sky: Color
+    /// 偶人小头像的天空渐变底色（和空态及首页天空一致）
+    let sky: [Color]
 
     private var isWaiting: Bool { isStreaming && turn.text.isEmpty }
 
@@ -410,7 +403,11 @@ private struct TurnView: View {
         } else {
             HStack(alignment: .top, spacing: 8) {
                 DollView(pose: .relaxed, size: 30)
-                    .background(sky, in: Circle())
+                    .background(
+                        LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom),
+                        in: Circle()
+                    )
+                    .clipShape(Circle())
                     .accessibilityHidden(true)
                 // 顺序和实际过程一致：先是查了哪些数据，再是回答。
                 // 这样内容只会往下长，不会有东西事后插进来把别的顶开。

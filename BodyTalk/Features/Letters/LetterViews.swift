@@ -1,122 +1,500 @@
 import SwiftUI
 
-// 周日来信从首页顶栏信封（或新信提示）打开：直接读最新一封，底部归档以前的信。
-
-private func weekRange(_ letter: Letter) -> String {
-    let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
-    let style = Date.FormatStyle().month().day()
-    return "\(start.formatted(style)) – \(letter.weekEnd.formatted(style))"
-}
-
-/// 这封信那一周（周一到周日）每天的天气
-private func weatherDays(_ letter: Letter) -> [WeatherStrip.Day] {
-    letter.weathers.enumerated().map { index, weather in
-        let date = Calendar.current.date(byAdding: .day, value: index - (letter.weathers.count - 1), to: letter.weekEnd) ?? letter.weekEnd
-        return .init(date: date, weather: weather)
-    }
-}
-
-/// 列表里的一封信：左边是这一周最多的天气，右边是日期和开头一行。整条七天天气留到信里再看。
-private struct LetterCover: View {
-    let letter: Letter
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            WeatherBadge(weather: mainWeather, size: 36)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(weekRange(letter))
-                    .font(.subheadline.weight(.semibold))
-                Text(preview)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.vertical, 4)
+/// 周日来信共享格式辅助（信纸叠层与历史信件列表共用）
+private enum LetterFormat {
+    static func weekRange(_ letter: Letter) -> String {
+        let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
+        let style = Date.FormatStyle().month().day()
+        return "\(start.formatted(style)) – \(letter.weekEnd.formatted(style))"
     }
 
     /// 这一周出现最多的天气；一样多时取更差的那种，不把一周说得比实际轻松
-    private var mainWeather: Weather? {
+    static func dominantWeather(in letter: Letter) -> Weather? {
         let counts = Dictionary(grouping: letter.weathers.compactMap { $0 }, by: { $0 }).mapValues(\.count)
         return counts.max { a, b in
-            a.value != b.value ? a.value < b.value : Weather.allCases.firstIndex(of: a.key)! < Weather.allCases.firstIndex(of: b.key)!
+            a.value != b.value
+                ? a.value < b.value
+                : Weather.allCases.firstIndex(of: a.key)! < Weather.allCases.firstIndex(of: b.key)!
         }?.key
     }
 
-    /// 信的开头：去掉换行，两行里能多放点字。中文段落之间直接接上，不加空格（「雨。 值得」读着别扭）
-    private var preview: String {
+    /// 历史列表单行预览：去掉换行，中文段间直接衔接
+    static func preview(_ letter: Letter) -> String {
         letter.text.replacingOccurrences(of: "\n", with: "")
     }
 }
 
-/// 一封信：上面是那一周的天气，下面是信。从记录页点最新一封进来时，底部顺手归档以前的信。
-struct LetterDetailView: View {
-    let letter: Letter
-    /// 以前的信（从新到旧，不含当前这封）；点进历史信时为空
-    var archive: [Letter] = []
+/// 印在纸面上的细线条天气图标：单色墨迹风格，浅深纸底都清晰克制
+private extension Weather {
+    var stampSymbol: String {
+        switch self {
+        case .sunny: "sun.max"
+        case .cloudy: "cloud.sun"
+        case .showers: "cloud.rain"
+        case .storm: "cloud.bolt.rain"
+        }
+    }
+}
 
-    /// 正文和署名分开：信都以单独一行「—— 偶人」结尾（本地模板和 AI 的写作要求都这样约定）
-    private var letterBody: (text: String, signature: String?) {
-        let trimmed = letter.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let range = trimmed.range(of: "\n", options: .backwards) else { return (trimmed, nil) }
-        let last = trimmed[range.upperBound...].trimmingCharacters(in: .whitespaces)
-        guard last.hasPrefix("——") else { return (trimmed, nil) }
-        return (String(trimmed[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), last)
+/// 手作毛边棉纸轮廓：用确定性的极细微低幅波纹模拟真实手抄和纸的柔和纸边（1pt 级起伏，克制不锯齿）
+private struct DecklePaperShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let step: CGFloat = 10
+        let amp: CGFloat = 0.95
+        let inset: CGFloat = 1.2
+        let left = rect.minX + inset
+        let right = rect.maxX - inset
+        let top = rect.minY + inset
+        let bottom = rect.maxY - inset
+
+        func wave(_ t: CGFloat, _ seed: CGFloat) -> CGFloat {
+            (sin(t * 0.085 + seed) * 0.55 + sin(t * 0.21 + seed * 2.3) * 0.45) * amp
+        }
+
+        var path = Path()
+        path.move(to: CGPoint(x: left + 3, y: top + wave(0, 1.1)))
+
+        // 上边
+        var x = left + step
+        while x < right - 3 {
+            path.addLine(to: CGPoint(x: x, y: top + wave(x, 1.1)))
+            x += step
+        }
+        path.addQuadCurve(to: CGPoint(x: right, y: top + 3), control: CGPoint(x: right, y: top))
+
+        // 右边
+        var y = top + step
+        while y < bottom - 3 {
+            path.addLine(to: CGPoint(x: right + wave(y, 2.7), y: y))
+            y += step
+        }
+        path.addQuadCurve(to: CGPoint(x: right - 3, y: bottom), control: CGPoint(x: right, y: bottom))
+
+        // 下边
+        x = right - step
+        while x > left + 3 {
+            path.addLine(to: CGPoint(x: x, y: bottom + wave(x, 4.3)))
+            x -= step
+        }
+        path.addQuadCurve(to: CGPoint(x: left, y: bottom - 3), control: CGPoint(x: left, y: bottom))
+
+        // 左边
+        y = bottom - step
+        while y > top + 3 {
+            path.addLine(to: CGPoint(x: left + wave(y, 5.9), y: y))
+            y -= step
+        }
+        path.addQuadCurve(to: CGPoint(x: left + 3, y: top + wave(0, 1.1)), control: CGPoint(x: left, y: top))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// 棉纸纹理：铺满所在区域，多出的部分裁掉（主信纸和背后衬纸共用）
+private struct PaperTexture: View {
+    var body: some View {
+        GeometryReader { geo in
+            Image("LetterPaper")
+                .resizable()
+                .scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+        }
+    }
+}
+
+/// 居中弹出的完整实体信纸叠层：
+/// - 显式状态驱动入场与退场动画（3D 展开 + 弹簧上浮落位，点纸外或底部胶囊平滑收起）
+/// - 双层棉纸叠放（背后微倾衬纸 + 主信纸毛边轮廓 + 中段轻折痕 + 暖墨宋体 + 朱砂「偶」印）
+/// - 纸面零系统按钮：柔和暗调毛玻璃遮罩化开背景文字，底部单枚轻磨砂胶囊承载「分享 | 收起」
+struct LetterPaperOverlay: View {
+    let letter: Letter
+    let onDismissComplete: () -> Void
+
+    @State private var revealed = false
+    @State private var dismissing = false
+    @State private var bodyHeight: CGFloat = 300
+    @State private var showSources = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var inkColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.91, green: 0.89, blue: 0.85)
+            : Color(red: 0.19, green: 0.16, blue: 0.13)
+    }
+
+    private var mutedInk: Color {
+        inkColor.opacity(colorScheme == .dark ? 0.56 : 0.50)
+    }
+
+    private var sealColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.86, green: 0.38, blue: 0.30)
+            : Color(red: 0.74, green: 0.24, blue: 0.19)
+    }
+
+    /// 拆出正文段落、署名与「本周之最」附言（让「下周见。」自然衔接到「—— 偶人」）
+    private var parsed: (paragraphs: [String], bestOf: String?, signature: String?) {
+        var remaining = letter.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var signature: String?
+        if let range = remaining.range(of: "\n", options: .backwards) {
+            let last = remaining[range.upperBound...].trimmingCharacters(in: .whitespaces)
+            if last.hasPrefix("——") {
+                signature = last
+                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        var bestOf: String?
+        if let range = remaining.range(of: "\n\n", options: .backwards) {
+            let tail = remaining[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if tail.hasPrefix("本周之最：") {
+                // 显示成「附：本周……」，兜底文案（含已存旧信）以「这周」开头，去掉免得读成「本周这周」
+                var line = tail.dropFirst("本周之最：".count)
+                if line.hasPrefix("这周") { line = line.dropFirst("这周".count) }
+                bestOf = String(line)
+                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        let paragraphs = remaining
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return (paragraphs, bestOf, signature)
+    }
+
+    private var recordedWeathers: [Weather] {
+        letter.weathers.compactMap { $0 }
     }
 
     var body: some View {
-        List {
-            Section {
-                // 天气条自己就是一张卡片，不再套一层白卡
-                WeatherStrip(days: weatherDays(letter), iconSize: 20)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-            Section {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(letterBody.text)
-                        .font(.body)
-                        .lineSpacing(7)
-                        .textSelection(.enabled)
-                    // 署名像信一样靠右
-                    if let signature = letterBody.signature {
-                        Text(signature)
-                            .font(.body)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+        let parts = parsed
+        let paper = DecklePaperShape()
+
+        GeometryReader { geo in
+            let maxPaperHeight = max(min(geo.size.height * 0.72, geo.size.height - 150), 300)
+            let headerReserve: CGFloat = 68
+            let maxScrollHeight = max(maxPaperHeight - headerReserve, 220)
+            let scrollHeight = min(max(bodyHeight, 220), maxScrollHeight)
+
+            ZStack {
+                // 柔和暗调毛玻璃遮罩：保留天空暖色氛围、把背后首页数字柔和化开，轻点纸外直接收起
+                ZStack {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .environment(\.colorScheme, .dark)
+                    Color.black.opacity(0.28)
+                }
+                .opacity(revealed ? 1 : 0)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+                .accessibilityLabel("关闭周日来信")
+                .accessibilityAddTraits(.isButton)
+
+                // 主信纸：独立视觉居中，不被底部操作栏往上顶
+                VStack(alignment: .leading, spacing: 0) {
+                    // 极轻手写感抬头：左日期、右这一周的小墨迹天气印记（无表格、无横线）
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(LetterFormat.weekRange(letter))
+                            .font(.system(.footnote, design: .serif))
+                            .tracking(0.6)
+                            .foregroundStyle(mutedInk)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 5) {
+                            ForEach(Array(recordedWeathers.enumerated()), id: \.offset) { _, weather in
+                                Image(systemName: weather.stampSymbol)
+                                    .font(.system(size: 11.5, weight: .regular))
+                                    .foregroundStyle(mutedInk)
+                            }
+                        }
+                        .accessibilityHidden(true)
                     }
+                    .padding(.horizontal, 26)
+                    .padding(.top, 24)
+                    .padding(.bottom, 12)
+
+                    // 正文滚动区：文字超出纸高时纸内顺滑滑动
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 15) {
+                            ForEach(Array(parts.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                                Text(paragraph)
+                                    .font(.system(.body, design: .serif))
+                                    .lineSpacing(8)
+                                    .foregroundStyle(inkColor.opacity(0.92))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                            }
+
+                            // 落款 + 朱砂红「偶」字印章
+                            if let signature = parts.signature {
+                                HStack(spacing: 7) {
+                                    Spacer()
+                                    Text(signature)
+                                        .font(.system(.body, design: .serif))
+                                        .foregroundStyle(inkColor.opacity(0.76))
+                                    sealStamp
+                                }
+                                .padding(.top, 10)
+                            }
+
+                            // 「本周之最」作信末手写批注感附言，自然收在印章之下
+                            if let bestOf = parts.bestOf {
+                                Text("附：本周\(bestOf)")
+                                    .font(.system(.footnote, design: .serif))
+                                    .lineSpacing(5)
+                                    .foregroundStyle(mutedInk)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.top, 6)
+                            }
+
+                            // 极轻出处入口（审核规则 1.4.1：健康结论依据清晰可点）
+                            HStack {
+                                Spacer()
+                                Button {
+                                    showSources = true
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Text("依据与参考")
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9, weight: .semibold))
+                                    }
+                                    .font(.caption2)
+                                    .foregroundStyle(inkColor.opacity(0.36))
+                                    .frame(minHeight: 36)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PressScaleButtonStyle())
+                                Spacer()
+                            }
+                            .padding(.top, 6)
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.top, 10)
+                        .padding(.bottom, 22)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = $0 }
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: scrollHeight)
                 }
-                .padding(.vertical, 8)
-            } footer: {
-                if letter.isAI {
-                    Text("根据这一周汇总后的数字和你选过的体感写成。")
-                }
-            }
-            // 信里会说恢复、睡眠、训练量，出处和其他页面一样放在这里（审核规则 1.4.1）
-            Section {
-                SourcesLink(focus: [.hrv, .sleep, .load])
-            }
-            if !archive.isEmpty {
-                Section("以前的信") {
-                    ForEach(archive) { past in
-                        NavigationLink {
-                            LetterDetailView(letter: past)
-                        } label: {
-                            LetterCover(letter: past)
+                .background {
+                    GeometryReader { bg in
+                        ZStack {
+                            PaperTexture()
+                            // 纸面中段极淡信封折痕：像刚从信封里取出展开的纸，克制不抢正文视线
+                            VStack(spacing: 0) {
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(colorScheme == .dark ? 0.09 : 0.035)],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                                .frame(height: 4)
+                                LinearGradient(
+                                    colors: [.white.opacity(colorScheme == .dark ? 0.025 : 0.16), .clear],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                                .frame(height: 4)
+                            }
+                            .offset(y: -bg.size.height * 0.03)
+                            .allowsHitTesting(false)
                         }
                     }
                 }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle(weekRange(letter))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: letter.text, subject: Text("偶人 · 周日来信（\(weekRange(letter))）")) {
-                    Image(systemName: "square.and.arrow.up")
+                .clipShape(paper)
+                .overlay {
+                    paper.stroke(
+                        colorScheme == .dark ? .white.opacity(0.10) : .white.opacity(0.55),
+                        lineWidth: 0.75
+                    )
                 }
-                .accessibilityLabel("分享这封信")
+                .shadow(color: .black.opacity(0.32), radius: 26, y: 14)
+                .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
+                .rotationEffect(.degrees(revealed ? -0.55 : -3.2))
+                // 背后微倾一片同尺寸空白衬纸，衬出真实手拿两张棉纸的质感（不撑大主信纸高度）
+                .background {
+                    PaperTexture()
+                        .clipShape(paper)
+                        .brightness(colorScheme == .dark ? -0.04 : -0.025)
+                        .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
+                        .rotationEffect(.degrees(revealed ? 1.6 : 4.5))
+                        .offset(x: revealed ? 3 : 0, y: revealed ? 4 : 12)
+                        .opacity(revealed ? 0.92 : 0)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 24)
+                .scaleEffect(reduceMotion ? 1 : (revealed ? 1 : 0.78))
+                .offset(y: reduceMotion ? -14 : (revealed ? -14 : 68))
+                .rotation3DEffect(
+                    .degrees(reduceMotion ? 0 : (revealed ? 0 : 14)),
+                    axis: (x: 1, y: 0, z: 0),
+                    perspective: 0.45
+                )
+                .opacity(revealed ? 1 : 0)
+
+                // 底部统一轻磨砂胶囊：分享与收起合在一枚药丸里，停在安全区底部，不和信纸抢重心
+                VStack {
+                    Spacer()
+                    actionCapsule
+                        .padding(.bottom, 22)
+                        .opacity(revealed ? 1 : 0)
+                        .offset(y: reduceMotion ? 0 : (revealed ? 0 : 18))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear {
+            withAnimation(
+                reduceMotion
+                    ? .easeInOut(duration: 0.2)
+                    : .spring(response: 0.50, dampingFraction: 0.78)
+            ) {
+                revealed = true
             }
         }
+        .sheet(isPresented: $showSources) {
+            NavigationStack {
+                SourcesView(focus: [.hrv, .sleep, .load])
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showSources = false }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    /// 纸外底部单枚轻磨砂操作胶囊：分享与收起合为一体，克制不抢纸面重心
+    private var actionCapsule: some View {
+        HStack(spacing: 0) {
+            ShareLink(
+                item: letter.text,
+                subject: Text("偶人 · 周日来信（\(LetterFormat.weekRange(letter))）")
+            ) {
+                Label("分享", systemImage: "square.and.arrow.up")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 20)
+                    .frame(height: 42)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("分享这封信")
+
+            Rectangle()
+                .fill(.white.opacity(0.22))
+                .frame(width: 0.8, height: 16)
+                .accessibilityHidden(true)
+
+            Button(action: dismiss) {
+                Text("收起")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 22)
+                    .frame(height: 42)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .accessibilityLabel("收起周日来信")
+        }
+        .background(.ultraThinMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+        .overlay {
+            Capsule().strokeBorder(.white.opacity(0.20), lineWidth: 0.75)
+        }
+        .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+    }
+
+    /// 落款旁的朱砂红「偶」字小方印
+    private var sealStamp: some View {
+        Text("偶")
+            .font(.system(size: 10, weight: .semibold, design: .serif))
+            .foregroundStyle(sealColor.opacity(0.88))
+            .frame(width: 18, height: 18)
+            .overlay {
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .strokeBorder(sealColor.opacity(0.75), lineWidth: 1)
+            }
+            .rotationEffect(.degrees(-4))
+            .accessibilityHidden(true)
+    }
+
+    private func dismiss() {
+        guard !dismissing else { return }
+        dismissing = true
+        let duration = reduceMotion ? 0.16 : 0.24
+        withAnimation(.easeIn(duration: duration)) {
+            revealed = false
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
+            onDismissComplete()
+        }
+    }
+}
+
+/// 记录页顶栏「来信」打开的历史信件列表：点选任意一封后收起列表并居中浮现完整实体信纸。
+struct LettersArchiveSheet: View {
+    let letters: [Letter]
+    let hasUnreadLatest: Bool
+    let onSelect: (Letter) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(letters.enumerated()), id: \.element.id) { idx, letter in
+                        let isUnread = idx == 0 && hasUnreadLatest
+                        Button {
+                            onSelect(letter)
+                        } label: {
+                            HStack(spacing: 12) {
+                                WeatherBadge(weather: LetterFormat.dominantWeather(in: letter), size: 36)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(LetterFormat.weekRange(letter))
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if isUnread {
+                                            Circle()
+                                                .fill(Color.alert)
+                                                .frame(width: 6.5, height: 6.5)
+                                        }
+                                    }
+                                    Text(LetterFormat.preview(letter))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            "\(LetterFormat.weekRange(letter))\(isUnread ? "，未读" : "")，\(LetterFormat.preview(letter))"
+                        )
+                    }
+                } footer: {
+                    Text("每周日汇总这一周的身体记录写一封信。")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("周日来信")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

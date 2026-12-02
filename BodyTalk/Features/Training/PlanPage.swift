@@ -290,6 +290,8 @@ struct PlanPage: View {
                             }
                         }
                         Button("重新安排这周", systemImage: "slider.horizontal.3") { sheet = .builder }
+                        Button("补记一次训练", systemImage: "plus.circle") { sheet = .quickLog }
+                        Divider()
                         Button("清空这周安排", systemImage: "trash", role: .destructive) { confirmDelete = true }
                     } label: {
                         Image(systemName: "ellipsis")

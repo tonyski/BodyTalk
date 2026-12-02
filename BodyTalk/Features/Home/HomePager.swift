@@ -26,7 +26,12 @@ struct HomePager: View {
     @State private var todaySheet = false
     @State private var trainingSheet = false
     @State private var showSettings = false
-    @State private var showLetters = false
+    /// 记录页顶栏「来信」打开的历史信件列表
+    @State private var showLettersArchive = false
+    /// 当前居中浮现展示的那一封信；nil = 未展开
+    @State private var activeLetter: Letter?
+    /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
+    @State private var pendingLetterID: Letter.ID?
     /// 点训练页顶栏右上角偏好胶囊时递增，交给 PlanPage 打开「你的训练」以保留偏好变更提示与动画暂停
     @State private var trainingProfileRequest = 0
     /// 打开周日来信前单向通知首页/训练页收起当前弹窗（避免 isSheetPresented 双向绑定打断 nextSheet 接力）
@@ -48,7 +53,9 @@ struct HomePager: View {
     private var canPage: Bool {
         isReady && (model.snapshot?.summary.weather != nil || model.days.contains { $0.summary.weather != nil })
     }
-    private var anySheetPresented: Bool { recordsSheet || todaySheet || trainingSheet || showSettings || showLetters }
+    private var anySheetPresented: Bool {
+        recordsSheet || todaySheet || trainingSheet || showSettings || showLettersArchive || activeLetter != nil
+    }
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
     private var page: HomePage {
@@ -106,7 +113,7 @@ struct HomePager: View {
                             showsPagerTabs: canPage,
                             isPaging: awayFromToday > 0.01,
                             onOpenSettings: { showSettings = true },
-                            onOpenLatestLetter: { openLetters() }
+                            onOpenLatestLetter: { openLatestLetter() }
                         )
                         .containerRelativeFrame(.horizontal)
                         .id(HomePage.today)
@@ -141,6 +148,7 @@ struct HomePager: View {
                 .onChange(of: jump) { _, request in
                     guard let request else { return }
                     showSettings = false
+                    showLettersArchive = false
                     withAnimation(request.animated && !reduceMotion ? .smooth(duration: 0.35) : nil) {
                         proxy.scrollTo(request.page, anchor: .center)
                     }
@@ -159,22 +167,22 @@ struct HomePager: View {
                         Spacer()
                         ZStack(alignment: .trailing) {
                             if model.hasLetters {
-                                RecordsLettersButton(unread: model.hasUnreadLetter) { openLetters() }
-                                    .opacity(recordsBarOpacity)
-                                    .allowsHitTesting(recordsBarOpacity > 0.5)
-                                    .accessibilityHidden(recordsBarOpacity <= 0.5)
+                                RecordsLettersButton(unread: model.hasUnreadLetter) {
+                                    if model.letters.count > 1 {
+                                        showLettersArchive = true
+                                    } else {
+                                        openLatestLetter()
+                                    }
+                                }
+                                .opacity(recordsBarOpacity)
+                                .allowsHitTesting(recordsBarOpacity > 0.5)
+                                .accessibilityHidden(recordsBarOpacity <= 0.5)
                             }
 
-                            HStack(spacing: 0) {
-                                if model.hasLetters {
-                                    LetterMailboxButton(unread: model.hasUnreadLetter) { openLetters() }
-                                        .transition(.opacity)
-                                }
-                                SettingsGearButton { showSettings = true }
-                            }
-                            .opacity(topBarOpacity)
-                            .allowsHitTesting(topBarOpacity > 0.5)
-                            .accessibilityHidden(topBarOpacity <= 0.5)
+                            SettingsGearButton { showSettings = true }
+                                .opacity(topBarOpacity)
+                                .allowsHitTesting(topBarOpacity > 0.5)
+                                .accessibilityHidden(topBarOpacity <= 0.5)
 
                             TrainingPreferencesButton { trainingProfileRequest += 1 }
                                 .opacity(trainingBarOpacity)
@@ -193,33 +201,40 @@ struct HomePager: View {
                 .foregroundStyle(.white)
                 .transition(.opacity)
             }
+
+            // 周日来信：不弹系统 sheet，由 LetterPaperOverlay 自主驱动全屏柔暗遮罩与信纸 3D 弹簧展开/收起
+            if let letter = activeLetter {
+                LetterPaperOverlay(letter: letter) {
+                    closeLetter()
+                }
+                .id(letter.id)
+                .zIndex(10)
+            }
         }
         .sheet(isPresented: $showSettings) {
             Task { await model.load() }
         } content: {
             SettingsView()
         }
-        .sheet(isPresented: $showLetters, onDismiss: {
-            // 兜底：打开后极快关掉（尚未到静默标已读时机）时，退场后再补标
-            if model.hasUnreadLetter { model.markLettersSeen() }
-        }) {
-            if let latest = model.letters.first {
-                NavigationStack {
-                    LetterDetailView(letter: latest, archive: Array(model.letters.dropFirst()))
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("完成") { showLetters = false }
-                            }
-                        }
-                }
-                .task {
-                    // 等弹窗升起盖住首页后再在背后静默标已读：
-                    // 点开瞬间背后不缩一下，点「完成」关掉弹窗时首页气泡也已是干净的已读态，不会闪一下消失
-                    try? await Task.sleep(for: .milliseconds(450))
-                    guard !Task.isCancelled, model.hasUnreadLetter else { return }
-                    model.markLettersSeen()
-                }
+        .sheet(isPresented: $showLettersArchive) {
+            LettersArchiveSheet(
+                letters: model.letters,
+                hasUnreadLatest: model.hasUnreadLetter
+            ) { letter in
+                openLetter(letter)
             }
+        }
+        // 从小组件点进来（TodayView 同时按路由翻页）：信纸是叠在最上层的，不收起会盖住目标页
+        .onOpenURL { url in
+            guard url.scheme == "bodytalk", activeLetter != nil else { return }
+            closeLetter()
+        }
+        .task(id: activeLetter?.id) {
+            // 仅打开最新未读来信时，等信纸落稳后再静默标已读，避免背后首页气泡闪动
+            guard let letter = activeLetter, letter.id == model.letters.first?.id, model.hasUnreadLetter else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, model.hasUnreadLetter else { return }
+            model.markLettersSeen()
         }
         // 刚开放三页时左边多出记录页：停在今天，不被挤到记录上；
         // 如果加载完立刻有深链接/通知跳转（jump != nil），不要覆盖它
@@ -247,48 +262,41 @@ struct HomePager: View {
         .sensoryFeedback(.selection, trigger: pageChangeHaptics)
     }
 
-    /// 打开最新一封周日来信；若当前有其他弹窗正在收起，单向通知收起并略等退场完成，避免系统吞掉弹窗
-    private func openLetters() {
-        guard model.hasLetters, !showLetters else { return }
-        let needsDelay = recordsSheet || todaySheet || trainingSheet || showSettings
+    /// 打开最新一封周日来信
+    private func openLatestLetter() {
+        guard let latest = model.letters.first else { return }
+        openLetter(latest)
+    }
+
+    /// 居中展开指定的一封周日来信；若当前有其他弹窗正在收起，先收起再浮现信纸
+    /// 已经开着另一封（比如翻旧信时收到新信通知）就直接换成这封
+    private func openLetter(_ letter: Letter) {
+        guard activeLetter?.id != letter.id, pendingLetterID == nil else { return }
+        let needsDelay = recordsSheet || todaySheet || trainingSheet || showSettings || showLettersArchive
         showSettings = false
+        showLettersArchive = false
         if recordsSheet || todaySheet || trainingSheet {
             dismissChildSheetsRequest += 1
         }
         if needsDelay {
+            pendingLetterID = letter.id
             Task {
-                try? await Task.sleep(for: .milliseconds(350))
-                guard model.hasLetters else { return }
-                showLetters = true
+                try? await Task.sleep(for: .milliseconds(320))
+                pendingLetterID = nil
+                activeLetter = letter
             }
         } else {
-            showLetters = true
+            activeLetter = letter
         }
     }
-}
 
-/// 首页右上角周日来信信箱图标：收到过至少一封信后显示，有未读新信时右上角亮起小橙点。
-struct LetterMailboxButton: View {
-    let unread: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "envelope.fill")
-                .font(.body)
-                .overlay(alignment: .topTrailing) {
-                    if unread {
-                        Circle()
-                            .fill(Color.alert)
-                            .frame(width: 7, height: 7)
-                            .offset(x: 4, y: -3)
-                    }
-                }
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+    private func closeLetter() {
+        let wasLatest = activeLetter?.id == model.letters.first?.id
+        activeLetter = nil
+        // 兜底：点开后极快收起时补标已读
+        if wasLatest, model.hasUnreadLetter {
+            model.markLettersSeen()
         }
-        .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel(unread ? "周日来信，有新信" : "周日来信")
     }
 }
 

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// 偶人说话的气泡。
 struct DollBubble: View {
-    /// 偶人顺口多问的一句（例如「睡前跟我呼吸 1 分钟？」），点了就去做
+    /// 偶人顺口多问的一句（例如「睡前跟我呼吸 1 分钟」），点了就去做
     struct Action {
         let title: String
         let run: () -> Void
@@ -138,12 +138,150 @@ struct DollBubble: View {
     }
 }
 
+/// 浮在偶人右肩旁的未读来信气泡：与顶部 SpeechBubble / glassCard 同材质（深底微透 + 极轻细边），
+/// 内置偶人同画风的暖米白手绘信封 + 红围巾同色火漆小印，拆阅后即消失。
+struct DollLetterBubble: View {
+    let isActive: Bool
+    let action: () -> Void
+
+    @State private var floating = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .bottomLeading) {
+                Circle()
+                    .fill(.black.opacity(0.22))
+                    .overlay { Circle().strokeBorder(.white.opacity(0.08), lineWidth: 0.75) }
+                    .frame(width: 8, height: 8)
+                    .offset(x: -1, y: 1)
+                    .accessibilityHidden(true)
+
+                Circle()
+                    .fill(.black.opacity(0.18))
+                    .overlay { Circle().strokeBorder(.white.opacity(0.06), lineWidth: 0.75) }
+                    .frame(width: 4.5, height: 4.5)
+                    .offset(x: -7, y: 7)
+                    .accessibilityHidden(true)
+
+                MiniEnvelopeIcon()
+                    .frame(width: 30, height: 22)
+                    .rotationEffect(.degrees(floating && isActive && !reduceMotion ? -2 : -7))
+                    .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
+                    .frame(width: 54, height: 54)
+                    .background(.black.opacity(0.22), in: Circle())
+                    .overlay { Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.75) }
+            }
+            .frame(width: 64, height: 64)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .offset(y: floating && isActive && !reduceMotion ? -3.5 : 2.5)
+        .task(id: isActive && !reduceMotion) {
+            guard isActive, !reduceMotion else {
+                floating = false
+                return
+            }
+            withAnimation(.easeInOut(duration: 2.3).repeatForever(autoreverses: true)) {
+                floating = true
+            }
+        }
+        .accessibilityLabel("偶人给你写了周日来信")
+        .accessibilityHint("点按拆开阅读")
+    }
+}
+
+/// 偶人画风手绘小信封：暖米白信纸 + 圆润封口折线 + 红围巾同色火漆小印
+private struct MiniEnvelopeIcon: View {
+    private static let paper = Color(red: 0.98, green: 0.95, blue: 0.88)
+    private static let paperShade = Color(red: 0.92, green: 0.86, blue: 0.76)
+    private static let flapLight = Color(red: 0.99, green: 0.97, blue: 0.92)
+    private static let crease = Color(red: 0.73, green: 0.65, blue: 0.54)
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            let rect = CGRect(origin: .zero, size: size)
+            let bodyPath = Path(roundedRect: rect, cornerRadius: 4.5)
+
+            // 信封本体（上暖米白、下微阴影，像折叠的棉纸）
+            ctx.fill(
+                bodyPath,
+                with: .linearGradient(
+                    Gradient(colors: [Self.paper, Self.paperShade]),
+                    startPoint: CGPoint(x: w * 0.5, y: 0),
+                    endPoint: CGPoint(x: w * 0.5, y: h)
+                )
+            )
+
+            // 底部折角细线
+            var bottomFold = Path()
+            bottomFold.move(to: CGPoint(x: 2.5, y: h - 2.5))
+            bottomFold.addLine(to: CGPoint(x: w * 0.5, y: h * 0.48))
+            bottomFold.addLine(to: CGPoint(x: w - 2.5, y: h - 2.5))
+            ctx.stroke(
+                bottomFold,
+                with: .color(Self.crease.opacity(0.32)),
+                style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)
+            )
+
+            // 顶部圆润封口盖：同一条弧线先填浅色、再描折边
+            var flapEdge = Path()
+            flapEdge.move(to: CGPoint(x: 1.5, y: 2.2))
+            flapEdge.addQuadCurve(
+                to: CGPoint(x: w * 0.5, y: h * 0.58),
+                control: CGPoint(x: w * 0.28, y: h * 0.45)
+            )
+            flapEdge.addQuadCurve(
+                to: CGPoint(x: w - 1.5, y: 2.2),
+                control: CGPoint(x: w * 0.72, y: h * 0.45)
+            )
+            var flap = flapEdge
+            flap.closeSubpath()
+            ctx.fill(flap, with: .color(Self.flapLight))
+            ctx.stroke(
+                flapEdge,
+                with: .color(Self.crease.opacity(0.45)),
+                style: StrokeStyle(lineWidth: 0.95, lineCap: .round, lineJoin: .round)
+            )
+
+            // 信封极轻外轮廓
+            ctx.stroke(bodyPath, with: .color(Self.crease.opacity(0.28)), lineWidth: 0.75)
+
+            // 封口正中火漆小红点（与偶人红围巾同色）
+            let sealSize: CGFloat = 7.2
+            let sealRect = CGRect(
+                x: w * 0.5 - sealSize / 2,
+                y: h * 0.56 - sealSize / 2,
+                width: sealSize,
+                height: sealSize
+            )
+            ctx.fill(
+                Path(ellipseIn: sealRect.offsetBy(dx: 0, dy: 0.8)),
+                with: .color(.black.opacity(0.14))
+            )
+            ctx.fill(Path(ellipseIn: sealRect), with: .color(Color.alert))
+            let shineRect = CGRect(
+                x: sealRect.minX + 1.6,
+                y: sealRect.minY + 1.4,
+                width: 2.0,
+                height: 2.0
+            )
+            ctx.fill(Path(ellipseIn: shineRect), with: .color(.white.opacity(0.45)))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
 /// 状态的字号比左边的天气小一档：天气是结论，体感是你补充的。
 /// 心情、最近这阵子不在这里显示：记下就行，偶人说话、当天的建议和第二天早上那句「好点没」会照顾到。
-/// 还没说时下面用淡横杠「—」占位。点一下偶人问（或重新问）。正在问的时候不显示。
+/// 还没说时下面用淡横杠「—」占位。点一下偶人问（或重新问）。提问气泡展开时保持显示、略淡化，避免右上角空洞。
 struct FeelingTile: View {
     let summary: DailySummary
+    var isEditing = false
+    var isInteractive = true
     let onTap: () -> Void
 
     var body: some View {
@@ -152,13 +290,13 @@ struct FeelingTile: View {
         Button(action: onTap) {
             VStack(alignment: .trailing, spacing: 0) {
                 // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
-                // 标了「心情也不太好」：标签前放一颗淡白小点，克制提醒、不与心率图标混淆
                 HStack(spacing: 3) {
-                    marks(isLow: isLow)
                     Text("体感")
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                        .opacity(0.7)
+                    if isInteractive {
+                        Image(systemName: isEditing ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .opacity(0.7)
+                    }
                 }
                 .font(.subheadline.weight(.medium))
                 .opacity(0.78)
@@ -167,24 +305,22 @@ struct FeelingTile: View {
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .opacity(summary.feeling == nil ? 0.65 : 1)
             }
+            .opacity(isEditing ? 0.62 : 1)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
+        .disabled(!isInteractive)
         .accessibilityLabel(accessibilityText(isLow: isLow, condition: condition))
-        .accessibilityHint(summary.feeling == nil ? "点按说说今天感觉怎么样" : "点按修改")
+        .accessibilityHint(accessibilityHintText)
     }
 
-    /// 心情不太好：标签前一颗淡白小点，克制提醒、不与心率图标混淆
-    @ViewBuilder private func marks(isLow: Bool) -> some View {
-        if isLow {
-            Circle()
-                .fill(.white.opacity(0.85))
-                .frame(width: 5, height: 5)
-                .padding(.trailing, 1)
-        }
+    private var accessibilityHintText: String {
+        if !isInteractive { return "" }
+        if isEditing { return "点按收起体感选择" }
+        return summary.feeling == nil ? "点按说说今天感觉怎么样" : "点按修改"
     }
 
     private func accessibilityText(isLow: Bool, condition: Condition?) -> String {

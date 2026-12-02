@@ -211,9 +211,11 @@ enum LocalTemplates {
         }
         var lines = ["这周我陪你过了 \(weathers.count) 天\(tally)"]
 
-        if let best = week.filter({ $0.weather == .sunny }).compactMap(\.sleepHours).max() {
-            // 只说同时发生了什么，不替身体下因果结论
-            lines.append("值得表扬的是晴天那几天，你睡得最好的一晚有 \(Fmt.one(best)) 小时。睡得好的日子，状态也跟得上。")
+        let fairSleeps = week.filter { $0.weather?.isFair == true }.compactMap(\.sleepHours)
+        if fairSleeps.count >= 2, let avg = Baseline.mean(fairSleeps), avg >= 6.5 {
+            // 正文说好天气里的平均睡眠，信末「附：本周之最」留给单日最长一觉，避免同一数字重复两遍
+            let label = weathers.allSatisfy({ $0 == .sunny }) ? "晴天那几天" : "好天气那几天"
+            lines.append("值得表扬的是\(label)，你平均睡了 \(Fmt.one(avg)) 小时。睡得稳的日子，状态也跟得上。")
         } else if good > rough {
             lines.append("值得表扬的是你这周很稳，大多数日子都在自己的平时水平附近。")
         } else {
