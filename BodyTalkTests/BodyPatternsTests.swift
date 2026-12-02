@@ -1,0 +1,182 @@
+import Foundation
+import Testing
+
+struct BodyPatternsTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private let today = Calendar(identifier: .gregorian).startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+
+    private func day(
+        _ offset: Int,
+        weather: Weather = .sunny,
+        hrv: Double? = 52,
+        hrvBase: Double? = 52,
+        rhr: Double? = 56,
+        rhrBase: Double? = 56,
+        sleep: Double? = 7.4,
+        load7d: Double? = nil,
+        load28dAvg: Double? = nil,
+        workoutMinutes: Int? = nil,
+        feeling: Feeling? = nil,
+        mood: Mood? = nil,
+        condition: Condition? = nil
+    ) -> DayRecord {
+        let date = calendar.date(byAdding: .day, value: -offset, to: today)!
+        let summary = DailySummary(
+            date: date,
+            hrv3d: hrv,
+            hrvBaseline: hrvBase,
+            restingHR: rhr,
+            restingHRBaseline: rhrBase,
+            sleepHours: sleep,
+            deepSleepRatio: nil,
+            load7d: load7d,
+            load28dAvg: load28dAvg,
+            weather: weather,
+            feeling: feeling,
+            mood: mood,
+            condition: condition
+        )
+        return DayRecord(summary: summary, workoutMinutes: workoutMinutes)
+    }
+
+    @Test func fewDaysReturnsAccumulatingVerdictAndNoPatterns() {
+        let records = [day(2), day(1), day(0)]
+        let verdict = BodyPatterns.verdict(for: records, windowDays: 14)
+        #expect(verdict.title == "正在认识你的身体")
+        #expect(verdict.summary.contains("已经记了 3 天"))
+        #expect(BodyPatterns.patterns(in: records, calendar: calendar).isEmpty)
+    }
+
+    @Test func detectsSleepShortageCautionPattern() {
+        // 2 晚睡不够导致下雨，6 晚睡够全晴
+        let records = [
+            day(7, weather: .sunny, sleep: 7.6),
+            day(6, weather: .sunny, sleep: 7.5),
+            day(5, weather: .showers, sleep: 5.2),
+            day(4, weather: .sunny, sleep: 7.8),
+            day(3, weather: .storm, sleep: 5.0),
+            day(2, weather: .sunny, sleep: 7.4),
+            day(1, weather: .cloudy, sleep: 7.3),
+            day(0, weather: .sunny, sleep: 7.5),
+        ]
+        let patterns = BodyPatterns.patterns(in: records, calendar: calendar)
+        let sleep = patterns.first { $0.kind == .sleep }
+        #expect(sleep != nil)
+        #expect(sleep?.isCaution == true)
+        #expect(sleep?.title.contains("报警") == true)
+        #expect(sleep?.title.contains("6 小时") == true)
+        #expect(sleep?.title.contains("6.0") == false)
+    }
+
+    @Test func verdictCatchesRecentCrashDespiteSteadyMonth() {
+        // 前 27 天全晴，最近 3 天刚连续雷雨：不能判成「底子很稳」
+        let steady = (3 ... 29).reversed().map { day($0, weather: .sunny, hrv: 54, sleep: 7.4) }
+        let crash = (0 ... 2).reversed().map { day($0, weather: .storm, hrv: 42, hrvBase: 52, sleep: 5.0) }
+        let verdict = BodyPatterns.verdict(for: steady + crash, windowDays: 30)
+        #expect(verdict.title == "这几天有点偏消耗")
+        #expect(verdict.summary.contains("前面底子挺稳"))
+    }
+
+    @Test func detectsConsecutiveTrainingFatiguePattern() {
+        // 连续 4 天训练，第 3、4 天之后转阵雨/雷雨
+        let records = [
+            day(7, weather: .sunny, workoutMinutes: 45),
+            day(6, weather: .sunny, workoutMinutes: 45),
+            day(5, weather: .cloudy, workoutMinutes: 50),
+            day(4, weather: .showers, workoutMinutes: 60),
+            day(3, weather: .storm, workoutMinutes: nil),
+            day(2, weather: .cloudy, workoutMinutes: nil),
+            day(1, weather: .sunny, workoutMinutes: 40),
+            day(0, weather: .sunny, workoutMinutes: nil),
+        ]
+        let patterns = BodyPatterns.patterns(in: records, calendar: calendar)
+        let training = patterns.first { $0.kind == .training }
+        #expect(training != nil)
+        #expect(training?.isCaution == true)
+        #expect(training?.title.contains("连练") == true)
+    }
+
+    @Test func missingDaysBreakTrainingStreak() {
+        // 隔天练且中间无记录（并非连续 3 天训练），不应误报「连练 3 天以上」
+        let records = [
+            day(12, weather: .sunny, workoutMinutes: 45),
+            day(10, weather: .sunny, workoutMinutes: 45),
+            day(8, weather: .sunny, workoutMinutes: 45),
+            day(7, weather: .showers, workoutMinutes: nil),
+            day(5, weather: .sunny, workoutMinutes: 45),
+            day(3, weather: .sunny, workoutMinutes: 45),
+            day(2, weather: .showers, workoutMinutes: nil),
+            day(0, weather: .sunny, workoutMinutes: nil),
+        ]
+        let training = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .training }
+        #expect(training?.title.contains("连练") != true)
+    }
+
+    @Test func steadySleepPatternUsesConsistentThreshold() {
+        // 8 晚都睡 7.1 小时且全晴，即使个人基线 7.5（goodCutoff = 7.5），也应按 >= 7.0 口径一致报「8 晚…其中 8 天」
+        let records = (0 ... 7).reversed().map { day($0, weather: .sunny, sleep: 7.1) }
+        let sleep = BodyPatterns.patterns(in: records, sleepBaseline: 7.5, calendar: calendar)
+            .first { $0.kind == .sleep }
+        #expect(sleep != nil)
+        #expect(sleep?.detail.contains("有 8 晚睡够 7 小时，其中 8 天都是晴或多云") == true)
+    }
+
+    @Test func detectsUpwardHRVBaselineAndRecoveryVerdict() {
+        // 前 7 天 HRV 48，后 7 天 HRV 55，整体稳步回升
+        let firstHalf = (7 ... 13).reversed().map { day($0, weather: .cloudy, hrv: 48, hrvBase: 50) }
+        let secondHalf = (0 ... 6).reversed().map { day($0, weather: .sunny, hrv: 55, hrvBase: 50) }
+        let records = firstHalf + secondHalf
+
+        let verdict = BodyPatterns.verdict(for: records, windowDays: 14)
+        #expect(verdict.title == "最近状态在回升")
+
+        let baseline = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .baseline }
+        #expect(baseline != nil)
+        #expect(baseline?.isCaution == false)
+        #expect(baseline?.title.contains("往上走") == true)
+    }
+
+    @Test func detectsConditionRecoveryDuration() {
+        let records = [
+            day(6, weather: .sunny),
+            day(5, weather: .showers, condition: .lateNights),
+            day(4, weather: .showers, condition: .lateNights),
+            day(3, weather: .showers),
+            day(2, weather: .sunny),
+            day(1, weather: .sunny),
+            day(0, weather: .sunny),
+        ]
+        // 仅验证在满足总规律条件时能算出「熬夜后几天缓过来」（前 3 条放满时可能截断，此处无训练记录所以必定出现）
+        let condition = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .condition }
+        #expect(condition != nil)
+        #expect(condition?.title.contains("补觉") == true)
+        #expect(condition?.title.contains("2 天") == true)
+    }
+
+    @Test func keyDaysHighlightsRainyCausesAndPeakHRV() {
+        let records = [
+            day(5, weather: .sunny, hrv: 52, sleep: 7.4),
+            day(4, weather: .sunny, hrv: 61, sleep: 7.6),
+            day(3, weather: .showers, hrv: 44, hrvBase: 52, sleep: 5.1, load7d: 260, load28dAvg: 150),
+            day(2, weather: .cloudy, hrv: 50, sleep: 7.2),
+            day(1, weather: .sunny, hrv: 54, sleep: 8.4),
+            day(0, weather: .sunny, hrv: 55, sleep: 7.5),
+        ]
+        let keyDays = BodyPatterns.keyDays(in: records)
+        let rainy = keyDays.first { if case .rainy = $0.reason { true } else { false } }
+        #expect(rainy != nil)
+        #expect(rainy?.isAlert == true)
+        #expect(rainy?.subtitle.contains("睡得偏少") == true)
+
+        let peak = keyDays.first { if case .peakHRV(61) = $0.reason { true } else { false } }
+        #expect(peak != nil)
+    }
+
+    @Test func sliceRespectsWindowAndChronologicalOrder() {
+        let all = [day(40), day(20), day(5), day(0)]
+        let recent14 = BodyPatterns.slice(all, windowDays: 14, today: today, calendar: calendar)
+        #expect(recent14.count == 2)
+        #expect(recent14.first?.id == day(5).id)
+        #expect(recent14.last?.id == day(0).id)
+    }
+}

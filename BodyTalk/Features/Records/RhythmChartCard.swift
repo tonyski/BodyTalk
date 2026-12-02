@@ -1,0 +1,615 @@
+import SwiftUI
+
+/// 记录页核心主卡：身体节奏曲线（HRV 折线 / 睡眠柱图 / 静息心率折线）+ 底部同轴天色与训练联动带。
+/// 将指标切换与探针选中状态内聚在卡片内部，避免拖动探针时触发整页规律引擎重算。
+struct RhythmChartCard: View {
+    let records: [DayRecord]
+    let windowDays: Int
+    let sleepBaseline: Double?
+    let today: Date
+    /// 切换演示场景或时间窗口时变化，用于自动清除已选中的探针日期
+    let resetKey: AnyHashable
+    let onOpenDetail: (DayRecord) -> Void
+
+    @State private var selectedMetric: RhythmMetric = .hrv
+    @State private var inspectedDate: Date?
+    @State private var scrubTick = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let calendar = Calendar.current
+
+    private enum RhythmMetric: String, CaseIterable, Identifiable {
+        case hrv, sleep, restingHR
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .hrv: "HRV"
+            case .sleep: "睡眠"
+            case .restingHR: "静息心率"
+            }
+        }
+
+        var unit: String {
+            switch self {
+            case .hrv: "ms"
+            case .sleep: "小时"
+            case .restingHR: "bpm"
+            }
+        }
+
+        func value(in summary: DailySummary) -> Double? {
+            switch self {
+            case .hrv: summary.hrv3d
+            case .sleep: summary.sleepHours
+            case .restingHR: summary.restingHR
+            }
+        }
+
+        func format(_ value: Double) -> String {
+            switch self {
+            case .hrv, .restingHR: Fmt.int(value)
+            case .sleep: Fmt.one(value)
+            }
+        }
+
+        func isAlert(in flags: BodyPatterns.DayFlags) -> Bool {
+            switch self {
+            case .hrv: flags.hrvLow
+            case .sleep: flags.sleepShort
+            case .restingHR: flags.rhrHigh
+            }
+        }
+
+        func alertWord(in flags: BodyPatterns.DayFlags) -> String? {
+            guard isAlert(in: flags) else { return nil }
+            return switch self {
+            case .hrv: "偏低"
+            case .sleep: "偏少"
+            case .restingHR: "偏高"
+            }
+        }
+    }
+
+    private struct PlotEntry: Identifiable {
+        let record: DayRecord
+        let slot: Int
+        let value: Double?
+        let isAlert: Bool
+        let trained: Bool
+
+        var id: Date { record.id }
+    }
+
+    private var availableMetrics: [RhythmMetric] {
+        RhythmMetric.allCases.filter { metric in
+            records.compactMap { metric.value(in: $0.summary) }.count >= 2
+        }
+    }
+
+    var body: some View {
+        let available = availableMetrics
+        Group {
+            if let metric = available.contains(selectedMetric) ? selectedMetric : available.first {
+                chartCard(available: available, metric: metric)
+            } else {
+                simplifiedRibbonCard
+            }
+        }
+        .onChange(of: resetKey) {
+            inspectedDate = nil
+        }
+        .sensoryFeedback(.selection, trigger: scrubTick)
+    }
+
+    // MARK: - 主曲线卡片
+
+    private func chartCard(available: [RhythmMetric], metric: RhythmMetric) -> some View {
+        let inspectedRecord = inspectedDate.flatMap { date in records.first { $0.id == date } }
+        let baseline = referenceBaseline(for: metric)
+        let values = records.compactMap { metric.value(in: $0.summary) }
+        let average = Baseline.mean(values)
+
+        // 在 GeometryReader 外一次性算好真实日期槽位与偏离状态，拖动探针时零日历计算
+        let firstDate = records.first?.id ?? today
+        let lastDate = records.last?.id ?? firstDate
+        let totalSlots = max((calendar.dateComponents([.day], from: firstDate, to: lastDate).day ?? 0) + 1, 1)
+        let entries = records.map { record in
+            let slot = max(calendar.dateComponents([.day], from: firstDate, to: record.id).day ?? 0, 0)
+            let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
+            return PlotEntry(
+                record: record,
+                slot: slot,
+                value: metric.value(in: record.summary),
+                isAlert: metric.isAlert(in: flags),
+                trained: BodyPatterns.isTrained(record)
+            )
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            if available.count > 1 {
+                HStack(spacing: 6) {
+                    ForEach(available) { item in
+                        let isOn = item == metric
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                selectedMetric = item
+                                inspectedDate = nil
+                            }
+                        } label: {
+                            Text(item.title)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .foregroundStyle(isOn ? Color.ink : .white.opacity(0.82))
+                                .background(isOn ? .white : .white.opacity(0.1), in: Capsule())
+                                .frame(minHeight: 34)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                    }
+                    Spacer()
+                }
+            }
+
+            chartReadout(metric: metric, average: average, baseline: baseline, inspected: inspectedRecord)
+
+            rhythmCanvas(
+                entries: entries,
+                totalSlots: totalSlots,
+                metric: metric,
+                average: average,
+                baseline: baseline,
+                inspectedDate: inspectedRecord?.id
+            )
+
+            HStack(spacing: 10) {
+                if let first = records.first?.id {
+                    Text(Fmt.date(first, "M/d"))
+                        .font(.caption2.monospacedDigit())
+                        .opacity(0.5)
+                }
+                Spacer()
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        Circle().fill(Weather.sunny.barColor).frame(width: 5, height: 5)
+                        Text("天色")
+                    }
+                    HStack(spacing: 4) {
+                        Capsule().fill(.white.opacity(0.8)).frame(width: 5, height: 2.5)
+                        Text("训练")
+                    }
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.alertOnSky).frame(width: 5, height: 5)
+                        Text("偏离")
+                    }
+                }
+                .font(.caption2)
+                .opacity(0.55)
+                .accessibilityHidden(true)
+                Spacer()
+                if let last = records.last?.id {
+                    Text(calendar.isDate(last, inSameDayAs: today) ? "今天" : Fmt.date(last, "M/d"))
+                        .font(.caption2.monospacedDigit())
+                        .opacity(0.5)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .glassCard(cornerRadius: 22)
+    }
+
+    // MARK: - 顶部固定两行读数（防抖动）
+
+    @ViewBuilder
+    private func chartReadout(
+        metric: RhythmMetric,
+        average: Double?,
+        baseline: Double?,
+        inspected: DayRecord?
+    ) -> some View {
+        Group {
+            if let record = inspected {
+                let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
+                let isAlert = metric.isAlert(in: flags)
+                let alertWord = metric.alertWord(in: flags)
+                let valueText = metric.value(in: record.summary).map { metric.format($0) } ?? "–"
+                let dateTitle = [
+                    RecordsFormat.relativeDay(record.id, today: today, calendar: calendar),
+                    Fmt.date(record.id, "M月d日 EEE"),
+                ].compactMap { $0 }.joined(separator: " · ")
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if let weather = record.summary.weather {
+                            Circle()
+                                .fill(weather.barColor)
+                                .frame(width: 7, height: 7)
+                        }
+                        Text(dateTitle)
+                            .font(.caption.weight(.semibold))
+                            .opacity(0.88)
+                            .lineLimit(1)
+                        if let weather = record.summary.weather {
+                            Text(weather.name)
+                                .font(.caption)
+                                .opacity(0.65)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Button {
+                            onOpenDetail(record)
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text("详情")
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .font(.caption.weight(.semibold))
+                            .opacity(0.86)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(.white.opacity(0.14), in: Capsule())
+                            .frame(minHeight: 32)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                        .padding(.vertical, -6)
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(valueText)
+                            .font(.system(.title2, design: .rounded).weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(isAlert ? Color.alertOnSky : .white)
+                        Text(metric.unit)
+                            .font(.caption)
+                            .opacity(0.7)
+                        if let alertWord {
+                            Text(alertWord)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color.alertOnSky)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.alertOnSky.opacity(0.16), in: Capsule())
+                        }
+                        if let workout = RecordsFormat.workoutText(record) {
+                            Text("· \(workout)")
+                                .font(.caption)
+                                .opacity(0.74)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .transition(.opacity)
+            } else {
+                let spanLabel = records.count >= windowDays - 2 ? "近 \(windowDays) 天均值" : "近 \(records.count) 天均值"
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(spanLabel)
+                            .font(.caption.weight(.medium))
+                            .opacity(0.65)
+                        Spacer()
+                        if let baseline {
+                            Text("平时 \(metric.format(baseline)) \(metric.unit)")
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                                .opacity(0.58)
+                        }
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if let average {
+                            Text(metric.format(average))
+                                .font(.system(.title2, design: .rounded).weight(.bold))
+                                .monospacedDigit()
+                            Text(metric.unit)
+                                .font(.caption)
+                                .opacity(0.7)
+                        }
+                        Spacer()
+                        Text("轻点曲线查单日")
+                            .font(.caption2)
+                            .opacity(0.45)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .frame(minHeight: 50, alignment: .center)
+    }
+
+    // MARK: - 曲线 / 柱图画布 + 同轴天色与训练联动带
+
+    private func rhythmCanvas(
+        entries: [PlotEntry],
+        totalSlots: Int,
+        metric: RhythmMetric,
+        average: Double?,
+        baseline: Double?,
+        inspectedDate: Date?
+    ) -> some View {
+        let nonNil = entries.compactMap(\.value)
+        let bounds = chartBounds(for: metric, values: nonNil, baseline: baseline)
+        let plotHeight: CGFloat = 124
+        let contextHeight: CGFloat = 24
+        let horizontalInset: CGFloat = 8
+
+        return GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let usableWidth = max(width - horizontalInset * 2, 1)
+            let xForSlot: (Int) -> CGFloat = { slot in
+                if metric == .sleep {
+                    let colWidth = usableWidth / CGFloat(totalSlots)
+                    return horizontalInset + colWidth * (CGFloat(slot) + 0.5)
+                }
+                return totalSlots > 1
+                    ? horizontalInset + usableWidth * CGFloat(slot) / CGFloat(totalSlots - 1)
+                    : width / 2
+            }
+            let yAt: (Double) -> CGFloat = { val in
+                let ratio = (val - bounds.min) / max(bounds.max - bounds.min, 0.001)
+                let clamped = min(max(ratio, 0), 1)
+                return plotHeight - 10 - CGFloat(clamped) * (plotHeight - 24)
+            }
+
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    if let baseline {
+                        let y = yAt(baseline)
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: width, y: y))
+                        }
+                        .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .foregroundStyle(.white.opacity(0.24))
+
+                        Text(metric == .sleep ? "\(metric.format(baseline))h" : metric.format(baseline))
+                            .font(.system(size: 9, weight: .medium).monospacedDigit())
+                            .opacity(0.5)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(.black.opacity(0.25), in: Capsule())
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .offset(y: max(y - 16, 0))
+                            .allowsHitTesting(false)
+                    }
+
+                    if let inspectedDate, let target = entries.first(where: { $0.id == inspectedDate }) {
+                        let x = xForSlot(target.slot)
+                        Path { path in
+                            path.move(to: CGPoint(x: x, y: 2))
+                            path.addLine(to: CGPoint(x: x, y: plotHeight))
+                        }
+                        .stroke(.white.opacity(0.32), lineWidth: 1)
+                    }
+
+                    if metric == .sleep {
+                        let colWidth = usableWidth / CGFloat(totalSlots)
+                        let barWidth = min(max(colWidth * 0.56, 4), 13)
+                        ForEach(entries) { entry in
+                            if let val = entry.value {
+                                let isPicked = entry.id == inspectedDate
+                                let topY = yAt(val)
+                                let barHeight = max(plotHeight - 4 - topY, 6)
+                                RoundedRectangle(cornerRadius: barWidth / 2, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: entry.isAlert
+                                                ? [Color.alertOnSky, Color.alertOnSky.opacity(0.45)]
+                                                : [.white.opacity(isPicked ? 1 : 0.85), .white.opacity(isPicked ? 0.45 : 0.28)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .frame(width: barWidth, height: barHeight)
+                                    .position(x: xForSlot(entry.slot), y: topY + barHeight / 2)
+                            }
+                        }
+                    } else {
+                        let points: [(point: CGPoint, entry: PlotEntry)] = entries.compactMap { entry in
+                            guard let val = entry.value else { return nil }
+                            return (CGPoint(x: xForSlot(entry.slot), y: yAt(val)), entry)
+                        }
+
+                        if points.count >= 2 {
+                            smoothCurvePath(points.map(\.point), closeToY: plotHeight - 2)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [.white.opacity(0.22), .white.opacity(0.01)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                            smoothCurvePath(points.map(\.point), closeToY: nil)
+                                .stroke(.white.opacity(0.92), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                        }
+
+                        ForEach(points, id: \.entry.id) { item in
+                            let isPicked = item.entry.id == inspectedDate
+                            if isPicked || item.entry.isAlert || points.count <= 16 {
+                                Circle()
+                                    .fill(item.entry.isAlert ? Color.alertOnSky : .white)
+                                    .frame(width: isPicked ? 8 : (item.entry.isAlert ? 6.5 : 4.5),
+                                           height: isPicked ? 8 : (item.entry.isAlert ? 6.5 : 4.5))
+                                    .overlay {
+                                        if isPicked {
+                                            Circle().strokeBorder(.white.opacity(0.45), lineWidth: 3).padding(-3)
+                                        }
+                                    }
+                                    .position(item.point)
+                            }
+                        }
+                    }
+                }
+                .frame(height: plotHeight)
+
+                ZStack(alignment: .topLeading) {
+                    ForEach(entries) { entry in
+                        let isPicked = entry.id == inspectedDate
+                        VStack(spacing: 4) {
+                            Circle()
+                                .fill(entry.record.summary.weather?.barColor ?? .white.opacity(0.2))
+                                .frame(width: isPicked ? 7 : 5, height: isPicked ? 7 : 5)
+                                .overlay {
+                                    if isPicked {
+                                        Circle().strokeBorder(.white, lineWidth: 1.5).padding(-1.5)
+                                    }
+                                }
+                            Capsule()
+                                .fill(entry.trained ? .white.opacity(isPicked ? 1 : 0.72) : .clear)
+                                .frame(width: isPicked ? 6 : 4.5, height: 2.5)
+                        }
+                        .position(x: xForSlot(entry.slot), y: contextHeight / 2)
+                    }
+                }
+                .frame(height: contextHeight)
+            }
+            .contentShape(Rectangle())
+            // 点按直接查某天，不抢占 HomePager 左右翻页；长按 0.15s 后支持连续滑动探针
+            .gesture(
+                SpatialTapGesture()
+                    .onEnded { value in
+                        guard let nearest = entries.min(by: {
+                            abs(xForSlot($0.slot) - value.location.x) < abs(xForSlot($1.slot) - value.location.x)
+                        }) else { return }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                            self.inspectedDate = self.inspectedDate == nearest.id ? nil : nearest.id
+                        }
+                        scrubTick += 1
+                    }
+            )
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.15)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { value in
+                        if case let .second(true, drag?) = value,
+                           let nearest = entries.min(by: {
+                               abs(xForSlot($0.slot) - drag.location.x) < abs(xForSlot($1.slot) - drag.location.x)
+                           }) {
+                            if self.inspectedDate != nearest.id {
+                                self.inspectedDate = nearest.id
+                                scrubTick += 1
+                            }
+                        }
+                    }
+            )
+        }
+        .frame(height: plotHeight + contextHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(metric.title)走势图，共 \(entries.count) 天")
+        .accessibilityValue(chartAccessibilityValue(metric: metric, average: average, baseline: baseline))
+        .accessibilityHint("点按曲线任意位置可查看当天数据")
+    }
+
+    // MARK: - 无穿戴且无睡眠数据时的兜底丝带卡
+
+    private var simplifiedRibbonCard: some View {
+        let weathers = records.compactMap(\.summary.weather)
+        let counts: [(weather: Weather, count: Int)] = Weather.allCases.compactMap { weather in
+            let n = weathers.filter { $0 == weather }.count
+            return n > 0 ? (weather, n) : nil
+        }
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("天色节奏")
+                .font(.caption.weight(.semibold))
+                .opacity(0.72)
+            HStack(spacing: 3) {
+                ForEach(records) { record in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(record.summary.weather?.barColor ?? .white.opacity(0.2))
+                        .frame(height: 26)
+                }
+            }
+            HStack {
+                if let first = records.first?.id {
+                    Text(Fmt.date(first, "M/d")).font(.caption2).opacity(0.55)
+                }
+                Spacer()
+                if let last = records.last?.id {
+                    Text(calendar.isDate(last, inSameDayAs: today) ? "今天" : Fmt.date(last, "M/d"))
+                        .font(.caption2).opacity(0.55)
+                }
+            }
+            ChipFlow(spacing: 12) {
+                ForEach(counts, id: \.weather) { item in
+                    HStack(spacing: 5) {
+                        Circle().fill(item.weather.barColor).frame(width: 6, height: 6)
+                        Text("\(item.weather.name) \(item.count)")
+                    }
+                }
+            }
+            .font(.caption.weight(.medium))
+            .opacity(0.8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .glassCard(cornerRadius: 22)
+    }
+
+    // MARK: - 绘图辅助
+
+    private func chartAccessibilityValue(metric: RhythmMetric, average: Double?, baseline: Double?) -> String {
+        var parts: [String] = []
+        if let average { parts.append("均值 \(metric.format(average))\(metric.unit)") }
+        if let baseline { parts.append("平时 \(metric.format(baseline))\(metric.unit)") }
+        return parts.joined(separator: "，")
+    }
+
+    private func smoothCurvePath(_ points: [CGPoint], closeToY: CGFloat?) -> Path {
+        Path { path in
+            guard let first = points.first else { return }
+            path.move(to: first)
+            if points.count == 2 {
+                path.addLine(to: points[1])
+            } else {
+                for i in 1 ..< points.count {
+                    let prev = points[i - 1]
+                    let curr = points[i]
+                    let midX = (prev.x + curr.x) / 2
+                    path.addCurve(
+                        to: curr,
+                        control1: CGPoint(x: midX, y: prev.y),
+                        control2: CGPoint(x: midX, y: curr.y)
+                    )
+                }
+            }
+            if let closeToY, let last = points.last {
+                path.addLine(to: CGPoint(x: last.x, y: closeToY))
+                path.addLine(to: CGPoint(x: first.x, y: closeToY))
+                path.closeSubpath()
+            }
+        }
+    }
+
+    private func referenceBaseline(for metric: RhythmMetric) -> Double? {
+        switch metric {
+        case .hrv:
+            return records.last(where: { $0.summary.hrvBaseline != nil })?.summary.hrvBaseline
+                ?? Baseline.mean(records.compactMap(\.summary.hrv3d))
+        case .restingHR:
+            return records.last(where: { $0.summary.restingHRBaseline != nil })?.summary.restingHRBaseline
+                ?? Baseline.mean(records.compactMap(\.summary.restingHR))
+        case .sleep:
+            return sleepBaseline ?? Highlights.enoughSleepHours
+        }
+    }
+
+    private func chartBounds(for metric: RhythmMetric, values: [Double], baseline: Double?) -> (min: Double, max: Double) {
+        var all = values
+        if let baseline { all.append(baseline) }
+        guard let low = all.min(), let high = all.max() else {
+            return metric == .sleep ? (4, 9) : (40, 70)
+        }
+        if metric == .sleep {
+            return (max(0, min(low - 0.8, 4.5)), max(high + 0.6, 8.5))
+        }
+        let span = max(high - low, 8)
+        return (low - span * 0.22, high + span * 0.22)
+    }
+}

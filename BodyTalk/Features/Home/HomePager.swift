@@ -22,6 +22,7 @@ struct HomePager: View {
     /// 整屏天空的高度，传给各页的 SkyBarFade 截取严丝合缝的渐变段
     @State private var screenHeight: CGFloat = 0
     /// 任一页弹出 sheet 时停下底层天气动画，省电
+    @State private var recordsSheet = false
     @State private var todaySheet = false
     @State private var trainingSheet = false
     @State private var showSettings = false
@@ -47,7 +48,7 @@ struct HomePager: View {
     private var canPage: Bool {
         isReady && (model.snapshot?.summary.weather != nil || model.days.contains { $0.summary.weather != nil })
     }
-    private var anySheetPresented: Bool { todaySheet || trainingSheet || showSettings || showLetters }
+    private var anySheetPresented: Bool { recordsSheet || todaySheet || trainingSheet || showSettings || showLetters }
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
     private var page: HomePage {
@@ -71,6 +72,7 @@ struct HomePager: View {
     var body: some View {
         let weather = isReady ? model.snapshot?.summary.weather : nil
         let topBarOpacity = Double(1 - min(awayFromToday * 2, 1))
+        let recordsBarOpacity = canPage ? Double(max(0, min(1, (0.5 - progress) * 2))) : 0
         let trainingBarOpacity = canPage ? Double(max(0, min(1, (progress - 1.5) * 2))) : 0
         ZStack(alignment: .top) {
             SkyBackground(weather: weather)
@@ -88,9 +90,13 @@ struct HomePager: View {
                     // 今天这一页一直在同一个位置：拿到数据、多出两页时它不会被重建（重建会再跑一遍加载）
                     HStack(spacing: 0) {
                         if canPage {
-                            RecordsPage(model: model)
-                                .containerRelativeFrame(.horizontal)
-                                .id(HomePage.records)
+                            RecordsPage(
+                                model: model,
+                                isSheetPresented: $recordsSheet,
+                                dismissSheetRequest: dismissChildSheetsRequest
+                            )
+                            .containerRelativeFrame(.horizontal)
+                            .id(HomePage.records)
                         }
                         TodayView(
                             model: model,
@@ -152,6 +158,13 @@ struct HomePager: View {
                         }
                         Spacer()
                         ZStack(alignment: .trailing) {
+                            if model.hasLetters {
+                                RecordsLettersButton(unread: model.hasUnreadLetter) { openLetters() }
+                                    .opacity(recordsBarOpacity)
+                                    .allowsHitTesting(recordsBarOpacity > 0.5)
+                                    .accessibilityHidden(recordsBarOpacity <= 0.5)
+                            }
+
                             HStack(spacing: 0) {
                                 if model.hasLetters {
                                     LetterMailboxButton(unread: model.hasUnreadLetter) { openLetters() }
@@ -237,9 +250,9 @@ struct HomePager: View {
     /// 打开最新一封周日来信；若当前有其他弹窗正在收起，单向通知收起并略等退场完成，避免系统吞掉弹窗
     private func openLetters() {
         guard model.hasLetters, !showLetters else { return }
-        let needsDelay = todaySheet || trainingSheet || showSettings
+        let needsDelay = recordsSheet || todaySheet || trainingSheet || showSettings
         showSettings = false
-        if todaySheet || trainingSheet {
+        if recordsSheet || todaySheet || trainingSheet {
             dismissChildSheetsRequest += 1
         }
         if needsDelay {
@@ -292,6 +305,44 @@ struct SettingsGearButton: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("设置")
+    }
+}
+
+/// 记录页右上角「周日来信」归档入口：与训练页「偏好」胶囊视觉对称，未读时右上角亮起小橙点。
+struct RecordsLettersButton: View {
+    let unread: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "envelope.fill")
+                    .font(.caption.weight(.semibold))
+                Text("来信")
+                    .font(.footnote.weight(.semibold))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .opacity(0.92)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.22), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
+            .overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle()
+                        .fill(Color.alert)
+                        .frame(width: 7, height: 7)
+                        .offset(x: 1, y: -1)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        // 补足到 20pt 右边距，与下方卡片右缘及左侧演示胶囊对称对齐
+        .padding(.trailing, 14)
+        .accessibilityLabel(unread ? "周日来信，有新信" : "周日来信")
     }
 }
 
@@ -470,28 +521,5 @@ extension View {
     func onSky() -> some View {
         foregroundStyle(.white)
             .environment(\.colorScheme, .dark)
-    }
-}
-
-/// 天空小圆窗：圆里是那天的天空，偶人站在里面。纸面上的偶人都装在它里面，
-/// 天气的感觉还在，又不像首页那样铺满整屏
-struct SkyOrb: View {
-    let weather: Weather?
-    var size: CGFloat = 84
-
-    var body: some View {
-        Circle()
-            .fill(SkyBackground.gradient(weather))
-            .frame(width: size, height: size)
-            .overlay(alignment: .bottom) {
-                // 躺着的偶人（雷雨）画布矮，按站着的大小画会小一圈，放大些、往上抬一点放在圆心附近
-                let lying = weather == .storm
-                DollView(pose: .init(weather: weather), size: size * (lying ? 0.9 : 0.66), drawsShadow: false)
-                    .padding(.bottom, lying ? size * 0.2 : 0)
-            }
-            .clipShape(Circle())
-            // 圆窗里是另一天的天空，和背后今天的天空隔开一道细边
-            .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1.5) }
-            .accessibilityHidden(true)
     }
 }
