@@ -5,7 +5,7 @@ import SwiftUI
 /// 偶人临时说的一句话。首页气泡一次只说一句：
 /// - 用户刚做了什么（答体感、标练完），马上回一句，几秒后换回今天的话；
 /// - 偶人自己想说的（今天值得说的事、练完夸一句、长按提示）排在今天那句后面：
-///   气泡右下角三个点轻轻呼吸，按字数读完自己换下一句（点一下立刻换），全说完回到今天那句。每次回到首页最多排两句。
+///   等今日正文就绪后按字数读完自动换下一句（轻点气泡可提前切），全说完回到今天那句。每次回到首页最多排两句。
 /// 说什么、能不能插嘴、说过的记在哪里都在这里；首页只管显示 `line`，并在合适的时候叫它开口。
 @MainActor @Observable
 final class DollVoice {
@@ -14,9 +14,9 @@ final class DollVoice {
     /// 正在说正事：这时点偶人只冒点赞，不插嘴
     private(set) var isSayingImportant = false
 
-    /// 排着队、等用户点的话
+    /// 排着队、等自动播出的话
     private(set) var queued: [String] = []
-    /// 正在说的是排队点出来的那句：到时自动切回今天的话
+    /// 正在说的是排队播出来的那句：到时自动切回今天的话
     private(set) var lineFromQueue = false
     /// 排队对话还没播完（后面还有待播句，或当前这句来自队列、读完需自动回落）：驱动自动倒计时
     var hasMore: Bool { !queued.isEmpty || lineFromQueue }
@@ -281,6 +281,11 @@ final class DollVoice {
     func hold(weather: Weather?, isSimplified: Bool, action: String?, now: Date = .now) {
         guard let resolved = resolvePending(weather: weather, isSimplified: isSimplified, action: action, now: now) else { return }
         heldLine = (resolved.text, resolved.brief, now)
+    }
+
+    /// 用户在追问「怎么了？」点返回重选体感时，清掉刚才暂压的「累」解释，避免改选别的状态后拼出矛盾的话
+    func discardHeld() {
+        heldLine = nil
     }
 
     /// 压下的那句最多留这么久：气泡一直没收、过很久才有别的刷新时，不再冒出一句旧话

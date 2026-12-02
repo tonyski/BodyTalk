@@ -13,10 +13,8 @@ struct DollBubble: View {
     let text: String
     /// 正在等 AI 写那句话
     var isThinking = false
-    /// 临时说话、或后面还有话时传入：点一下气泡换下一句（或换回今天的话）
+    /// 临时说话、或后面还有话时传入：轻点气泡可提前换下一句或回到今天的话（画面上不画额外符号）
     var onDismiss: (() -> Void)? = nil
-    /// 队列里还有下一句待播：右下角三个点轻轻呼吸；否则显示「点击跳过」
-    var hasMore = false
     /// 说今天那句话时，话下面跟一个小入口；临时说话时不提前占位，避免气泡底部出现大段空白
     var action: Action? = nil
 
@@ -33,9 +31,9 @@ struct DollBubble: View {
                 // 字本身不接点按：说今天那句话时气泡里只有小入口能点，和以前整只气泡不挡手势一致
                 .allowsHitTesting(false)
                 .padding(.horizontal, 20)
-                // 纯文字态（无论有没有「点击跳过」/ 三个点）统一上下 24pt：切句时不跳高度，底部也够给角标留呼吸感
-                .padding(.top, showsAction ? 20 : 24)
-                .padding(.bottom, showsAction ? 16 : 24)
+                // 纯文字态统一上下 20pt；带底部操作行时底部收紧到 16pt 接分割线
+                .padding(.top, 20)
+                .padding(.bottom, showsAction ? 16 : 20)
             if showsAction, let action {
                 actionButton(action)
                     .transition(.opacity)
@@ -53,41 +51,22 @@ struct DollBubble: View {
                     .accessibilityLabel("偶人在想怎么说")
             }
         }
-        // 临时说话或后面还有话时：整只气泡主体点一下换下一句；还有话时右下角三个点轻轻呼吸，其余显示轻量的「点击跳过」
-        .overlay(alignment: .bottomTrailing) {
+        // 临时说话或后面还有话时：整只气泡主体可轻点切走，不画额外箭头或点点，避免和 loading 打架
+        .overlay {
             if let onDismiss {
-                ZStack(alignment: .bottomTrailing) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            dismissTaps += 1
-                            onDismiss()
-                        }
-                    if hasMore {
-                        MoreDots()
-                            .padding(.trailing, 20)
-                            .padding(.bottom, 9.5)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                    } else {
-                        Text("点击跳过")
-                            .font(.caption2.weight(.medium))
-                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                            .opacity(0.55)
-                            .padding(.trailing, 16)
-                            .padding(.bottom, 6)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        dismissTaps += 1
+                        onDismiss()
                     }
-                }
-                .accessibilityHidden(true)
+                    .accessibilityHidden(true)
             }
         }
         .speechBubble()
         // 动画挂在气泡外壳之后：换句或操作行出现/收起时，底框和文字同步缩放，不出现残影
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: text)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsAction)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hasMore)
         .sensoryFeedback(.selection, trigger: dismissTaps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
@@ -97,7 +76,7 @@ struct DollBubble: View {
         .optionalAccessibilityAction(defaultAccessibilityAction)
         .accessibilityActions {
             if let onDismiss {
-                Button(hasMore ? "下一句" : "跳过") {
+                Button("换一句") {
                     dismissTaps += 1
                     onDismiss()
                 }
@@ -122,7 +101,7 @@ struct DollBubble: View {
     }
 
     private var bubbleAccessibilityHint: String {
-        if onDismiss != nil { return hasMore ? "后面还有一句，点按继续" : "点按跳过" }
+        if onDismiss != nil { return "点按换一句" }
         if showsAction, let action { return "点按\(action.title)" }
         return ""
     }
@@ -162,7 +141,7 @@ struct DollBubble: View {
 /// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
 /// 状态的字号比左边的天气小一档：天气是结论，体感是你补充的。
 /// 心情、最近这阵子不在这里显示：记下就行，偶人说话、当天的建议和第二天早上那句「好点没」会照顾到。
-/// 还没说时只放一个大字「体感」。点一下偶人问（或重新问）。正在问的时候不显示。
+/// 还没说时下面用淡横杠「—」占位。点一下偶人问（或重新问）。正在问的时候不显示。
 struct FeelingTile: View {
     let summary: DailySummary
     let onTap: () -> Void
@@ -172,34 +151,21 @@ struct FeelingTile: View {
         let condition = summary.condition
         Button(action: onTap) {
             VStack(alignment: .trailing, spacing: 0) {
-                if let feeling = summary.feeling {
-                    // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
-                    // 标了「心情也不太好」：标签前放一颗淡白小点，克制提醒、不与心率图标混淆
-                    HStack(spacing: 3) {
-                        marks(isLow: isLow)
-                        Text("体感")
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .opacity(0.7)
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .opacity(0.78)
-                    // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论
-                    Text(feeling.title)
-                        .font(.system(.title2, design: .rounded).weight(.bold))
-                } else {
-                    // 还没说：用极轻半透明胶囊提示可点，同时和已填态、左边的天气保持视觉克制
-                    HStack(spacing: 3) {
-                        marks(isLow: isLow)
-                        Text("说体感")
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .opacity(0.88)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.18), in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
+                // 标了「心情也不太好」：标签前放一颗淡白小点，克制提醒、不与心率图标混淆
+                HStack(spacing: 3) {
+                    marks(isLow: isLow)
+                    Text("体感")
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .opacity(0.7)
                 }
+                .font(.subheadline.weight(.medium))
+                .opacity(0.78)
+                // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论；未填时用横杠占位
+                Text(summary.feeling?.title ?? "—")
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .opacity(summary.feeling == nil ? 0.65 : 1)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -208,7 +174,7 @@ struct FeelingTile: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(accessibilityText(isLow: isLow, condition: condition))
-        .accessibilityHint("点按修改")
+        .accessibilityHint(summary.feeling == nil ? "点按说说今天感觉怎么样" : "点按修改")
     }
 
     /// 心情不太好：标签前一颗淡白小点，克制提醒、不与心率图标混淆
@@ -226,34 +192,6 @@ struct FeelingTile: View {
         if isLow { parts.append("心情不太好") }
         if let condition { parts.append("最近\(condition.summaryText)") }
         return parts.joined(separator: "，")
-    }
-}
-
-/// 气泡里「后面还有话」的提示：三个小白点依次亮一下，像对方还在打字。减弱动态效果时静止
-private struct MoreDots: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 4) {
-                ForEach(0 ..< 3, id: \.self) { index in
-                    let phase = reduceMotion ? 0 : Self.pulse(t - Double(index) * 0.2)
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 5, height: 5)
-                        .opacity(0.3 + 0.6 * phase)
-                        .offset(y: -2 * phase)
-                }
-            }
-        }
-    }
-
-    /// 1.4 秒一轮，每个点只在前 0.6 秒里亮一下
-    static func pulse(_ t: Double) -> Double {
-        let x = t.truncatingRemainder(dividingBy: 1.4)
-        let p = (x < 0 ? x + 1.4 : x) / 0.6
-        return p < 1 ? sin(p * .pi) : 0
     }
 }
 
@@ -355,20 +293,25 @@ struct ActionPill: View {
                     }
                     .allowsHitTesting(false)
             }
-            // 短按松手时在胶囊上方浮出一行小字提示，不改变布局高度；按自身底边对齐，大字号也不压住胶囊
+            // 短按松手时在胶囊上方 8pt 浮出小提示，不改变布局高度；
+            // 用零高度顶边锚点 + .bottom 对齐，任何字号下都严格落在按钮上方，不会因 if/transition 丢失 alignmentGuide
             .overlay(alignment: .top) {
-                if showHoldHint {
-                    Text(isDone ? "长按取消练完" : "长按标记练完")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.45), in: Capsule())
-                        .alignmentGuide(.top) { $0[.bottom] + 8 }
-                        .transition(still ? .opacity : .opacity.combined(with: .offset(y: 4)))
-                        .allowsHitTesting(false)
-                }
+                Color.clear
+                    .frame(height: 0)
+                    .overlay(alignment: .bottom) {
+                        if showHoldHint {
+                            Text(isDone ? "长按取消练完" : "长按标记练完")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .fixedSize()
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(.black.opacity(0.45), in: Capsule())
+                                .padding(.bottom, 8)
+                                .transition(still ? .opacity : .opacity.combined(with: .offset(y: 4)))
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
             .shadow(color: .black.opacity(interactive ? 0.12 : 0), radius: 8, y: 4)
             // 用局部 animation 闭包只作用在缩放上，避免覆盖内部 0.6s 的线性填充动画

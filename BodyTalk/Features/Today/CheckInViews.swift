@@ -45,25 +45,29 @@ struct AnswerGrid: View {
 
     let options: [Option]
     var columns = 3
+    @State private var taps = 0
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
             ForEach(options) { option in
-                Button(action: option.run) {
+                Button {
+                    taps += 1
+                    option.run()
+                } label: {
                     Text(option.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity, minHeight: 42)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(option.isOn ? Color.ink : .white)
                         .background(option.isOn ? .white : .black.opacity(0.2),
-                                    in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 13))
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .accessibilityAddTraits(option.isOn ? .isSelected : [])
             }
         }
-        .sensoryFeedback(.selection, trigger: options.map(\.isOn))
+        .sensoryFeedback(.selection, trigger: taps)
     }
 }

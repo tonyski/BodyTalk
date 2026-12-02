@@ -414,18 +414,19 @@ struct TodayView: View {
                 }
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.headline {
+                // 只在展示今天的正文且 AI 正在重写时转圈，避免挂在临时话/彩蛋句上造成误解
+                let isThinkingHeadline = model.isAskingAI && !model.isEvening && voice.line == nil
+                let countdownActive = bubbleVisible && !isThinkingHeadline
                 DollBubble(
                     text: headline,
-                    isThinking: model.isAskingAI && !model.isEvening,
+                    isThinking: isThinkingHeadline,
                     onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
-                    // 后面真有排队的新话才亮三个点；播到最后一句或临时话时显示「点击跳过」
-                    hasMore: !voice.queued.isEmpty,
                     action: bubbleAction(snapshot)
                 )
                     .transition(.opacity)
-                    // 后面还有话时读完自己换下一句；看不到气泡时（翻页、弹出页面、在后台）停下，回来接着走
-                    .task(id: CountdownKey(text: headline, hasMore: voice.hasMore, visible: bubbleVisible)) {
-                        if bubbleVisible { voice.armCountdown(for: headline) } else { voice.pauseCountdown() }
+                    // 后面还有话时读完自己换下一句；等 AI 写完今天的正文、且气泡可见时才走倒计时，看不到气泡时停下
+                    .task(id: CountdownKey(text: headline, hasMore: voice.hasMore, active: countdownActive)) {
+                        if countdownActive { voice.armCountdown(for: headline) } else { voice.pauseCountdown() }
                     }
                     .onDisappear { voice.pauseCountdown() }
             }
@@ -527,7 +528,7 @@ struct TodayView: View {
     private struct CountdownKey: Equatable {
         let text: String
         let hasMore: Bool
-        let visible: Bool
+        let active: Bool
     }
 
     // MARK: - 偶人问：今天身体感觉怎么样
@@ -566,24 +567,14 @@ struct TodayView: View {
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     // 已说过体感（在改）时收起不改，其余为先不说；去掉底部孤立一行，与全站右上角关闭统一
-                    Button {
+                    bubbleCornerButton(systemName: "xmark", label: answered ? "不改了" : "先不说") {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                             editingCheckIn = false
                             if !answered { model.skipCheckIn() }
                         }
+                        voice.discardHeld()
                         speakUp()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .frame(width: 26, height: 26)
-                            .background(.white.opacity(0.14), in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .padding(-9)
-                    .accessibilityLabel(answered ? "不改了" : "先不说")
                 }
             FeelingPicker(selected: snapshot.summary.feeling) { feeling in
                 // 只有说「累」才追问怎么了；再点一下已选的是取消：问题留着不收，
@@ -597,7 +588,7 @@ struct TodayView: View {
         }
     }
 
-    /// 「怎么了？」：点一个就算答完。再点已选的那个是取消（好了、心情好了）
+    /// 「怎么了？」：点一个就算答完。再点已选的那个是取消（好了、心情好了）；点左上角返回重选体感
     private func whyQuestion(_ snapshot: TodaySnapshot) -> some View {
         let isLow = snapshot.summary.mood == .low
         let current = snapshot.summary.condition
@@ -622,8 +613,36 @@ struct TodayView: View {
         return VStack(spacing: 12) {
             Text("怎么了？")
                 .font(.title3.weight(.medium))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 30)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    bubbleCornerButton(systemName: "chevron.left", label: "返回重选体感") {
+                        voice.discardHeld()
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            askingWhy = false
+                            editingCheckIn = true
+                        }
+                    }
+                }
             AnswerGrid(options: options)
         }
+    }
+
+    /// 提问气泡标题两侧的轻圆形角标按钮（关闭 / 返回）：视觉 26pt、点击区 44pt
+    private func bubbleCornerButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white.opacity(0.75))
+                .frame(width: 26, height: 26)
+                .background(.white.opacity(0.14), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .padding(-9)
+        .accessibilityLabel(label)
     }
 
     /// 第二天起每天早上先问一句：好了就从今天起不算，还没好就照旧（最后一天再延两天）

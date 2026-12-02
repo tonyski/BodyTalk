@@ -40,7 +40,11 @@ struct BreatheView: View {
                         .fill(.white.opacity(expanded ? 0.28 : 0.12))
                         .frame(width: 260, height: 260)
                         .scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.62))
-                    DollView(pose: phase == .done ? .cheer : .relaxed, size: 120)
+                    DollView(
+                        pose: phase == .done ? .cheer : .relaxed,
+                        size: 120,
+                        expression: phase == .done ? .happy : .normal
+                    )
                         .scaleEffect(reduceMotion ? 1 : (expanded ? 1.08 : 0.94))
                 }
                 .accessibilityHidden(true)
@@ -77,26 +81,29 @@ struct BreatheView: View {
             .padding(.horizontal, 24)
         }
         .overlay(alignment: .topTrailing) {
-            if phase == .ready {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 34, height: 34)
-                        .background(.black.opacity(0.18), in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            Group {
+                if phase == .ready {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 34, height: 34)
+                            .background(.black.opacity(0.18), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                    .padding(.top, 11)
+                    .padding(.trailing, 15)
+                    .accessibilityLabel("关闭")
+                    .transition(.opacity)
                 }
-                .buttonStyle(PressScaleButtonStyle())
-                .padding(.top, 11)
-                .padding(.trailing, 15)
-                .accessibilityLabel("关闭")
-                .transition(.opacity)
             }
+            // 动画只包关闭按钮，绝不挂在外层 ZStack 上覆盖第 1 轮 4 秒吸气动画
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: phase == .ready)
         }
-        .animation(.easeOut(duration: 0.2), value: phase == .ready)
         .sensoryFeedback(trigger: phase) { _, newPhase in
             switch newPhase {
             case .inhale: .impact(weight: .light)
@@ -161,14 +168,14 @@ struct BreatheView: View {
                       await run(.exhale, seconds: Int(Self.exhale), expanded: false)
                 else { return }
             }
-            withAnimation { phase = .done }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { phase = .done }
         }
     }
 
     private func run(_ next: Phase, seconds: Int, expanded: Bool) async -> Bool {
         secondsLeft = seconds
         phase = next
-        withAnimation(.easeInOut(duration: Double(seconds))) { self.expanded = expanded }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: Double(seconds))) { self.expanded = expanded }
         for remaining in stride(from: seconds, through: 1, by: -1) {
             secondsLeft = remaining
             try? await Task.sleep(for: .seconds(1))

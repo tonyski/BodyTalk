@@ -22,7 +22,7 @@ struct DetailView: View {
                 }
 
                 Section("判定依据") {
-                    // 这一页只解释，不改：体感在首页天气旁边的「说体感」里选，选了天空和偶人会跟着变
+                    // 这一页只解释，不改：体感在首页天气旁边的「体感」里选，选了天空和偶人会跟着变
                     ForEach(orderedSignals) { signal in
                         SignalRow(signal: signal, snapshot: snapshot)
                     }
@@ -111,7 +111,7 @@ private struct SignalRow: View {
         // 训练记录太少时不摆一个算出来也不作数的百分比
         if signal.kind == .load, !signal.hasData { return "训练记录还不够，先不判断" }
         if signal.kind == .sleep, !signal.hasData { return "昨晚的睡眠还没同步过来，晚点回首页下拉刷新" }
-        if signal.kind == .feeling, !signal.hasData { return "点首页天气旁边的「说体感」告诉偶人" }
+        if signal.kind == .feeling, !signal.hasData { return "点首页天气旁边的「体感」告诉偶人" }
         return LocalTemplates.detail(for: signal, in: snapshot) ?? "暂无数据"
     }
 

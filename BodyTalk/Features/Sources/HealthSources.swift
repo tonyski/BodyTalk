@@ -151,6 +151,7 @@ private struct SourceRow: View {
                 Image(systemName: "arrow.up.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityHint("在浏览器中打开原文")
