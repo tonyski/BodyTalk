@@ -24,6 +24,8 @@ struct DollStage: View {
     /// 一时的表情（被点赞眯眼笑、晕了 × ×、深夜打哈欠），nil = 平时，自己眨眼
     @State private var face: DollView.Expression?
     @State private var faceReset: Task<Void, Never>?
+    /// 当前笑脸是否由「拖着荡」触发：手势被翻页取消时只清这一种，不误清晕脸/抱抱
+    @State private var swingFaceActive = false
     @State private var floaters: [DollFloater] = []
     /// 按住还没到「抱一下」时，偶人慢慢往下压，让人知道按住有用
     @State private var pressed = false
@@ -50,12 +52,23 @@ struct DollStage: View {
             pose: pose, size: size, expression: face,
             // 只在晴和多云且没在横向翻页时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
             canSwing: weather.isFair && canSwing,
-            onSwingStart: { if face == nil { face = .happy } },
+            onSwingStart: {
+                if face == nil {
+                    swingFaceActive = true
+                    face = .happy
+                }
+            },
             onSwingEnd: { peak in
+                swingFaceActive = false
                 showFace(.happy, for: 1.2)
                 if let line = bag.swing(peak: peak, canSpeak: canSpeak) {
                     say(line)
                 }
+            },
+            onSwingCancel: {
+                guard swingFaceActive else { return }
+                swingFaceActive = false
+                face = nil
             })
             // 减弱动态效果时下面这些动画幅度都是 0，只留震动
             // 被点到时缩一下再弹回来
@@ -95,7 +108,7 @@ struct DollStage: View {
             .animation(.easeInOut(duration: pressed ? Self.holdForHug - Self.pressDelay : 0.2), value: pressed)
             .overlay(alignment: .top) {
                 ZStack {
-                    ForEach(floaters) { FloatingIcon(floater: $0) }
+                    ForEach(floaters) { FloatingIcon(floater: $0, iconSize: max(18, size * 0.13)) }
                 }
                 .allowsHitTesting(false)
             }
@@ -114,10 +127,17 @@ struct DollStage: View {
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
             .onChange(of: celebrations) { celebrate() }
+            .onDisappear {
+                holdTimer?.cancel()
+                faceReset?.cancel()
+                pressed = false
+                swingFaceActive = false
+                face = nil
+            }
             // 偶人的画对旁白是隐藏的，这里给它一个能摸到的元素：点一下点赞，「抱一下」是自定义操作
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("偶人")
-            .accessibilityHint("连点几下会说话，按住是抱它一下")
+            .accessibilityHint("连点几下会说话，或使用操作菜单抱它一下")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { tap() }
             .accessibilityAction(named: "抱一下") { hug() }
@@ -201,6 +221,7 @@ struct DollStage: View {
 
     /// 换一会儿表情，到时间换回平时（期间又换了别的就以新的为准）
     private func showFace(_ expression: DollView.Expression, for seconds: Double) {
+        swingFaceActive = false
         face = expression
         faceReset?.cancel()
         faceReset = Task {
@@ -252,12 +273,13 @@ private struct DollFloater: Identifiable {
 /// 点赞 / 小心心：冒出来，边放大边往上飘、淡掉。减弱动态效果时只原地淡出
 private struct FloatingIcon: View {
     let floater: DollFloater
+    let iconSize: CGFloat
     @State private var gone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Image(systemName: floater.symbol)
-            .font(.title2)
+            .font(.system(size: iconSize, weight: .semibold))
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
             // 先看得清，快飘到顶才淡掉

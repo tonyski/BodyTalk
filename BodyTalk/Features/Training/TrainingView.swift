@@ -114,6 +114,7 @@ struct TrainingView: View {
                 }
 
                 Section("训练目标") {
+                    let hasCustomGoal = !goal.isEmpty && !Self.goalPresets.contains(goal)
                     ChipGrid {
                         ForEach(Self.goalPresets, id: \.self) { preset in
                             let selected = goal == preset
@@ -122,15 +123,18 @@ struct TrainingView: View {
                                 goal = selected ? "" : preset
                             }
                         }
-                        let hasCustomGoal = !goal.isEmpty && !Self.goalPresets.contains(goal)
-                        ChoiceChip(title: hasCustomGoal ? goal : "自定义", selected: hasCustomGoal, dashed: !hasCustomGoal) {
+                        ChoiceChip(title: "自定义", selected: hasCustomGoal, dashed: !hasCustomGoal) {
                             openCustom(.goal, current: hasCustomGoal ? goal : "")
                         }
                     }
                     .padding(.vertical, 4)
+                    if hasCustomGoal {
+                        customNoteRow(goal) { openCustom(.goal, current: goal) }
+                    }
                 }
 
                 Section {
+                    let hasCustom = !customLimit.isEmpty
                     ChipGrid {
                         ForEach(Self.limitPresets, id: \.self) { preset in
                             let selected = selectedLimits.contains(preset)
@@ -143,12 +147,14 @@ struct TrainingView: View {
                                 }
                             }
                         }
-                        let hasCustom = !customLimit.isEmpty
-                        ChoiceChip(title: hasCustom ? customLimit : "补充", selected: hasCustom, dashed: !hasCustom) {
+                        ChoiceChip(title: "补充", selected: hasCustom, dashed: !hasCustom) {
                             openCustom(.limits, current: customLimit)
                         }
                     }
                     .padding(.vertical, 4)
+                    if hasCustom {
+                        customNoteRow(customLimit) { openCustom(.limits, current: customLimit) }
+                    }
                 } header: {
                     Text("伤病和限制")
                 } footer: {
@@ -230,11 +236,29 @@ struct TrainingView: View {
         editingCustom = field
     }
 
+    private func customNoteRow(_ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Text("修改")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func applyCustom(_ text: String) {
         let cleaned = UserMemory.clean(String(text.prefix(Self.maxChars))) ?? ""
         switch editingCustom {
         case .goal:
-            goal = cleaned
+            // 已有预设目标时点开自定义却什么也没填直接点「保存」，不悄悄清掉原预设
+            if !cleaned.isEmpty || hasSavedCustom {
+                goal = cleaned
+            }
         case .limits:
             let parsed = Self.parseLimits(cleaned)
             selectedLimits.formUnion(parsed.presets)
@@ -250,10 +274,8 @@ struct TrainingView: View {
     private func saveMemory(discardCopy: Bool = false) {
         SharedStore.saveMemory(currentMemory)
         if discardCopy {
-            let demo = TodayPipeline.isDemo
-            if let today = SharedStore.loadDays(demo: demo).last?.id {
-                SharedStore.discardCopy(on: today, demo: demo)
-            }
+            let today = Calendar.current.startOfDay(for: Date())
+            SharedStore.discardCopy(on: today, demo: TodayPipeline.isDemo)
         }
     }
 
@@ -261,9 +283,8 @@ struct TrainingView: View {
         let demo = TodayPipeline.isDemo
         let previous = SharedStore.effectiveSportsDescription(demo: demo)
         SharedStore.saveProfile(Profile(sports: Array(selectedSports), custom: customSports))
-        guard SharedStore.effectiveSportsDescription(demo: demo) != previous,
-              let today = SharedStore.loadDays(demo: demo).last?.id
-        else { return }
+        guard SharedStore.effectiveSportsDescription(demo: demo) != previous else { return }
+        let today = Calendar.current.startOfDay(for: Date())
         SharedStore.discardCopy(on: today, demo: demo)
     }
 

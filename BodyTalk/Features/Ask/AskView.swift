@@ -18,7 +18,10 @@ struct AskView: View {
     @State private var memoryBeforeEdit = UserMemory()
     @State private var profileBeforeEdit: Profile?
     @State private var optionTaps = 0
+    /// 避免从「依据与参考」等子页返回时重复发送带入的 initialQuestion
+    @State private var initialQuestionSent = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 提问之前要过的关：有可用的 AI 通道，并且用户同意过。
     private enum Gate {
@@ -40,7 +43,7 @@ struct AskView: View {
                     // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(model.turns) { turn in
-                            TurnView(turn: turn, isWaiting: isWaiting(turn), sky: sky[0])
+                            TurnView(turn: turn, isStreaming: isStreaming(turn), sky: sky[0])
                         }
                         if gate == .open, !model.isAnswering {
                             followUps
@@ -59,25 +62,16 @@ struct AskView: View {
             // 所以每发一个问题（turns 只在提交时增加）主动滚到底一次；回答流式变长仍交给 sizeChanges。
             .onChange(of: model.turns.count) { old, new in
                 guard new > old else { return }
-                withAnimation(.easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
             }
             // 答完时下面才冒出「接着问」那一块（先是占位，出好后原地换上，高度不变）：
             // 内容原本不满一屏时系统不会跟着往下走，这一块会落到屏幕外。答完就是要接着点，所以滚到底一次
             .onChange(of: model.isAnswering) { _, answering in
                 guard !answering, !model.turns.isEmpty else { return }
-                withAnimation(.easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
             }
             .safeAreaInset(edge: .bottom) {
                 if gate != .open { gateCard }
-            }
-            .onDisappear { model.cancel() }
-            .task {
-                model.fallback = suggestions
-                start()
-            }
-            // 在这一页里点了「同意并打开」：接着发带过来的问题，或者出选项
-            .onChange(of: gate) { _, new in
-                if new == .open { start() }
             }
             // 对话当天保留，放心允许自然下拉关闭
             .sheet(isPresented: $editingTraining, onDismiss: trainingEdited) {
@@ -90,7 +84,7 @@ struct AskView: View {
                 if !model.turns.isEmpty, !model.isAnswering {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("新对话") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                 model.resetConversation()
                             }
                         }
@@ -101,28 +95,45 @@ struct AskView: View {
                 }
             }
         }
+        // 挂在 NavigationStack 根节点：点进「依据与参考」再返回时不误杀请求、也不重复发送 initialQuestion
+        .onDisappear { model.cancel() }
+        .task {
+            model.fallback = suggestions
+            start()
+        }
+        // 在这一页里点了「同意并打开」：接着发带过来的问题，或者出选项
+        .onChange(of: gate) { _, new in
+            if new == .open { start() }
+        }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            DollView(pose: .waving, size: 96)
+        let pendingQuestion = gate == .consent ? initialQuestion : nil
+        return VStack(spacing: 14) {
+            AnimatedDoll(pose: .waving, size: 96)
                 .padding(18)
                 .background(
                     LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom),
                     in: Circle())
-            Text("想问什么？")
+            Text(pendingQuestion != nil ? "开启联网后，马上帮你回答" : "想问什么？")
                 .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
             // 保持单行简短，让 5 个问题和「换一批」一屏稳稳放下
-            Text(gate != .open
-                 ? "打开后，按你今天的身体出几个问题"
-                 : model.isSuggesting
-                     ? "正在按你今天的身体想几个问题…"
-                     : "按你今天的身体想了几个问题")
+            Text(pendingQuestion != nil
+                 ? "同意下面的联网说明后，会立刻发出这个问题"
+                 : gate != .open
+                     ? "打开后，按你今天的身体出几个问题"
+                     : model.isSuggesting
+                         ? "正在按你今天的身体想几个问题…"
+                         : "按你今天的身体想了几个问题")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             VStack(spacing: 8) {
-                if gate != .open {
+                if let pendingQuestion {
+                    optionLabel(pendingQuestion, fullWidth: true, tappable: false)
+                        .opacity(0.85)
+                } else if gate != .open {
                     // 先让人看到能问些什么：本地按天气写好的问题，淡着放，不能点
                     ForEach(suggestions, id: \.self) { optionLabel($0, fullWidth: true, tappable: false) }
                         .opacity(0.45)
@@ -141,7 +152,7 @@ struct AskView: View {
                         } label: {
                             optionLabel(option, fullWidth: true)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle())
                     }
                 }
                 if gate == .open {
@@ -191,7 +202,7 @@ struct AskView: View {
                     } label: {
                         optionLabel(option, fullWidth: false)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                 }
                 actionRow(alignment: .trailing)
             }
@@ -213,6 +224,7 @@ struct AskView: View {
             // 出选项时先灰着占位，出好就能点
             if model.canRefresh || model.isSuggesting {
                 Button {
+                    optionTaps += 1
                     model.loadOptions(refresh: true)
                 } label: {
                     Label("换一批", systemImage: "arrow.clockwise")
@@ -222,7 +234,7 @@ struct AskView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .disabled(model.isSuggesting)
             }
         }
@@ -286,7 +298,7 @@ struct AskView: View {
                     .strokeBorder(Color(.separator)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         // 和偶人的回答左边对齐（让开小头像）
         .padding(.leading, 38)
     }
@@ -323,7 +335,8 @@ struct AskView: View {
         if !model.turns.isEmpty {
             position.scrollTo(edge: .bottom)
         }
-        if let question = initialQuestion {
+        if let question = initialQuestion, !initialQuestionSent {
+            initialQuestionSent = true
             model.submit(question)
         } else if model.options.isEmpty, !model.isSuggesting {
             model.loadOptions()
@@ -340,17 +353,11 @@ struct AskView: View {
                 Text("打开后，我能回答提问，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button {
+                PrimarySheetButton(title: "同意并打开") {
                     AIConsent.current = .granted
                     gate = .current
-                } label: {
-                    Text("同意并打开")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.onAccent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
                 }
-                .buttonStyle(.borderedProminent)
+                .padding(.top, 2)
             case .unavailable, .open:
                 Text("这个版本还没开通提问。")
                     .font(.footnote)
@@ -360,26 +367,29 @@ struct AskView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 
     /// 改了训练类型、目标或伤病：「按刚改的重排」放到选项最前面
     private func trainingEdited() {
         let changed = SharedStore.loadMemory() != memoryBeforeEdit || SharedStore.loadProfile() != profileBeforeEdit
         guard changed, !model.isAnswering else { return }
-        withAnimation { model.pin("按我刚改的，重排这周的训练") }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { model.pin("按我刚改的，重排这周的训练") }
     }
 
-    /// 回答还没吐出第一个字：只可能是正在答的最后一条
-    private func isWaiting(_ turn: AskViewModel.Turn) -> Bool {
-        turn.text.isEmpty && model.isAnswering && turn.id == model.turns.last?.id
+    /// 这一条回复正在流式生成中：只可能是最后一条
+    private func isStreaming(_ turn: AskViewModel.Turn) -> Bool {
+        model.isAnswering && turn.id == model.turns.last?.id
     }
 }
 
 private struct TurnView: View {
     let turn: AskViewModel.Turn
-    let isWaiting: Bool
+    let isStreaming: Bool
     /// 偶人小头像的底色（今天天气的天空色）
     let sky: Color
+
+    private var isWaiting: Bool { isStreaming && turn.text.isEmpty }
 
     /// 这次回答查过的数据对应的来源主题，按出现顺序去重
     private var focusTopics: [SourceTopic] {
@@ -395,11 +405,13 @@ private struct TurnView: View {
                 .padding(.vertical, 10)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .foregroundStyle(Color.onAccent)
+                .padding(.leading, 44)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             HStack(alignment: .top, spacing: 8) {
                 DollView(pose: .relaxed, size: 30)
                     .background(sky, in: Circle())
+                    .accessibilityHidden(true)
                 // 顺序和实际过程一致：先是查了哪些数据，再是回答。
                 // 这样内容只会往下长，不会有东西事后插进来把别的顶开。
                 VStack(alignment: .leading, spacing: 8) {
@@ -417,6 +429,7 @@ private struct TurnView: View {
                             }
                         } else {
                             Text(turn.text)
+                                .lineSpacing(3)
                                 .foregroundStyle(turn.failed ? .secondary : .primary)
                                 .textSelection(.enabled)
                         }
@@ -426,8 +439,8 @@ private struct TurnView: View {
                     .background(
                         Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    // 每条回答都给出处（审核规则 1.4.1）：查过哪类数据，那类来源就排在最前面
-                    if !isWaiting, !turn.failed, !turn.text.isEmpty {
+                    // 每条回答说完后再给出处（审核规则 1.4.1），避免流式输出过程中胶囊一直往下跳
+                    if !isStreaming, !turn.failed, !turn.text.isEmpty {
                         NavigationLink {
                             SourcesView(focus: focusTopics)
                         } label: {
@@ -447,7 +460,7 @@ private struct TurnView: View {
                             .frame(minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle())
                         .padding(.leading, 2)
                         .padding(.top, -4)
                     }
@@ -458,7 +471,7 @@ private struct TurnView: View {
     }
 }
 
-/// 依据卡片：这次回答查了哪些本地数据。
+/// 依据卡片：这次回答查了哪些本地数据。用柔和浅底与可点击的描边问题选项区分。
 private struct EvidenceCard: View {
     let evidence: Evidence
 
@@ -475,8 +488,8 @@ private struct EvidenceCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color(.separator)))
+            Color(.tertiarySystemFill).opacity(0.55),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

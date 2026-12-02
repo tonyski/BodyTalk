@@ -31,56 +31,46 @@ struct QuickLogWorkoutSheet: View {
     }
 
     var body: some View {
-        FittedSheet(title: "补一条训练", closeLabel: "取消", spacing: 18, initialHeight: 420) {
+        FittedSheet(title: "补一条训练", closeLabel: "取消", initialHeight: 480) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("练了什么")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ChipFlow(spacing: 8) {
-                    ForEach(Self.sportOptions) { option in
-                        ChoiceChip(title: option.title, icon: option.symbol, selected: sport == option) {
-                            taps += 1
-                            sport = option
-                        }
-                    }
+                SheetSectionHeader(title: "练了什么")
+                SportTileGrid(sports: Self.sportOptions, isSelected: { sport == $0 }) { option in
+                    taps += 1
+                    sport = option
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("练了多久 · 分钟")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                CapsuleOptionRow(options: Self.minuteOptions, selection: minutes, label: { "\($0)" }) { value in
+                SheetSectionHeader(title: "练了多久", hint: "\(minutes) 分钟")
+                SegmentedOptionBar(
+                    options: Self.minuteOptions,
+                    selection: minutes,
+                    roundedDigits: true,
+                    label: { "\($0)" },
+                    accessibilityLabel: { "\($0) 分钟" }
+                ) { value in
                     taps += 1
                     minutes = value
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("感觉累不累")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                CapsuleOptionRow(options: ManualWorkout.Feel.allCases, selection: feel, label: \.title) { value in
+                SheetSectionHeader(title: "感觉累不累")
+                SegmentedOptionBar(options: ManualWorkout.Feel.allCases, selection: feel, label: \.title) { value in
                     taps += 1
                     feel = value
                 }
             }
 
-            VStack(spacing: 8) {
-                PrimarySheetButton(title: "记好了") {
-                    // 「刚练完」：现在是结束时间，往前推出开始时间，才能和手表同一场对上、按真实时段算晚练
-                    let workout = ManualWorkout(
-                        date: Date().addingTimeInterval(-Double(minutes) * 60),
-                        sport: sport, minutes: minutes, feel: feel)
-                    dismiss()
-                    onSave(workout)
-                }
-                Text("只记在本机，不写入「健康」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+            PrimarySheetButton(title: "记好了", subtitle: "只记在本机，不写入「健康」") {
+                // 「刚练完」：现在是结束时间，往前推出开始时间，才能和手表同一场对上、按真实时段算晚练
+                let workout = ManualWorkout(
+                    date: Date().addingTimeInterval(-Double(minutes) * 60),
+                    sport: sport, minutes: minutes, feel: feel)
+                dismiss()
+                onSave(workout)
             }
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
         .sensoryFeedback(.selection, trigger: taps)
     }

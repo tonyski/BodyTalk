@@ -90,6 +90,8 @@ extension Color {
     static let ink = Color(red: 0.2, green: 0.27, blue: 0.4)
     /// 「不在平时水平」和新信小点的橙色
     static let alert = Color(red: 0.94, green: 0.44, blue: 0.29)
+    /// 天空与深色卡片上的柔橙：比 alert 亮一点，在阵雨/雷雨深底上依然清晰
+    static let alertOnSky = Color(red: 1, green: 0.63, blue: 0.47)
     /// 练完了的对勾（白底上用）。绿色只用在对勾这一小块上，大面积的绿和天空不搭
     static let done = Color(red: 0.18, green: 0.64, blue: 0.35)
     /// 天空与深色卡片上的清透翠绿，搭纯白实心对勾，清晰但不抢偶人的戏
@@ -121,6 +123,7 @@ struct DoneBadge: View {
             .foregroundStyle(.white, monochrome ? Color.white : Color.doneBright)
             .font(.system(size: size, weight: .semibold))
             .frame(width: size, height: size)
+            .accessibilityLabel("已练完")
     }
 }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 胶囊单选/多选按钮：统一用于「你的训练」「安排这周」「单日编辑」三个界面，保持视觉和交互一致。
+/// 胶囊单选/多选按钮：统一用于「你的训练」「单日编辑」等界面，保持视觉和交互一致。
 struct ChoiceChip: View {
     let title: String
     var icon: String? = nil
@@ -37,12 +37,12 @@ struct ChoiceChip: View {
                 } else if dashed {
                     Capsule().strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 } else {
-                    Capsule().fill(Color(.tertiarySystemFill))
+                    Color.clear.sheetSurface(in: Capsule())
                 }
             }
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -122,11 +122,11 @@ struct ChipFlow: Layout {
     }
 }
 
-/// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」与「单日编辑」共用，避免重复写标题栏与自适应高度逻辑。
+/// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「补一条训练」共用，统一标题栏、关闭热区与自适应高度。
 struct FittedSheet<Content: View>: View {
     let title: String
     var closeLabel = "关闭"
-    var spacing: CGFloat = 18
+    var spacing: CGFloat = 20
     var initialHeight: CGFloat = 420
     @ViewBuilder let content: () -> Content
 
@@ -136,7 +136,7 @@ struct FittedSheet<Content: View>: View {
     init(
         title: String,
         closeLabel: String = "关闭",
-        spacing: CGFloat = 18,
+        spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -160,19 +160,22 @@ struct FittedSheet<Content: View>: View {
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.secondary)
                             .frame(width: 30, height: 30)
-                            .background(Color(.tertiarySystemFill), in: Circle())
-                            .contentShape(Circle())
+                            .sheetSurface(in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
+                    // 视觉圆圈与下方内容右缘对齐，同时保持 44×44 点击热区
+                    .padding(-7)
                     .accessibilityLabel(closeLabel)
                 }
                 content()
             }
             .padding(.horizontal, 22)
             .padding(.top, 22)
-            .padding(.bottom, 16)
+            .padding(.bottom, 12)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if height > 0 { sheetHeight = ceil(height) + 4 }
+                if height > 0 { sheetHeight = ceil(height) + 2 }
             }
         }
         .scrollIndicators(.hidden)
@@ -183,58 +186,186 @@ struct FittedSheet<Content: View>: View {
     }
 }
 
-/// 单行等宽胶囊单选条：用于「一周练几天」与「单日时长」。
-struct CapsuleOptionRow<Value: Hashable>: View {
-    let options: [Value]
-    let selection: Value
-    var height: CGFloat = 38
-    let label: (Value) -> String
-    let onSelect: (Value) -> Void
+/// 半屏卡统一分组小标题：左标题 + 可选右侧提示，在半透明玻璃底上保持清晰对比度。
+struct SheetSectionHeader: View {
+    let title: String
+    var hint: String? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(options, id: \.self) { value in
-                let selected = selection == value
-                Button { onSelect(value) } label: {
-                    Text(label(value))
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        // 大字号下宁可缩一点，也不要变成「20…」看不出选的是什么
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: height)
-                        .foregroundStyle(selected ? Color.onAccent : .primary)
-                        .background {
-                            if selected {
-                                Capsule().fill(Color.accentColor)
-                            } else {
-                                Capsule().fill(Color(.tertiarySystemFill))
-                            }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary.opacity(0.85))
+            if let hint, !hint.isEmpty {
+                Spacer(minLength: 4)
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+        }
+    }
+}
+
+/// 4 列图标瓷砖网格：用于「安排这周」与「补一条训练」的训练类型选择，列对齐且不落下单个孤立项。
+struct SportTileGrid: View {
+    let sports: [Profile.Sport]
+    let isSelected: (Profile.Sport) -> Bool
+    let onSelect: (Profile.Sport) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 4)
+    }
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(sports) { sport in
+                let selected = isSelected(sport)
+                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                Button { onSelect(sport) } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: sport.symbol)
+                            .font(.body.weight(selected ? .semibold : .medium))
+                            .frame(height: tileIconHeight)
+                            .accessibilityHidden(true)
+                        Text(sport.title)
+                            .font(.footnote.weight(selected ? .semibold : .medium))
+                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 11)
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(selected ? Color.onAccent : .primary)
+                    .background {
+                        if selected {
+                            shape.fill(Color.accentColor)
+                        } else {
+                            Color.clear.sheetSurface(in: shape)
                         }
+                    }
+                    .contentShape(shape)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }
 }
 
-/// 半屏卡底部统一主按钮。
-struct PrimarySheetButton: View {
+/// 一体化胶囊分段单选条：用于「一周练几天」「单日强度/时长」「补记时长/体感」，避免多个独立胶囊堆叠。
+struct SegmentedOptionBar<Value: Hashable>: View {
+    let options: [Value]
+    let selection: Value
+    var height: CGFloat = 36
+    var roundedDigits = false
+    let label: (Value) -> String
+    var accessibilityLabel: ((Value) -> String)? = nil
+    let onSelect: (Value) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { value in
+                let selected = selection == value
+                let text = label(value)
+                Button { onSelect(value) } label: {
+                    Text(text)
+                        .font(roundedDigits
+                            ? .system(.subheadline, design: .rounded).weight(selected ? .bold : .medium)
+                            : .subheadline.weight(selected ? .semibold : .medium))
+                        .monospacedDigit()
+                        // 大字号下宁可略缩字号，也不截断成「20…」
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: height)
+                        .foregroundStyle(selected ? Color.onAccent : .primary)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Color.accentColor)
+                                    .matchedGeometryEffect(id: "selection", in: namespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityLabel?(value) ?? text)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .sheetSurface(in: Capsule())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24, extraBounce: 0.04), value: selection)
+    }
+}
+
+/// 弹窗底部统一次级胶囊按钮：浅底柔边，层次明确又不抢主按钮风头。
+struct SecondarySheetButton: View {
     let title: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.body.weight(.semibold))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary.opacity(0.85))
                 .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .foregroundStyle(Color.onAccent)
-                .background(Color.accentColor, in: Capsule())
+                .frame(minHeight: 44)
+                .sheetSurface(in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(PressScaleButtonStyle())
+    }
+}
+
+/// 弹窗底部统一主按钮。
+struct PrimarySheetButton: View {
+    let title: String
+    var subtitle: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .opacity(0.75)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: subtitle != nil ? 54 : 50)
+            .foregroundStyle(Color.onAccent)
+            .background(Color.accentColor, in: Capsule())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+    }
+}
+
+extension View {
+    /// 弹窗通用的浅底细描边容器：在浅/深色与半透明玻璃底上都保持清晰边界。
+    func sheetSurface<S: InsettableShape>(
+        in shape: S,
+        fill: Color = Color(.tertiarySystemFill),
+        stroke: Color = Color.primary.opacity(0.06)
+    ) -> some View {
+        background {
+            shape.fill(fill).overlay { shape.strokeBorder(stroke, lineWidth: 0.5) }
+        }
     }
 }
 
@@ -245,22 +376,26 @@ struct TwoLineCardButton: View {
     let subtitle: String
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var iconCircle: CGFloat = 32
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.body.weight(.semibold))
-                    .frame(width: 32, height: 32)
+                    .frame(width: iconCircle, height: iconCircle)
                     .background(.white.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         .minimumScaleFactor(0.85)
                     Text(subtitle)
                         .font(.footnote)
                         .opacity(0.75)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        .minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
@@ -269,10 +404,10 @@ struct TwoLineCardButton: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 13)
-            .contentShape(Rectangle())
+            .glassCard()
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
-        .glassCard()
         .accessibilityLabel("\(title)，\(subtitle)")
     }
 }
@@ -335,7 +470,7 @@ struct RecentTrainingCard: View {
         if let onTap {
             Button(action: onTap) { card }
                 .buttonStyle(PressScaleButtonStyle())
-                .accessibilityHint("点按查看近 7 天从健康同步的训练明细")
+                .accessibilityHint("点按查看近 7 天训练明细")
         } else {
             card
         }
@@ -347,6 +482,7 @@ struct RecentTrainingCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("近 7 天")
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                 Text(summaryText)
                     .font(.footnote.weight(.medium))
                     .opacity(0.8)
@@ -357,7 +493,7 @@ struct RecentTrainingCard: View {
                     // 橙色本身即提示偏多，不再重复「偏多 · 」前缀，窄屏更从容；读屏保留完整语义
                     Text(loadText)
                         .font(.footnote.weight(recent.loadIsHigh ? .semibold : .regular))
-                        .foregroundStyle(recent.loadIsHigh ? Color(red: 1, green: 0.65, blue: 0.5) : .white.opacity(0.72))
+                        .foregroundStyle(recent.loadIsHigh ? Color.alertOnSky : .white.opacity(0.72))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .accessibilityLabel(recent.loadIsHigh ? "偏多，\(loadText)" : loadText)
@@ -434,7 +570,6 @@ struct RecentWorkoutsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var toggleCount = 0
-    @State private var selectedWorkoutID: String?
     /// 图标列跟着字号放大：固定 26pt 时大字号下哑铃图标会压到文字
     @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = 26
     private let calendar = Calendar.current
@@ -453,8 +588,16 @@ struct RecentWorkoutsSheet: View {
                         // 一行只做一件事：点进去看这次的简报；不计入、删除放在左滑和详情页里
                         ForEach(workouts) { workout in
                             let isManual = workout.isManual == true
-                            Button {
-                                selectedWorkoutID = workout.id
+                            NavigationLink {
+                                WorkoutDetailView(
+                                    // 按 id 取最新一份；删除手动记录退场动画期间用捕获快照兜底，避免闪白
+                                    workout: workouts.first { $0.id == workout.id } ?? workout,
+                                    context: context,
+                                    allowsAI: allowsAI,
+                                    onAskReview: onAskReview,
+                                    onToggleIgnore: onToggleIgnore,
+                                    onDeleteManual: onDeleteManual
+                                )
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: workout.sport?.symbol ?? "figure.mixed.cardio")
@@ -467,24 +610,21 @@ struct RecentWorkoutsSheet: View {
                                                 .font(.subheadline.weight(.semibold))
                                                 .strikethrough(workout.isIgnored)
                                                 .foregroundStyle(workout.isIgnored ? .secondary : .primary)
+                                                .lineLimit(1)
                                             Text("\(workout.minutes) 分钟")
                                                 .font(.subheadline)
                                                 .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                         }
                                         Text(metaLine(for: workout))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(2)
                                     }
-                                    Spacer(minLength: 4)
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
                                 }
                                 .padding(.vertical, 2)
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
                             .swipeActions(edge: .trailing) {
                                 if isManual {
                                     Button("删除", role: .destructive) {
@@ -527,18 +667,6 @@ struct RecentWorkoutsSheet: View {
             .navigationTitle("近 7 天训练记录")
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedback(.selection, trigger: toggleCount)
-            .navigationDestination(item: $selectedWorkoutID) { id in
-                if let workout = workouts.first(where: { $0.id == id }) {
-                    WorkoutDetailView(
-                        workout: workout,
-                        context: context,
-                        allowsAI: allowsAI,
-                        onAskReview: onAskReview,
-                        onToggleIgnore: onToggleIgnore,
-                        onDeleteManual: onDeleteManual
-                    )
-                }
-            }
             .toolbar {
                 if let onQuickLog {
                     ToolbarItem(placement: .topBarLeading) {

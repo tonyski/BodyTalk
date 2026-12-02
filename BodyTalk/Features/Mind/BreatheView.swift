@@ -25,6 +25,8 @@ struct BreatheView: View {
     @State private var session: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 准备/完成态副标题是两行，呼吸中是一行；预留两行高度防止切换阶段时偶人和圆圈上下跳动
+    @ScaledMetric(relativeTo: .subheadline) private var subtitleMinHeight: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -52,6 +54,7 @@ struct BreatheView: View {
                         .opacity(0.85)
                         .multilineTextAlignment(.center)
                         .monospacedDigit()
+                        .frame(minHeight: subtitleMinHeight, alignment: .top)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.updatesFrequently)

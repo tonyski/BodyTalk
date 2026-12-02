@@ -21,6 +21,8 @@ struct WeatherStrip: View {
                     Text(isToday ? "今天" : day.date.formatted(.dateTime.weekday(.narrow)))
                         .font(.caption2.weight(isToday ? .bold : .medium))
                         .opacity(isToday ? 1 : 0.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     Group {
                         if let weather = day.weather {
                             Image(systemName: weather.symbol)
@@ -35,7 +37,9 @@ struct WeatherStrip: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .background(isToday ? .black.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .background(
+                    isToday ? .black.opacity(0.18) : .clear,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
                     "\(isToday ? "今天" : day.date.formatted(.dateTime.weekday(.wide)))：\(day.weather?.name ?? "没有数据")")

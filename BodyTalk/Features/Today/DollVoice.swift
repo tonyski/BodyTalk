@@ -16,9 +16,9 @@ final class DollVoice {
 
     /// 排着队、等用户点的话
     private(set) var queued: [String] = []
-    /// 正在说的是排队点出来的那句：点一下还会换（下一句，或回到今天的话），也要有三个点
+    /// 正在说的是排队点出来的那句：到时自动切回今天的话
     private(set) var lineFromQueue = false
-    /// 点一下气泡会换内容：气泡右下角三个点
+    /// 排队对话还没播完（后面还有待播句，或当前这句来自队列、读完需自动回落）：驱动自动倒计时
     var hasMore: Bool { !queued.isEmpty || lineFromQueue }
     /// 每回到首页一次，最多排这么多句；多出来的留到下次
     static let queueLimit = 2
@@ -88,6 +88,20 @@ final class DollVoice {
     /// 又回到首页（打开 App、从后台回来）：这次还能再排两句
     func newVisit() {
         enqueuedThisVisit = queued.count
+    }
+
+    /// 跨天或切换演示/真实模式时清掉未说完的临时话、排队内容与倒计时，避免把旧场景的句子带进来
+    func resetTransient() {
+        reset?.cancel()
+        reset = nil
+        cancelCountdown()
+        pendingCheckIn = nil
+        heldLine = nil
+        line = nil
+        queued = []
+        lineFromQueue = false
+        isSayingImportant = false
+        enqueuedThisVisit = 0
     }
 
     /// 用户点了一下气泡，或读完时间到了：有排着的就换下一句，没有就换回今天的话
@@ -244,9 +258,9 @@ final class DollVoice {
         pendingCheckIn = PendingCheckIn(change: change, weatherBefore: weather, actionBefore: action, at: now)
     }
 
-    /// 简短确认（如「记下了，和身体数据对得上。」）快一点交还给今天的正文；解释变化或较长的话照常留 4 秒
+    /// 简短确认（如「记下了，和身体数据对得上。」）快一点交还给今天的正文；常规解释留 4 秒，双句拼接按字数顺延
     static func explainDuration(for message: String) -> Double {
-        message.count <= 14 ? 2.2 : 4
+        message.count <= 14 ? 2.2 : max(4, Self.readingTime(message))
     }
 
     /// 今天的摘要更新了：如果是刚才点的那一下带来的，交代结果；先前因为气泡开着压下的那句一起说

@@ -52,6 +52,10 @@ struct PlanBuilderSheet: View {
         return hasExistingPlan ? "重新生成安排" : "生成这周安排"
     }
 
+    private var primaryButtonSubtitle: String? {
+        allowsAI && AIConsent.current == .unknown ? "首次需在下一页开启联网" : nil
+    }
+
     private var sportsHint: String {
         if orderedSports.isEmpty {
             if inferredSports.isEmpty { return "可多选 · 不选按综合排" }
@@ -64,72 +68,55 @@ struct PlanBuilderSheet: View {
         return "已选 \(orderedSports.count) 项 · 可多选"
     }
 
+    private var daysHint: String {
+        if let inferredDays, days == inferredDays {
+            return "\(days) 天 · 按近 4 周习惯"
+        }
+        return "\(days) 天"
+    }
+
     var body: some View {
-        FittedSheet(title: hasExistingPlan ? "重新安排这周" : "安排这周", spacing: 20, initialHeight: 400) {
+        FittedSheet(title: hasExistingPlan ? "重新安排这周" : "安排这周", spacing: 22, initialHeight: 460) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("想练什么")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Text(sportsHint)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-                ChipFlow(spacing: 8) {
-                    ForEach(Profile.Sport.selectableCases) { sport in
-                        let selected = selectedSports.contains(sport)
-                        ChoiceChip(title: sport.title, icon: sport.symbol, selected: selected) {
-                            taps += 1
-                            if selected { selectedSports.remove(sport) } else { selectedSports.insert(sport) }
-                        }
+                SheetSectionHeader(title: "想练什么", hint: sportsHint)
+                // 8 个训练类型正好排成 4×2 对称网格，避免流式换行在最后一行落下单个孤立胶囊
+                SportTileGrid(
+                    sports: Profile.Sport.selectableCases,
+                    isSelected: { selectedSports.contains($0) }
+                ) { sport in
+                    taps += 1
+                    if selectedSports.contains(sport) {
+                        selectedSports.remove(sport)
+                    } else {
+                        selectedSports.insert(sport)
                     }
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("一周练几天")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    if let inferredDays, days == inferredDays {
-                        Text("按近 4 周习惯")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                }
-                CapsuleOptionRow(options: Array(PlanTemplate.dayOptions), selection: days, label: { "\($0) 天" }) { count in
+                SheetSectionHeader(title: "一周练几天", hint: daysHint)
+                SegmentedOptionBar(
+                    options: Array(PlanTemplate.dayOptions),
+                    selection: days,
+                    roundedDigits: true,
+                    label: { "\($0)" },
+                    accessibilityLabel: { "\($0) 天" }
+                ) { count in
                     taps += 1
                     days = count
                 }
             }
 
             VStack(spacing: 10) {
-                PrimarySheetButton(title: primaryButtonTitle) {
+                PrimarySheetButton(title: primaryButtonTitle, subtitle: primaryButtonSubtitle) {
                     dismiss()
                     onConfirm(orderedSports, days, allowsAI)
                 }
                 if allowsAI {
                     // 断网、次数用完时偶人排不了：留一条不用等的路，不至于这周排不上
-                    Button {
+                    SecondarySheetButton(title: "不等偶人，直接生成") {
                         dismiss()
                         onConfirm(orderedSports, days, false)
-                    } label: {
-                        Text("不等偶人，直接生成")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if AIConsent.current == .unknown {
-                        Text("首次让偶人排，需在下一页开启联网")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
                     }
                 } else {
                     Text("每天按身体天气自动调整，点任意一天也能随时改")

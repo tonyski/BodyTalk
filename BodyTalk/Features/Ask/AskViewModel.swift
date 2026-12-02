@@ -45,13 +45,14 @@ final class AskViewModel {
     /// key 里带上今天的体感、心情与今日训练状态：上午打开过、中午去跑完步后下午再开，开场问题会跟着切到练后复盘与补给
     private var openingKey: String {
         let demo = TodayPipeline.isDemo
+        let mode = demo ? "demo:\(DemoScenario.current.rawValue)" : "live"
         let record = SharedStore.loadDays(demo: demo).last
         let today = record?.summary
         let calendar = Calendar.current
         let todayWorkoutID = SharedStore.loadRecentTraining(demo: demo)?.workouts?
             .first { !$0.isIgnored && $0.isFormal && calendar.isDateInToday($0.date) }?.id ?? "-"
         let marked = record?.markedDone.map { $0 ? "1" : "0" } ?? "-"
-        return [Fmt.date(Date(), "yyyy-MM-dd"), fallback.joined(),
+        return [Fmt.date(Date(), "yyyy-MM-dd"), mode, fallback.joined(),
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
                 today?.condition?.rawValue ?? "-",
                 todayWorkoutID, marked].joined(separator: "|")
@@ -68,7 +69,8 @@ final class AskViewModel {
     private static var sessionCache: SessionSnapshot?
 
     private static var sessionKey: String {
-        "\(Fmt.date(Date(), "yyyy-MM-dd"))|\(DemoScenario.current.rawValue)"
+        let mode = TodayPipeline.isDemo ? "demo:\(DemoScenario.current.rawValue)" : "live"
+        return "\(Fmt.date(Date(), "yyyy-MM-dd"))|\(mode)"
     }
 
     init() {

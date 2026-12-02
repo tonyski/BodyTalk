@@ -44,7 +44,8 @@ final class TodayViewModel {
     /// 主屏文字是不是 AI 写的（否则是本地模板）
     private var copyIsAI = false
     private(set) var isAskingAI = false
-    private(set) var isDemo = false
+    private(set) var demoScenario: DemoScenario = .off
+    var isDemo: Bool { demoScenario != .off }
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
@@ -109,7 +110,7 @@ final class TodayViewModel {
     /// 启动时先用上次存下的今天的结果把界面画出来，再在后台刷新。
     /// 这样第一帧就是内容，不会先闪一下「加载中」。
     init() {
-        isDemo = TodayPipeline.isDemo
+        demoScenario = DemoScenario.current
         guard let cached = SharedStore.loadToday(demo: isDemo),
               Calendar.current.isDateInToday(cached.summary.date)
         else { return }
@@ -233,7 +234,7 @@ final class TodayViewModel {
     }
 
     private func performLoad() async {
-        isDemo = TodayPipeline.isDemo
+        demoScenario = DemoScenario.current
         let reusable = reuseRawRequested ? recentRaw : nil
         reuseRawRequested = false
         switch await TodayPipeline.run(reusing: reusable) {
@@ -296,8 +297,21 @@ final class TodayViewModel {
     /// 用户说今天的体感。记进今天的摘要后重算天气；那句话也作废重写。
     func setFeeling(_ feeling: Feeling?) async {
         guard let date = snapshot?.summary.date else { return }
+        // 「心情不好」和当天起记的「怎么了」（熬夜/肌肉酸/生病/生理期）只在答「累」后的追问里选到：
+        // 改成「精神」「一般」或取消体感时一并清掉，避免页面上残留消不掉的标识
+        let clearSameDayCondition = feeling != .tired && conditionSpan?.since == date
+        if clearSameDayCondition {
+            SharedStore.saveCondition(nil, demo: isDemo)
+            conditionSpan = nil
+        }
         SharedStore.update(date, demo: isDemo) {
             $0.summary.feeling = feeling
+            if feeling != .tired {
+                $0.summary.mood = nil
+                if clearSameDayCondition {
+                    $0.summary.condition = nil
+                }
+            }
             $0.discardCopy()
         }
         reuseRawRequested = true
@@ -489,7 +503,7 @@ final class TodayViewModel {
         SharedStore.eraseDemoData()
         DemoScenario.current = .off
         // 立刻收起「退出演示」按钮，免得连点两次
-        isDemo = false
+        demoScenario = .off
         snapshot = nil
         baseCopy = nil
         days = []

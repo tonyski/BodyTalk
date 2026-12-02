@@ -5,8 +5,10 @@ struct PlanPage: View {
     @Bindable var model: TodayViewModel
     @Binding var page: HomePage
     @Binding var isSheetPresented: Bool
-    /// 顶栏右上角偏好图标点击触发，打开「你的训练」
+    /// 顶栏右上角偏好胶囊点击触发，打开「你的训练」
     var openProfileRequest = 0
+    /// HomePager 打开周日来信前递增，单向收起本页弹窗并清掉排队中的 nextSheet
+    var dismissSheetRequest = 0
 
     @State private var plan: WeekPlan?
     @State private var memory = SharedStore.loadMemory()
@@ -27,6 +29,12 @@ struct PlanPage: View {
     @State private var pastMarkTarget: PlanItem?
     /// 防连点「近 7 天」卡片时并发触发补弹授权与半屏卡冲突
     @State private var openingWorkouts = false
+    /// 仅在训练页内由用户手动补标/取消时震动，避免首页打卡或后台同步触发离屏二次震动
+    @State private var markSuccessCount = 0
+    @State private var markUnmarkCount = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var dateColumnWidth: CGFloat = 76
+    @ScaledMetric(relativeTo: .caption) private var sportIconWidth: CGFloat = 16
 
     private enum PlanSheet: Identifiable {
         case builder, profile, recentWorkouts, quickLog
@@ -76,7 +84,7 @@ struct PlanPage: View {
                     header(weathers: weathers)
                     if showPreferenceChangedBanner, plan != nil {
                         preferenceUpdatedBanner
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
                     // 刚练完最想看的就是这一练，放在最上面；没有安排时多留一点距离，
                     // 免得看起来像是「安排这周」按钮的一部分
@@ -105,7 +113,7 @@ struct PlanPage: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
                 .padding(.bottom, 20)
-                .animation(.easeInOut(duration: 0.2), value: showPreferenceChangedBanner)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showPreferenceChangedBanner)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
@@ -131,7 +139,13 @@ struct PlanPage: View {
             sheet = .profile
         }
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
+        .onChange(of: dismissSheetRequest) {
+            nextSheet = nil
+            sheet = nil
+        }
         .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
+        .sensoryFeedback(.success, trigger: markSuccessCount)
+        .sensoryFeedback(.impact(weight: .light), trigger: markUnmarkCount)
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
             switch activeSheet {
             case .builder:
@@ -300,10 +314,12 @@ struct PlanPage: View {
                 Button { sheet = .builder } label: {
                     Text(lastFinished != nil ? "继续安排这周" : "安排这周")
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 18)
-                        .frame(minHeight: 38)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
                         .foregroundStyle(Color.ink)
                         .background(.white, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .padding(.top, 8)
@@ -318,25 +334,29 @@ struct PlanPage: View {
                 .font(.footnote.weight(.medium))
                 .opacity(0.9)
             Spacer(minLength: 4)
-            Button("按新偏好重排") {
+            Button {
                 showPreferenceChangedBanner = false
                 sheet = .builder
+            } label: {
+                Text("按新偏好重排")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(Color.ink)
+                    .background(.white, in: Capsule())
+                    .contentShape(Capsule())
             }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .foregroundStyle(Color.ink)
-            .background(.white, in: Capsule())
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
 
             Button { showPreferenceChangedBanner = false } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
                     .opacity(0.6)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
+            .padding(-10)
             .accessibilityLabel("关闭提示")
         }
         .padding(.horizontal, 14)
@@ -508,7 +528,9 @@ struct PlanPage: View {
                     .monospacedDigit()
                     .opacity(0.55)
             }
-            .frame(width: 76, alignment: .leading)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(width: dateColumnWidth, alignment: .leading)
             .opacity(isPast ? 0.55 : 1)
 
             if item.intensity != .rest {
@@ -518,17 +540,19 @@ struct PlanPage: View {
                             Image(systemName: rowSport.symbol)
                                 .font(.caption.weight(.semibold))
                                 .opacity(adjusted != nil ? 0.55 : 0.85)
-                                .frame(width: 14)
+                                .frame(width: sportIconWidth)
                         }
                         Text(item.title)
                             .font(.subheadline.weight(.semibold))
                             .strikethrough(adjusted != nil)
                             .opacity(adjusted != nil ? 0.65 : 1)
                             .lineLimit(1)
+                            .layoutPriority(1)
                         Text(meta(item))
                             .font(.footnote)
                             .opacity(0.68)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     if let adjustedLine {
                         Text(adjustedLine)
@@ -588,9 +612,9 @@ struct PlanPage: View {
 
         return Group {
             if isEditable {
-                Button { sheet = .dayEditor(item) } label: { rowContent }.buttonStyle(.plain)
+                Button { sheet = .dayEditor(item) } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
             } else if markable {
-                Button { pastMarkTarget = item } label: { rowContent }.buttonStyle(.plain)
+                Button { pastMarkTarget = item } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
             } else {
                 rowContent
             }
@@ -606,7 +630,6 @@ struct PlanPage: View {
                 Button("编辑这天", systemImage: "pencil") { sheet = .dayEditor(item) }
             }
         }
-        .sensoryFeedback(trigger: item.isDone) { _, done in done ? .success : .impact(weight: .light) }
         .accessibilityElement(children: .combine)
         .accessibilityHint(isEditable ? "点按修改这天的训练类型或时长" : (markable ? "点按补标或取消练完" : ""))
     }
@@ -714,7 +737,7 @@ struct PlanPage: View {
             .buttonStyle(PressScaleButtonStyle())
 
             Button {
-                withAnimation(.smooth(duration: 0.25)) { workoutHintDismissed = true }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { workoutHintDismissed = true }
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.semibold))
@@ -809,7 +832,7 @@ struct PlanPage: View {
         if discardTodayCopy {
             SharedStore.discardCopy(on: today, demo: demo)
         }
-        if animated {
+        if animated, !reduceMotion {
             withAnimation(.easeInOut(duration: 0.2)) { plan = next }
         } else {
             plan = next
@@ -840,6 +863,7 @@ struct PlanPage: View {
 
     private func toggleMarked(_ item: PlanItem) {
         let done = !item.isDone
+        if done { markSuccessCount += 1 } else { markUnmarkCount += 1 }
         SharedStore.update(item.date, demo: TodayPipeline.isDemo) { $0.markedDone = done }
         guard let current = plan else { return }
         commitPlan(current.marking(item.date, done: done), discardTodayCopy: false, animated: false)

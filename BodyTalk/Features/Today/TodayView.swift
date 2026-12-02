@@ -9,6 +9,8 @@ struct TodayView: View {
     @Binding var page: HomePage
     /// 弹出页面时告诉 HomePager 停下底层天气动画
     @Binding var isSheetPresented: Bool
+    /// HomePager 打开周日来信前递增，单向收起本页弹窗
+    var dismissSheetRequest = 0
     /// 顶部有没有显示三页导航：还没显示时左边照旧写日期，并由本页承担顶栏按钮
     var showsPagerTabs = true
     /// 正在横向翻页：告诉偶人先不响应荡秋千
@@ -19,6 +21,7 @@ struct TodayView: View {
     var onOpenLatestLetter: () -> Void = {}
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
     @State private var editingCheckIn = false
     /// 答了「累」：偶人接着问一句「怎么了？」
@@ -92,6 +95,7 @@ struct TodayView: View {
         // 两条栏的位置在首页自己的坐标里量：弹出页面、来电状态栏这些挪动整个窗口的事不会让偶人跟着重排
         .coordinateSpace(.named(Self.homeSpace))
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
+        .onChange(of: dismissSheetRequest) { sheet = nil }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
             sheetContent(activeSheet)
         }
@@ -125,10 +129,16 @@ struct TodayView: View {
         // 量到的四个高度任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
         .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
-        // 换了一天（或切了演示）：昨天没答完的追问不带到今天
-        .onChange(of: model.snapshot?.summary.date) {
+        // 换了一天或切了演示：昨天没答完的追问和旧场景的临时气泡都不带到当前页
+        .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
             askingWhy = false
             editingCheckIn = false
+            if oldDate != nil { voice.resetTransient() }
+        }
+        .onChange(of: model.demoScenario) {
+            askingWhy = false
+            editingCheckIn = false
+            voice.resetTransient()
         }
         // 推送问完了（好 / 不用）：接着说今天的事
         .onChange(of: model.nudge) { _, nudge in
@@ -201,7 +211,7 @@ struct TodayView: View {
             return
         }
         // 第一次直接到位，之后才动画过渡
-        withAnimation(dollFitted ? .easeInOut(duration: 0.25) : nil) {
+        withAnimation(dollFitted && !reduceMotion ? .easeInOut(duration: 0.25) : nil) {
             dollSize = size
             dollPadding = padding
         }
@@ -341,10 +351,10 @@ struct TodayView: View {
             belowDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowDollHeight = $0 }
         }
-        .animation(.easeInOut, value: model.copy)
-        .animation(.easeInOut(duration: 0.25), value: model.isDoneToday)
-        .animation(.easeInOut, value: model.nudge)
-        .animation(.easeInOut(duration: 0.25), value: showsQuestion(snapshot))
+        .animation(reduceMotion ? nil : .easeInOut, value: model.copy)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.isDoneToday)
+        .animation(reduceMotion ? nil : .easeInOut, value: model.nudge)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsQuestion(snapshot))
     }
 
     /// 天气和体感，下面是偶人的气泡
@@ -365,8 +375,11 @@ struct TodayView: View {
                             .font(.footnote.weight(.medium))
                             .opacity(0.85)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Text(weather.name)
                             .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text(subtitle(weather))
                             .font(.subheadline.weight(.medium))
                             .opacity(0.85)
@@ -378,7 +391,7 @@ struct TodayView: View {
                 Spacer(minLength: 8)
                 if !showsQuestion(snapshot) {
                     FeelingTile(summary: snapshot.summary) {
-                        withAnimation { editingCheckIn = true }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { editingCheckIn = true }
                     }
                         .transition(.opacity)
                 }
@@ -394,21 +407,30 @@ struct TodayView: View {
                 NudgeBubble(nudge: nudge) {
                     Task { await model.acceptNudge() }
                 } onDismiss: {
-                    withAnimation { model.dismissNudge() }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { model.dismissNudge() }
                 }
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.headline {
-                // 只在点偶人彩蛋（非正事）时按今天那句话留高度，防止连点时偶人从手指底下跳走；
-                // 刚打开说正事时紧贴当前文字，不因下一句更长而在底部留出空白。临时消息支持点击跳过
+                // 点偶人彩蛋（非正事）时把今天那句话的占位放在气泡外面，防止连点时偶人从手指底下跳走；
+                // 不再撑大气泡本身，让彩蛋和完成训练等临时气泡的高度、内边距完全一致。
                 let reserveForEgg = voice.line != nil && !voice.isSayingImportant
-                DollBubble(
-                    text: headline,
-                    reserving: reserveForEgg ? model.headline : nil,
-                    isThinking: model.isAskingAI && !model.isEvening,
-                    onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
-                    hasMore: voice.hasMore,
-                    action: bubbleAction(snapshot)
-                )
+                let dailyAction = bubbleAction(snapshot)
+                ZStack(alignment: .top) {
+                    if reserveForEgg, let daily = model.headline {
+                        DollBubble(text: daily, action: dailyAction)
+                            .hidden()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    DollBubble(
+                        text: headline,
+                        isThinking: model.isAskingAI && !model.isEvening,
+                        onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
+                        // 后面真有排队的新话才亮三个点；播到最后一句或临时话时显示「点击跳过」
+                        hasMore: !voice.queued.isEmpty,
+                        action: dailyAction
+                    )
+                }
                     .transition(.opacity)
                     // 后面还有话时读完自己换下一句；看不到气泡时（翻页、弹出页面、在后台）停下，回来接着走
                     .task(id: CountdownKey(text: headline, hasMore: voice.hasMore, visible: bubbleVisible)) {
@@ -547,34 +569,40 @@ struct TodayView: View {
         return VStack(spacing: 12) {
             Text("今天身体感觉怎么样？")
                 .font(.title3.weight(.medium))
+                .multilineTextAlignment(.center)
+                // 左右对称让出右上角关闭按钮宽度，标题始终居中且不撞图标
+                .padding(.horizontal, 30)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    // 已说过体感（在改）时收起不改，其余为先不说；去掉底部孤立一行，与全站右上角关闭统一
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            editingCheckIn = false
+                            if !answered { model.skipCheckIn() }
+                        }
+                        speakUp()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(width: 26, height: 26)
+                            .background(.white.opacity(0.14), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                    .padding(-9)
+                    .accessibilityLabel(answered ? "不改了" : "先不说")
+                }
             FeelingPicker(selected: snapshot.summary.feeling) { feeling in
                 // 只有说「累」才追问怎么了；再点一下已选的是取消：问题留着不收，
                 // 不然会先收起、等摘要更新发现没答又弹回来，闪一下
-                withAnimation {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     editingCheckIn = feeling == nil
                     askingWhy = feeling == .tired
                 }
                 changeFeeling(feeling)
             }
-            HStack {
-                Spacer()
-                // 已经说过体感（在改）时是「不改了」，其余是「先不说」
-                Button {
-                    withAnimation {
-                        editingCheckIn = false
-                        if !answered { model.skipCheckIn() }
-                    }
-                    speakUp()
-                } label: {
-                    Text(answered ? "不改了" : "先不说")
-                        .font(.footnote.weight(.semibold))
-                        .opacity(0.8)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.bottom, -8)
         }
     }
 
@@ -582,7 +610,7 @@ struct TodayView: View {
     private func whyQuestion(_ snapshot: TodaySnapshot) -> some View {
         let isLow = snapshot.summary.mood == .low
         let current = snapshot.summary.condition
-        let done = { withAnimation { askingWhy = false } }
+        let done = { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { askingWhy = false } }
         let conditions: [Condition] = [.lateNights, .sore, .sick, .period]
         var options = conditions.map { kind in
             AnswerGrid.Option(title: kind.title, isOn: current == kind) {

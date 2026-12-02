@@ -12,6 +12,7 @@ struct WorkoutDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 32
     private let calendar = Calendar.current
 
     private var brief: WorkoutBrief {
@@ -23,20 +24,34 @@ struct WorkoutDetailView: View {
 
     private var isManual: Bool { workout.isManual == true }
 
+    private var navigationSubtitle: String {
+        let time = Fmt.workoutTime(workout.date, calendar: calendar)
+        return isManual ? "\(time) · 手动记录" : time
+    }
+
+    private var hasManageAction: Bool {
+        (isManual && onDeleteManual != nil) || (!isManual && onToggleIgnore != nil)
+    }
+
     var body: some View {
         let brief = brief
         List {
             Section {
-                VStack(alignment: .leading, spacing: 14) {
-                    metricsRow
-                    if let secondary = secondaryLine {
-                        Text(secondary)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        metricsRow
+                        if let secondary = secondaryLine {
+                            Text(secondary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     if !workout.isIgnored, let comparison = brief.comparison {
+                        Divider()
                         Text(comparison)
                             .font(.subheadline)
+                            .foregroundStyle(.primary.opacity(0.9))
+                            .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -63,43 +78,49 @@ struct WorkoutDetailView: View {
                         Button {
                             onAskReview(WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar))
                         } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: 8) {
                                 Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                                    .font(.subheadline.weight(.semibold))
                                 Text("问偶人细聊这次")
+                                    .font(.body.weight(.semibold))
                                 Spacer(minLength: 4)
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.bold))
                                     .opacity(0.75)
                             }
-                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.onAccent)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 50)
+                            .background(Color.accentColor, in: Capsule())
+                            .contentShape(Capsule())
                         }
-                        .listRowBackground(Color.accentColor)
+                        .buttonStyle(PressScaleButtonStyle())
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
-                }
-
-                Section {
-                    SourcesLink(focus: [.activity, .load, .recovery])
                 }
             }
 
-            manageSection
+            if !workout.isIgnored || hasManageAction {
+                utilitySection
+            }
         }
-        // 半屏打开时第一眼就要看到数据和第一条建议：收掉列表顶部和分组之间的大留白
+        // 半屏打开时第一眼就要看到数据和第一条建议：收掉列表顶部大留白，同时保持分组间呼吸感
         .contentMargins(.top, 4, for: .scrollContent)
-        .listSectionSpacing(.compact)
+        .listSectionSpacing(14)
         .navigationTitle(workout.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // 标题只放训练名，时间放第二行小字：「11/28 周六 19:00 传统力量」挤在一行会被截断
+            // 标题只放训练名，时间和来源放第二行小字：「11/28 周六 19:00 传统力量」挤在一行会被截断
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(workout.name)
                         .font(.headline)
                         .lineLimit(1)
-                    Text(Fmt.workoutTime(workout.date, calendar: calendar))
+                    Text(navigationSubtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -109,7 +130,7 @@ struct WorkoutDetailView: View {
         }
     }
 
-    // MARK: - 数据：主要的三项大字，其余一行小字
+    // MARK: - 数据：主要的两到三项大字，其余一行小字
 
     private struct Metric: Identifiable {
         let label: String
@@ -136,7 +157,7 @@ struct WorkoutDetailView: View {
         return list
     }
 
-    /// 默认三栏并排；辅助功能大字号下三栏放不下（「7.5」会被拆成两行），改成一项一行
+    /// 按实际指标数等宽分栏并以细竖线分隔；辅助功能大字号下改成一项一行，避免「7.5」折行
     @ViewBuilder
     private var metricsRow: some View {
         if typeSize.isAccessibilitySize {
@@ -145,14 +166,17 @@ struct WorkoutDetailView: View {
             }
             .accessibilityElement(children: .combine)
         } else {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(metrics) { metric in
+            let dividerPadding: CGFloat = metrics.count == 2 ? 16 : 10
+            HStack(alignment: .center, spacing: 0) {
+                ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(Color(.separator))
+                            .frame(width: 0.5, height: 32)
+                            .padding(.horizontal, dividerPadding)
+                    }
                     metricView(metric)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                // 固定三栏：只有两项时不把第二项推到正中间
-                ForEach(metrics.count ..< 3, id: \.self) { _ in
-                    Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -160,14 +184,14 @@ struct WorkoutDetailView: View {
     }
 
     private func metricView(_ metric: Metric) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(metric.value)
                     .font(.system(.title2, design: .rounded).weight(.semibold))
                     .monospacedDigit()
                 if !metric.unit.isEmpty {
                     Text(metric.unit)
-                        .font(.caption)
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -180,57 +204,60 @@ struct WorkoutDetailView: View {
         }
     }
 
-    /// 没进大字的：努力程度（大字里没放时）、千卡、来源
+    /// 没进大字的补充信息：努力程度（大字里没放时）、千卡、同步来源（手动记录已收进顶栏副标题）
     private var secondaryLine: String? {
         var parts: [String] = []
         let shownEffort = metrics.contains { $0.label == "努力" || $0.label == "感觉" }
         if !shownEffort { parts.append(workout.effortText) }
         if let kcal = workout.kcal, kcal >= 20 { parts.append("\(Int(kcal.rounded())) 千卡") }
-        if let source = workout.sourceName, !source.isEmpty { parts.append(source) }
+        if !isManual, let source = workout.sourceName, !source.isEmpty { parts.append(source) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    // MARK: - 管理：不计入 / 删除
+    // MARK: - 底部次级分组：依据与参考 + 记录管理合并为一张卡，避免多个单行白胶囊堆叠
 
-    @ViewBuilder
-    private var manageSection: some View {
-        if isManual, let onDeleteManual {
-            Section {
+    private var utilitySection: some View {
+        Section {
+            if !workout.isIgnored {
+                SourcesLink(focus: [.activity, .load, .recovery])
+            }
+            if isManual, let onDeleteManual {
                 Button("删除这条记录", role: .destructive) {
                     onDeleteManual(workout.id)
                     dismiss()
                 }
-            }
-        } else if let onToggleIgnore {
-            Section {
+            } else if !isManual, let onToggleIgnore {
                 Button(workout.isIgnored ? "恢复计入" : "不计入训练") {
                     onToggleIgnore(workout.id, !workout.isIgnored)
                 }
                 .foregroundStyle(.primary)
-            } footer: {
-                if !workout.isIgnored {
-                    Text("误记的散步可以不计入，不影响「健康」里的原记录。")
-                }
+            }
+        } footer: {
+            if !isManual, onToggleIgnore != nil, !workout.isIgnored {
+                Text("误记的散步可以不计入，不影响「健康」里的原记录。")
             }
         }
     }
 
     private func guidanceRow(icon: String, title: String, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 2) {
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary.opacity(0.75))
+                .frame(width: badgeSize, height: badgeSize)
+                .background(Color(.tertiarySystemFill), in: Circle())
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text(text)
                     .font(.subheadline)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
     }
 }

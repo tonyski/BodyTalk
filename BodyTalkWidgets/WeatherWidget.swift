@@ -78,11 +78,14 @@ struct WeatherWidgetView: View {
         case .accessoryInline:
             // 一行字里放不下偶人，已练完用对勾，平时用小人图标，不用天气图标
             Label(inlineText, systemImage: isDone ? "checkmark.circle.fill" : "figure.stand")
+                .privacySensitive()
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
                 fittedDoll(scale: 0.78)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isDone ? "\(title)，已练完" : title)
             .containerBackground(.clear, for: .widget)
         case .accessoryRectangular:
             HStack(spacing: 6) {
@@ -93,6 +96,7 @@ struct WeatherWidgetView: View {
                         Text(title)
                             .font(.headline)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         if isDone {
                             DoneBadge(size: 13, monochrome: renderingMode != .fullColor)
                         }
@@ -118,7 +122,7 @@ struct WeatherWidgetView: View {
             HStack(spacing: 12) {
                 GeometryReader { proxy in
                     let ratio = DollView.heightRatio(pose)
-                    let size = min((proxy.size.height + 4) / ratio, proxy.size.width)
+                    let size = max(0, min((proxy.size.height + 4) / ratio, proxy.size.width))
                     groundedDoll(size: size, groundWidth: 700)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .offset(y: 4)
@@ -129,6 +133,7 @@ struct WeatherWidgetView: View {
                     Text(headline)
                         .font(.footnote.weight(.medium))
                         .lineLimit(3)
+                        .minimumScaleFactor(0.85)
                         .opacity(0.92)
                         .privacySensitive()
                     actionLine(compact: false)
@@ -154,7 +159,7 @@ struct WeatherWidgetView: View {
                 }
                 GeometryReader { proxy in
                     let ratio = DollView.heightRatio(pose)
-                    let size = min((proxy.size.height + 4) / ratio, proxy.size.width * 0.95)
+                    let size = max(0, min((proxy.size.height + 4) / ratio, proxy.size.width * 0.95))
                     groundedDoll(size: size, groundWidth: 400)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .offset(y: 4)
@@ -193,6 +198,7 @@ struct WeatherWidgetView: View {
                     .opacity(today.showsDone ? 1 : 0.92)
             }
             .font((compact ? Font.caption2 : Font.caption).weight(.semibold))
+            .privacySensitive()
         }
     }
 
@@ -213,7 +219,7 @@ struct WeatherWidgetView: View {
     private func fittedDoll(scale: CGFloat) -> some View {
         GeometryReader { proxy in
             let ratio = DollView.heightRatio(pose)
-            let size = min(proxy.size.width, proxy.size.height / ratio) * scale
+            let size = max(0, min(proxy.size.width, proxy.size.height / ratio) * scale)
             DollView(pose: pose, size: size, expression: dollExpression)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

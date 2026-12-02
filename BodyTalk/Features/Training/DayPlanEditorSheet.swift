@@ -13,6 +13,7 @@ struct DayPlanEditorSheet: View {
     let onSwapWith: (_ targetDate: Date, _ draft: PlanItem.Draft, _ markedDoneChanged: Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isRest: Bool
     @State private var selectedSport: Profile.Sport?
@@ -65,7 +66,7 @@ struct DayPlanEditorSheet: View {
     }
 
     var body: some View {
-        FittedSheet(title: headingText, closeLabel: "取消", spacing: 18, initialHeight: 460) {
+        FittedSheet(title: headingText, closeLabel: "取消", initialHeight: 480) {
             let recordedMinutes = (item.recordedMinutes ?? 0) > 0 ? item.recordedMinutes : nil
             if adjustedNote != nil || recordedMinutes != nil {
                 VStack(alignment: .leading, spacing: 6) {
@@ -94,24 +95,15 @@ struct DayPlanEditorSheet: View {
                     }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .sheetSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("训练类型")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if !isRest, !title.isEmpty {
-                        Text(title)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                ChipFlow(spacing: 8) {
+                SheetSectionHeader(title: "训练类型", hint: (!isRest && !title.isEmpty) ? title : nil)
+                // 「休息」+ 8 个训练类型共 9 项，3×3 等宽网格避免最后一行落下孤立胶囊
+                ChipGrid {
                     ChoiceChip(title: "休息", icon: "moon.zzz", selected: isRest) {
                         taps += 1
                         isRest = true
@@ -128,12 +120,10 @@ struct DayPlanEditorSheet: View {
 
             if !isRest {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("强度与时长")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    SheetSectionHeader(title: "强度与时长")
 
-                    // 强度和时长上下并排，用同一种胶囊，读起来是一组
-                    CapsuleOptionRow(options: intensityOptions, selection: intensity, height: 36, label: \.title) { value in
+                    // 强度和时长上下并排，用同一套分段轨道，读起来是一组
+                    SegmentedOptionBar(options: intensityOptions, selection: intensity, height: 34, label: \.title) { value in
                         taps += 1
                         intensity = value
                     }
@@ -147,7 +137,14 @@ struct DayPlanEditorSheet: View {
                         if minutes == previous.minutes { minutes = next.minutes }
                     }
 
-                    CapsuleOptionRow(options: durationOptions, selection: minutes, height: 36, label: { "\($0) 分" }) { value in
+                    SegmentedOptionBar(
+                        options: durationOptions,
+                        selection: minutes,
+                        height: 34,
+                        roundedDigits: true,
+                        label: { "\($0) 分" },
+                        accessibilityLabel: { "\($0) 分钟" }
+                    ) { value in
                         taps += 1
                         minutes = value
                     }
@@ -170,9 +167,9 @@ struct DayPlanEditorSheet: View {
                                 Label("换到另一天", systemImage: "arrow.up.arrow.down")
                                     .font(.subheadline.weight(.medium))
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 42)
-                                    .foregroundStyle(.primary)
-                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                                    .frame(minHeight: 44)
+                                    .foregroundStyle(.primary.opacity(0.85))
+                                    .sheetSurface(in: Capsule())
                             }
                         }
 
@@ -184,14 +181,16 @@ struct DayPlanEditorSheet: View {
                                 )
                                 .font(.subheadline.weight(.medium))
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 42)
-                                .foregroundStyle(isDone ? Color.doneAdaptive : .primary)
-                                .background(
-                                    isDone ? Color.doneAdaptive.opacity(0.16) : Color(.tertiarySystemFill),
-                                    in: Capsule()
+                                .frame(minHeight: 44)
+                                .foregroundStyle(isDone ? Color.doneAdaptive : .primary.opacity(0.85))
+                                .sheetSurface(
+                                    in: Capsule(),
+                                    fill: isDone ? Color.doneAdaptive.opacity(0.16) : Color(.tertiarySystemFill),
+                                    stroke: isDone ? Color.doneAdaptive.opacity(0.24) : Color.primary.opacity(0.06)
                                 )
+                                .contentShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressScaleButtonStyle())
                         }
                     }
                 }
@@ -201,9 +200,9 @@ struct DayPlanEditorSheet: View {
                     dismiss()
                 }
             }
-            .padding(.top, 2)
+            .padding(.top, 4)
         }
-        .animation(.easeInOut(duration: 0.2), value: isRest)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isRest)
         .sensoryFeedback(.selection, trigger: taps)
         .sensoryFeedback(trigger: isDone) { _, done in done ? .success : .impact(weight: .light) }
     }

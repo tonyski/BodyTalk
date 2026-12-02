@@ -26,8 +26,14 @@ struct HomePager: View {
     @State private var trainingSheet = false
     @State private var showSettings = false
     @State private var showLetters = false
-    /// 点训练页顶栏右上角偏好图标时递增，交给 PlanPage 打开「你的训练」以保留偏好变更提示与动画暂停
+    /// 点训练页顶栏右上角偏好胶囊时递增，交给 PlanPage 打开「你的训练」以保留偏好变更提示与动画暂停
     @State private var trainingProfileRequest = 0
+    /// 打开周日来信前单向通知首页/训练页收起当前弹窗（避免 isSheetPresented 双向绑定打断 nextSheet 接力）
+    @State private var dismissChildSheetsRequest = 0
+    /// 三页刚开放时抑制一次初始滚动落位触发的多余震动
+    @State private var pageFeedbackArmed = false
+    @State private var pageChangeHaptics = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Jump: Equatable {
         let page: HomePage
@@ -90,6 +96,7 @@ struct HomePager: View {
                             model: model,
                             page: pageBinding,
                             isSheetPresented: $todaySheet,
+                            dismissSheetRequest: dismissChildSheetsRequest,
                             showsPagerTabs: canPage,
                             isPaging: awayFromToday > 0.01,
                             onOpenSettings: { showSettings = true },
@@ -102,7 +109,8 @@ struct HomePager: View {
                                 model: model,
                                 page: pageBinding,
                                 isSheetPresented: $trainingSheet,
-                                openProfileRequest: trainingProfileRequest
+                                openProfileRequest: trainingProfileRequest,
+                                dismissSheetRequest: dismissChildSheetsRequest
                             )
                             .containerRelativeFrame(.horizontal)
                             .id(HomePage.training)
@@ -127,7 +135,7 @@ struct HomePager: View {
                 .onChange(of: jump) { _, request in
                     guard let request else { return }
                     showSettings = false
-                    withAnimation(request.animated ? .smooth(duration: 0.35) : nil) {
+                    withAnimation(request.animated && !reduceMotion ? .smooth(duration: 0.35) : nil) {
                         proxy.scrollTo(request.page, anchor: .center)
                     }
                 }
@@ -153,10 +161,12 @@ struct HomePager: View {
                             }
                             .opacity(topBarOpacity)
                             .allowsHitTesting(topBarOpacity > 0.5)
+                            .accessibilityHidden(topBarOpacity <= 0.5)
 
                             TrainingPreferencesButton { trainingProfileRequest += 1 }
                                 .opacity(trainingBarOpacity)
                                 .allowsHitTesting(trainingBarOpacity > 0.5)
+                                .accessibilityHidden(trainingBarOpacity <= 0.5)
                         }
                     }
                     .padding(.leading, 20)
@@ -204,14 +214,27 @@ struct HomePager: View {
                 progress = 1
             }
         }
-        .sensoryFeedback(.selection, trigger: page)
+        .task(id: canPage) {
+            pageFeedbackArmed = false
+            guard canPage else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            pageFeedbackArmed = true
+        }
+        .onChange(of: page) { _, _ in
+            if pageFeedbackArmed { pageChangeHaptics += 1 }
+        }
+        .sensoryFeedback(.selection, trigger: pageChangeHaptics)
     }
 
-    /// 打开最新一封周日来信；若当前有其他弹窗正在收起，略等收起完成避免系统吞掉弹窗
+    /// 打开最新一封周日来信；若当前有其他弹窗正在收起，单向通知收起并略等退场完成，避免系统吞掉弹窗
     private func openLetters() {
         guard model.hasLetters, !showLetters else { return }
         let needsDelay = todaySheet || trainingSheet || showSettings
         showSettings = false
+        if todaySheet || trainingSheet {
+            dismissChildSheetsRequest += 1
+        }
         if needsDelay {
             Task {
                 try? await Task.sleep(for: .milliseconds(350))
@@ -241,7 +264,7 @@ struct LetterMailboxButton: View {
                             .offset(x: 4, y: -3)
                     }
                 }
-                .frame(width: 40, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
@@ -265,19 +288,32 @@ struct SettingsGearButton: View {
     }
 }
 
-/// 训练页右上角「你的训练」偏好图标：与首页设置图标对称，点按弹出常练类型、目标与伤病设置。
+/// 训练页右上角「你的训练」偏好入口：带文字的半透明胶囊，比纯图标更醒目且与顶栏演示胶囊视觉一致。
 struct TrainingPreferencesButton: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "slider.horizontal.3")
-                .font(.body.weight(.medium))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.caption.weight(.semibold))
+                Text("偏好")
+                    .font(.footnote.weight(.semibold))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .opacity(0.92)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.22), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel("你的训练")
+        // 补足到 20pt 右边距，与下方训练卡片右缘及左侧演示胶囊对称对齐
+        .padding(.trailing, 14)
+        .accessibilityLabel("你的训练偏好")
     }
 }
 
@@ -315,6 +351,7 @@ struct DemoMenuButton: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.black.opacity(0.18), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1) }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -342,13 +379,13 @@ struct TimeTabs: View {
                     Text(tab.title)
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(0.55)
                         .opacity(0.55 + 0.45 * closeness)
                         .padding(.bottom, 6)
                         .frame(width: Self.tabWidth, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(closeness > 0.5 ? .isSelected : [])
             }
@@ -376,6 +413,9 @@ struct SkyBarFade: View {
     let weather: Weather?
 
     @Environment(\.skyScreenHeight) private var screenHeight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 和 SkyBackground 一致：首次画出来直接到位，避免冷启动时顶/底栏先闪 0.6 秒中性灰
+    @State private var animates = false
 
     var body: some View {
         // 顶部淡出收紧到 12pt（各页顶部留白均 >= 14pt），静止时绝不盖住首行日期或标题
@@ -386,8 +426,9 @@ struct SkyBarFade: View {
                 LinearGradient(
                     colors: weather?.skyColors ?? SkyBackground.neutral, startPoint: .top, endPoint: .bottom)
                     .frame(width: 3000, height: max(screenHeight, 1))
-                    .animation(.easeInOut(duration: 0.6), value: weather)
+                    .animation(animates && !reduceMotion ? .easeInOut(duration: 0.6) : nil, value: weather)
             }
+            .task { animates = true }
             .clipped()
             .mask {
                 VStack(spacing: 0) {

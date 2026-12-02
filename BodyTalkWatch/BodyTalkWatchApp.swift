@@ -134,6 +134,7 @@ struct WatchTodayView: View {
             }
             .tabViewStyle(.verticalPage)
             .foregroundStyle(.white)
+            .onChange(of: today.date) { _, _ in page = 0 }
         } else {
             // 有今天的快照但没有天气 = 数据还在积累；没有快照 = iPhone 今天还没算过
             dollPage(
@@ -195,9 +196,9 @@ struct WatchTodayView: View {
             // 偶人能占多大：扣掉脚下的字，宽度不超过屏幕（躺着的又宽又矮，可以更宽）。
             // 字放不下先缩一点，再放不下就截断：动作在第二页还有完整的一份
             let ratio = DollView.heightRatio(pose)
-            let size = min(
+            let size = max(0, min(
                 (proxy.size.height - footerHeight - 8) / ratio,
-                proxy.size.width * (pose == .resting ? 0.8 : 0.66))
+                proxy.size.width * (pose == .resting ? 0.8 : 0.66)))
             ZStack {
                 if let weather, !dimmed {
                     WeatherAmbience.behindDoll(
@@ -211,8 +212,9 @@ struct WatchTodayView: View {
                         .standingOnGround(width: proxy.size.width * 2.2, dollHeight: size * ratio)
                     if footerHeight > 0 {
                         footerView
-                            .frame(height: footerHeight - 8, alignment: .top)
-                            .padding(.horizontal, 10)
+                            .frame(height: max(0, footerHeight - 8), alignment: .top)
+                            .padding(.leading, 12)
+                            .padding(.trailing, 18)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -281,8 +283,9 @@ struct WatchTodayView: View {
             DollView(pose: pose, size: size, expression: baseExpression)
         } else {
             AnimatedDoll(pose: pose, size: size, expression: (happy || isDone) && pose != .resting ? .happy : nil)
-                // 和翻页的上下滑同时认：偶人占了大半屏，不能把滑动吃掉
+                // 和翻页的上下滑同时认：偶人占了大半屏，不能把滑动吃掉；躺着睡觉时不响应空震
                 .simultaneousGesture(TapGesture().onEnded {
+                    guard pose != .resting else { return }
                     taps += 1
                     happy = true
                     let tap = taps
@@ -305,11 +308,14 @@ private extension View {
                 Text(title)
                     .font(.headline)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 if isDemo { DemoTag() }
             }
             .opacity(subtle ? 0.6 : 1)
             .frame(height: topInset)
             .padding(.leading, 16)
+            // 右侧为表盘右上角系统时钟留出安全距离，避免 5 字状态或演示标撞时钟
+            .padding(.trailing, 58)
             .offset(y: -topInset)
         }
     }

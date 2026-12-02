@@ -19,25 +19,36 @@ struct HealthPermissionView: View {
     @State private var running: Int?
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            DollView(pose: pose, size: 150)
-            Text(title)
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-            Text(message)
-                .font(.body)
-                .multilineTextAlignment(.center)
-                .lineSpacing(3)
-                .opacity(0.9)
-            Spacer()
+        VStack(spacing: 16) {
+            GeometryReader { geo in
+                ScrollView {
+                    VStack(spacing: 18) {
+                        AnimatedDoll(pose: pose, size: 150)
+                        Text(title)
+                            .font(.system(.title2, design: .rounded).weight(.bold))
+                            .multilineTextAlignment(.center)
+                        Text(message)
+                            .font(.body)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(3)
+                            .opacity(0.9)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .frame(minHeight: geo.size.height)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+
             if let hint {
                 Text(hint)
                     .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
                     .opacity(0.85)
             }
-            VStack(spacing: 6) {
+
+            VStack(spacing: 8) {
                 ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
                     Button {
                         guard running == nil else { return }
@@ -51,21 +62,25 @@ struct HealthPermissionView: View {
                             Text(action.title)
                                 .opacity(running == 0 ? 0 : 1)
                                 .overlay {
-                                    if running == 0 { ProgressView() }
+                                    if running == 0 {
+                                        ProgressView()
+                                            .tint(Color.ink)
+                                    }
                                 }
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
                                 .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 .foregroundStyle(Color.ink)
-                                .padding(.bottom, 6)
+                                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         } else {
                             Text(action.title)
                                 .font(.callout.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 11)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                     }
+                    .buttonStyle(PressScaleButtonStyle())
                     .disabled(running != nil)
                     .opacity(running != nil && running != index ? 0.5 : 1)
                 }

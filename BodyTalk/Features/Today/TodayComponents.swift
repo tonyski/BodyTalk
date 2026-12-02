@@ -11,88 +11,119 @@ struct DollBubble: View {
     }
 
     let text: String
-    /// 按这句话占的高度留位置（取两句里高的那个），见偶人临时说话的地方
-    var reserving: String? = nil
     /// 正在等 AI 写那句话
     var isThinking = false
     /// 临时说话、或后面还有话时传入：点一下气泡换下一句（或换回今天的话）
     var onDismiss: (() -> Void)? = nil
-    /// 点一下会换内容（后面还排着话，或正在说排队点出来的那句）：右下角三个点轻轻呼吸
+    /// 队列里还有下一句待播：右下角三个点轻轻呼吸；否则显示「点击跳过」
     var hasMore = false
     /// 说今天那句话时，话下面跟一个小入口；临时说话时不提前占位，避免气泡底部出现大段空白
     var action: Action? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 仅用户主动点击跳过/切下一句时轻震，自动倒计时切句不震
+    @State private var dismissTaps = 0
 
     private var showsAction: Bool { action != nil && onDismiss == nil }
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                if let reserving {
-                    line(reserving).hidden()
-                }
-                line(text)
-                    .contentTransition(.opacity)
-            }
-            // 字本身不接点按：说今天那句话时气泡里只有小入口能点，和以前整只气泡不挡手势一致
-            .allowsHitTesting(false)
+            line(text)
+                .contentTransition(.opacity)
+                // 字本身不接点按：说今天那句话时气泡里只有小入口能点，和以前整只气泡不挡手势一致
+                .allowsHitTesting(false)
+                .padding(.horizontal, 20)
+                // 纯文字态（无论有没有「点击跳过」/ 三个点）统一上下 24pt：切句时不跳高度，底部也够给角标留呼吸感
+                .padding(.top, showsAction ? 20 : 24)
+                .padding(.bottom, showsAction ? 16 : 24)
             if showsAction, let action {
                 actionButton(action)
                     .transition(.opacity)
                     .accessibilityHidden(true)
             }
         }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 26)
-            .frame(maxWidth: .infinity)
-            .background {
-                // 说今天那句话时气泡本身不接点按（只有里面的小入口能点），免得挡住别的手势
-                SpeechBubble().fill(.black.opacity(0.2))
-                    .allowsHitTesting(false)
+        .frame(maxWidth: .infinity)
+        // 等 AI 时的小转圈放在主体矩形角上，不占位置：出现和消失都不会把下面的内容顶来顶去
+        .overlay(alignment: .topTrailing) {
+            if isThinking {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(.white)
+                    .padding(10)
+                    .accessibilityLabel("偶人在想怎么说")
             }
-            // 动画挂在背景之后：操作行出现/收起时，气泡底框和文字同步缩放，不会出现底框先缩、文字悬空的残影
-            .animation(.easeInOut(duration: 0.2), value: showsAction)
-            // 等 AI 时的小转圈放在角上，不占位置：出现和消失都不会把下面的内容顶来顶去
-            .overlay(alignment: .topTrailing) {
-                if isThinking {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.white)
-                        .padding(10)
-                        .accessibilityLabel("偶人在想怎么说")
-                }
-            }
-            // 临时说话或后面还有话时：整只气泡点一下换下一句；还有话时右下角三个点轻轻呼吸，不写字
-            .overlay(alignment: .bottomTrailing) {
-                if let onDismiss {
-                    ZStack(alignment: .bottomTrailing) {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { onDismiss() }
-                        if hasMore {
-                            MoreDots()
-                                .padding(.trailing, 20)
-                                .padding(.bottom, 17)
-                                .allowsHitTesting(false)
-                                .transition(.opacity)
+        }
+        // 临时说话或后面还有话时：整只气泡主体点一下换下一句；还有话时右下角三个点轻轻呼吸，其余显示轻量的「点击跳过」
+        .overlay(alignment: .bottomTrailing) {
+            if let onDismiss {
+                ZStack(alignment: .bottomTrailing) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            dismissTaps += 1
+                            onDismiss()
                         }
+                    if hasMore {
+                        MoreDots()
+                            .padding(.trailing, 20)
+                            .padding(.bottom, 9.5)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    } else {
+                        Text("点击跳过")
+                            .font(.caption2.weight(.medium))
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                            .opacity(0.55)
+                            .padding(.trailing, 16)
+                            .padding(.bottom, 6)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
                     }
-                    .accessibilityHidden(true)
                 }
+                .accessibilityHidden(true)
             }
-            .animation(.easeInOut(duration: 0.2), value: hasMore)
+        }
+        .speechBubble()
+        // 动画挂在气泡外壳之后：操作行出现/收起时，底框和文字同步缩放，不出现残影
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsAction)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hasMore)
+        .sensoryFeedback(.selection, trigger: dismissTaps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
-        .accessibilityHint(onDismiss == nil ? "" : (hasMore ? "后面还有一句，点按继续" : "点按跳过"))
-        .accessibilityAddTraits(onDismiss == nil ? [] : .isButton)
+        .accessibilityValue(isThinking ? "偶人在想怎么说" : "")
+        .accessibilityHint(bubbleAccessibilityHint)
+        .accessibilityAddTraits(onDismiss != nil || showsAction ? .isButton : [])
+        .optionalAccessibilityAction(defaultAccessibilityAction)
         .accessibilityActions {
             if let onDismiss {
-                Button(hasMore ? "下一句" : "跳过", action: onDismiss)
+                Button(hasMore ? "下一句" : "跳过") {
+                    dismissTaps += 1
+                    onDismiss()
+                }
             }
             if showsAction, let action {
                 Button(action.title, action: action.run)
             }
         }
+    }
+
+    private var defaultAccessibilityAction: (() -> Void)? {
+        if let onDismiss {
+            return {
+                dismissTaps += 1
+                onDismiss()
+            }
+        }
+        if showsAction, let action {
+            return action.run
+        }
+        return nil
+    }
+
+    private var bubbleAccessibilityHint: String {
+        if onDismiss != nil { return hasMore ? "后面还有一句，点按继续" : "点按跳过" }
+        if showsAction, let action { return "点按\(action.title)" }
+        return ""
     }
 
     /// 气泡底部的一行：细线隔开，整行可点，像卡片下面的操作行。不加底色、不加下划线，和那句话是一体的
@@ -101,6 +132,7 @@ struct DollBubble: View {
             Rectangle()
                 .fill(.white.opacity(0.14))
                 .frame(height: 0.5)
+                .padding(.horizontal, 20)
             Button(action: action.run) {
                 HStack(spacing: 4) {
                     Text(action.title)
@@ -113,10 +145,8 @@ struct DollBubble: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
         }
-        .padding(.top, 12)
-        .padding(.bottom, -16)
     }
 
     private func line(_ text: String) -> some View {
@@ -249,6 +279,8 @@ struct ActionPill: View {
     @State private var fill: CGFloat = 0
     /// 刚铺满：这次松手时淡出，不往回退
     @State private var completed = false
+    /// 锁住本次按压开始时的完成态，避免完成淡出瞬间 isDone 翻面导致底色从绿闪成深蓝
+    @State private var pressStartedDone = false
     /// 按下瞬间给一点轻触感，让长按有蓄力感
     @State private var pressStarts = 0
     /// 取消只轻震一下
@@ -269,6 +301,7 @@ struct ActionPill: View {
         let interactive = onToggleDone != nil
         Label {
             Text(text)
+                .multilineTextAlignment(.center)
         } icon: {
             Image(systemName: symbol)
                 .foregroundStyle(showsDone ? Color.done : (interactive ? Color.ink : .white.opacity(0.9)))
@@ -277,7 +310,8 @@ struct ActionPill: View {
             .font(.body.weight(.semibold))
             .foregroundStyle(interactive ? Color.ink : .white)
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
             .background {
                 if interactive {
                     Capsule().fill(.white)
@@ -285,7 +319,7 @@ struct ActionPill: View {
                             GeometryReader { geo in
                                 Rectangle()
                                     // 要标上时铺淡绿（和对勾同色），要取消时铺淡淡的深蓝
-                                    .fill(isDone ? Color.ink.opacity(0.08) : Color.done.opacity(0.18))
+                                    .fill(pressStartedDone ? Color.ink.opacity(0.08) : Color.done.opacity(0.18))
                                     .frame(width: geo.size.width * fill)
                                     .opacity(completed ? 0 : 1)
                             }
@@ -320,7 +354,7 @@ struct ActionPill: View {
                     }
                     .allowsHitTesting(false)
             }
-            // 短按松手时在胶囊上方浮出一行小字提示，不改变布局高度
+            // 短按松手时在胶囊上方浮出一行小字提示，不改变布局高度；按自身底边对齐，大字号也不压住胶囊
             .overlay(alignment: .top) {
                 if showHoldHint {
                     Text(isDone ? "长按取消练完" : "长按标记练完")
@@ -330,13 +364,16 @@ struct ActionPill: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.45), in: Capsule())
-                        .offset(y: -30)
+                        .alignmentGuide(.top) { $0[.bottom] + 8 }
                         .transition(still ? .opacity : .opacity.combined(with: .offset(y: 4)))
                         .allowsHitTesting(false)
                 }
             }
             .shadow(color: .black.opacity(interactive ? 0.12 : 0), radius: 8, y: 4)
-            .scaleEffect(fill > 0 && !completed ? 0.97 : 1)
+            // 用局部 animation 闭包只作用在缩放上，避免覆盖内部 0.6s 的线性填充动画
+            .animation(.easeOut(duration: 0.14)) { content in
+                content.scaleEffect(fill > 0 && !completed && !still ? 0.97 : 1)
+            }
             // 标上练完：先鼓一下再弹回来
             .keyframeAnimator(initialValue: 1.0, trigger: celebrations) { pill, scale in
                 pill.scaleEffect(still || !showsDone ? 1 : scale)
@@ -353,6 +390,7 @@ struct ActionPill: View {
                 guard onToggleDone != nil else { return }
                 if pressing {
                     completed = false
+                    pressStartedDone = isDone
                     pressStarts += 1
                     withAnimation(.linear(duration: Self.holdDuration)) { fill = 1 }
                 } else if completed {
@@ -378,9 +416,11 @@ struct ActionPill: View {
             .sensoryFeedback(.success, trigger: celebrations)
             .sensoryFeedback(.impact(weight: .light), trigger: unmarks)
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(interactive ? .isButton : [])
             .accessibilityValue(isDone ? "已练完" : "")
-            .accessibilityHint(onToggleDone == nil ? "" : isDone ? "长按取消「练完了」" : "长按标记今天练完了")
-            // 读屏的操作和手指长按走同一处：一样有震动和荡开的一圈；这时不能标就不给这个操作
+            .accessibilityHint(onToggleDone == nil ? "" : isDone ? "点按取消「练完了」" : "点按标记今天练完了")
+            // 读屏的默认双击与操作菜单都走 toggle()，避免双击只触发视觉提示 TapGesture
+            .optionalAccessibilityAction(onToggleDone == nil ? nil : { toggle() })
             .accessibilityActions {
                 if onToggleDone != nil {
                     Button(isDone ? "取消练完" : "标记练完") { toggle() }
@@ -505,15 +545,17 @@ struct CheckInView: View {
                             Text("已经有设备？去「健康」里检查权限")
                                 .underline()
                                 .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle())
                         if let onDemo {
                             Button(action: onDemo) {
                                 Text("还没有？先看演示")
                                     .underline()
                                     .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressScaleButtonStyle())
                         }
                     }
                 }
@@ -549,6 +591,7 @@ struct AskBar: View {
             .padding(.trailing, 8)
             .padding(.vertical, 9)
             .background(.black.opacity(0.28), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1) }
         }
         .buttonStyle(PressScaleButtonStyle())
         .foregroundStyle(.white)
@@ -586,12 +629,29 @@ struct DelayedSpinner: View {
 }
 
 extension View {
-    /// 偶人在气泡里问问题（体感、推送）时的样子：比说话的气泡底下多留一点，给按钮让位
+    /// 偶人气泡统一外壳：内部视图只按圆角主体矩形排版，底部 10pt 尖角由外壳统一预留，不再各处手算 +10 / -20。
+    func speechBubble() -> some View {
+        frame(maxWidth: .infinity)
+            .padding(.bottom, SpeechBubble.defaultTail)
+            .background {
+                // 背景本身不接点按：避免说今天那句话时挡住别的手势
+                SpeechBubble().fill(.black.opacity(0.2))
+                    .allowsHitTesting(false)
+            }
+    }
+
+    /// 偶人在气泡里问问题（体感、追问、推送）时的样子：四边统一 16pt 内边距
     func askingBubble() -> some View {
-        padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 22)
-            .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.2), in: SpeechBubble())
+        padding(16)
+            .speechBubble()
+    }
+
+    /// 仅在确实可交互时挂载 VoiceOver 默认激活回调，避免非按钮态双击播空点击音
+    @ViewBuilder fileprivate func optionalAccessibilityAction(_ action: (() -> Void)?) -> some View {
+        if let action {
+            accessibilityAction(.default, action)
+        } else {
+            self
+        }
     }
 }

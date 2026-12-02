@@ -12,6 +12,7 @@ struct RecordsPage: View {
     @State private var picked: Date?
     /// 日历翻到的那个月（1 号 0 点）；nil = 选中那天所在的月
     @State private var shownMonth: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let calendar = Calendar.current
 
@@ -51,6 +52,7 @@ struct RecordsPage: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
+        .refreshable { await model.load() }
         .onSky()
         // 顶部导航由 HomePager 固定画在上面，这里让出高度并铺同色淡出底，滚动时字不叠在一起
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -117,15 +119,21 @@ struct RecordsPage: View {
                                 Text(item.title)
                                     .font(.caption2.weight(.medium))
                                     .opacity(0.72)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                                     Text(item.value)
                                         .font(.system(.headline, design: .rounded).weight(.semibold))
                                         .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
                                     Text(item.unit)
                                         .font(.caption2)
                                         .opacity(0.7)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
                                 }
                             }
+                            .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .combine)
                         }
@@ -141,6 +149,7 @@ struct RecordsPage: View {
                                 Image(systemName: tag.icon)
                                     .font(.caption2.weight(.semibold))
                                     .opacity(0.85)
+                                    .accessibilityHidden(true)
                                 Text(tag.text)
                                     .font(.caption.weight(.medium))
                                     .lineLimit(1)
@@ -148,6 +157,7 @@ struct RecordsPage: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(.white.opacity(0.1), in: Capsule())
+                            .accessibilityElement(children: .combine)
                         }
                     }
                 } else if headline == nil, metrics.isEmpty {
@@ -162,7 +172,7 @@ struct RecordsPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassCard()
         }
-        .animation(.easeInOut(duration: 0.25), value: record.id)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: record.id)
     }
 
     private func dayMetrics(_ summary: DailySummary) -> [(title: String, value: String, unit: String)] {
@@ -261,11 +271,16 @@ struct RecordsPage: View {
             HStack(spacing: 4) {
                 Text(monthTitle(month))
                     .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
                 if let summary = monthSummary(month, in: records) {
                     Text(summary)
                         .font(.footnote)
                         .opacity(0.75)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 if allMonths.count > 1 {
                     HStack(spacing: 0) {
@@ -275,23 +290,25 @@ struct RecordsPage: View {
                                     target: index.flatMap { $0 < allMonths.count - 1 ? allMonths[$0 + 1] : nil }, records: records)
                     }
                     // 箭头按钮自带热区留白，只把按钮组往右贴齐，不让整张月历网格偏右
-                    .padding(.trailing, -10)
+                    .padding(.trailing, -12)
                 }
             }
             let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
             let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-            LazyVGrid(columns: columns, spacing: 2) {
+            let monthCells = cells(month, in: records)
+            LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(weekdays, id: \.self) { label in
                     Text(label)
                         .font(.caption)
                         .opacity(0.5)
-                        .frame(height: 18)
+                        .frame(minHeight: 18)
                 }
-                ForEach(Array(cells(month, in: records).enumerated()), id: \.offset) { _, date in
+                ForEach(Array(monthCells.enumerated()), id: \.offset) { _, date in
                     if let date {
                         dayCell(date, record: records[date], isPicked: date == selectedDate)
+                            .id(date)
                     } else {
-                        Color.clear.frame(height: 44)
+                        Color.clear.frame(height: 48)
                     }
                 }
             }
@@ -322,11 +339,13 @@ struct RecordsPage: View {
             GeometryReader { geo in
                 let gap: CGFloat = counts.count > 1 ? 2 : 0
                 let usable = max(geo.size.width - gap * CGFloat(counts.count - 1), 0)
+                let minSegment: CGFloat = counts.isEmpty ? 0 : min(6, usable / CGFloat(counts.count))
+                let flexible = max(usable - minSegment * CGFloat(counts.count), 0)
                 HStack(spacing: gap) {
                     ForEach(counts, id: \.weather) { item in
                         Capsule()
                             .fill(item.weather.barColor)
-                            .frame(width: max(6, usable * CGFloat(item.count) / CGFloat(total)))
+                            .frame(width: minSegment + flexible * CGFloat(item.count) / CGFloat(total))
                     }
                 }
             }
@@ -334,7 +353,7 @@ struct RecordsPage: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(counts.map { "\($0.weather.name) \($0.count) 天" }.joined(separator: "，"))
 
-            HStack(spacing: 10) {
+            ChipFlow(spacing: 10) {
                 ForEach(counts, id: \.weather) { item in
                     HStack(spacing: 4) {
                         Circle()
@@ -345,8 +364,6 @@ struct RecordsPage: View {
                 }
             }
             .font(.caption2.weight(.medium))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
             .opacity(0.78)
             .accessibilityHidden(true)
 
@@ -381,17 +398,17 @@ struct RecordsPage: View {
         Button {
             guard let target else { return }
             let latestInTarget = records.keys.filter { calendar.isDate($0, equalTo: target, toGranularity: .month) }.max()
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                 shownMonth = target
                 if let latestInTarget { picked = latestInTarget }
             }
         } label: {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.semibold))
-                .frame(width: 40, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .opacity(target == nil ? 0.3 : 0.8)
         .disabled(target == nil)
         .accessibilityLabel(label)
@@ -416,34 +433,36 @@ struct RecordsPage: View {
         let isFuture = date > calendar.startOfDay(for: Date())
         let day = calendar.component(.day, from: date)
         return Button {
-            withAnimation(.easeInOut(duration: 0.25)) { picked = date }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { picked = date }
         } label: {
             // 每天一小块那天的天空：一个月看下来就是一片天气；未来日期比过去无记录更淡，一眼分清本月进度
-            Text("\(day)")
-                .font(.footnote.weight(isPicked || isToday ? .bold : .medium))
-                .opacity(weather == nil ? (isFuture ? 0.18 : 0.38) : 1)
-                .frame(width: 34, height: 34)
-                .background {
-                    if let weather {
-                        Circle().fill(SkyBackground.gradient(weather))
-                            .overlay { Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1) }
+            VStack(spacing: 6) {
+                Text("\(day)")
+                    .font(.footnote.weight(isPicked || isToday ? .bold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .opacity(weather == nil ? (isFuture ? 0.18 : 0.38) : 1)
+                    .frame(width: 34, height: 34)
+                    .background {
+                        if let weather {
+                            Circle().fill(SkyBackground.gradient(weather))
+                                .overlay { Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1) }
+                        }
                     }
-                }
-                .overlay {
-                    if isPicked {
-                        Circle().strokeBorder(.white, lineWidth: 2).padding(-4)
+                    .overlay {
+                        if isPicked {
+                            Circle().strokeBorder(.white, lineWidth: 2).padding(-4)
+                        }
                     }
-                }
-                // 今天底下一个小白点：有了「今天」做参照，才看得出选中的是昨天还是哪天
-                .overlay(alignment: .bottom) {
-                    if isToday {
-                        Circle().fill(.white).frame(width: 4, height: 4).offset(y: 9)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+                // 今天底下一个小白点：与选中白环保持 2pt 呼吸感，且不压到下一行日期
+                Circle()
+                    .fill(isToday ? .white : .clear)
+                    .frame(width: 4, height: 4)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .disabled(record == nil)
         .sensoryFeedback(.selection, trigger: isPicked) { _, now in now }
         .accessibilityLabel(
@@ -483,15 +502,17 @@ struct RecordsPage: View {
     private func highlightsCard(_ highlights: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(highlights, id: \.self) { line in
-                HStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "sparkles")
                         .font(.footnote.weight(.semibold))
                         .opacity(0.85)
                         .frame(width: 20)
+                        .accessibilityHidden(true)
                     Text(line)
                         .font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 16)
