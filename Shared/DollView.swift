@@ -30,8 +30,12 @@ struct DollView: View {
     var rightArm: Double? = nil
     /// 眼珠往哪边挪（单位坐标），只挪睁着的眼
     var gaze: CGPoint = .zero
+    /// 围巾尾端随摆动产生的轻微惯性偏角（度）
+    var scarfSway: Double = 0
     /// 不画地上的影子：要让偶人荡起来时，影子单独画（DollShadow），偶人整只转
     var drawsShadow = true
+    /// 雷雨躺平时是否由画布绘制静态 Zzz；动态偶人会改用轻柔起伏的独立 Zzz
+    var drawsZzz = true
 
     /// 锁屏、表盘、着色主屏上系统会把颜色换掉，只留透明度（或亮度）：
     /// 直接画的话五官和身体同色，偶人成了一块没脸的剪影。这时按亮度转成白色的透明度，五官就是镂空的
@@ -41,6 +45,8 @@ struct DollView: View {
     private var lineInk: Color { mono ? Self.cloth : Self.ink }
 
     private static let cloth = Color(red: 0.97, green: 0.93, blue: 0.85)
+    /// 布偶底部柔和阴影色（仅彩色模式使用，保持亚麻毛毡质感）
+    private static let clothShade = Color(red: 0.91, green: 0.85, blue: 0.75)
     private static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
     /// 围巾和提醒用同一种橙
     private static let scarf = Color.alert
@@ -94,6 +100,22 @@ struct DollView: View {
 
     /// 挂环圆心在整个画布里的位置：荡起来时的支点
     static let ringAnchor = UnitPoint(x: 0.5, y: 15.0 / 112)
+
+    /// 雷雨躺平头顶两个「z」的共享规格（单位坐标），静态画布和动态呼吸共用同一份定义
+    struct ZzzSpec {
+        let x: CGFloat
+        let y: CGFloat
+        let fontSize: CGFloat
+        let staticOpacity: Double
+        let lowOpacity: Double
+        let highOpacity: Double
+        let lift: CGFloat
+    }
+
+    static let zzzSpecs: [ZzzSpec] = [
+        ZzzSpec(x: 40, y: 54, fontSize: 9, staticOpacity: 0.8, lowOpacity: 0.62, highOpacity: 0.92, lift: 2.5),
+        ZzzSpec(x: 49, y: 44, fontSize: 13, staticOpacity: 0.9, lowOpacity: 0.72, highOpacity: 1.0, lift: 4.0),
+    ]
 
     // MARK: - 点赞和小心心从哪儿冒
 
@@ -160,8 +182,15 @@ struct DollView: View {
         }
 
         // 身体
-        let body = Path(roundedRect: CGRect(x: 38, y: 47, width: 24, height: 32), cornerRadius: 9)
-        ctx.fill(body, with: .color(Self.cloth))
+        let bodyRect = CGRect(x: 38, y: 47, width: 24, height: 32)
+        let body = Path(roundedRect: bodyRect, cornerRadius: 9)
+        ctx.fill(body, with: clothFill(from: CGPoint(x: 50, y: 47), to: CGPoint(x: 50, y: 79)))
+        if !mono {
+            // 围巾落在胸口的极淡接触阴影，增加布偶层次感
+            ctx.fill(
+                Path(roundedRect: CGRect(x: 39, y: 51, width: 22, height: 3), cornerRadius: 1.5),
+                with: .color(Self.ink.opacity(0.08)))
+        }
         // 身上的缝线
         var seam = Path()
         seam.move(to: CGPoint(x: 50, y: 58))
@@ -169,14 +198,18 @@ struct DollView: View {
         ctx.stroke(seam, with: .color(Self.ink.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
 
         // 头
-        ctx.fill(Path(ellipseIn: CGRect(x: 33, y: 15, width: 34, height: 34)), with: .color(Self.cloth))
+        let headRect = CGRect(x: 33, y: 15, width: 34, height: 34)
+        ctx.fill(Path(ellipseIn: headRect), with: clothFill(from: CGPoint(x: 44, y: 15), to: CGPoint(x: 56, y: 49)))
         face(&ctx, center: CGPoint(x: 50, y: 32))
 
-        // 围巾
+        // 围巾（尾端随荡秋千带一点惯性偏转）
         ctx.fill(
             Path(roundedRect: CGRect(x: 39, y: 45, width: 22, height: 7), cornerRadius: 3.5),
             with: .color(Self.scarf))
-        limb(&ctx, from: CGPoint(x: 57, y: 50), to: CGPoint(x: 60, y: 61), width: 5, color: Self.scarf)
+        let scarfRoot = CGPoint(x: 57, y: 50)
+        let scarfAngle = (74.7 + scarfSway) * .pi / 180
+        let scarfTip = CGPoint(x: scarfRoot.x + 11.4 * cos(scarfAngle), y: scarfRoot.y + 11.4 * sin(scarfAngle))
+        limb(&ctx, from: scarfRoot, to: scarfTip, width: 5, color: Self.scarf)
 
         if pose == .umbrella {
             drawUmbrella(&ctx)
@@ -187,12 +220,23 @@ struct DollView: View {
         // 伞柄和握伞的手
         limb(&ctx, from: CGPoint(x: 66, y: 60), to: CGPoint(x: 66, y: 6), width: 2, color: lineInk)
         limb(&ctx, from: CGPoint(x: 60, y: 55), to: CGPoint(x: 66, y: 58))
+        // 顶部小伞尖
+        limb(&ctx, from: CGPoint(x: 62, y: -6.5), to: CGPoint(x: 62, y: -10), width: 1.8, color: lineInk)
         // 伞面
         var canopy = Path()
         canopy.move(to: CGPoint(x: 26, y: 10))
         canopy.addQuadCurve(to: CGPoint(x: 98, y: 10), control: CGPoint(x: 62, y: -24))
         canopy.closeSubpath()
         ctx.fill(canopy, with: .color(Self.scarf))
+        // 淡淡的弧形伞骨与底边压线
+        if !mono {
+            var ribs = Path()
+            ribs.move(to: CGPoint(x: 62, y: -7))
+            ribs.addQuadCurve(to: CGPoint(x: 46, y: 10), control: CGPoint(x: 51, y: -1))
+            ribs.move(to: CGPoint(x: 62, y: -7))
+            ribs.addQuadCurve(to: CGPoint(x: 78, y: 10), control: CGPoint(x: 73, y: -1))
+            ctx.stroke(ribs, with: .color(Self.ink.opacity(0.16)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+        }
         var rib = Path()
         rib.move(to: CGPoint(x: 26, y: 10))
         rib.addLine(to: CGPoint(x: 98, y: 10))
@@ -208,33 +252,61 @@ struct DollView: View {
         // 身体
         ctx.fill(
             Path(roundedRect: CGRect(x: 40, y: 72, width: 34, height: 20), cornerRadius: 9),
-            with: .color(Self.cloth))
+            with: clothFill(from: CGPoint(x: 57, y: 72), to: CGPoint(x: 57, y: 92)))
         // 搭在身上的手
         limb(&ctx, from: CGPoint(x: 48, y: 76), to: CGPoint(x: 60, y: 82))
         // 头
-        ctx.fill(Path(ellipseIn: CGRect(x: 12, y: 62, width: 32, height: 32)), with: .color(Self.cloth))
+        ctx.fill(
+            Path(ellipseIn: CGRect(x: 12, y: 62, width: 32, height: 32)),
+            with: clothFill(from: CGPoint(x: 24, y: 62), to: CGPoint(x: 32, y: 94)))
         // 围巾
         ctx.fill(
             Path(roundedRect: CGRect(x: 39, y: 72, width: 7, height: 20), cornerRadius: 3.5),
             with: .color(Self.scarf))
-        // 闭着的眼睛和嘴
+        // 闭着的眼睛和嘴：被抱或轻拍时嘴角微微上扬并带一点腮红，不睁眼不打扰休息
         for x in [22.0, 33.0] {
             var eye = Path()
             eye.move(to: CGPoint(x: x - 2.5, y: 77))
             eye.addQuadCurve(to: CGPoint(x: x + 2.5, y: 77), control: CGPoint(x: x, y: 79.5))
             ctx.stroke(eye, with: .color(Self.ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
         }
+        if expression == .happy {
+            blush(&ctx, centers: [CGPoint(x: 18.5, y: 81.2), CGPoint(x: 36.5, y: 81.2)], size: CGSize(width: 4.8, height: 2.8))
+        }
         var mouth = Path()
-        mouth.move(to: CGPoint(x: 25.5, y: 84))
-        mouth.addLine(to: CGPoint(x: 29.5, y: 84))
+        mouth.move(to: CGPoint(x: 25.0, y: 84))
+        if expression == .happy {
+            mouth.addQuadCurve(to: CGPoint(x: 30.0, y: 84), control: CGPoint(x: 27.5, y: 87.2))
+        } else {
+            mouth.addLine(to: CGPoint(x: 30.0, y: 84))
+        }
         ctx.stroke(mouth, with: .color(Self.ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-        // Zzz
-        ctx.draw(
-            Text("z").font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.8)),
-            at: CGPoint(x: 40, y: 54))
-        ctx.draw(
-            Text("z").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.9)),
-            at: CGPoint(x: 49, y: 44))
+        // Zzz（动态偶人里用轻柔起伏的独立文字代替，小组件与手表保留静态画布）
+        if drawsZzz {
+            for spec in Self.zzzSpecs {
+                ctx.draw(
+                    Text("z").font(.system(size: spec.fontSize, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(spec.staticOpacity)),
+                    at: CGPoint(x: spec.x, y: spec.y))
+            }
+        }
+    }
+
+    /// 彩色模式下给布料加极轻的暖白→亚麻渐变，单色小组件保持纯白避免透明不均
+    private func clothFill(from start: CGPoint, to end: CGPoint) -> GraphicsContext.Shading {
+        if mono { return .color(Self.cloth) }
+        return .linearGradient(Gradient(colors: [Self.cloth, Self.clothShade]), startPoint: start, endPoint: end)
+    }
+
+    /// 开心时脸颊两颗暖橘小腮红（单色模式跳过，免得镂空成小洞）
+    private func blush(_ ctx: inout GraphicsContext, centers: [CGPoint], size: CGSize = CGSize(width: 5.2, height: 3.0)) {
+        guard !mono else { return }
+        for center in centers {
+            let rect = CGRect(
+                x: center.x - size.width / 2, y: center.y - size.height / 2,
+                width: size.width, height: size.height)
+            ctx.fill(Path(ellipseIn: rect), with: .color(Self.scarf.opacity(0.28)))
+        }
     }
 
     // MARK: - 部件
@@ -282,6 +354,9 @@ struct DollView: View {
             return
         default:
             break
+        }
+        if expression == .happy {
+            blush(&ctx, centers: [CGPoint(x: c.x - 9.5, y: c.y + 3.5), CGPoint(x: c.x + 9.5, y: c.y + 3.5)])
         }
         // 嘴：晴天笑得开，阵雨抿着；开心的时候都笑开
         let curve: CGFloat = if expression == .happy { 5.5 } else {
@@ -336,7 +411,7 @@ struct SpeechBubble: Shape {
     }
 }
 
-/// 会动的偶人：手臂角度和视线可以做动画（每帧按插值重画）。只在 AnimatedDoll 里用
+/// 会动的偶人：手臂角度、视线和围巾偏角可以做动画（每帧按插值重画）。只在 AnimatedDoll 里用
 private struct MovingDoll: View, @preconcurrency Animatable {
     let pose: DollView.Pose
     let size: CGFloat
@@ -345,19 +420,28 @@ private struct MovingDoll: View, @preconcurrency Animatable {
     var rightArm: Double
     var gazeX: Double
     var gazeY: Double
+    var scarfSway: Double
 
-    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
-        get { AnimatablePair(AnimatablePair(leftArm, rightArm), AnimatablePair(gazeX, gazeY)) }
+    var animatableData: AnimatablePair<
+        AnimatablePair<Double, Double>,
+        AnimatablePair<Double, AnimatablePair<Double, Double>>
+    > {
+        get {
+            AnimatablePair(
+                AnimatablePair(leftArm, rightArm),
+                AnimatablePair(scarfSway, AnimatablePair(gazeX, gazeY)))
+        }
         set {
             (leftArm, rightArm) = (newValue.first.first, newValue.first.second)
-            (gazeX, gazeY) = (newValue.second.first, newValue.second.second)
+            scarfSway = newValue.second.first
+            (gazeX, gazeY) = (newValue.second.second.first, newValue.second.second.second)
         }
     }
 
     var body: some View {
         DollView(
             pose: pose, size: size, expression: expression, leftArm: leftArm, rightArm: rightArm,
-            gaze: CGPoint(x: gazeX, y: gazeY), drawsShadow: false)
+            gaze: CGPoint(x: gazeX, y: gazeY), scarfSway: scarfSway, drawsShadow: false, drawsZzz: false)
     }
 }
 
@@ -379,8 +463,8 @@ struct DollShadow: View {
 }
 
 /// 带一点呼吸感、隔几秒眨一下眼的偶人。开了「减弱动态效果」就保持静止，也不眨眼。
-/// 闲着时每隔 8～15 秒随机做一个小动作，跟着姿态走：晴天招手、蹦一下、左右看看；
-/// 多云招手、伸懒腰、左右看看；阵雨抬头看天、左右看看；雷雨在睡觉，不动。正在被点、被抱、被拖时不做。
+/// 闲着时每隔 4～8 秒随机做一个小动作，跟着姿态走：晴天招手、蹦一下、左右看看、轻晃挂环；
+/// 多云招手、伸懒腰、左右看看、轻晃挂环；阵雨抬头看天、左右看看；雷雨在睡觉，头顶 Zzz 随呼吸轻轻起伏。正在被点、被抱、被拖时不做。
 /// 传了 `expression` 就用它（被点赞、晕了这类一时的表情），没传时自己眨眼。
 /// `canSwing` 时可以左右拖着荡：以头顶挂环为支点整只转（用变换，不重画，也不会被画布边缘裁掉），
 /// 影子留在地上；松手后用弹簧来回摆几下停住。拖动的状态只在这个视图里，不牵动外面的页面
@@ -389,6 +473,11 @@ struct AnimatedDoll: View {
     var size: CGFloat = 170
     var expression: DollView.Expression? = nil
     var canSwing = false
+    /// 是否正在屏幕上可见：切到别页、弹出半屏卡或切后台时暂停呼吸/眨眼/小动作，省电并避免无效重绘
+    var isActive = true
+    /// 递增触发：晕了转两圈、完成训练庆祝蹦两下（挂在影子内侧，地面影子留在地上不动/同步缩淡）
+    var spins = 0
+    var jumps = 0
     /// 开始拖着荡
     var onSwingStart: () -> Void = {}
     /// 松手，参数是荡到的最大角度（度）
@@ -399,6 +488,8 @@ struct AnimatedDoll: View {
     @State private var breathing = false
     @State private var blinking = false
     @State private var swing: Double = 0
+    /// 闲着时轻轻晃一下挂环的角度：独立于用户拖动 `swing`，不与手势状态冲突
+    @State private var idleSway: Double = 0
     /// 手指还在拖：被外层横向翻页 ScrollView 抢走并取消手势时会自动变回 false，用来把偶人弹回 0°
     @GestureState private var isSwinging = false
     /// 本次拖动已经触发过 onSwingStart：哪怕拖回正中（swing == 0）再松手或被取消，也能保证收尾复位表情
@@ -416,17 +507,78 @@ struct AnimatedDoll: View {
     /// 长时间跑的 task 里读到的是旧的，所以记到 State 里
     @State private var busy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var running: Bool { isActive && scenePhase == .active && !reduceMotion }
+
+    private struct LoopKey: Equatable {
+        let pose: DollView.Pose
+        let running: Bool
+    }
+
+    private var loopKey: LoopKey { LoopKey(pose: pose, running: running) }
 
     var body: some View {
+        let still = reduceMotion
+        let resting = pose == .resting
         let arms = DollView.defaultArms(pose)
+        let totalSwing = swing + idleSway
+        // 地面影子随蹦高与摆动联动：蹦高/荡开时微微变小变淡，荡动时轻微跟移
+        let lift = min(max(-hop / max(size * 0.14, 1), 0), 1)
+        let swingRatio = min(abs(totalSwing) / 40, 1)
+        let shadowScale = max(0.72, 1 - lift * 0.22 - swingRatio * 0.12)
+        let shadowOpacity = max(0.45, 1 - lift * 0.35 - swingRatio * 0.25)
+        let shadowOffsetX = -totalSwing / 40 * size * 0.16
+
         MovingDoll(
             pose: pose, size: size, expression: expression ?? (blinking ? .blink : .normal),
-            leftArm: leftArm ?? arms.left, rightArm: rightArm ?? arms.right, gazeX: gaze.x, gazeY: gaze.y)
+            leftArm: leftArm ?? arms.left, rightArm: rightArm ?? arms.right,
+            gazeX: gaze.x, gazeY: gaze.y, scarfSway: -totalSwing * 0.35)
+            // 呼吸缩放在影子之前、摆动之前：不把地上的影子一起拉长，也不在歪着荡时把偶人竖向压扁
+            .scaleEffect(x: breathing ? 0.99 : 1.01, y: breathing ? 1.025 : 0.99, anchor: .bottom)
+            .overlay {
+                if pose == .resting {
+                    restingZzz
+                }
+            }
             .rotationEffect(.degrees(lean), anchor: .bottom)
             .offset(y: hop)
-            .rotationEffect(.degrees(swing), anchor: DollView.ringAnchor)
-            .background { DollShadow(pose: pose, size: size) }
-            .scaleEffect(x: breathing ? 0.99 : 1.01, y: breathing ? 1.025 : 0.99, anchor: .bottom)
+            .rotationEffect(.degrees(totalSwing), anchor: DollView.ringAnchor)
+            // 晕了：转两圈，越转越慢，最后晃一下站住；影子留在地上不跟着飞起旋转
+            .keyframeAnimator(initialValue: 0.0, trigger: spins) { doll, angle in
+                doll.rotationEffect(.degrees(still ? 0 : angle))
+            } keyframes: { _ in
+                CubicKeyframe(740, duration: 1.3)
+                SpringKeyframe(720, duration: 0.6, spring: .bouncy)
+                MoveKeyframe(0)
+            }
+            // 庆祝：原地蹦两下，第二下低一点。躺着的偶人不蹦
+            .keyframeAnimator(initialValue: 0.0, trigger: jumps) { doll, y in
+                doll.offset(y: still || resting ? 0 : y)
+            } keyframes: { _ in
+                CubicKeyframe(-size * 0.14, duration: 0.18)
+                CubicKeyframe(0, duration: 0.16)
+                CubicKeyframe(-size * 0.07, duration: 0.14)
+                SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+            }
+            .background {
+                DollShadow(pose: pose, size: size)
+                    .scaleEffect(x: shadowScale, y: shadowScale)
+                    .offset(x: shadowOffsetX)
+                    .opacity(shadowOpacity)
+                    // 庆祝起跳时影子留在地上同步微缩变淡
+                    .keyframeAnimator(initialValue: 0.0, trigger: jumps) { shadow, jumpLift in
+                        let factor = still || resting ? 0 : max(jumpLift, 0)
+                        shadow
+                            .scaleEffect(x: 1 - factor * 0.22, y: 1 - factor * 0.22)
+                            .opacity(1 - factor * 0.35)
+                    } keyframes: { _ in
+                        CubicKeyframe(1.0, duration: 0.18)
+                        CubicKeyframe(0.0, duration: 0.16)
+                        CubicKeyframe(0.5, duration: 0.14)
+                        SpringKeyframe(0.0, duration: 0.3, spring: .bouncy)
+                    }
+            }
             .simultaneousGesture(swingGesture, including: canSwing && !reduceMotion ? .all : .subviews)
             .onChange(of: isSwinging) { _, active in
                 // 手势被外层横向滚动取消时不会走 onEnded：把偶人弹回原位并通知外部复位表情
@@ -437,53 +589,81 @@ struct AnimatedDoll: View {
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: swingReleases)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: pose == .resting ? 2.6 : 1.8).repeatForever(autoreverses: true)) {
-                    breathing = true
+            .onChange(of: running, initial: true) { _, active in
+                if active {
+                    withAnimation(.easeInOut(duration: pose == .resting ? 2.6 : 1.8).repeatForever(autoreverses: true)) {
+                        breathing = true
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { breathing = false }
+                    blinking = false
+                    settle()
                 }
             }
             .onChange(of: expression == nil, initial: true) { _, idle in
                 busy = !idle
                 if busy { settle() }
             }
-            .task(id: pose) { await fidgetLoop() }
-            .task {
-                // 躺着睡觉时眼睛本来就闭着，不用眨
-                guard !reduceMotion, pose != .resting else { return }
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(.random(in: 2.5...6)))
-                    blinking = true
-                    try? await Task.sleep(for: .seconds(0.13))
-                    blinking = false
-                    // 偶尔连眨两下
-                    if Int.random(in: 0..<4) == 0 {
-                        try? await Task.sleep(for: .seconds(0.15))
-                        blinking = true
-                        try? await Task.sleep(for: .seconds(0.12))
-                        blinking = false
-                    }
-                }
-            }
+            .task(id: loopKey) { await fidgetLoop() }
+            .task(id: loopKey) { await blinkLoop() }
     }
 
-    private enum Move { case wave, hop, lookAround, stretch, lookUp }
+    /// 雷雨躺平时随呼吸轻柔起伏的 Zzz（走 GPU 透明度与位移，不每帧重绘 Canvas）
+    private var restingZzz: some View {
+        let s = size / 100
+        let yShift = 12 - DollView.trimmedTop(.resting)
+        return ZStack {
+            ForEach(DollView.zzzSpecs.indices, id: \.self) { index in
+                let spec = DollView.zzzSpecs[index]
+                Text("z")
+                    .font(.system(size: spec.fontSize * s, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .opacity(breathing ? spec.highOpacity : spec.lowOpacity)
+                    .offset(y: breathing ? -spec.lift * s : 0)
+                    .position(x: spec.x * s, y: (spec.y + yShift) * s)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private enum Move { case wave, hop, lookAround, stretch, lookUp, sway }
 
     private var moves: [Move] {
-        switch pose {
+        let base: [Move] = switch pose {
         case .cheer: [.wave, .hop, .lookAround]
         case .relaxed: [.wave, .stretch, .lookAround]
         case .umbrella: [.lookUp, .lookAround]
         case .waving: [.wave]
         case .resting: []
         }
+        return canSwing && (pose == .cheer || pose == .relaxed) ? base + [.sway] : base
     }
 
-    private var idle: Bool { !busy && swing == 0 }
+    private var idle: Bool { !busy && !didStartSwing && swing == 0 }
+
+    /// 隔几秒眨一下眼，偶尔连眨两下；躺着睡觉或不可见时不眨
+    private func blinkLoop() async {
+        guard running, pose != .resting else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(.random(in: 2.5...6)))
+            guard !Task.isCancelled else { return }
+            blinking = true
+            try? await Task.sleep(for: .seconds(0.13))
+            blinking = false
+            if Int.random(in: 0..<4) == 0 {
+                try? await Task.sleep(for: .seconds(0.15))
+                guard !Task.isCancelled else { return }
+                blinking = true
+                try? await Task.sleep(for: .seconds(0.12))
+                blinking = false
+            }
+        }
+    }
 
     /// 打开后 2～4 秒做第一个，之后每隔 4～8 秒一个；同一个动作不连着做两次
     private func fidgetLoop() async {
-        guard !reduceMotion, !moves.isEmpty else { return }
+        guard running, !moves.isEmpty else { return }
         var last: Move?
         var wait = Double.random(in: 2...4)
         while !Task.isCancelled {
@@ -513,6 +693,7 @@ struct AnimatedDoll: View {
             gaze = .zero
             hop = 0
             lean = 0
+            idleSway = 0
         }
     }
 
@@ -553,6 +734,11 @@ struct AnimatedDoll: View {
                 gaze = CGPoint(x: -0.8, y: -1.8)
                 lean = -7
             }) else { return }
+        case .sway:
+            // 轻晃一下挂环，自然暗示可以左右拖着荡
+            guard await step(.easeInOut(duration: 0.35), 0.35, { idleSway = 7 }) else { return }
+            guard await step(.easeInOut(duration: 0.45), 0.45, { idleSway = -6 }) else { return }
+            guard await step(.interpolatingSpring(stiffness: 90, damping: 4.5), 0.7, { idleSway = 0 }) else { return }
         }
     }
 

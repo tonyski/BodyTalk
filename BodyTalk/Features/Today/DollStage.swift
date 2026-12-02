@@ -10,6 +10,8 @@ struct DollStage: View {
     let canSpeak: Bool
     /// 外层正在横向翻页时暂停荡秋千，避免翻页起手把偶人扯歪
     var canSwing = true
+    /// 偶人当前是否在可见页：翻去别页或弹出半屏卡时暂停后台眨眼和小动作
+    var isActive = true
     /// 一直往上加：每加一次，偶人庆祝一下（标上今天练完了）
     var celebrations = 0
     /// 偶人要说一句彩蛋的话
@@ -42,16 +44,19 @@ struct DollStage: View {
     private static let pressDelay = 0.1
 
     private var pose: DollView.Pose { .init(weather: weather) }
+    /// 晕脸与深夜打哈欠期间不被轻点或荡秋千立刻冲回笑脸
+    private var locksFace: Bool { face == .dizzy || face == .yawn }
 
     var body: some View {
         // 动画的回调不在主线程上跑，不能直接读环境里的 reduceMotion：先读出来
         let still = reduceMotion
-        // 同理：躺着的偶人不蹦，在这里先算好
-        let resting = pose == .resting
         AnimatedDoll(
             pose: pose, size: size, expression: face,
             // 只在晴和多云且没在横向翻页时能拖着荡：阵雨打着伞、雷雨躺着，没有挂环，也不该闹
             canSwing: weather.isFair && canSwing,
+            isActive: isActive,
+            spins: spins,
+            jumps: jumps,
             onSwingStart: {
                 if face == nil {
                     swingFaceActive = true
@@ -60,7 +65,7 @@ struct DollStage: View {
             },
             onSwingEnd: { peak in
                 swingFaceActive = false
-                showFace(.happy, for: 1.2)
+                if !locksFace { showFace(.happy, for: 1.2) }
                 if let line = bag.swing(peak: peak, canSpeak: canSpeak) {
                     say(line)
                 }
@@ -78,15 +83,6 @@ struct DollStage: View {
                 SpringKeyframe(0.92, duration: 0.08)
                 SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
             }
-            // 晕了：转两圈，越转越慢，最后晃一下站住
-            .keyframeAnimator(initialValue: 0.0, trigger: spins) { doll, angle in
-                doll.rotationEffect(.degrees(still ? 0 : angle))
-            } keyframes: { _ in
-                CubicKeyframe(740, duration: 1.3)
-                SpringKeyframe(720, duration: 0.6, spring: .bouncy)
-                // 回到 0 不要动画：720 和 0 看起来一样
-                MoveKeyframe(0)
-            }
             // 抱一下：左右压扁一点再弹回来
             .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: hugs) { doll, squash in
                 doll.scaleEffect(still ? CGSize(width: 1, height: 1) : squash, anchor: .bottom)
@@ -94,18 +90,14 @@ struct DollStage: View {
                 SpringKeyframe(CGSize(width: 1.1, height: 0.9), duration: 0.18)
                 SpringKeyframe(CGSize(width: 1, height: 1), duration: 0.5, spring: .bouncy)
             }
-            // 庆祝：原地蹦两下，第二下低一点。躺着的偶人不蹦
-            .keyframeAnimator(initialValue: 0.0, trigger: jumps) { doll, y in
-                doll.offset(y: still || resting ? 0 : y)
-            } keyframes: { _ in
-                CubicKeyframe(-size * 0.14, duration: 0.18)
-                CubicKeyframe(0, duration: 0.16)
-                CubicKeyframe(-size * 0.07, duration: 0.14)
-                SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+            // 按住时像捏软布偶一样微微压扁变宽，压到底正好衔接抱住的回弹；用作用域动画避免影响内部复位
+            .animation(reduceMotion ? nil : .easeInOut(duration: pressed ? Self.holdForHug - Self.pressDelay : 0.2)) { doll in
+                doll.scaleEffect(
+                    x: pressed && !reduceMotion ? 1.05 : 1,
+                    y: pressed && !reduceMotion ? 0.92 : 1,
+                    anchor: .bottom
+                )
             }
-            // 按住时往下压一点，压到底正好抱到
-            .scaleEffect(pressed && !reduceMotion ? 0.93 : 1, anchor: .bottom)
-            .animation(.easeInOut(duration: pressed ? Self.holdForHug - Self.pressDelay : 0.2), value: pressed)
             .overlay(alignment: .top) {
                 ZStack {
                     ForEach(floaters) { FloatingIcon(floater: $0, iconSize: max(18, size * 0.13)) }
@@ -127,13 +119,10 @@ struct DollStage: View {
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
             .onChange(of: celebrations) { celebrate() }
-            .onDisappear {
-                holdTimer?.cancel()
-                faceReset?.cancel()
-                pressed = false
-                swingFaceActive = false
-                face = nil
+            .onChange(of: isActive) { _, active in
+                if !active { stopInteraction(resetFace: false) }
             }
+            .onDisappear { stopInteraction(resetFace: true) }
             // 偶人的画对旁白是隐藏的，这里给它一个能摸到的元素：点一下点赞，「抱一下」是自定义操作
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("偶人")
@@ -153,8 +142,7 @@ struct DollStage: View {
 
     private func tap() {
         taps += 1
-        // 晕着的时候接着点，× × 不换回笑脸
-        if face != .dizzy { showFace(.happy, for: 0.5) }
+        if !locksFace { showFace(.happy, for: 0.5) }
         float(.thumbsUp)
         switch bag.tap(weather: weather, canSpeak: canSpeak) {
         case let .line(line):
@@ -175,7 +163,9 @@ struct DollStage: View {
         hugs += 1
         showFace(.happy, for: 1.5)
         float(.hearts)
-        say(DollEasterEgg.hug(for: weather))
+        if let line = bag.hug(for: weather, canSpeak: canSpeak) {
+            say(line)
+        }
     }
 
     /// 按在偶人身上：手指一按下就开始计时（DragGesture 一碰就有回调，不受滚动页面的延迟影响）
@@ -215,6 +205,19 @@ struct DollStage: View {
                 touch = nil
                 if let ended, !ended.moved, !ended.hugged { tap() }
             }
+    }
+
+    /// 切页、弹窗或页面消失时收尾按住计时与飘浮图标；页面销毁时顺带复位表情
+    private func stopInteraction(resetFace: Bool) {
+        holdTimer?.cancel()
+        pressed = false
+        touch = nil
+        floaters.removeAll()
+        if resetFace {
+            faceReset?.cancel()
+            swingFaceActive = false
+            face = nil
+        }
     }
 
     // MARK: - 表情、点赞和小心心

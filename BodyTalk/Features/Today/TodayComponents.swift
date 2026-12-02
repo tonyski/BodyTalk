@@ -84,7 +84,8 @@ struct DollBubble: View {
             }
         }
         .speechBubble()
-        // 动画挂在气泡外壳之后：操作行出现/收起时，底框和文字同步缩放，不出现残影
+        // 动画挂在气泡外壳之后：换句或操作行出现/收起时，底框和文字同步缩放，不出现残影
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: text)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsAction)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hasMore)
         .sensoryFeedback(.selection, trigger: dismissTaps)

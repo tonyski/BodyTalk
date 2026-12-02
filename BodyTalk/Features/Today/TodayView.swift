@@ -341,8 +341,11 @@ struct TodayView: View {
         VStack(spacing: Self.forecastSpacing) {
             aboveDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
-            // 点偶人的台词在 DollStage 里已经看过 canSpeak，抱一下的没有：这里再把一道关，问体感时说了也看不见
-            DollStage(weather: weather, size: dollSize, canSpeak: eggCanSpeak, canSwing: !isPaging, celebrations: celebrations) { line in
+            // DollStage 内已按 canSpeak 把关，这里再兜一道底，问体感或说正事时不插嘴
+            DollStage(
+                weather: weather, size: dollSize, canSpeak: eggCanSpeak,
+                canSwing: !isPaging, isActive: bubbleVisible, celebrations: celebrations
+            ) { line in
                 if eggCanSpeak { voice.say(line, important: false) }
             }
                 .id(weather)
@@ -411,26 +414,14 @@ struct TodayView: View {
                 }
                     .transition(.opacity)
             } else if let headline = voice.line ?? model.headline {
-                // 点偶人彩蛋（非正事）时把今天那句话的占位放在气泡外面，防止连点时偶人从手指底下跳走；
-                // 不再撑大气泡本身，让彩蛋和完成训练等临时气泡的高度、内边距完全一致。
-                let reserveForEgg = voice.line != nil && !voice.isSayingImportant
-                let dailyAction = bubbleAction(snapshot)
-                ZStack(alignment: .top) {
-                    if reserveForEgg, let daily = model.headline {
-                        DollBubble(text: daily, action: dailyAction)
-                            .hidden()
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    DollBubble(
-                        text: headline,
-                        isThinking: model.isAskingAI && !model.isEvening,
-                        onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
-                        // 后面真有排队的新话才亮三个点；播到最后一句或临时话时显示「点击跳过」
-                        hasMore: !voice.queued.isEmpty,
-                        action: dailyAction
-                    )
-                }
+                DollBubble(
+                    text: headline,
+                    isThinking: model.isAskingAI && !model.isEvening,
+                    onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
+                    // 后面真有排队的新话才亮三个点；播到最后一句或临时话时显示「点击跳过」
+                    hasMore: !voice.queued.isEmpty,
+                    action: bubbleAction(snapshot)
+                )
                     .transition(.opacity)
                     // 后面还有话时读完自己换下一句；看不到气泡时（翻页、弹出页面、在后台）停下，回来接着走
                     .task(id: CountdownKey(text: headline, hasMore: voice.hasMore, visible: bubbleVisible)) {

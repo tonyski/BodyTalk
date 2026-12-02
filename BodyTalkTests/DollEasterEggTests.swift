@@ -35,15 +35,23 @@ struct DollEasterEggTests {
 
     @Test func keepTappingGetsDizzyOnlyOnGoodDays() {
         var bag = DollEasterEgg.Bag()
-        _ = tap(&bag, 3, from: noon)
-        guard case .dizzy = tap(&bag, 3, from: noon.addingTimeInterval(3)) else {
-            Issue.record("说完一句接着点，应该晕")
+        guard case .line = tap(&bag, 3, from: noon) else {
+            Issue.record("第 1 轮应该说彩蛋")
+            return
+        }
+        guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(3)) else {
+            Issue.record("第 2 轮应该继续说彩蛋，还不到转晕")
+            return
+        }
+        guard case .dizzy = tap(&bag, 3, from: noon.addingTimeInterval(6)) else {
+            Issue.record("连续第 3 轮（第 9 下）应该晕")
             return
         }
         // 雷雨不闹：一直点也只说话
         var storm = DollEasterEgg.Bag()
         _ = tap(&storm, 3, from: noon, weather: .storm)
-        guard case .line = tap(&storm, 3, from: noon.addingTimeInterval(3), weather: .storm) else {
+        _ = tap(&storm, 3, from: noon.addingTimeInterval(3), weather: .storm)
+        guard case .line = tap(&storm, 3, from: noon.addingTimeInterval(6), weather: .storm) else {
             Issue.record("雷雨天不该晕")
             return
         }
@@ -52,8 +60,9 @@ struct DollEasterEggTests {
     @Test func roundAfterABreakStartsOver() {
         var bag = DollEasterEgg.Bag()
         _ = tap(&bag, 3, from: noon)
+        _ = tap(&bag, 3, from: noon.addingTimeInterval(3))
         // 隔了 20 秒才又点满一轮：不算一直在点
-        guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(20)) else {
+        guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(23)) else {
             Issue.record("隔久了应该重新说一句，不是晕")
             return
         }

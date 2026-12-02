@@ -187,7 +187,7 @@ struct HomePager: View {
             SettingsView()
         }
         .sheet(isPresented: $showLetters, onDismiss: {
-            // 看完关掉信件后再标已读，避免点开瞬间背后的气泡缩一下再弹出弹窗
+            // 兜底：打开后极快关掉（尚未到静默标已读时机）时，退场后再补标
             if model.hasUnreadLetter { model.markLettersSeen() }
         }) {
             if let latest = model.letters.first {
@@ -198,6 +198,13 @@ struct HomePager: View {
                                 Button("完成") { showLetters = false }
                             }
                         }
+                }
+                .task {
+                    // 等弹窗升起盖住首页后再在背后静默标已读：
+                    // 点开瞬间背后不缩一下，点「完成」关掉弹窗时首页气泡也已是干净的已读态，不会闪一下消失
+                    try? await Task.sleep(for: .milliseconds(450))
+                    guard !Task.isCancelled, model.hasUnreadLetter else { return }
+                    model.markLettersSeen()
                 }
             }
         }

@@ -13,11 +13,13 @@ import Foundation
 enum DollEasterEgg {
     /// 连点几下说一句
     static let tapsForLine = 3
+    /// 连续说满几轮后转晕（第 1、2 轮说彩蛋，第 3 轮即第 9 下触发转晕）
+    static let roundsForDizzy = 3
     /// 拖着荡到多大角度（度）松手后开口
     static let swingPeakThreshold = 28.0
     /// 两下隔得比这长，就不算「连点」，重新数
     static let tapGap: TimeInterval = 1.5
-    /// 说完一句后这么久之内又凑满一轮，算「一直在点」，晕了
+    /// 说完一句后这么久之内又凑满一轮，算「一直在点」；连续凑满 roundsForDizzy 轮就晕了
     static let streakWindow: TimeInterval = 8
 
     enum Reaction: Equatable {
@@ -30,6 +32,7 @@ enum DollEasterEgg {
     struct Bag {
         private var taps = 0
         private var lastTap: Date?
+        private var streakRounds = 0
         private var lastLine: Date?
         private var used: Set<String> = []
         private var last: String?
@@ -45,22 +48,34 @@ enum DollEasterEgg {
             guard canSpeak else { return nil }
 
             let keptTapping = lastLine.map { date.timeIntervalSince($0) < DollEasterEgg.streakWindow } ?? false
+            streakRounds = keptTapping ? streakRounds + 1 : 1
             // 阵雨、雷雨不闹：一直点也只说暖心的话
-            if keptTapping, weather.isFair {
+            if streakRounds >= DollEasterEgg.roundsForDizzy, weather.isFair {
+                streakRounds = 0
                 lastLine = nil
-                return .dizzy(DollEasterEgg.dizzy.randomElement()!)
+                return .dizzy(draw(from: DollEasterEgg.dizzy))
             }
             lastLine = date
             return .line(draw(from: DollEasterEgg.pool(for: weather, at: date)))
         }
 
-        /// 抱了一下：连点重新数
-        mutating func resetTaps() { taps = 0 }
+        /// 抱了一下：连点和连续轮数重新数
+        mutating func resetTaps() {
+            taps = 0
+            streakRounds = 0
+            lastLine = nil
+        }
 
         /// 大力荡秋千松手：摆幅够大且能开口时说一句（不和上一句重复）
         mutating func swing(peak: Double, canSpeak: Bool = true) -> String? {
             guard canSpeak, peak >= DollEasterEgg.swingPeakThreshold else { return nil }
             return draw(from: DollEasterEgg.swings)
+        }
+
+        /// 长按抱一下：能开口时按天气抽一句（抽完一轮才重来，不连着重复）
+        mutating func hug(for weather: Weather, canSpeak: Bool = true) -> String? {
+            guard canSpeak else { return nil }
+            return draw(from: weather.isFair ? DollEasterEgg.hugs : DollEasterEgg.gentleHugs)
         }
 
         private mutating func draw(from pool: [String]) -> String {
@@ -73,14 +88,6 @@ enum DollEasterEgg {
             used.insert(line)
             last = line
             return line
-        }
-    }
-
-    /// 长按：抱一下
-    static func hug(for weather: Weather) -> String {
-        switch weather {
-        case .sunny, .cloudy: hugs.randomElement()!
-        case .showers, .storm: gentleHugs.randomElement()!
         }
     }
 
