@@ -26,16 +26,26 @@ struct UserMemory: Codable, Sendable, Equatable {
     /// 给模型和界面看的几行，没有的项不写。
     var lines: [String] {
         var lines: [String] = []
-        if let goal { lines.append("目标：\(goal)") }
-        if let daysPerWeek { lines.append("一周能练 \(daysPerWeek) 天") }
-        if let limits { lines.append("限制：\(limits)") }
+        if let goal {
+            lines.append(L10n.pick(zhHans: "目标：\(goal)", zhHant: "目標：\(goal)", en: "Goal: \(goal)"))
+        }
+        if let daysPerWeek {
+            lines.append(L10n.pick(
+                zhHans: "一周能练 \(daysPerWeek) 天",
+                zhHant: "一週能練 \(daysPerWeek) 天",
+                en: "\(daysPerWeek) \(daysPerWeek == 1 ? "day" : "days") per week"
+            ))
+        }
+        if let limits {
+            lines.append(L10n.pick(zhHans: "限制：\(limits)", zhHant: "限制：\(limits)", en: "Limits: \(limits)"))
+        }
         return lines
     }
 
     /// 去掉首尾空白，太长的截掉：这是要发给模型的，不能让一句话撑满上下文
     static func clean(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : String(trimmed.prefix(60))
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(160))
     }
 }
 
@@ -47,10 +57,10 @@ enum PlanIntensity: String, Codable, Sendable, CaseIterable {
 
     var title: String {
         switch self {
-        case .rest: "休息"
-        case .easy: "轻松"
-        case .moderate: "中等"
-        case .hard: "高强度"
+        case .rest: L10n.pick(zhHans: "休息", zhHant: "休息", en: "Rest")
+        case .easy: L10n.pick(zhHans: "轻松", zhHant: "輕鬆", en: "Easy")
+        case .moderate: L10n.pick(zhHans: "中等", zhHant: "中等", en: "Moderate")
+        case .hard: L10n.pick(zhHans: "高强度", zhHant: "高強度", en: "Hard")
         }
     }
 }
@@ -59,33 +69,33 @@ extension Profile.Sport {
     /// 按训练类型与强度给出最自然的默认课程名与建议时长：单日编辑与离线模板共用同一份映射。
     func defaultSession(for intensity: PlanIntensity) -> (title: String, minutes: Int) {
         switch (self, intensity) {
-        case (.running, .easy): ("轻松跑", 30)
-        case (.running, .hard): ("间歇跑", 40)
-        case (.running, _): ("节奏跑", 40)
-        case (.strength, .easy): ("核心训练", 30)
-        case (.strength, .hard): ("大重量力量", 45)
-        case (.strength, _): ("全身力量", 45)
-        case (.cycling, .easy): ("轻松骑", 45)
-        case (.cycling, .hard): ("间歇骑", 45)
-        case (.cycling, _): ("节奏骑", 60)
-        case (.swimming, .easy): ("轻松游", 30)
-        case (.swimming, .hard): ("间歇游", 45)
-        case (.swimming, _): ("中等配速游", 45)
-        case (.ball, .easy): ("轻松打球", 45)
-        case (.ball, .hard): ("高强度对抗", 60)
-        case (.ball, _): ("常规打球", 60)
-        case (.yoga, .easy): ("舒缓瑜伽", 30)
-        case (.yoga, .hard): ("普拉提核心", 45)
-        case (.yoga, _): ("流瑜伽", 45)
-        case (.walking, .easy): ("轻松散步", 30)
-        case (.walking, .hard): ("户外徒步", 60)
-        case (.walking, _): ("快走有氧", 45)
-        case (.mobility, .easy): ("全身拉伸", 20)
-        case (.mobility, .hard): ("深度放松拉伸", 30)
-        case (.mobility, _): ("关节灵活性", 20)
-        case (.mixed, .easy): ("轻松有氧", 30)
-        case (.mixed, .hard): ("高强度间歇", 30)
-        case (.mixed, _): ("中等有氧", 45)
+        case (.running, .easy): (L10n.pick(zhHans: "轻松跑", zhHant: "輕鬆跑", en: "Easy Run"), 30)
+        case (.running, .hard): (L10n.pick(zhHans: "间歇跑", zhHant: "間歇跑", en: "Interval Run"), 40)
+        case (.running, _): (L10n.pick(zhHans: "节奏跑", zhHant: "節奏跑", en: "Tempo Run"), 40)
+        case (.strength, .easy): (L10n.pick(zhHans: "核心训练", zhHant: "核心訓練", en: "Core Session"), 30)
+        case (.strength, .hard): (L10n.pick(zhHans: "大重量力量", zhHant: "大重量肌力", en: "Heavy Strength"), 45)
+        case (.strength, _): (L10n.pick(zhHans: "全身力量", zhHant: "全身肌力", en: "Full Body Strength"), 45)
+        case (.cycling, .easy): (L10n.pick(zhHans: "轻松骑", zhHant: "輕鬆騎", en: "Easy Ride"), 45)
+        case (.cycling, .hard): (L10n.pick(zhHans: "间歇骑", zhHant: "間歇騎", en: "Interval Ride"), 45)
+        case (.cycling, _): (L10n.pick(zhHans: "节奏骑", zhHant: "節奏騎", en: "Tempo Ride"), 60)
+        case (.swimming, .easy): (L10n.pick(zhHans: "轻松游", zhHant: "輕鬆游", en: "Easy Swim"), 30)
+        case (.swimming, .hard): (L10n.pick(zhHans: "间歇游", zhHant: "間歇游", en: "Interval Swim"), 45)
+        case (.swimming, _): (L10n.pick(zhHans: "中等配速游", zhHant: "中等配速游", en: "Steady Swim"), 45)
+        case (.ball, .easy): (L10n.pick(zhHans: "轻松打球", zhHant: "輕鬆打球", en: "Light Ball Session"), 45)
+        case (.ball, .hard): (L10n.pick(zhHans: "高强度对抗", zhHant: "高強度對抗", en: "Intense Match Play"), 60)
+        case (.ball, _): (L10n.pick(zhHans: "常规打球", zhHant: "常規打球", en: "Ball Sports"), 60)
+        case (.yoga, .easy): (L10n.pick(zhHans: "舒缓瑜伽", zhHant: "舒緩瑜珈", en: "Gentle Yoga"), 30)
+        case (.yoga, .hard): (L10n.pick(zhHans: "普拉提核心", zhHant: "皮拉提斯核心", en: "Pilates Core"), 45)
+        case (.yoga, _): (L10n.pick(zhHans: "流瑜伽", zhHant: "流動瑜珈", en: "Vinyasa Yoga"), 45)
+        case (.walking, .easy): (L10n.pick(zhHans: "轻松散步", zhHant: "輕鬆散步", en: "Easy Walk"), 30)
+        case (.walking, .hard): (L10n.pick(zhHans: "户外徒步", zhHant: "戶外健行", en: "Outdoor Hike"), 60)
+        case (.walking, _): (L10n.pick(zhHans: "快走有氧", zhHant: "健走有氧", en: "Brisk Walk"), 45)
+        case (.mobility, .easy): (L10n.pick(zhHans: "全身拉伸", zhHant: "全身伸展", en: "Full Body Stretch"), 20)
+        case (.mobility, .hard): (L10n.pick(zhHans: "深度放松拉伸", zhHant: "深度放鬆伸展", en: "Deep Stretch"), 30)
+        case (.mobility, _): (L10n.pick(zhHans: "关节灵活性", zhHant: "關節活動度", en: "Joint Mobility"), 20)
+        case (.mixed, .easy): (L10n.pick(zhHans: "轻松有氧", zhHant: "輕鬆有氧", en: "Easy Cardio"), 30)
+        case (.mixed, .hard): (L10n.pick(zhHans: "高强度间歇", zhHant: "高強度間歇", en: "HIIT Session"), 30)
+        case (.mixed, _): (L10n.pick(zhHans: "中等有氧", zhHant: "中等有氧", en: "Moderate Cardio"), 45)
         }
     }
 }
@@ -143,8 +153,14 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
 
     /// 「间歇跑 40 分钟」
     var text: String {
-        guard intensity != .rest, let minutes, minutes > 0 else { return title }
-        return "\(title) \(minutes) 分钟"
+        guard intensity != .rest, let minutes, minutes > 0 else {
+            return intensity == .rest ? PlanIntensity.rest.title : title
+        }
+        return L10n.pick(
+            zhHans: "\(title) \(minutes) 分钟",
+            zhHant: "\(title) \(minutes) 分鐘",
+            en: "\(title) · \(minutes) min"
+        )
     }
 }
 
@@ -284,7 +300,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
         let resolvedSport: Profile.Sport? = isRest ? nil : (draft.sport == .mixed ? nil : draft.sport)
         next[index] = PlanItem(
             date: current.date,
-            title: String(cleanedTitle.prefix(20)),
+            title: String(cleanedTitle.prefix(48)),
             minutes: isRest ? nil : draft.minutes,
             intensity: draft.intensity,
             sport: resolvedSport,
@@ -349,7 +365,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
                 Profile.Sport.infer(fromTitle: title)
             }
             byDate[date] = PlanItem(
-                date: date, title: String(title.prefix(20)),
+                date: date, title: String(title.prefix(48)),
                 minutes: intensity == .rest ? nil : minutes, intensity: intensity, sport: sport)
         }
         return WeekPlan(items: byDate.values.sorted { $0.date < $1.date }, createdAt: Date())
@@ -381,7 +397,7 @@ enum PlanAdjuster {
         var adjustedMinutes: Int? = nil
         /// 没改是 nil
         var reason: Reason? = nil
-        var changed: Bool { action != planned.text }
+        var changed: Bool { action.caseInsensitiveCompare(planned.text) != .orderedSame }
         /// 改成了休息（雷雨、生病）：不算该练，也不自动打勾
         var restsInstead: Bool { changed && adjustedMinutes == nil && planned.intensity != .rest }
 
@@ -413,13 +429,27 @@ enum PlanAdjuster {
         _ item: PlanItem, weather: Weather, mood: Mood? = nil, condition: Condition? = nil, sport: Profile.Sport
     ) -> Today {
         if restsOn(weather), item.intensity != .rest {
-            return Today(planned: item, action: "今天休息，早点睡", adjustedMinutes: nil, reason: .weather)
+            return Today(
+                planned: item,
+                action: L10n.pick(zhHans: "今天休息，早点睡", zhHant: "今天休息，早點睡", en: "Rest today, sleep early"),
+                adjustedMinutes: nil,
+                reason: .weather
+            )
         }
         if restsOn(condition, intensity: item.intensity) {
-            return Today(planned: item, action: "今天养病，歇着", adjustedMinutes: nil, reason: .condition(.sick))
+            return Today(
+                planned: item,
+                action: L10n.pick(zhHans: "今天养病，歇着", zhHant: "今天養病，好好歇著", en: "Rest up and recover"),
+                adjustedMinutes: nil,
+                reason: .condition(.sick)
+            )
         }
         if condition == .sick, item.intensity == .easy {
-            let walk = "轻松散步 \(sickWalkMinutes) 分钟"
+            let walk = L10n.pick(
+                zhHans: "轻松散步 \(sickWalkMinutes) 分钟",
+                zhHant: "輕鬆散步 \(sickWalkMinutes) 分鐘",
+                en: "Easy walk · \(sickWalkMinutes) min"
+            )
             // 本来就是短散步不算改
             if item.resolvedSport == .walking, (item.minutes ?? 0) <= sickWalkMinutes {
                 return Today(planned: item, action: item.text, adjustedMinutes: item.minutes)
@@ -468,7 +498,10 @@ enum PlanAdjuster {
         if let plan { return plan.applied(to: copy) }
         guard let weather else { return copy }
         if condition == .sick, weather != .storm {
-            return WeatherCopy(headline: copy.headline, action: "今天养病，歇着")
+            return WeatherCopy(
+                headline: copy.headline,
+                action: L10n.pick(zhHans: "今天养病，歇着", zhHant: "今天養病，好好歇著", en: "Rest up and recover")
+            )
         }
         guard weather == .sunny else { return copy }
         switch condition {
@@ -485,14 +518,22 @@ enum PlanAdjuster {
     /// 降成轻松时说什么：按对应运动说具体一点。
     static func easyVersion(sport: Profile.Sport, minutes: Int) -> String {
         switch sport {
-        case .running: "轻松跑 \(minutes) 分钟"
-        case .cycling: "轻松骑 \(minutes) 分钟"
-        case .swimming: "轻松游 \(min(minutes, 20)) 分钟"
-        case .strength: "减量练技术或拉伸"
-        case .yoga: "舒缓瑜伽或拉伸 \(min(minutes, 25)) 分钟"
-        case .walking: "轻松散步 \(min(minutes, 25)) 分钟"
-        case .mobility: "轻柔拉伸 \(min(minutes, 20)) 分钟"
-        case .ball, .mixed: "轻松有氧 \(minutes) 分钟"
+        case .running:
+            L10n.pick(zhHans: "轻松跑 \(minutes) 分钟", zhHant: "輕鬆跑 \(minutes) 分鐘", en: "Easy Run · \(minutes) min")
+        case .cycling:
+            L10n.pick(zhHans: "轻松骑 \(minutes) 分钟", zhHant: "輕鬆騎 \(minutes) 分鐘", en: "Easy Ride · \(minutes) min")
+        case .swimming:
+            L10n.pick(zhHans: "轻松游 \(min(minutes, 20)) 分钟", zhHant: "輕鬆游 \(min(minutes, 20)) 分鐘", en: "Easy Swim · \(min(minutes, 20)) min")
+        case .strength:
+            L10n.pick(zhHans: "减量练技术或拉伸", zhHant: "減量練技術或伸展", en: "Light technique or stretch")
+        case .yoga:
+            L10n.pick(zhHans: "舒缓瑜伽或拉伸 \(min(minutes, 25)) 分钟", zhHant: "舒緩瑜珈或伸展 \(min(minutes, 25)) 分鐘", en: "Gentle Yoga · \(min(minutes, 25)) min")
+        case .walking:
+            L10n.pick(zhHans: "轻松散步 \(min(minutes, 25)) 分钟", zhHant: "輕鬆散步 \(min(minutes, 25)) 分鐘", en: "Easy Walk · \(min(minutes, 25)) min")
+        case .mobility:
+            L10n.pick(zhHans: "轻柔拉伸 \(min(minutes, 20)) 分钟", zhHant: "輕柔伸展 \(min(minutes, 20)) 分鐘", en: "Gentle Stretch · \(min(minutes, 20)) min")
+        case .ball, .mixed:
+            L10n.pick(zhHans: "轻松有氧 \(minutes) 分钟", zhHant: "輕鬆有氧 \(minutes) 分鐘", en: "Easy Cardio · \(minutes) min")
         }
     }
 }
@@ -626,7 +667,7 @@ enum PlanTemplate {
                 let title = UserMemory.clean(todayWorkout.label ?? "") ?? fallbackTitle
                 return PlanItem(
                     date: date,
-                    title: String(title.prefix(20)),
+                    title: String(title.prefix(48)),
                     minutes: max(todayWorkout.minutes, 1),
                     // 阵雨天今天已练完时标为轻松，避免刚生成的已完成记录又被 PlanAdjuster 划删除线
                     intensity: todayWeather == .showers ? .easy : .moderate,

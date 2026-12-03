@@ -122,6 +122,11 @@ enum SharedStore {
                 record.summary = snapshot.summary
                 record.discardCopy()
                 byDate[date] = record
+            } else if date == today, record.copy != nil,
+                      (record.copyLanguage ?? AppLanguage.zhHans.rawValue) != L10n.code {
+                // 系统语言变了，今天的文案按新语言重写（兼容老版本 nil 视作简体中文）
+                record.discardCopy()
+                byDate[date] = record
             }
         }
         return byDate.values.sorted { $0.id < $1.id }
@@ -247,7 +252,7 @@ enum SharedStore {
     static func effectiveSportsDescription(demo: Bool = false) -> String? {
         if let text = loadProfile()?.summaryText { return text }
         let list = effectiveSports(demo: demo)
-        return list.isEmpty ? nil : list.map(\.title).joined(separator: "、")
+        return list.isEmpty ? nil : L10n.list(list.map(\.title))
     }
 
     /// 从训练记录推断出来的「习惯晚间训练」（晚上 19 点以后练居多）：用来把晚间模式推迟到 22:30。

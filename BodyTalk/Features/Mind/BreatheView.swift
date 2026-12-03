@@ -120,10 +120,10 @@ struct BreatheView: View {
 
     private var title: String {
         switch phase {
-        case .ready: "跟我呼吸 1 分钟"
-        case .inhale: "吸气"
-        case .exhale: "慢慢呼气"
-        case .done: "好了"
+        case .ready: L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "Breathe with me (1 min)")
+        case .inhale: L10n.pick(zhHans: "吸气", zhHant: "吸氣", en: "Breathe in")
+        case .exhale: L10n.pick(zhHans: "慢慢呼气", zhHant: "慢慢呼氣", en: "Breathe out slowly")
+        case .done: L10n.pick(zhHans: "好了", zhHant: "好了", en: "All done")
         }
     }
 
@@ -131,20 +131,48 @@ struct BreatheView: View {
         switch phase {
         case .ready:
             reduceMotion
-                ? "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着文字和秒数来就行。"
-                : "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着圆圈的大小来就行。"
+                ? L10n.pick(
+                    zhHans: "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着文字和秒数来就行。",
+                    zhHant: "吸 4 秒，呼 6 秒，一共 6 輪。\n跟著文字和秒數來就行。",
+                    en: "Inhale 4s, exhale 6s, 6 rounds total.\nJust follow the text and countdown."
+                )
+                : L10n.pick(
+                    zhHans: "吸 4 秒，呼 6 秒，一共 6 轮。\n跟着圆圈的大小来就行。",
+                    zhHant: "吸 4 秒，呼 6 秒，一共 6 輪。\n跟著圓圈的大小來就行。",
+                    en: "Inhale 4s, exhale 6s, 6 rounds total.\nJust follow the breathing circle."
+                )
         case .inhale, .exhale:
-            "第 \(round) / \(Self.rounds) 轮 · \(secondsLeft) 秒"
+            L10n.pick(
+                zhHans: "第 \(round) / \(Self.rounds) 轮 · \(secondsLeft) 秒",
+                zhHant: "第 \(round) / \(Self.rounds) 輪 · \(secondsLeft) 秒",
+                en: "Round \(round) of \(Self.rounds) · \(secondsLeft)s"
+            )
         case .done:
             switch context {
             case .lowMood:
-                "心情不好的日子，能停下来一分钟已经很好了。\n要是一直这样，和信任的人聊聊。"
+                L10n.pick(
+                    zhHans: "心情不好的日子，能停下来一分钟已经很好了。\n要是一直这样，和信任的人聊聊。",
+                    zhHant: "心情不好的日子，能停下來一分鐘已經很好了。\n要是一直這樣，和信任的人聊聊。",
+                    en: "On low days, even pausing for one minute counts.\nIf this lingers, talk to someone you trust."
+                )
             case .evening:
-                "呼吸慢下来了，身体也松一些了。\n早点休息，晚安。"
+                L10n.pick(
+                    zhHans: "呼吸慢下来了，身体也松一些了。\n早点休息，晚安。",
+                    zhHant: "呼吸慢下來了，身體也鬆一些了。\n早點休息，晚安。",
+                    en: "Your breath slowed down and your body softened.\nGet some rest — good night."
+                )
             case .storm:
-                "呼吸慢下来了，身体也松一些了。\n今天就安心歇着。"
+                L10n.pick(
+                    zhHans: "呼吸慢下来了，身体也松一些了。\n今天就安心歇着。",
+                    zhHant: "呼吸慢下來了，身體也鬆一些了。\n今天就安心歇著。",
+                    en: "Your breath slowed down and your body softened.\nTake it easy and rest today."
+                )
             case .stress:
-                "呼吸慢下来了，身体也松一些了。\n不用急，一步一步来。"
+                L10n.pick(
+                    zhHans: "呼吸慢下来了，身体也松一些了。\n不用急，一步一步来。",
+                    zhHant: "呼吸慢下來了，身體也鬆一些了。\n不用急，一步一步來。",
+                    en: "Your breath slowed down and your body softened.\nNo rush — take it one step at a time."
+                )
             }
         }
     }

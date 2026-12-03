@@ -6,13 +6,13 @@ enum RecordsFormat {
         guard record.markedDone != false else { return nil }
         if let mins = record.workoutMinutes, mins > 0 {
             if let sports = record.workoutSports, !sports.isEmpty {
-                let names = sports.prefix(maxSports).map(\.title).joined(separator: "、")
-                return "\(names) \(mins) 分钟"
+                let names = L10n.list(sports.prefix(maxSports).map(\.title))
+                return L10n.pick(zhHans: "\(names) \(mins) 分钟", zhHant: "\(names) \(mins) 分鐘", en: "\(names) · \(mins) min")
             }
             if let label = record.workoutLabel, !label.isEmpty {
-                return "\(label) \(mins) 分钟"
+                return L10n.pick(zhHans: "\(label) \(mins) 分钟", zhHant: "\(label) \(mins) 分鐘", en: "\(label) · \(mins) min")
             }
-            return "训练 \(mins) 分钟"
+            return L10n.pick(zhHans: "训练 \(mins) 分钟", zhHant: "訓練 \(mins) 分鐘", en: "Workout · \(mins) min")
         }
         if record.markedDone == true, let planned = plan?.item(on: record.id), planned.intensity != .rest {
             return planned.title
@@ -28,9 +28,9 @@ enum RecordsFormat {
     ) -> String? {
         let days = calendar.dateComponents([.day], from: date, to: today).day ?? 99
         return switch days {
-        case 0: "今天"
-        case 1: "昨天"
-        case 2 where includeTwoDaysAgo: "前天"
+        case 0: L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+        case 1: L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "Yesterday")
+        case 2 where includeTwoDaysAgo: L10n.pick(zhHans: "前天", zhHant: "前天", en: "2 days ago")
         default: nil
         }
     }
@@ -82,7 +82,7 @@ private struct DayRecordDetailContent: View {
                 HStack(spacing: 12) {
                     WeatherBadge(weather: summary.weather, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(summary.weather?.name ?? "未判定")
+                        Text(summary.weather?.name ?? L10n.pick(zhHans: "未判定", zhHant: "未判定", en: "No weather"))
                             .font(.headline)
                         if let state = summary.weather?.stateText {
                             Text(state)
@@ -94,7 +94,7 @@ private struct DayRecordDetailContent: View {
                 .padding(.vertical, 2)
 
                 if let headline = record.copy?.headline {
-                    Text("「\(headline)」")
+                    Text(L10n.isEnglish ? "\"\(headline)\"" : "「\(headline)」")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -103,19 +103,34 @@ private struct DayRecordDetailContent: View {
             if summary.hrv3d != nil || summary.restingHR != nil || summary.sleepHours != nil {
                 Section("当天指标") {
                     if let hrv = summary.hrv3d {
-                        metricRow("心率变异性（HRV）", value: "\(Fmt.int(hrv)) ms",
-                                  baseline: summary.hrvBaseline.map { "平时 \(Fmt.int($0)) ms" },
-                                  alert: flags.hrvLow ? "偏低" : nil)
+                        metricRow(
+                            L10n.pick(zhHans: "心率变异性（HRV）", zhHant: "心率變異性（HRV）", en: "HRV"),
+                            value: "\(Fmt.int(hrv)) ms",
+                            baseline: summary.hrvBaseline.map {
+                                L10n.pick(zhHans: "平时 \(Fmt.int($0)) ms", zhHant: "平時 \(Fmt.int($0)) ms", en: "Usual \(Fmt.int($0)) ms")
+                            },
+                            alert: flags.hrvLow ? L10n.pick(zhHans: "偏低", zhHant: "偏低", en: "Low") : nil
+                        )
                     }
                     if let hr = summary.restingHR {
-                        metricRow("静息心率", value: "\(Fmt.int(hr)) bpm",
-                                  baseline: summary.restingHRBaseline.map { "平时 \(Fmt.int($0)) bpm" },
-                                  alert: flags.rhrHigh ? "偏高" : nil)
+                        metricRow(
+                            L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR"),
+                            value: "\(Fmt.int(hr)) bpm",
+                            baseline: summary.restingHRBaseline.map {
+                                L10n.pick(zhHans: "平时 \(Fmt.int($0)) bpm", zhHant: "平時 \(Fmt.int($0)) bpm", en: "Usual \(Fmt.int($0)) bpm")
+                            },
+                            alert: flags.rhrHigh ? L10n.pick(zhHans: "偏高", zhHant: "偏高", en: "High") : nil
+                        )
                     }
                     if let sleep = summary.sleepHours {
-                        metricRow("昨晚睡眠", value: "\(Fmt.one(sleep)) 小时",
-                                  baseline: sleepBaseline.map { "平时 \(Fmt.one($0)) 小时" },
-                                  alert: flags.sleepShort ? "偏少" : nil)
+                        metricRow(
+                            L10n.pick(zhHans: "昨晚睡眠", zhHant: "昨晚睡眠", en: "Sleep"),
+                            value: L10n.pick(zhHans: "\(Fmt.one(sleep)) 小时", zhHant: "\(Fmt.one(sleep)) 小時", en: "\(Fmt.one(sleep)) hrs"),
+                            baseline: sleepBaseline.map {
+                                L10n.pick(zhHans: "平时 \(Fmt.one($0)) 小时", zhHant: "平時 \(Fmt.one($0)) 小時", en: "Usual \(Fmt.one($0)) hrs")
+                            },
+                            alert: flags.sleepShort ? L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short") : nil
+                        )
                     }
                 }
             }
@@ -131,13 +146,13 @@ private struct DayRecordDetailContent: View {
             }
 
             if allowsAI, let onAskDay, BodyPatterns.isNotableForAsk(record, sleepBaseline: sleepBaseline) {
-                AskDollListSection(title: "问偶人聊聊这天") {
+                AskDollListSection(title: L10n.pick(zhHans: "问偶人聊聊这天", zhHant: "問偶人聊聊這天", en: "Ask Dollman about this day")) {
                     onAskDay(BodyPatterns.askQuestion(for: record, sleepBaseline: sleepBaseline))
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(Fmt.date(record.id, "M月d日 EEEE"))
+        .navigationTitle(Fmt.monthDayFullWeekday(record.id))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -169,12 +184,20 @@ private struct DayRecordDetailContent: View {
     private func dayEvents(flags: BodyPatterns.DayFlags) -> [String] {
         var list: [String] = []
         if let workout = RecordsFormat.workoutText(record, maxSports: 2, plan: plan) {
-            list.append("训练：\(workout)")
+            list.append(L10n.pick(zhHans: "训练：\(workout)", zhHant: "訓練：\(workout)", en: "Workout: \(workout)"))
         }
-        if flags.loadHigh { list.append("近期训练量偏多") }
-        if let feeling = record.summary.feeling { list.append("体感：\(feeling.title)") }
-        if record.summary.mood == .low { list.append("心情：低落") }
-        if let condition = record.summary.condition { list.append("状态：\(condition.summaryText)") }
+        if flags.loadHigh {
+            list.append(L10n.pick(zhHans: "近期训练量偏多", zhHant: "近期訓練量偏多", en: "High recent training load"))
+        }
+        if let feeling = record.summary.feeling {
+            list.append(L10n.pick(zhHans: "体感：\(feeling.title)", zhHant: "體感：\(feeling.title)", en: "Feeling: \(feeling.title)"))
+        }
+        if record.summary.mood == .low {
+            list.append(L10n.pick(zhHans: "心情：低落", zhHant: "心情：低落", en: "Mood: Low"))
+        }
+        if let condition = record.summary.condition {
+            list.append(L10n.pick(zhHans: "状态：\(condition.summaryText)", zhHant: "狀態：\(condition.summaryText)", en: "Status: \(condition.summaryText)"))
+        }
         return list
     }
 }
@@ -237,19 +260,23 @@ struct AllRecordsArchiveSheet: View {
         let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
         var meta: [String] = []
         if let hrv = summary.hrv3d { meta.append("HRV \(Fmt.int(hrv))") }
-        if let sleep = summary.sleepHours { meta.append("睡 \(Fmt.one(sleep))h") }
-        if meta.isEmpty, let hr = summary.restingHR { meta.append("心率 \(Fmt.int(hr))") }
+        if let sleep = summary.sleepHours {
+            meta.append(L10n.pick(zhHans: "睡 \(Fmt.one(sleep))h", zhHant: "睡 \(Fmt.one(sleep))h", en: "Sleep \(Fmt.one(sleep))h"))
+        }
+        if meta.isEmpty, let hr = summary.restingHR {
+            meta.append(L10n.pick(zhHans: "心率 \(Fmt.int(hr))", zhHant: "心率 \(Fmt.int(hr))", en: "RHR \(Fmt.int(hr))"))
+        }
         if let workout = RecordsFormat.workoutText(record) {
             meta.append(workout)
         }
         if meta.isEmpty, let condition = summary.condition {
             meta.append(condition.summaryText)
         } else if meta.isEmpty, let feeling = summary.feeling {
-            meta.append("体感\(feeling.title)")
+            meta.append(L10n.pick(zhHans: "体感\(feeling.title)", zhHant: "體感\(feeling.title)", en: "Felt \(feeling.title.lowercased())"))
         }
 
         let rel = RecordsFormat.relativeDay(record.id, today: today, includeTwoDaysAgo: false, calendar: calendar)
-        let dateLabel = [rel, Fmt.date(record.id, "M月d日 EEE")].compactMap { $0 }.joined(separator: " · ")
+        let dateLabel = [rel, Fmt.monthDayWeekday(record.id)].compactMap { $0 }.joined(separator: " · ")
 
         return HStack(spacing: 12) {
             WeatherBadge(weather: summary.weather, size: 32)
@@ -283,8 +310,6 @@ struct AllRecordsArchiveSheet: View {
     }
 
     private func monthHeading(_ month: Date) -> String {
-        calendar.isDate(month, equalTo: Date(), toGranularity: .year)
-            ? Fmt.date(month, "M 月")
-            : Fmt.date(month, "yyyy 年 M 月")
+        Fmt.monthTitle(month, includeYear: !calendar.isDate(month, equalTo: Date(), toGranularity: .year))
     }
 }

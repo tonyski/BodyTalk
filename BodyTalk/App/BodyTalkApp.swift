@@ -3,10 +3,13 @@ import SwiftUI
 @main
 struct BodyTalkApp: App {
     @State private var today = TodayViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         MorningNotifier.registerDelegate()
         WatchSync.shared.activate()
+        // 读当前订阅、听续费和退款，并把凭证报给后台
+        Membership.shared.start()
         // 手表同步了新的睡眠 / HRV / 体能训练时，在后台重算天气、刷新小组件和早安推送
         if HealthKitSource.isAvailable, !TodayPipeline.isDemo {
             HealthKitSource().startBackgroundUpdates {
@@ -19,6 +22,10 @@ struct BodyTalkApp: App {
         WindowGroup {
             // 三页左右滑：记录（过去）· 今天 · 训练（未来）；设置、对话、详情从今天这一页进入
             HomePager(model: today)
+                .onChange(of: scenePhase) { _, phase in
+                    guard phase == .active else { return }
+                    Task { await Membership.shared.refresh() }
+                }
         }
     }
 }

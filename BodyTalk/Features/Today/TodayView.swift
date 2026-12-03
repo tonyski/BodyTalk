@@ -173,7 +173,11 @@ struct TodayView: View {
                     let notifyTurnedOn = await MorningNotifier.enableIfNowAuthorized()
                     await model.load()
                     if notifyTurnedOn {
-                        voice.say("早安推送打开了，明天早上见。")
+                        voice.say(L10n.pick(
+                            zhHans: "早安推送打开了，明天早上见。",
+                            zhHant: "早安推播打開了，明天早上見。",
+                            en: "Morning reminders are on — see you tomorrow morning."
+                        ))
                     } else {
                         speakUp()
                     }
@@ -273,7 +277,7 @@ struct TodayView: View {
             Color.clear.frame(height: 44)
         } else {
             HStack(spacing: 0) {
-                Text(model.snapshot?.summary.date ?? .now, format: .dateTime.month().day().weekday(.wide))
+                Text(Fmt.monthDayFullWeekday(model.snapshot?.summary.date ?? .now))
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -299,21 +303,41 @@ struct TodayView: View {
         case .onboarding:
             HealthPermissionView(
                 pose: .waving,
-                title: "我是偶人，先让我认识你的身体",
-                message: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。原始数据不离开手机。\n\n没有手表也能用。",
-                // 审核规则（5.1.1(iv)）：授权前的说明页只能说明用途，按钮只能叫「继续」，不能劝用户打开，
-                // 也不能给跳过授权的出口。演示入口放在授权之后（读不到数据时首页会给「先看演示」）
-                hint: "下一页可以选择让我读取哪些数据。",
+                title: L10n.pick(
+                    zhHans: "我是偶人，先让我认识你的身体",
+                    zhHant: "我是偶人，先讓我認識你的身體",
+                    en: "Hi, I'm Dollman — let me get to know your body"
+                ),
+                message: L10n.pick(
+                    zhHans: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。原始数据不离开手机。\n\n没有手表也能用。",
+                    zhHant: "我讀取你的心率、睡眠和訓練記錄，在手機上算出今天適合做什麼。原始資料不離開手機。\n\n沒有手錶也能用。",
+                    en: "I read your heart rate, sleep, and workouts on your iPhone to figure out what fits your body today. Raw data never leaves your phone.\n\nWorks even without a watch."
+                ),
+                hint: L10n.pick(
+                    zhHans: "下一页可以选择让我读取哪些数据。",
+                    zhHant: "下一頁可以選擇讓我讀取哪些資料。",
+                    en: "On the next screen, you can choose which data to share."
+                ),
                 actions: [
-                    .init(title: "继续") { await model.requestAuthorization() },
+                    .init(title: L10n.pick(zhHans: "继续", zhHant: "繼續", en: "Continue")) { await model.requestAuthorization() },
                 ]
             )
         case .unavailable:
             HealthPermissionView(
                 pose: .umbrella,
-                title: "这台设备不支持「健康」",
-                message: "请在 iPhone 上使用偶人。",
-                actions: [.init(title: "先看演示") { await model.useDemoData() }]
+                title: L10n.pick(
+                    zhHans: "这台设备不支持「健康」",
+                    zhHant: "這台裝置不支援「健康」",
+                    en: "Apple Health isn't available on this device"
+                ),
+                message: L10n.pick(
+                    zhHans: "请在 iPhone 上使用偶人。",
+                    zhHant: "請在 iPhone 上使用偶人。",
+                    en: "Please use Dollman on iPhone."
+                ),
+                actions: [
+                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try Demo")) { await model.useDemoData() },
+                ]
             )
         case .ready:
             if let snapshot = model.snapshot {
@@ -438,7 +462,7 @@ struct TodayView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         // 日期原来在顶栏左边，顶栏中间放了三页的导航后挪到这里
-                        Text(snapshot.summary.date, format: .dateTime.month().day().weekday(.wide))
+                        Text(Fmt.monthDayFullWeekday(snapshot.summary.date))
                             .font(.footnote.weight(.medium))
                             .opacity(0.85)
                             .lineLimit(1)
@@ -631,7 +655,12 @@ struct TodayView: View {
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     // 已说过体感（在改）时收起不改，其余为先不说；去掉底部孤立一行，与全站右上角关闭统一
-                    bubbleCornerButton(systemName: "xmark", label: answered ? "不改了" : "先不说") {
+                    bubbleCornerButton(
+                        systemName: "xmark",
+                        label: answered
+                            ? L10n.pick(zhHans: "不改了", zhHant: "不改了", en: "Keep as is")
+                            : L10n.pick(zhHans: "先不说", zhHant: "先不說", en: "Skip for now")
+                    ) {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                             editingCheckIn = false
                             if !answered { model.skipCheckIn() }
@@ -669,11 +698,16 @@ struct TodayView: View {
                 done()
             }
         }
-        options.append(AnswerGrid.Option(title: "心情不好", isOn: isLow) {
+        options.append(AnswerGrid.Option(
+            title: L10n.pick(zhHans: "心情不好", zhHant: "心情不好", en: "Low mood"),
+            isOn: isLow
+        ) {
             changeMood(isLow ? nil : .low)
             done()
         })
-        options.append(AnswerGrid.Option(title: "就是累") {
+        options.append(AnswerGrid.Option(
+            title: L10n.pick(zhHans: "就是累", zhHant: "就是累", en: "Just tired")
+        ) {
             done()
             // 前面答体感时压着的那句，现在气泡收起了再说
             voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
@@ -686,7 +720,10 @@ struct TodayView: View {
                 .padding(.horizontal, 30)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .leading) {
-                    bubbleCornerButton(systemName: "chevron.left", label: "返回重选体感") {
+                    bubbleCornerButton(
+                        systemName: "chevron.left",
+                        label: L10n.pick(zhHans: "返回重选体感", zhHant: "返回重選體感", en: "Back to feeling")
+                    ) {
                         voice.discardHeld()
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                             askingWhy = false
@@ -727,7 +764,10 @@ struct TodayView: View {
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     if fromSign {
-                        bubbleCornerButton(systemName: "xmark", label: "先不说") { done() }
+                        bubbleCornerButton(
+                            systemName: "xmark",
+                            label: L10n.pick(zhHans: "先不说", zhHant: "先不說", en: "Skip for now")
+                        ) { done() }
                     }
                 }
             AnswerGrid(options: [
@@ -803,13 +843,13 @@ struct TodayView: View {
     /// 气泡底部的轻操作行：情绪低落、晚间或雷雨天给 1 分钟呼吸（未读周日来信由偶人右肩旁信封气泡承接）
     private func bubbleAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
         if snapshot.summary.mood == .low {
-            return DollBubble.Action(title: "跟我呼吸 1 分钟") { sheet = .breathe }
+            return DollBubble.Action(title: L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "Breathe with me (1 min)")) { sheet = .breathe }
         }
         if model.isEvening {
-            return DollBubble.Action(title: "睡前跟我呼吸 1 分钟") { sheet = .breathe }
+            return DollBubble.Action(title: L10n.pick(zhHans: "睡前跟我呼吸 1 分钟", zhHant: "睡前跟我呼吸 1 分鐘", en: "Wind-down breathing (1 min)")) { sheet = .breathe }
         }
         if snapshot.summary.weather == .storm {
-            return DollBubble.Action(title: "跟我呼吸 1 分钟") { sheet = .breathe }
+            return DollBubble.Action(title: L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "Breathe with me (1 min)")) { sheet = .breathe }
         }
         return nil
     }

@@ -18,6 +18,9 @@ struct FeelingPicker: View {
                     // 只放字：三个词本身就够清楚，图标（闪电、等号、电池）反而要人先猜一下
                     Text(feeling.title)
                         .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(isSelected ? Color.ink : .white)
                     .background(isSelected ? .white : .black.opacity(0.2),
@@ -56,8 +59,10 @@ struct AnswerGrid: View {
                 } label: {
                     Text(option.title)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(option.isOn ? Color.ink : .white)
                         .background(option.isOn ? .white : .black.opacity(0.2),

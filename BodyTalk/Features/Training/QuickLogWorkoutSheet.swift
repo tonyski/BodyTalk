@@ -31,9 +31,13 @@ struct QuickLogWorkoutSheet: View {
     }
 
     var body: some View {
-        FittedSheet(title: "补一条训练", closeLabel: "取消", initialHeight: 480) {
+        FittedSheet(
+            title: L10n.pick(zhHans: "补一条训练", zhHant: "補一條訓練", en: "Log a Workout"),
+            closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
+            initialHeight: 480
+        ) {
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: "练了什么")
+                SheetSectionHeader(title: L10n.pick(zhHans: "练了什么", zhHant: "練了什麼", en: "What did you do"))
                 SportTileGrid(sports: Self.sportOptions, isSelected: { sport == $0 }) { option in
                     taps += 1
                     sport = option
@@ -41,13 +45,16 @@ struct QuickLogWorkoutSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: "练了多久", hint: "\(minutes) 分钟")
+                SheetSectionHeader(
+                    title: L10n.pick(zhHans: "练了多久", zhHant: "練了多久", en: "Duration"),
+                    hint: L10n.pick(zhHans: "\(minutes) 分钟", zhHant: "\(minutes) 分鐘", en: "\(minutes) min")
+                )
                 SegmentedOptionBar(
                     options: Self.minuteOptions,
                     selection: minutes,
                     roundedDigits: true,
                     label: { "\($0)" },
-                    accessibilityLabel: { "\($0) 分钟" }
+                    accessibilityLabel: { L10n.pick(zhHans: "\($0) 分钟", zhHant: "\($0) 分鐘", en: "\($0) minutes") }
                 ) { value in
                     taps += 1
                     minutes = value
@@ -55,14 +62,17 @@ struct QuickLogWorkoutSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: "感觉累不累")
+                SheetSectionHeader(title: L10n.pick(zhHans: "感觉累不累", zhHant: "感覺累不累", en: "How did it feel"))
                 SegmentedOptionBar(options: ManualWorkout.Feel.allCases, selection: feel, label: \.title) { value in
                     taps += 1
                     feel = value
                 }
             }
 
-            PrimarySheetButton(title: "记好了", subtitle: "只记在本机，不写入「健康」") {
+            PrimarySheetButton(
+                title: L10n.pick(zhHans: "记好了", zhHant: "記好了", en: "Save Workout"),
+                subtitle: L10n.pick(zhHans: "只记在本机，不写入「健康」", zhHant: "只記在本機，不寫入「健康」", en: "Saved on-device only, never written to Apple Health")
+            ) {
                 // 「刚练完」：现在是结束时间，往前推出开始时间，才能和手表同一场对上、按真实时段算晚练
                 let workout = ManualWorkout(
                     date: Date().addingTimeInterval(-Double(minutes) * 60),

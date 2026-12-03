@@ -29,9 +29,12 @@ final class WatchModel {
         receiver.activate()
     }
 
-    /// 只有今天的才算数：隔夜的不能当成今天的天气显示。
+    /// 只有今天且语言一致的才算数：隔夜或切语言前的旧快照不能混排显示。
     func today(at now: Date) -> WidgetSnapshot? {
-        guard let snapshot, Calendar.current.isDate(snapshot.date, inSameDayAs: now) else { return nil }
+        guard let snapshot,
+              Calendar.current.isDate(snapshot.date, inSameDayAs: now),
+              (snapshot.language ?? AppLanguage.zhHans.rawValue) == L10n.code
+        else { return nil }
         return snapshot
     }
 
@@ -44,10 +47,14 @@ final class WatchModel {
         return WidgetSnapshot(
             date: Calendar.current.startOfDay(for: Date()), weather: weather,
             headline: UserDefaults.standard.string(forKey: "debug.headline")
-                ?? (weather == nil ? "告诉我今天感觉怎么样，我来报天气。" : "昨晚睡少了，HRV 也掉了，今天别硬上。"),
-            action: UserDefaults.standard.string(forKey: "debug.action") ?? (weather == nil ? "" : "轻松跑 30 分钟"),
+                ?? (weather == nil
+                    ? L10n.pick(zhHans: "告诉我今天感觉怎么样，我来报天气。", zhHant: "告訴我今天感覺怎麼樣，我來報天氣。", en: "Tell me how you feel today and I'll read your weather.")
+                    : L10n.pick(zhHans: "昨晚睡少了，HRV 也掉了，今天别硬上。", zhHant: "昨晚睡少了，HRV 也掉了，今天別硬撐。", en: "Short sleep and HRV dipped — take it easy today.")),
+            action: UserDefaults.standard.string(forKey: "debug.action")
+                ?? (weather == nil ? "" : L10n.pick(zhHans: "轻松跑 30 分钟", zhHant: "輕鬆跑 30 分鐘", en: "Easy 30 min run")),
             updatedAt: Date(),
-            isDone: UserDefaults.standard.bool(forKey: "debug.done"))
+            isDone: UserDefaults.standard.bool(forKey: "debug.done"),
+            language: L10n.code)
         #else
         return nil
         #endif
@@ -138,10 +145,18 @@ struct WatchTodayView: View {
         } else {
             // 有今天的快照但没有天气 = 数据还在积累；没有快照 = iPhone 今天还没算过
             dollPage(
-                pose: .waving, title: "偶人", isDemo: today?.showsDemoTag == true, weather: nil,
-                isDone: false, footerHeight: 3 * 18 + 8
+                pose: .waving,
+                title: L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman"),
+                isDemo: today?.showsDemoTag == true,
+                weather: nil,
+                isDone: false,
+                footerHeight: 3 * 18 + 8
             ) {
-                Text(today?.headline ?? "在 iPhone 上打开偶人，我把今天带过来。")
+                Text(today?.headline ?? L10n.pick(
+                    zhHans: "在 iPhone 上打开偶人，我把今天带过来。",
+                    zhHant: "在 iPhone 上打開偶人，我把今天帶過來。",
+                    en: "Open Dollman on iPhone to bring today over."
+                ))
                     .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
@@ -271,7 +286,12 @@ struct WatchTodayView: View {
                 .frame(minHeight: proxy.size.height, alignment: .topLeading)
             }
             .scrollIndicators(.hidden)
-            .titleInClockRow("偶人说", isDemo: false, topInset: proxy.safeAreaInsets.top, subtle: true)
+            .titleInClockRow(
+                L10n.pick(zhHans: "偶人说", zhHant: "偶人說", en: "Dollman"),
+                isDemo: false,
+                topInset: proxy.safeAreaInsets.top,
+                subtle: true
+            )
         }
         .padding(.bottom, 8)
         .ignoresSafeArea(edges: .bottom)
@@ -308,7 +328,7 @@ private extension View {
                 Text(title)
                     .font(.headline)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.68)
                 if isDemo { DemoTag() }
             }
             .opacity(subtle ? 0.6 : 1)

@@ -1,4 +1,4 @@
-// 后台只存两样东西：设备的匿名标识（App Attest 的 keyId 和公钥）和当日用量。
+// 后台只存三样东西：设备的匿名标识（App Attest 的 keyId 和公钥）、会员到期时间和当日用量。
 // 不存健康摘要，不存对话内容，也没有账号。
 /** chat = 用户的一次提问；followup = 同一次提问里查完数据后的后续轮次；system = 天气文案和周日来信 */
 export type UsageKind = "chat" | "followup" | "system";
@@ -11,6 +11,8 @@ export interface Device {
   /** 最近一次 assertion 的计数器，用于防重放 */
   counter: number;
   createdAt: string;
+  /** 会员到期时间（毫秒）；从没订阅过的设备没有 */
+  proUntil?: number;
 }
 
 export interface TokenUsage {
@@ -22,12 +24,14 @@ export interface Store {
   getDevice(id: string): Promise<Device | undefined>;
   putDevice(device: Device): Promise<void>;
   deleteDevice(id: string): Promise<void>;
+  /** 记下会员到期时间，只往后延不往前提，返回更新后的到期时间（毫秒） */
+  extendPro(id: string, until: number): Promise<number>;
   /** 计数器比库里的大才更新，返回是否更新了（原子操作，防止并发请求重复使用同一个计数器） */
   advanceCounter(id: string, counter: number): Promise<boolean>;
   /** 当天新注册的设备数 +1，返回加完后的数量 */
   countNewDevice(day: string): Promise<number>;
-  /** 当日该类请求 +1，返回加完后的次数 */
-  incrementUsage(id: string, day: string, kind: UsageKind): Promise<number>;
+  /** 当日该类请求未达上限时 +1 并返回 true；已达上限不自增，返回 false */
+  consumeUsage(id: string, day: string, kind: UsageKind, limit: number): Promise<boolean>;
   getTokens(id: string, day: string): Promise<TokenUsage>;
   /** 记下这次请求实际用掉的 token（设备和全局各加一份） */
   addTokens(id: string, day: string, tokens: number): Promise<void>;
@@ -65,7 +69,16 @@ export class MemoryStore implements Store {
   }
 
   async putDevice(device: Device) {
-    this.data.devices[device.id] = device;
+    // 和线上一样：重新写设备记录时保留会员到期时间
+    const proUntil = this.data.devices[device.id]?.proUntil;
+    this.data.devices[device.id] = { ...device, proUntil: device.proUntil ?? proUntil };
+  }
+
+  async extendPro(id: string, until: number) {
+    const device = this.data.devices[id];
+    if (!device) return 0;
+    if (until > (device.proUntil ?? 0)) device.proUntil = until;
+    return device.proUntil ?? 0;
   }
 
   async advanceCounter(id: string, counter: number) {
@@ -89,11 +102,12 @@ export class MemoryStore implements Store {
     return usage.newDevices;
   }
 
-  async incrementUsage(id: string, day: string, kind: UsageKind) {
+  async consumeUsage(id: string, day: string, kind: UsageKind, limit: number) {
     const counts = (this.day(day).requests[id] ??= {});
-    const next = (counts[kind] ?? 0) + 1;
-    counts[kind] = next;
-    return next;
+    const current = counts[kind] ?? 0;
+    if (current >= limit) return false;
+    counts[kind] = current + 1;
+    return true;
   }
 
   async getTokens(id: string, day: string) {

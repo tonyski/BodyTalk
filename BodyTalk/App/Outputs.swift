@@ -10,12 +10,17 @@ enum Outputs {
         let widget = WidgetSnapshot(
             date: snapshot.summary.date,
             weather: snapshot.summary.weather,
-            headline: copy?.headline ?? "告诉我今天感觉怎么样，我来报天气。",
+            headline: copy?.headline ?? L10n.pick(
+                zhHans: "告诉我今天感觉怎么样，我来报天气。",
+                zhHant: "告訴我今天感覺怎麼樣，我來報天氣。",
+                en: "Tell me how you feel today and I'll read your weather."
+            ),
             action: copy?.action ?? "",
             updatedAt: Date(),
             isDemo: TodayPipeline.isDemo,
             isDone: isDone,
-            isEvening: isEvening
+            isEvening: isEvening,
+            language: L10n.code
         )
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
@@ -60,8 +65,11 @@ enum Outputs {
                     workoutName: dominantWorkoutName, highlight: highlights.first),
                 action: LocalTemplates.tonightAction(for: snapshot, trainedHard: trainedHard))
         } else {
+            let reusableCopy = (todayRecord?.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code
+                ? todayRecord?.copy
+                : nil
             published = PlanService.applied(
-                todayRecord?.copy ?? LocalTemplates.copy(for: snapshot, plan: planToday, highlights: highlights),
+                reusableCopy ?? LocalTemplates.copy(for: snapshot, plan: planToday, highlights: highlights),
                 for: snapshot.summary)
         }
         await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)
@@ -173,14 +181,27 @@ enum MorningNotifier {
             guard let fireDate = calendar.date(from: components), fireDate > now else { continue }
 
             let content = UNMutableNotificationContent()
-            if offset == 0, let today, today.date == startOfToday, let weather = today.weather {
+            if offset == 0, let today, today.date == startOfToday,
+               (today.language ?? AppLanguage.zhHans.rawValue) == L10n.code,
+               let weather = today.weather {
                 // 状态在前、天气在后：锁屏上只看到「阵雨」两个字，会被当成真的天气预报
                 content.title = "\(weather.stateText) · \(weather.name)"
-                content.body = (today.showsDemoTag ? "（演示）" : "") + today.headline
+                let demoPrefix = today.showsDemoTag
+                    ? L10n.pick(zhHans: "（演示）", zhHant: "（演示）", en: "[Demo] ")
+                    : ""
+                content.body = demoPrefix + today.headline
             } else {
                 // 这时还没算出那天的结果，不说「我看过了」这种没发生的事
-                content.title = "你今天的身体天气"
-                content.body = "点开看看今天适合做什么。"
+                content.title = L10n.pick(
+                    zhHans: "你今天的身体天气",
+                    zhHant: "你今天的身體天氣",
+                    en: "Today's Body Weather"
+                )
+                content.body = L10n.pick(
+                    zhHans: "点开看看今天适合做什么。",
+                    zhHant: "點開看看今天適合做什麼。",
+                    en: "Tap to see what fits your body today."
+                )
             }
             content.sound = .default
             try? await center.add(UNNotificationRequest(
@@ -196,8 +217,12 @@ enum MorningNotifier {
                   endingOn: sunday, in: SharedStore.loadDays(demo: TodayPipeline.isDemo))
         else { return }
         let letter = UNMutableNotificationContent()
-        letter.title = "周日来信"
-        letter.body = "这周的信到了，点开看看。"
+        letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
+        letter.body = L10n.pick(
+            zhHans: "这周的信到了，点开看看。",
+            zhHant: "這週的信到了，點開看看。",
+            en: "This week's letter is here — tap to read."
+        )
         letter.sound = .default
         letter.userInfo = ["route": "week"]
         try? await center.add(UNNotificationRequest(

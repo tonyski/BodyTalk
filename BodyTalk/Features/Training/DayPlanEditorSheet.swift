@@ -61,12 +61,18 @@ struct DayPlanEditorSheet: View {
     }
 
     private var headingText: String {
-        let dayName = isToday ? "今天" : item.date.formatted(.dateTime.weekday(.abbreviated))
+        let dayName = isToday
+            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+            : Fmt.date(item.date, "EEE")
         return "\(dayName) · \(Fmt.date(item.date, "M/d"))"
     }
 
     var body: some View {
-        FittedSheet(title: headingText, closeLabel: "取消", initialHeight: 480) {
+        FittedSheet(
+            title: headingText,
+            closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
+            initialHeight: 480
+        ) {
             let recordedMinutes = (item.recordedMinutes ?? 0) > 0 ? item.recordedMinutes : nil
             if adjustedNote != nil || recordedMinutes != nil {
                 VStack(alignment: .leading, spacing: 6) {
@@ -88,7 +94,11 @@ struct DayPlanEditorSheet: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 16)
-                            Text("「健康」记到当天练了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? ""))
+                            Text(L10n.pick(
+                                zhHans: "「健康」记到当天练了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? ""),
+                                zhHant: "「健康」記到當天練了 \(mins) 分鐘" + (label.map { "（\($0)）" } ?? ""),
+                                en: "Apple Health logged \(mins) min" + (label.map { " (\($0))" } ?? "")
+                            ))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -101,10 +111,13 @@ struct DayPlanEditorSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: "训练类型", hint: (!isRest && !title.isEmpty) ? title : nil)
+                SheetSectionHeader(
+                    title: L10n.pick(zhHans: "训练类型", zhHant: "訓練類型", en: "Workout Type"),
+                    hint: (!isRest && !title.isEmpty) ? title : nil
+                )
                 // 「休息」+ 8 个训练类型共 9 项，3×3 等宽网格避免最后一行落下孤立胶囊
                 ChipGrid {
-                    ChoiceChip(title: "休息", icon: "moon.zzz", selected: isRest) {
+                    ChoiceChip(title: PlanIntensity.rest.title, icon: "moon.zzz", selected: isRest) {
                         taps += 1
                         isRest = true
                         selectedSport = nil
@@ -120,7 +133,7 @@ struct DayPlanEditorSheet: View {
 
             if !isRest {
                 VStack(alignment: .leading, spacing: 10) {
-                    SheetSectionHeader(title: "强度与时长")
+                    SheetSectionHeader(title: L10n.pick(zhHans: "强度与时长", zhHant: "強度與時長", en: "Intensity & Duration"))
 
                     // 强度和时长上下并排，用同一套分段轨道，读起来是一组
                     SegmentedOptionBar(options: intensityOptions, selection: intensity, height: 34, label: \.title) { value in
@@ -142,8 +155,8 @@ struct DayPlanEditorSheet: View {
                         selection: minutes,
                         height: 34,
                         roundedDigits: true,
-                        label: { "\($0) 分" },
-                        accessibilityLabel: { "\($0) 分钟" }
+                        label: { L10n.pick(zhHans: "\($0) 分", zhHant: "\($0) 分", en: "\($0)m") },
+                        accessibilityLabel: { L10n.pick(zhHans: "\($0) 分钟", zhHant: "\($0) 分鐘", en: "\($0) minutes") }
                     ) { value in
                         taps += 1
                         minutes = value
@@ -195,7 +208,7 @@ struct DayPlanEditorSheet: View {
                     }
                 }
 
-                PrimarySheetButton(title: "保存") {
+                PrimarySheetButton(title: L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")) {
                     onSave(draft, markedDoneChanged)
                     dismiss()
                 }
@@ -225,9 +238,10 @@ struct DayPlanEditorSheet: View {
 
     private func swapLabel(for target: PlanItem) -> String {
         let dayName = Calendar.current.isDateInToday(target.date)
-            ? "今天"
-            : target.date.formatted(.dateTime.weekday(.abbreviated))
-        return "\(dayName) \(Fmt.date(target.date, "M/d")) · \(target.intensity == .rest ? "休息" : target.title)"
+            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+            : Fmt.date(target.date, "EEE")
+        let targetTitle = target.intensity == .rest ? PlanIntensity.rest.title : target.title
+        return "\(dayName) \(Fmt.date(target.date, "M/d")) · \(targetTitle)"
     }
 
     private var draft: PlanItem.Draft {

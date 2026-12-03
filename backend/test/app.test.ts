@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash, createPrivateKey, createPublicKey, createSign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, createSign, sign } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -117,6 +117,58 @@ function fakeDevice(): FakeDevice {
   };
 }
 
+// ———— 测试替身：App Store 的「根 → 中间 → 签名」证书链，签出订阅凭证 ————
+
+const BUNDLE_ID = "com.bodytalk.app";
+
+function makeStoreKitChain(prefix: string, options: { leafOid?: boolean } = {}) {
+  makeCA(`${prefix}-root`);
+  newKey(`${prefix}-int`);
+  writeFileSync(
+    join(dir, `${prefix}-int.ext`),
+    "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n1.2.840.113635.100.6.2.1=ASN1:NULL\n",
+  );
+  openssl("req", "-new", "-key", `${prefix}-int.key`, "-subj", `/CN=${prefix} int`, "-out", `${prefix}-int.csr`);
+  openssl(
+    "x509", "-req", "-in", `${prefix}-int.csr`, "-CA", `${prefix}-root.pem`, "-CAkey", `${prefix}-root.key`,
+    "-CAcreateserial", "-days", "2", "-extfile", `${prefix}-int.ext`, "-out", `${prefix}-int.pem`,
+  );
+  newKey(`${prefix}-leaf`);
+  writeFileSync(join(dir, `${prefix}-leaf.ext`), options.leafOid === false ? "keyUsage=digitalSignature\n" : "1.2.840.113635.100.6.11.1=ASN1:NULL\n");
+  openssl("req", "-new", "-key", `${prefix}-leaf.key`, "-subj", `/CN=${prefix} leaf`, "-out", `${prefix}-leaf.csr`);
+  openssl(
+    "x509", "-req", "-in", `${prefix}-leaf.csr`, "-CA", `${prefix}-int.pem`, "-CAkey", `${prefix}-int.key`,
+    "-CAcreateserial", "-days", "1", "-extfile", `${prefix}-leaf.ext`, "-out", `${prefix}-leaf.pem`,
+  );
+  const read = (name: string) => readFileSync(join(dir, `${name}.pem`), "utf8");
+  return {
+    root: read(`${prefix}-root`),
+    x5c: [read(`${prefix}-leaf`), read(`${prefix}-int`), read(`${prefix}-root`)].map((pem) => pemToDer(pem).toString("base64")),
+    key: createPrivateKey(readFileSync(join(dir, `${prefix}-leaf.key`))),
+  };
+}
+
+const appStore = makeStoreKitChain("appstore");
+const fakeStore = makeStoreKitChain("fakestore");
+const unmarkedStore = makeStoreKitChain("unmarked", { leafOid: false });
+
+/** 签一份订阅凭证，字段默认是一笔一个月后到期的正式环境订阅 */
+function transaction(fields: Record<string, unknown> = {}, chain = appStore) {
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = b64({ alg: "ES256", x5c: chain.x5c });
+  const payload = b64({
+    bundleId: BUNDLE_ID,
+    productId: "com.bodytalk.app.pro.monthly",
+    type: "Auto-Renewable Subscription",
+    environment: "Production",
+    signedDate: Date.now(),
+    expiresDate: Date.now() + 30 * 86_400_000,
+    ...fields,
+  });
+  const signature = sign("sha256", Buffer.from(`${header}.${payload}`), { key: chain.key, dsaEncoding: "ieee-p1363" });
+  return `${header}.${payload}.${signature.toString("base64url")}`;
+}
+
 // ———— 测试环境 ————
 
 const config: AppConfig = {
@@ -126,9 +178,12 @@ const config: AppConfig = {
   sessionSecret: "x".repeat(40),
   attest: { appId: APP_ID, rootCA, environment: "production" },
   allowDevAttestation: false,
+  storeKit: { bundleId: BUNDLE_ID, rootCA: appStore.root, allowXcode: false },
   dailyChatLimit: 2,
+  dailyChatLimitPro: 4,
   dailySystemLimit: 3,
   dailyTokensPerDevice: 1_000_000,
+  dailyTokensPerDevicePro: 1_000_000,
   dailyTokensGlobal: 10_000_000,
   dailyNewDevices: 100,
   maxTokens: 1000,
@@ -390,8 +445,8 @@ test("请求次数：提问、后续轮次、天气文案分开计数", async ()
   assert.equal((await post("/chat", chatBody, chat)).status, 200);
   assert.equal((await post("/chat", chatBody, chat)).status, 429);
 
-  // 后续轮次的上限是提问上限的 3 倍，不占提问次数
-  for (let i = 0; i < 6; i++) assert.equal((await post("/chat", chatBody, followUp)).status, 200);
+  // 后续轮次至少按 20 次提问的 3 倍留，不占提问次数
+  for (let i = 0; i < 60; i++) assert.equal((await post("/chat", chatBody, followUp)).status, 200);
   assert.equal((await post("/chat", chatBody, followUp)).status, 429);
 
   // 提问用完了，天气文案照常
@@ -482,6 +537,85 @@ test("全局 token 预算：所有设备合计用完后，全部暂停", async (
 });
 
 // ———— 其他 ————
+
+// ———— 订阅 ————
+
+test("订阅：凭证验证通过后，这台设备按会员额度算", async () => {
+  const { post, signIn, store } = setup();
+  const { device, auth } = await signIn();
+  const chat = { ...auth, ...asChat };
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  const limited = await post("/chat", chatBody, chat);
+  assert.equal(limited.status, 429);
+  assert.equal(((await limited.json()) as { pro: boolean }).pro, false);
+
+  const response = await post("/subscription", { transaction: transaction() }, auth);
+  assert.equal(response.status, 200);
+  assert.equal(((await response.json()) as { pro: boolean }).pro, true);
+  assert.ok((await store.getDevice(device.keyId))!.proUntil! > Date.now());
+
+  // 会员 4 次：前面只成功问过 2 次（被 429 拦掉的不扣次数），升级后还能再问 2 次
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  const proLimited = await post("/chat", chatBody, chat);
+  assert.equal(proLimited.status, 429);
+  assert.equal(((await proLimited.json()) as { pro: boolean }).pro, true);
+});
+
+test("订阅：过期了就回到免费额度；旧凭证不会把到期时间往前提", async () => {
+  const { post, signIn, store, clock } = setup();
+  const { device, auth } = await signIn();
+  const until = Date.now() + 86_400_000;
+  assert.equal((await post("/subscription", { transaction: transaction({ expiresDate: until }) }, auth)).status, 200);
+  const old = await post("/subscription", { transaction: transaction({ expiresDate: Date.now() - 1000 }) }, auth);
+  assert.equal(((await old.json()) as { pro: boolean }).pro, true);
+  assert.equal((await store.getDevice(device.keyId))!.proUntil, until);
+
+  clock.offset = 2 * 86_400_000;
+  const chat = { ...auth, ...asChat };
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 429);
+});
+
+test("订阅：拒绝伪造、篡改或不对的凭证", async () => {
+  const { post, signIn, store } = setup();
+  const { device, auth } = await signIn();
+  const status = async (value: unknown) => (await post("/subscription", { transaction: value }, auth)).status;
+
+  assert.equal(await status(transaction({}, fakeStore)), 400); // 不是 Apple 根证书签的
+  assert.equal(await status(transaction({}, unmarkedStore)), 400); // 叶子证书没有 App Store 标记
+  assert.equal(await status(transaction({ bundleId: "com.other.app" })), 400);
+  assert.equal(await status(transaction({ type: "Non-Consumable" })), 400);
+  assert.equal(await status(transaction({ revocationDate: Date.now() })), 400);
+  assert.equal(await status(transaction({ environment: "Xcode" })), 400);
+  // 改了到期时间，签名就对不上
+  const [header, payload, signature] = transaction().split(".");
+  const forged = { ...JSON.parse(Buffer.from(payload!, "base64url").toString()), expiresDate: Date.now() + 10 * 365 * 86_400_000 };
+  assert.equal(await status(`${header}.${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${signature}`), 400);
+  assert.equal(await status("not-a-jws"), 400);
+  assert.equal(await status(42), 400);
+  assert.equal((await store.getDevice(device.keyId))!.proUntil, undefined);
+
+  // 没有会话不能上报
+  assert.equal((await post("/subscription", { transaction: transaction() })).status, 401);
+});
+
+test("订阅：本地联调时接受 Xcode 的 StoreKit 测试凭证", async () => {
+  const { post, signIn } = setup({ storeKit: { bundleId: BUNDLE_ID, rootCA: appStore.root, allowXcode: true } });
+  const { auth } = await signIn();
+  const unsigned = transaction({ environment: "Xcode" }, fakeStore);
+  assert.equal((await post("/subscription", { transaction: unsigned }, auth)).status, 200);
+});
+
+test("订阅：设备重新注册不会丢掉会员", async () => {
+  const { post, signIn, store } = setup();
+  const { device, auth } = await signIn();
+  await post("/subscription", { transaction: transaction() }, auth);
+  await signIn(device);
+  assert.ok((await store.getDevice(device.keyId))!.proUntil! > Date.now());
+});
 
 test("DELETE /device：删除设备记录，旧令牌失效", async () => {
   const { app, post, signIn, store } = setup();

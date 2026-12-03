@@ -44,12 +44,33 @@ enum PlanService {
     /// 写今天的一句话时附给模型的一行。
     static func copyHint(for day: DailySummary) -> String? {
         guard let today = today(for: day) else { return nil }
+        let planned = today.planned.text
+        let action = today.action
         return switch today.reason {
-        case .weather: "今天的安排：原定「\(today.planned.text)」，按今天的天气改成「\(today.action)」"
-        case .mood: "今天的安排：原定「\(today.planned.text)」，你说心情低落，换成「\(today.action)」"
+        case .weather:
+            L10n.pick(
+                zhHans: "今天的安排：原定「\(planned)」，按今天的天气改成「\(action)」",
+                zhHant: "今天的安排：原定「\(planned)」，按今天的天氣改成「\(action)」",
+                en: "Today's plan: originally \"\(planned)\", adjusted to \"\(action)\" for today's weather"
+            )
+        case .mood:
+            L10n.pick(
+                zhHans: "今天的安排：原定「\(planned)」，你说心情低落，换成「\(action)」",
+                zhHant: "今天的安排：原定「\(planned)」，你說心情低落，換成「\(action)」",
+                en: "Today's plan: originally \"\(planned)\", eased to \"\(action)\" due to low mood"
+            )
         case let .condition(condition):
-            "今天的安排：原定「\(today.planned.text)」，你说最近\(condition.summaryText)，换成「\(today.action)」"
-        case nil: "今天的安排：「\(today.action)」，照原计划"
+            L10n.pick(
+                zhHans: "今天的安排：原定「\(planned)」，你说最近\(condition.summaryText)，换成「\(action)」",
+                zhHant: "今天的安排：原定「\(planned)」，你說最近\(condition.summaryText)，換成「\(action)」",
+                en: "Today's plan: originally \"\(planned)\", changed to \"\(action)\" due to \(condition.summaryText.lowercased())"
+            )
+        case nil:
+            L10n.pick(
+                zhHans: "今天的安排：「\(action)」，照原计划",
+                zhHant: "今天的安排：「\(action)」，照原計畫",
+                en: "Today's plan: \"\(action)\" (unchanged)"
+            )
         }
     }
 
@@ -59,21 +80,35 @@ enum PlanService {
         let memory = SharedStore.loadMemory()
         var memoryLines: [String] = []
         if let sports = SharedStore.effectiveSportsDescription(demo: demo) {
-            memoryLines.append("常练类型：\(sports)")
+            memoryLines.append(L10n.pick(
+                zhHans: "常练类型：\(sports)",
+                zhHant: "常練類型：\(sports)",
+                en: "Usual sports: \(sports)"
+            ))
         }
         memoryLines += memory.lines
         if !memoryLines.isEmpty {
-            parts.append("偶人记得的事：" + memoryLines.joined(separator: "；") + "。")
+            let prefix = L10n.pick(zhHans: "偶人记得的事：", zhHant: "偶人記得的事：", en: "Dollman's memory: ")
+            let sep = L10n.isEnglish ? "; " : "；"
+            let end = L10n.isEnglish ? "." : "。"
+            parts.append(prefix + memoryLines.joined(separator: sep) + end)
         }
         if let plan = current(now: now) {
-            let days = plan.items.map { item in
-                var text = "\(Fmt.date(item.date, "M/d EEE")) \(item.text)（\(item.intensity.rawValue)）"
-                if item.isDone { text += " 已练" }
+            let days = plan.items.map { item -> String in
+                let dateStr = Fmt.shortMonthDayWeekday(item.date)
+                var text = L10n.isEnglish
+                    ? "\(dateStr) \(item.text) (\(item.intensity.rawValue))"
+                    : "\(dateStr) \(item.text)（\(item.intensity.rawValue)）"
+                if item.isDone {
+                    text += L10n.pick(zhHans: " 已练", zhHant: " 已練", en: " [done]")
+                }
                 return text
             }
-            parts.append("当前的本周安排：" + days.joined(separator: "，") + "。")
+            let prefix = L10n.pick(zhHans: "当前的本周安排：", zhHant: "目前的本週安排：", en: "Current weekly plan: ")
+            let end = L10n.isEnglish ? "." : "。"
+            parts.append(prefix + L10n.clauseJoin(days) + end)
         } else {
-            parts.append("还没有本周安排。")
+            parts.append(L10n.pick(zhHans: "还没有本周安排。", zhHant: "還沒有本週安排。", en: "No weekly plan yet."))
         }
         if let todayWorkouts = todayWorkoutsLine(now: now) {
             parts.append(todayWorkouts)
@@ -89,12 +124,22 @@ enum PlanService {
             .sorted { $0.date < $1.date }
         guard !today.isEmpty else { return nil }
         let items = today.map { w -> String in
-            var detail = ["\(Fmt.date(w.date, "HH:mm")) \(w.name) \(w.minutes) 分钟"]
+            let time = Fmt.date(w.date, "HH:mm")
+            var detail = [L10n.pick(
+                zhHans: "\(time) \(w.name) \(w.minutes) 分钟",
+                zhHant: "\(time) \(w.name) \(w.minutes) 分鐘",
+                en: "\(time) \(w.name) \(w.minutes) min"
+            )]
             if let distance = w.distanceText { detail.append(distance) }
-            if let pace = w.paceText { detail.append("配速 \(pace)") }
+            if let pace = w.paceText {
+                detail.append(L10n.pick(zhHans: "配速 \(pace)", zhHant: "配速 \(pace)", en: "pace \(pace)"))
+            }
             detail.append(w.effortText)
-            return detail.joined(separator: "，")
+            return L10n.clauseJoin(detail)
         }
-        return "今天已记录的训练：" + items.joined(separator: "；") + "。"
+        let prefix = L10n.pick(zhHans: "今天已记录的训练：", zhHant: "今天已記錄的訓練：", en: "Workouts logged today: ")
+        let sep = L10n.isEnglish ? "; " : "；"
+        let end = L10n.isEnglish ? "." : "。"
+        return prefix + items.joined(separator: sep) + end
     }
 }

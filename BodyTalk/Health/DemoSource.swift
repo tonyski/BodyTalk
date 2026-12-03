@@ -11,12 +11,12 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .off: "关闭（用真实数据）"
-        case .sunny: "晴"
-        case .cloudy: "多云"
-        case .showers: "阵雨"
-        case .storm: "雷雨"
-        case .accumulating: "数据积累中"
+        case .off: L10n.pick(zhHans: "关闭（用真实数据）", zhHant: "關閉（使用真實資料）", en: "Off (Real Data)")
+        case .sunny: Weather.sunny.name
+        case .cloudy: Weather.cloudy.name
+        case .showers: Weather.showers.name
+        case .storm: Weather.storm.name
+        case .accumulating: L10n.pick(zhHans: "数据积累中", zhHant: "資料累積中", en: "Gathering Data")
         }
     }
 
@@ -65,7 +65,9 @@ struct DemoSource: HealthDataSource {
                 sport: isStrength ? .strength : .running,
                 workoutID: "demo-\(scenario.rawValue)-\(offset)",
                 endDate: start.addingTimeInterval(45 * 60),
-                activityName: isStrength ? "传统力量" : "跑步",
+                activityName: isStrength
+                    ? L10n.pick(zhHans: "传统力量", zhHant: "傳統肌力", en: "Traditional Strength")
+                    : L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running"),
                 sourceName: "Apple Watch",
                 effortScore: isStrength ? 6 : 7,
                 isAppleWatch: true,
@@ -84,7 +86,7 @@ struct DemoSource: HealthDataSource {
                     sport: .running,
                     workoutID: "demo-storm-\(offset)",
                     endDate: start.addingTimeInterval(60 * 60),
-                    activityName: "跑步",
+                    activityName: L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running"),
                     sourceName: "Apple Watch",
                     effortScore: 9,
                     isAppleWatch: true,

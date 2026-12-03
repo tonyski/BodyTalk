@@ -20,8 +20,8 @@ export function configFromEnv(env: Env): AppConfig {
   if (sessionSecret.length < 32) fail("SESSION_SECRET 至少要 32 个字符");
 
   const allowDevAttestation = env.ALLOW_DEV_ATTEST === "1";
-  // 打开后任何人都能不经设备验证拿到会话令牌，只用于本地联调
-  if (allowDevAttestation && env.NODE_ENV === "production") fail("ALLOW_DEV_ATTEST 不能在正式环境打开");
+  // 打开后任何人都能不经设备验证拿到会话令牌，只允许在 NODE_ENV=development 时打开
+  if (allowDevAttestation && env.NODE_ENV !== "development") fail("ALLOW_DEV_ATTEST 只能在 NODE_ENV=development 时打开");
   // Apple App Attestation Root CA 的 PEM 文本（公开证书，写在 wrangler.toml 里）
   const rootCA = env.APP_ATTEST_ROOT_CA ?? "";
   if (!rootCA && !allowDevAttestation) fail("缺少 Apple App Attestation 根证书，见 README 的「设备验证」一节");
@@ -30,6 +30,15 @@ export function configFromEnv(env: Env): AppConfig {
   if (environment !== "production" && environment !== "development" && environment !== "any") {
     fail("APP_ATTEST_ENV 只能是 production、development 或 any");
   }
+
+  // 订阅凭证的 Bundle ID 默认取 APP_ATTEST_APP_ID 里 TeamID 后面那段
+  const appId = env.APP_ATTEST_APP_ID ?? "";
+  const dot = appId.indexOf(".");
+  const bundleId = env.APP_BUNDLE_ID || (dot >= 0 ? appId.slice(dot + 1) : "");
+  if (!bundleId) fail("缺少 APP_BUNDLE_ID（或 APP_ATTEST_APP_ID）");
+  // Apple Root CA - G3 的 PEM 文本（公开证书，写在 wrangler.toml 里）
+  const storeKitRootCA = env.APPLE_ROOT_CA_G3 ?? "";
+  if (!storeKitRootCA && !allowDevAttestation) fail("缺少 Apple Root CA - G3，见 README 的「订阅」一节");
 
   return {
     deepSeekApiKey: required("DEEPSEEK_API_KEY"),
@@ -42,9 +51,17 @@ export function configFromEnv(env: Env): AppConfig {
       environment: environment as AppConfig["attest"]["environment"],
     },
     allowDevAttestation,
-    dailyChatLimit: number("DAILY_CHAT_LIMIT", 20),
+    storeKit: {
+      bundleId,
+      rootCA: storeKitRootCA,
+      allowXcode: allowDevAttestation,
+      productIds: ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"],
+    },
+    dailyChatLimit: number("DAILY_CHAT_LIMIT", 5),
+    dailyChatLimitPro: number("DAILY_CHAT_LIMIT_PRO", 200),
     dailySystemLimit: number("DAILY_SYSTEM_LIMIT", 20),
     dailyTokensPerDevice: number("DAILY_TOKENS_PER_DEVICE", 150_000),
+    dailyTokensPerDevicePro: number("DAILY_TOKENS_PER_DEVICE_PRO", 400_000),
     dailyTokensGlobal: number("DAILY_TOKENS_GLOBAL", 5_000_000),
     dailyNewDevices: number("DAILY_NEW_DEVICES", 500),
     maxTokens: 1000,

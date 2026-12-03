@@ -16,10 +16,15 @@ struct ChatProvider: AIProvider {
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy {
         var user = try Prompts.summaryJSON(for: day)
         if !recentHeadlines.isEmpty {
-            user += "\n最近几天说过的话：" + recentHeadlines.map { "「\($0)」" }.joined(separator: "")
+            let prefix = L10n.pick(zhHans: "\n最近几天说过的话：", zhHant: "\n最近幾天說過的話：", en: "\nRecent headlines: ")
+            let joined = L10n.isEnglish
+                ? recentHeadlines.map { "\"\($0)\"" }.joined(separator: "; ")
+                : recentHeadlines.map { "「\($0)」" }.joined(separator: "")
+            user += prefix + joined
         }
         if !highlights.isEmpty {
-            user += "\n值得夸的事：" + highlights.joined(separator: "；")
+            let prefix = L10n.pick(zhHans: "\n值得夸的事：", zhHant: "\n值得誇的事：", en: "\nHighlights: ")
+            user += prefix + highlights.joined(separator: L10n.isEnglish ? "; " : "；")
         }
         if let plan = PlanService.copyHint(for: day) {
             user += "\n" + plan
@@ -46,20 +51,41 @@ struct ChatProvider: AIProvider {
         let sportsDescription = SharedStore.effectiveSportsDescription(demo: TodayPipeline.isDemo)
         let memory = SharedStore.loadMemory()
         var profileParts: [String] = []
-        if let sportsDescription { profileParts.append("常练类型：\(sportsDescription)") }
+        if let sportsDescription {
+            profileParts.append(L10n.pick(
+                zhHans: "常练类型：\(sportsDescription)",
+                zhHant: "常練類型：\(sportsDescription)",
+                en: "Usual sports: \(sportsDescription)"
+            ))
+        }
         profileParts += memory.lines
         if !profileParts.isEmpty {
-            user += "\n用户的训练档案：" + profileParts.joined(separator: "；")
+            let prefix = L10n.pick(zhHans: "\n用户的训练档案：", zhHant: "\n使用者的訓練檔案：", en: "\nTraining profile: ")
+            user += prefix + profileParts.joined(separator: L10n.isEnglish ? "; " : "；")
         }
         if let planProgress, planProgress.due > 0 {
-            user += "\n本周训练安排：该练 \(planProgress.due) 天，实际练了 \(planProgress.done) 天"
+            user += L10n.pick(
+                zhHans: "\n本周训练安排：该练 \(planProgress.due) 天，实际练了 \(planProgress.done) 天",
+                zhHant: "\n本週訓練安排：該練 \(planProgress.due) 天，實際練了 \(planProgress.done) 天",
+                en: "\nThis week's plan: completed \(planProgress.done) of \(planProgress.due) scheduled days"
+            )
         }
         let patterns = Self.recentPatterns(today: week.last?.date ?? Date()).map(\.promptLine)
         if !patterns.isEmpty {
-            user += "\n近 30 天观察到的个人身体规律：" + patterns.joined(separator: "；")
+            let prefix = L10n.pick(
+                zhHans: "\n近 30 天观察到的个人身体规律：",
+                zhHant: "\n近 30 天觀察到的個人身體規律：",
+                en: "\nPersonal body patterns (last 30 days): "
+            )
+            user += prefix + patterns.joined(separator: L10n.isEnglish ? "; " : "；")
         }
         if let previousLetter, !previousLetter.isEmpty {
-            user += "\n\n上一封周日来信（供承接，不要重复写）：\n" + String(previousLetter.prefix(400))
+            let prefix = L10n.pick(
+                zhHans: "\n\n上一封周日来信（供承接，不要重复写）：\n",
+                zhHant: "\n\n上一封週日來信（供承接，不要重複寫）：\n",
+                en: "\n\nLast week's letter (for light continuity, don't repeat):\n"
+            )
+            user += prefix + String(previousLetter.prefix(L10n.isEnglish ? 1500 : 500))
         }
         let content = try await complete(
             [
@@ -69,28 +95,44 @@ struct ChatProvider: AIProvider {
             jsonMode: false, maxTokens: 900
         )
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count > 40 else { throw AIError.unparsable }
+        guard text.count > (L10n.isEnglish ? 120 : 40) else { throw AIError.unparsable }
         return text
     }
 
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
         let count = Self.suggestionCount(history: history)
         let today = try Self.todayContext()
-        var user = today.calendar + today.memory + "\n今天的摘要：\n" + today.summary
+        let summaryHeader = L10n.pick(zhHans: "\n今天的摘要：\n", zhHant: "\n今天的摘要：\n", en: "\nToday's summary:\n")
+        var user = today.calendar + today.memory + summaryHeader + today.summary
         if history.isEmpty {
             let cautions = Self.recentPatterns(days: today.days).filter(\.isCaution).map(\.title)
             if !cautions.isEmpty {
-                user += "\n近期需要留意的个人规律：" + cautions.joined(separator: "；")
+                let prefix = L10n.pick(
+                    zhHans: "\n近期需要留意的个人规律：",
+                    zhHant: "\n近期需要留意的個人規律：",
+                    en: "\nRecent patterns to watch: "
+                )
+                user += prefix + cautions.joined(separator: L10n.isEnglish ? "; " : "；")
             }
         }
         if !history.isEmpty {
-            // 回答可能很长（一周计划），只带最近两轮，够顺着往下问
-            user += "\n\n刚才的对话：\n" + history.suffix(4)
-                .map { ($0.role == .user ? "用户：" : "偶人：") + $0.content }
+            let header = L10n.pick(zhHans: "\n\n刚才的对话：\n", zhHant: "\n\n剛才的對話：\n", en: "\n\nRecent conversation:\n")
+            let userPrefix = L10n.pick(zhHans: "用户：", zhHant: "使用者：", en: "User: ")
+            let botPrefix = L10n.pick(zhHans: "偶人：", zhHant: "偶人：", en: "Dollman: ")
+            user += header + history.suffix(4)
+                .map { ($0.role == .user ? userPrefix : botPrefix) + $0.content }
                 .joined(separator: "\n")
         }
         if !avoid.isEmpty {
-            user += "\n\n换一批，不要再出这些：" + avoid.map { "「\($0)」" }.joined()
+            let prefix = L10n.pick(
+                zhHans: "\n\n换一批，不要再出这些：",
+                zhHant: "\n\n換一批，不要再出這些：",
+                en: "\n\nRefresh with different angles; avoid these: "
+            )
+            let joined = L10n.isEnglish
+                ? avoid.map { "\"\($0)\"" }.joined(separator: "; ")
+                : avoid.map { "「\($0)」" }.joined()
+            user += prefix + joined
         }
         // 出选项是为了提问，算在提问的后续轮次里，不占天气文案和周日来信的次数
         let content = try await complete(
@@ -98,16 +140,17 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.suggestQuestions(count: count)),
                 Message(role: "user", content: user),
             ],
-            jsonMode: true, maxTokens: 300, usage: "chat-followup"
+            jsonMode: true, maxTokens: L10n.isEnglish ? 420 : 300, usage: "chat-followup"
         )
         struct Payload: Decodable { let questions: [String] }
         guard let data = content.data(using: .utf8),
               let payload = try? JSONDecoder().decode(Payload.self, from: data)
         else { throw AIError.unparsable }
+        let maxLen = L10n.isEnglish ? 72 : 24
         var seen = Set<String>()
         let questions = payload.questions
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && $0.count <= 24 && seen.insert($0).inserted }
+            .filter { !$0.isEmpty && $0.count <= maxLen && seen.insert($0).inserted }
         guard questions.count >= min(3, count) else { throw AIError.unparsable }
         return Array(questions.prefix(count))
     }
@@ -122,20 +165,37 @@ struct ChatProvider: AIProvider {
     ) async throws -> GeneratedPlan {
         let today = try Self.todayContext()
         let workouts = await HealthToolbox.execute(name: "get_workouts", arguments: #"{"days":28}"#, now: now)
-        var user = today.calendar + today.memory + "\n今天的摘要：\n" + today.summary
-        user += "\n近 28 天训练摘要：\n" + workouts.json
+        let summaryHeader = L10n.pick(zhHans: "\n今天的摘要：\n", zhHant: "\n今天的摘要：\n", en: "\nToday's summary:\n")
+        let workoutsHeader = L10n.pick(zhHans: "\n近 28 天训练摘要：\n", zhHant: "\n近 28 天訓練摘要：\n", en: "\nLast 28-day workouts:\n")
+        var user = today.calendar + today.memory + summaryHeader + today.summary
+        user += workoutsHeader + workouts.json
         let patterns = Self.recentPatterns(today: now, days: today.days).map(\.promptLine)
         if !patterns.isEmpty {
-            user += "\n近 30 天观察到的个人身体规律：\n" + patterns.joined(separator: "\n")
+            let prefix = L10n.pick(
+                zhHans: "\n近 30 天观察到的个人身体规律：\n",
+                zhHant: "\n近 30 天觀察到的個人身體規律：\n",
+                en: "\nPersonal body patterns (last 30 days):\n"
+            )
+            user += prefix + patterns.joined(separator: "\n")
         }
         var seen = Set<String>()
-        let picks = (sports.filter { $0 != .mixed }.map(\.title) + customSports).filter { seen.insert($0).inserted }
+        let picks = (sports.filter { $0 != .mixed }.map(\.title) + customSports.map(Profile.displayName(forCustom:)))
+            .filter { seen.insert($0).inserted }
         if !picks.isEmpty {
-            user += "\n本次想练的项目：" + picks.joined(separator: "、")
+            let prefix = L10n.pick(zhHans: "\n本次想练的项目：", zhHant: "\n本次想練的項目：", en: "\nSports to focus on: ")
+            user += prefix + L10n.list(picks)
         }
-        user += "\n目标每周训练天数：\(daysPerWeek) 天"
+        user += L10n.pick(
+            zhHans: "\n目标每周训练天数：\(daysPerWeek) 天",
+            zhHant: "\n目標每週訓練天數：\(daysPerWeek) 天",
+            en: "\nTarget training days per week: \(daysPerWeek)"
+        )
         if let adjustment, !adjustment.isEmpty {
-            user += "\n本次调整要求：\(adjustment)"
+            user += L10n.pick(
+                zhHans: "\n本次调整要求：\(adjustment)",
+                zhHant: "\n本次調整要求：\(adjustment)",
+                en: "\nAdjustment request: \(adjustment)"
+            )
         }
 
         let content = try await complete(
@@ -192,7 +252,8 @@ struct ChatProvider: AIProvider {
     /// 回答问题和出问题选项共用的背景：日期和最近几天的天气、偶人记得的事和本周安排、今天的摘要 JSON。
     private static func todayContext() throws -> (calendar: String, memory: String, summary: String, days: [DayRecord]) {
         let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
-        let summary = try days.last.map { try Prompts.summaryJSON(for: $0.summary) } ?? "（今天还没有摘要）"
+        let emptySummary = L10n.pick(zhHans: "（今天还没有摘要）", zhHant: "（今天還沒有摘要）", en: "(No summary for today yet)")
+        let summary = try days.last.map { try Prompts.summaryJSON(for: $0.summary) } ?? emptySummary
         return (calendarLine(days: days), PlanService.askContext(), summary, days)
     }
 
@@ -209,11 +270,23 @@ struct ChatProvider: AIProvider {
 
     /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
     static func calendarLine(days: [DayRecord], now: Date = Date()) -> String {
-        var line = "今天是 \(Fmt.date(now, "yyyy-MM-dd EEEE"))。"
+        let iso = Fmt.isoDate(now)
+        let weekday = Fmt.date(now, "EEEE")
+        var line = L10n.pick(
+            zhHans: "今天是 \(iso) \(weekday)。",
+            zhHant: "今天是 \(iso) \(weekday)。",
+            en: "Today is \(iso) (\(weekday)). "
+        )
         let recent = days.suffix(7).compactMap { day in
-            day.summary.weather.map { "\(Fmt.date(day.id, "M/d EEE")) \($0.name)" }
+            day.summary.weather.map { "\(Fmt.shortMonthDayWeekday(day.id)) \($0.name)" }
         }
-        if !recent.isEmpty { line += "最近几天的身体天气：" + recent.joined(separator: "，") + "。" }
+        if !recent.isEmpty {
+            line += L10n.pick(
+                zhHans: "最近几天的身体天气：" + recent.joined(separator: "，") + "。",
+                zhHant: "最近幾天的身體天氣：" + recent.joined(separator: "，") + "。",
+                en: "Recent Body Weather: " + recent.joined(separator: ", ") + "."
+            )
+        }
         return line
     }
 
@@ -252,6 +325,7 @@ struct ChatProvider: AIProvider {
     /// 发一次请求。`usage` 告诉后台记在哪个限额里：chat = 用户的一次提问，
     /// chat-followup = 同一次提问里查完数据后的后续轮次和问题选项，system = 天气文案和周日来信。
     /// 会话过期（401）时，重新验证设备后自动再试一次。
+    /// 提问被拦（429）而这台设备明明是会员时，多半是之前凭证没报到后台：重报一次再试一次。
     private func perform<T>(
         _ body: Data, usage: String = "system",
         _ send: (URLRequest) async throws -> (T, URLResponse)
@@ -260,7 +334,9 @@ struct ChatProvider: AIProvider {
             throw AIError.notAvailable
         }
 
-        for attempt in 0 ..< 2 {
+        var resynced = false
+        var attempt = 0
+        while attempt < 2 {
             let token = try await DeviceAuth.shared.session(baseURL: baseURL)
             var request = URLRequest(url: baseURL.appendingPathComponent("chat"))
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -276,9 +352,13 @@ struct ChatProvider: AIProvider {
             case 401:
                 guard attempt == 0 else { throw AIError.unauthorized }
                 await DeviceAuth.shared.invalidate()
+                attempt += 1
             case 429:
-                // 当天的次数或 token 预算用完了
-                throw AIError.rateLimited
+                // 当天的次数或 token 预算用完了。天气文案和周日来信的上限不分会员，不用重报
+                guard usage != "system", !resynced, await Membership.shared.isPro,
+                      await Membership.shared.resync()
+                else { throw AIError.rateLimited }
+                resynced = true
             case let status:
                 throw AIError.badResponse(status: status)
             }

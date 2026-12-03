@@ -12,7 +12,7 @@ final class AskViewModel {
         /// 没答上来是因为今天的提问次数用完了：这时「再问一次」也没用
         var rateLimited = false
         /// 这次回答存下了一周安排
-        var savedPlan: Bool { evidence.contains { $0.title == HealthToolbox.savedPlanTitle } }
+        var savedPlan: Bool { evidence.contains { $0.kind == .savedPlan } }
     }
 
     private(set) var turns: [Turn] = []
@@ -52,7 +52,7 @@ final class AskViewModel {
         let todayWorkoutID = SharedStore.loadRecentTraining(demo: demo)?.workouts?
             .first { !$0.isIgnored && $0.isFormal && calendar.isDateInToday($0.date) }?.id ?? "-"
         let marked = record?.markedDone.map { $0 ? "1" : "0" } ?? "-"
-        return [Fmt.date(Date(), "yyyy-MM-dd"), mode, fallback.joined(),
+        return [Fmt.isoDate(Date()), L10n.code, mode, fallback.joined(),
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
                 today?.condition?.rawValue ?? "-",
                 todayWorkoutID, marked].joined(separator: "|")
@@ -70,7 +70,7 @@ final class AskViewModel {
 
     private static var sessionKey: String {
         let mode = TodayPipeline.isDemo ? "demo:\(DemoScenario.current.rawValue)" : "live"
-        return "\(Fmt.date(Date(), "yyyy-MM-dd"))|\(mode)"
+        return "\(Fmt.isoDate(Date()))|\(L10n.code)|\(mode)"
     }
 
     init() {
@@ -149,7 +149,11 @@ final class AskViewModel {
                 turns.removeLast()
                 if turns.last?.role == .user { turns.removeLast() }
             } else {
-                turns[turns.count - 1].text += "\n\n（没说完就关掉了）"
+                turns[turns.count - 1].text += L10n.pick(
+                    zhHans: "\n\n（没说完就关掉了）",
+                    zhHant: "\n\n（沒說完就關掉了）",
+                    en: "\n\n(Closed before finishing)"
+                )
                 turns[turns.count - 1].failed = true
             }
         }
@@ -240,14 +244,18 @@ final class AskViewModel {
                     self.options = previous
                     self.canRefresh = !limited
                     self.note = limited
-                        ? (previous.isEmpty ? "今天换不了了" : "今天换不了了，先从这几个里挑")
-                        : "没换出来，稍后再试"
+                        ? (previous.isEmpty
+                            ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
+                            : L10n.pick(zhHans: "今天换不了了，先从这几个里挑", zhHant: "今天換不了了，先從這幾個裡挑", en: "No more refreshes today — pick from these"))
+                        : L10n.pick(zhHans: "没换出来，稍后再试", zhHant: "沒換出來，稍後再試", en: "Couldn't refresh — try again in a bit")
                 } else {
                     self.options = self.withPinned(localLeft)
                     // 首次出选项超时/断网回落本地后，仍保留「换一批」供网络恢复时重试
                     self.canRefresh = !limited
                     if self.options.isEmpty {
-                        self.note = limited ? "今天换不了了" : "没连上，点换一批再试"
+                        self.note = limited
+                            ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
+                            : L10n.pick(zhHans: "没连上，点换一批再试", zhHant: "沒連上，點換一批再試", en: "Offline — tap Refresh to try again")
                     }
                 }
                 self.isSuggesting = false
@@ -266,6 +274,13 @@ final class AskViewModel {
         options = withPinned(options)
     }
 
+    /// 开通会员后：次数又够了，把「用完了」的那一问变回可以「再问一次」
+    func quotaRestored() {
+        guard let index = turns.indices.last, turns[index].rateLimited else { return }
+        turns[index].rateLimited = false
+        loadOptions()
+    }
+
     private func send(_ question: String) async {
         let history = self.history
         turns.append(Turn(role: .user, text: question))
@@ -276,7 +291,11 @@ final class AskViewModel {
         guard AIAccess.isReady else {
             // 正常情况下到不了这里：没同意时，对话页不显示问题选项
             update(id) {
-                $0.text = "这个版本还没开通提问。"
+                $0.text = L10n.pick(
+                    zhHans: "这个版本还没开通提问。",
+                    zhHant: "這個版本還沒開通提問。",
+                    en: "Asking Dollman isn't enabled in this build yet."
+                )
                 $0.failed = true
             }
             return
@@ -299,7 +318,11 @@ final class AskViewModel {
             guard !Task.isCancelled else { return }
             update(id) {
                 if $0.text.isEmpty {
-                    $0.text = "这个我答不上来，换个问法试试。"
+                    $0.text = L10n.pick(
+                        zhHans: "这个我答不上来，换个问法试试。",
+                        zhHant: "這個我答不上來，換個問法試試。",
+                        en: "I couldn't answer that — try asking another way."
+                    )
                     $0.failed = true
                 }
             }
@@ -311,7 +334,8 @@ final class AskViewModel {
                 if $0.text.isEmpty {
                     $0.text = message(for: error)
                 } else {
-                    $0.text += "\n\n（" + message(for: error) + "）"
+                    let err = message(for: error)
+                    $0.text += L10n.isEnglish ? "\n\n(\(err))" : "\n\n（\(err)）"
                 }
                 $0.failed = true
             }
@@ -326,9 +350,32 @@ final class AskViewModel {
 
     private func message(for error: Error) -> String {
         switch error as? AIError {
-        case .rateLimited: "今天的提问次数用完了，明天再聊。"
-        case .unauthorized: "我这边出了点问题，稍后再试。"
-        default: "没连上，稍后再问。"
+        case .rateLimited:
+            if Membership.shared.isPro {
+                return L10n.pick(
+                    zhHans: "今天问得太多了，偶人要歇一歇，明天再聊。",
+                    zhHant: "今天問得太多了，偶人要歇一歇，明天再聊。",
+                    en: "That's a lot of questions for one day — let me rest, and let's chat tomorrow."
+                )
+            }
+            let limit = Membership.freeDailyQuestions
+            return L10n.pick(
+                zhHans: "今天的 \(limit) 次提问用完了，明天再聊。",
+                zhHant: "今天的 \(limit) 次提問用完了，明天再聊。",
+                en: "You've used today's \(limit) free questions — let's chat tomorrow."
+            )
+        case .unauthorized:
+            return L10n.pick(
+                zhHans: "我这边出了点问题，稍后再试。",
+                zhHant: "我這邊出了點問題，稍後再試。",
+                en: "Something hiccuped on my end — try again in a bit."
+            )
+        default:
+            return L10n.pick(
+                zhHans: "没连上，稍后再问。",
+                zhHant: "沒連上，稍後再問。",
+                en: "Couldn't connect — try again shortly."
+            )
         }
     }
 }

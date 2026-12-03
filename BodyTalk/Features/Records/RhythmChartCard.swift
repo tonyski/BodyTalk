@@ -26,15 +26,15 @@ struct RhythmChartCard: View {
         var title: String {
             switch self {
             case .hrv: "HRV"
-            case .sleep: "睡眠"
-            case .restingHR: "静息心率"
+            case .sleep: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep")
+            case .restingHR: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR")
             }
         }
 
         var unit: String {
             switch self {
             case .hrv: "ms"
-            case .sleep: "小时"
+            case .sleep: L10n.pick(zhHans: "小时", zhHant: "小時", en: "hrs")
             case .restingHR: "bpm"
             }
         }
@@ -65,9 +65,9 @@ struct RhythmChartCard: View {
         func alertWord(in flags: BodyPatterns.DayFlags) -> String? {
             guard isAlert(in: flags) else { return nil }
             return switch self {
-            case .hrv: "偏低"
-            case .sleep: "偏少"
-            case .restingHR: "偏高"
+            case .hrv: L10n.pick(zhHans: "偏低", zhHant: "偏低", en: "Low")
+            case .sleep: L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short")
+            case .restingHR: L10n.pick(zhHans: "偏高", zhHant: "偏高", en: "High")
             }
         }
     }
@@ -191,7 +191,9 @@ struct RhythmChartCard: View {
                 .accessibilityHidden(true)
                 Spacer()
                 if let last = records.last?.id {
-                    Text(calendar.isDate(last, inSameDayAs: today) ? "今天" : Fmt.date(last, "M/d"))
+                    Text(calendar.isDate(last, inSameDayAs: today)
+                         ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+                         : Fmt.date(last, "M/d"))
                         .font(.caption2.monospacedDigit())
                         .opacity(0.5)
                 }
@@ -219,7 +221,7 @@ struct RhythmChartCard: View {
                 let valueText = metric.value(in: record.summary).map { metric.format($0) } ?? "–"
                 let dateTitle = [
                     RecordsFormat.relativeDay(record.id, today: today, calendar: calendar),
-                    Fmt.date(record.id, "M月d日 EEE"),
+                    Fmt.monthDayWeekday(record.id),
                 ].compactMap { $0 }.joined(separator: " · ")
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -287,7 +289,12 @@ struct RhythmChartCard: View {
                 }
                 .transition(.opacity)
             } else {
-                let spanLabel = records.count >= windowDays - 2 ? "近 \(windowDays) 天均值" : "近 \(records.count) 天均值"
+                let spanDays = records.count >= windowDays - 2 ? windowDays : records.count
+                let spanLabel = L10n.pick(
+                    zhHans: "近 \(spanDays) 天均值",
+                    zhHant: "近 \(spanDays) 天均值",
+                    en: "\(spanDays)-day average"
+                )
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(spanLabel)
@@ -295,7 +302,11 @@ struct RhythmChartCard: View {
                             .opacity(0.65)
                         Spacer()
                         if let baseline {
-                            Text("平时 \(metric.format(baseline)) \(metric.unit)")
+                            Text(L10n.pick(
+                                zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
+                                zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
+                                en: "Usual \(metric.format(baseline)) \(metric.unit)"
+                            ))
                                 .font(.caption.weight(.medium))
                                 .monospacedDigit()
                                 .opacity(0.58)
@@ -532,7 +543,9 @@ struct RhythmChartCard: View {
                 }
                 Spacer()
                 if let last = records.last?.id {
-                    Text(calendar.isDate(last, inSameDayAs: today) ? "今天" : Fmt.date(last, "M/d"))
+                    Text(calendar.isDate(last, inSameDayAs: today)
+                         ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+                         : Fmt.date(last, "M/d"))
                         .font(.caption2).opacity(0.55)
                 }
             }
@@ -556,9 +569,21 @@ struct RhythmChartCard: View {
 
     private func chartAccessibilityValue(metric: RhythmMetric, average: Double?, baseline: Double?) -> String {
         var parts: [String] = []
-        if let average { parts.append("均值 \(metric.format(average))\(metric.unit)") }
-        if let baseline { parts.append("平时 \(metric.format(baseline))\(metric.unit)") }
-        return parts.joined(separator: "，")
+        if let average {
+            parts.append(L10n.pick(
+                zhHans: "均值 \(metric.format(average))\(metric.unit)",
+                zhHant: "均值 \(metric.format(average))\(metric.unit)",
+                en: "Average \(metric.format(average)) \(metric.unit)"
+            ))
+        }
+        if let baseline {
+            parts.append(L10n.pick(
+                zhHans: "平时 \(metric.format(baseline))\(metric.unit)",
+                zhHant: "平時 \(metric.format(baseline))\(metric.unit)",
+                en: "Usual \(metric.format(baseline)) \(metric.unit)"
+            ))
+        }
+        return L10n.clauseJoin(parts)
     }
 
     private func smoothCurvePath(_ points: [CGPoint], closeToY: CGFloat?) -> Path {

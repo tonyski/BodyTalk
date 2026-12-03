@@ -5,7 +5,7 @@ options:
     iOS: "18.0"
     watchOS: "11.0"
   createIntermediateGroups: true
-  developmentLanguage: zh-Hans
+  developmentLanguage: en
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -29,17 +29,19 @@ targets:
     info:
       path: BodyTalk/Info.plist
       properties:
-        CFBundleDisplayName: 偶人
+        CFBundleDisplayName: Dollman
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDevelopmentRegion: en
         CFBundleLocalizations:
+          - en
           - zh-Hans
-        NSHealthShareUsageDescription: 读取心率变异性、静息心率、睡眠和体能训练，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。
+          - zh-Hant
+        NSHealthShareUsageDescription: Reads HRV, resting heart rate, sleep, and workouts on your iPhone to calculate today's Body Weather. Raw health data never leaves your device.
         # 偶人不写入健康数据；有 HealthKit 权限的 App 上传时必须带这一项
-        NSHealthUpdateUsageDescription: 偶人只读取健康数据，不会向「健康」App 写入任何内容。
+        NSHealthUpdateUsageDescription: Dollman only reads health data and never writes anything to Apple Health.
         # 分享周日来信时选「存储图像」要用；只往相册里存，不读相册
-        NSPhotoLibraryAddUsageDescription: 把周日来信存成图片放进相册。
+        NSPhotoLibraryAddUsageDescription: Saves Sunday Letters as images to your Photos library.
         # 启动屏用和天空一致的底色，避免先闪一下白屏
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -84,10 +86,14 @@ targets:
     info:
       path: BodyTalkWidgets/Info.plist
       properties:
-        CFBundleDisplayName: 偶人
+        CFBundleDisplayName: Dollman
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - zh-Hant
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -113,10 +119,14 @@ targets:
     info:
       path: BodyTalkWatch/Info.plist
       properties:
-        CFBundleDisplayName: 偶人
+        CFBundleDisplayName: Dollman
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - zh-Hant
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.bodytalk.app
     entitlements:
@@ -135,14 +145,19 @@ targets:
     platform: watchOS
     sources:
       - BodyTalkWidgets/WeatherWidget.swift
+      - BodyTalkWatchWidgets/InfoPlist.xcstrings
       - Shared
     info:
       path: BodyTalkWatchWidgets/Info.plist
       properties:
-        CFBundleDisplayName: 偶人
+        CFBundleDisplayName: Dollman
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - zh-Hant
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -172,6 +187,10 @@ schemes:
       targets:
         BodyTalk: all
         BodyTalkTests: [test]
+    # 本地 StoreKit 测试：不用等 App Store Connect 建好商品就能看付费墙、试买。只影响从 Xcode 运行
+    run:
+      storeKitConfiguration: StoreKit/Products.storekit
     test:
+      language: zh-Hans
       targets:
         - BodyTalkTests

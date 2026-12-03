@@ -9,26 +9,62 @@ struct TrainingView: View {
 
         var title: String {
             switch self {
-            case .goal: "自定义目标"
-            case .limits: "补充伤病或限制"
+            case .goal: L10n.pick(zhHans: "自定义目标", zhHant: "自訂目標", en: "Custom Goal")
+            case .limits: L10n.pick(zhHans: "补充伤病或限制", zhHant: "補充傷病或限制", en: "Add Injury or Limit")
             }
         }
 
         var placeholder: String {
             switch self {
-            case .goal: "例如：备赛半马、跑进 50 分"
-            case .limits: "例如：右膝半月板旧伤"
+            case .goal: L10n.pick(zhHans: "例如：备赛半马、跑进 50 分", zhHant: "例如：備賽半馬、跑進 50 分", en: "e.g. Half marathon, sub-50 10K")
+            case .limits: L10n.pick(zhHans: "例如：右膝半月板旧伤", zhHant: "例如：右膝半月板舊傷", en: "e.g. Right knee meniscus injury")
             }
         }
     }
 
-    /// 自定义训练类型的名字是胶囊上的短词，比目标、伤病短得多
-    private static let maxSportChars = 6
+    /// 自定义训练类型的名字是胶囊上的短词，英文放宽至 20 字符
+    private static var maxSportChars: Int { L10n.isEnglish ? 20 : 6 }
 
-    private static let maxChars = 60
-    private static let goalPresets = ["保持状态", "减脂", "增肌", "提升耐力", "备赛"]
-    /// 5 个预设 +「补充」正好两行；旧版选过的「不跑坡」等会按补充内容保留，不会丢
-    private static let limitPresets = ["膝盖不适", "脚踝不适", "腰背不适", "肩肘不适", "不做跳跃"]
+    private static var maxChars: Int { L10n.isEnglish ? 160 : 60 }
+
+    private static let goalPresetTriples: [(zhHans: String, zhHant: String, en: String)] = [
+        ("保持状态", "保持狀態", "Stay fit"),
+        ("减脂", "減脂", "Fat loss"),
+        ("增肌", "增肌", "Build muscle"),
+        ("提升耐力", "提升耐力", "Endurance"),
+        ("备赛", "備賽", "Race prep"),
+    ]
+
+    private static let limitPresetTriples: [(zhHans: String, zhHant: String, en: String)] = [
+        ("膝盖不适", "膝蓋不適", "Knee pain"),
+        ("脚踝不适", "腳踝不適", "Ankle pain"),
+        ("腰背不适", "腰背不適", "Back pain"),
+        ("肩肘不适", "肩肘不適", "Shoulder/elbow"),
+        ("不做跳跃", "不做跳躍", "No jumping"),
+    ]
+
+    private static var goalPresets: [String] {
+        goalPresetTriples.map { L10n.pick(zhHans: $0.zhHans, zhHant: $0.zhHant, en: $0.en) }
+    }
+
+    private static var limitPresets: [String] {
+        limitPresetTriples.map { L10n.pick(zhHans: $0.zhHans, zhHant: $0.zhHant, en: $0.en) }
+    }
+
+    /// 把跨语言保存过的预设词映射到当前语言，保证切换系统语言后已选芯片仍能准确高亮、不重复追加。
+    private static func localizePreset(
+        _ raw: String, in triples: [(zhHans: String, zhHant: String, en: String)]
+    ) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for triple in triples {
+            if trimmed.caseInsensitiveCompare(triple.zhHans) == .orderedSame
+                || trimmed.caseInsensitiveCompare(triple.zhHant) == .orderedSame
+                || trimmed.caseInsensitiveCompare(triple.en) == .orderedSame {
+                return L10n.pick(zhHans: triple.zhHans, zhHant: triple.zhHant, en: triple.en)
+            }
+        }
+        return nil
+    }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -61,13 +97,13 @@ struct TrainingView: View {
         _selectedSports = State(initialValue: Set(profile?.sports ?? []))
         _customSports = State(initialValue: profile?.custom ?? [])
         _addedSports = State(initialValue: (profile?.custom ?? []).filter { !Profile.customPresets.contains($0) })
-        _goal = State(initialValue: memory.goal ?? "")
+        _goal = State(initialValue: memory.goal.map { Self.localizePreset($0, in: Self.goalPresetTriples) ?? $0 } ?? "")
         _selectedLimits = State(initialValue: parsedLimits.presets)
         _customLimit = State(initialValue: parsedLimits.custom)
     }
 
     private var inferredSportsText: String {
-        inferredSports.isEmpty ? Profile.Sport.mixed.title : inferredSports.map(\.title).joined(separator: "、")
+        inferredSports.isEmpty ? Profile.Sport.mixed.title : L10n.list(inferredSports.map(\.title))
     }
 
     private var currentMemory: UserMemory {
@@ -97,7 +133,7 @@ struct TrainingView: View {
                         ForEach(customSportOptions, id: \.self) { name in
                             customSportChip(name)
                         }
-                        ChoiceChip(title: "自定义", selected: false, dashed: true) {
+                        ChoiceChip(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), selected: false, dashed: true) {
                             sportDraft = ""
                             addingSport = true
                         }
@@ -123,7 +159,7 @@ struct TrainingView: View {
                                 goal = selected ? "" : preset
                             }
                         }
-                        ChoiceChip(title: "自定义", selected: hasCustomGoal, dashed: !hasCustomGoal) {
+                        ChoiceChip(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), selected: hasCustomGoal, dashed: !hasCustomGoal) {
                             openCustom(.goal, current: hasCustomGoal ? goal : "")
                         }
                     }
@@ -147,7 +183,7 @@ struct TrainingView: View {
                                 }
                             }
                         }
-                        ChoiceChip(title: "补充", selected: hasCustom, dashed: !hasCustom) {
+                        ChoiceChip(title: L10n.pick(zhHans: "补充", zhHant: "補充", en: "Add"), selected: hasCustom, dashed: !hasCustom) {
                             openCustom(.limits, current: customLimit)
                         }
                     }
@@ -181,7 +217,14 @@ struct TrainingView: View {
                 Button("取消", role: .cancel) {}
             }
             .alert("添加训练类型", isPresented: $addingSport) {
-                TextField("例如：飞盘、攀岩（6 个字以内）", text: $sportDraft)
+                TextField(
+                    L10n.pick(
+                        zhHans: "例如：飞盘、攀岩（6 个字以内）",
+                        zhHant: "例如：飛盤、攀岩（6 個字以內）",
+                        en: "e.g. Climbing, Rowing"
+                    ),
+                    text: $sportDraft
+                )
                 Button("添加") { addCustomSport(sportDraft) }
                 Button("取消", role: .cancel) {}
             }
@@ -202,7 +245,7 @@ struct TrainingView: View {
 
     private func customSportChip(_ name: String) -> some View {
         let selected = customSports.contains(name)
-        return ChoiceChip(title: name, icon: Profile.symbol(forCustom: name), selected: selected) {
+        return ChoiceChip(title: Profile.displayName(forCustom: name), icon: Profile.symbol(forCustom: name), selected: selected) {
             chipTaps += 1
             if selected {
                 customSports.removeAll { $0 == name }
@@ -223,11 +266,17 @@ struct TrainingView: View {
     private func addCustomSport(_ text: String) {
         let name = String((UserMemory.clean(text) ?? "").prefix(Self.maxSportChars))
         // 写的正好是某个大类（如「游泳」），直接选上那个大类，不另起一个
-        if let sport = Profile.Sport.selectableCases.first(where: { $0.title == name }) {
+        if let sport = Profile.Sport.selectableCases.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
             selectedSports.insert(sport)
         } else if !name.isEmpty {
-            if !customSports.contains(name) { customSports.append(name) }
-            if !Profile.customPresets.contains(name), !addedSports.contains(name) { addedSports.append(name) }
+            let canonical = Profile.canonicalCustom(name)
+            if !customSports.contains(where: { $0.caseInsensitiveCompare(canonical) == .orderedSame }) {
+                customSports.append(canonical)
+            }
+            if !Profile.customPresets.contains(canonical),
+               !addedSports.contains(where: { $0.caseInsensitiveCompare(canonical) == .orderedSame }) {
+                addedSports.append(canonical)
+            }
         }
     }
 
@@ -299,13 +348,13 @@ struct TrainingView: View {
         var presets: Set<String> = []
         var extras: [String] = []
         for part in parts {
-            if limitPresets.contains(part) {
-                presets.insert(part)
+            if let localized = localizePreset(part, in: limitPresetTriples) {
+                presets.insert(localized)
             } else {
                 extras.append(part)
             }
         }
-        return (presets, extras.joined(separator: "、"))
+        return (presets, L10n.list(extras))
     }
 
     private static func composeLimits(presets: Set<String>, custom: String) -> String? {
@@ -314,6 +363,6 @@ struct TrainingView: View {
             parts.append(extra)
         }
         guard !parts.isEmpty else { return nil }
-        return UserMemory.clean(parts.joined(separator: "、"))
+        return UserMemory.clean(L10n.list(parts))
     }
 }

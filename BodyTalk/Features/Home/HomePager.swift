@@ -328,7 +328,9 @@ private struct PagerTopBar: View {
                             icon: "envelope.fill",
                             title: "来信",
                             unread: model.hasUnreadLetter,
-                            accessibilityLabel: model.hasUnreadLetter ? "周日来信，有新信" : "周日来信",
+                            accessibilityLabel: model.hasUnreadLetter
+                                ? LocalizedStringKey("周日来信，有新信")
+                                : LocalizedStringKey("周日来信"),
                             action: onOpenLetters
                         )
                         .pagedVisibility(recordsBarOpacity)
@@ -375,9 +377,9 @@ struct SettingsGearButton: View {
 /// 记录页「来信」与训练页「偏好」共用的顶栏胶囊入口：样式对称，可选右上角未读小橙点。
 private struct TopBarPillButton: View {
     let icon: String
-    let title: String
+    let title: LocalizedStringKey
     var unread = false
-    let accessibilityLabel: String
+    let accessibilityLabel: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {
@@ -468,9 +470,15 @@ struct TimeTabs: View {
     var progress: CGFloat
     var select: (HomePage) -> Void
 
-    private let tabs: [(page: HomePage, title: String)] = [(.records, "记录"), (.today, "今天"), (.training, "训练")]
-    /// 收紧到 54pt：保持充足热区，同时给右上角「信封 + 设置」留出宽裕间距（含 iPhone SE）
-    private static let tabWidth: CGFloat = 54
+    private var tabs: [(page: HomePage, title: String)] {
+        [
+            (.records, L10n.pick(zhHans: "记录", zhHant: "記錄", en: "Records")),
+            (.today, L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")),
+            (.training, L10n.pick(zhHans: "训练", zhHant: "訓練", en: "Training")),
+        ]
+    }
+    /// 中文保持 54pt；英文稍宽至 66pt 以容纳 "Records" / "Training" 且仍给右上角留足空间
+    private var tabWidth: CGFloat { L10n.isEnglish ? 66 : 54 }
 
     var body: some View {
         let clamped = min(max(progress, 0), 2)
@@ -482,10 +490,10 @@ struct TimeTabs: View {
                     Text(tab.title)
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.55)
+                        .minimumScaleFactor(0.7)
                         .opacity(0.55 + 0.45 * closeness)
                         .padding(.bottom, 6)
-                        .frame(width: Self.tabWidth, height: 44)
+                        .frame(width: tabWidth, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
@@ -496,7 +504,7 @@ struct TimeTabs: View {
         .overlay(alignment: .bottomLeading) {
             Circle()
                 .frame(width: 4, height: 4)
-                .offset(x: Self.tabWidth * (clamped + 0.5) - 2, y: -6)
+                .offset(x: tabWidth * (clamped + 0.5) - 2, y: -6)
                 .accessibilityHidden(true)
         }
         .foregroundStyle(.white)

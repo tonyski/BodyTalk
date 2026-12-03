@@ -1,9 +1,11 @@
-// 只做三件事：确认请求来自真实设备上的本 App、按设备限额、带上 DeepSeek Key 转发并流式返回。
+// 只做四件事：确认请求来自真实设备上的本 App、认订阅、按设备限额、带上 DeepSeek Key 转发并流式返回。
 // 没有账号。不存也不记录请求正文。
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyAssertion, verifyAttestation } from "./attest.ts";
 import type { AttestConfig } from "./attest.ts";
 import { signSession, verifySession } from "./session.ts";
+import { verifySubscription } from "./storekit.ts";
+import type { StoreKitConfig } from "./storekit.ts";
 import type { Store, UsageKind } from "./store.ts";
 
 export interface AppConfig {
@@ -14,12 +16,17 @@ export interface AppConfig {
   attest: AttestConfig;
   /** 仅本地联调：接受 attestation / assertion 为 "dev" 的免验证设备。正式环境必须关闭。 */
   allowDevAttestation: boolean;
-  /** 每台设备每天的提问次数 */
+  storeKit: StoreKitConfig;
+  /** 每台设备每天的提问次数（免费） */
   dailyChatLimit: number;
+  /** 会员每天的提问次数 */
+  dailyChatLimitPro: number;
   /** 天气文案和周日来信不计入提问次数，但有一个兜底上限 */
   dailySystemLimit: number;
   /** 每台设备每天的 token 预算（输入 + 输出，按上游返回的实际用量累计） */
   dailyTokensPerDevice: number;
+  /** 会员每台设备每天的 token 预算 */
+  dailyTokensPerDevicePro: number;
   /** 所有设备合计的每天 token 预算：总闸，保证一天的花费有上限 */
   dailyTokensGlobal: number;
   /** 每天最多接受多少台新设备注册：重装 App 会得到一个新设备，这是防止靠重装绕过限额的闸 */
@@ -183,9 +190,32 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     return session(keyId);
   }
 
-  async function chat(request: Request): Promise<Response> {
+  /** App 上报订阅凭证（启动时、买完、续费后）：验证通过就记下这台设备的会员到期时间。 */
+  async function subscription(request: Request): Promise<Response> {
     const deviceId = authenticate(request);
     if (!deviceId || !(await store.getDevice(deviceId))) return json(401, { error: "unauthorized" });
+    const body = await readJson(request);
+    const transaction = body?.transaction;
+    if (typeof transaction !== "string" || transaction.length > 32 * 1024) return json(400, { error: "invalid_body" });
+    let expiresAt: number;
+    try {
+      expiresAt = verifySubscription(config.storeKit, transaction).expiresAt;
+    } catch (error) {
+      console.warn(`订阅凭证验证失败：${errorMessage(error)}`);
+      return json(400, { error: "invalid_transaction" });
+    }
+    const proUntil = await store.extendPro(deviceId, expiresAt);
+    return json(200, { pro: proUntil > now(), until: proUntil });
+  }
+
+  async function chat(request: Request): Promise<Response> {
+    const deviceId = authenticate(request);
+    const device = deviceId ? await store.getDevice(deviceId) : undefined;
+    if (!deviceId || !device) return json(401, { error: "unauthorized" });
+    // 会员只看到期时间：退款要到原定的到期时间才失效，最多晚一个周期，换来不用接 Apple 的服务器通知
+    const pro = (device.proUntil ?? 0) > now();
+    const chatLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
+    const tokensPerDevice = pro ? config.dailyTokensPerDevicePro : config.dailyTokensPerDevice;
 
     const body = await readJson(request);
     if (!body || !Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > MAX_MESSAGES) {
@@ -202,15 +232,17 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     // 用量仍然照常累计，全局预算对所有请求都生效。
     const spent = await store.getTokens(deviceId, day);
     if (spent.global >= config.dailyTokensGlobal) return json(503, { error: "global_budget_exhausted" });
-    if (kind !== "system" && spent.device >= config.dailyTokensPerDevice) {
-      return json(429, { error: "daily_token_budget_reached" });
+    if (kind !== "system" && spent.device >= tokensPerDevice) {
+      return json(429, { error: "daily_token_budget_reached", pro });
     }
 
     // 请求次数
-    // 一次提问最多带 3 轮查数据后的后续请求，所以后续轮次的上限是提问上限的 3 倍
-    const limit = { chat: config.dailyChatLimit, followup: config.dailyChatLimit * 3, system: config.dailySystemLimit }[kind];
-    if ((await store.incrementUsage(deviceId, day, kind)) > limit) {
-      return json(429, { error: "daily_limit_reached", limit });
+    // 一次提问最多带 3 轮查数据后的后续请求，问题选项也算在后续轮次里。
+    // 免费的提问次数少，后续轮次至少按 20 次提问留：不然换几批问题选项就把查数据的轮次占光了。
+    // 真正控成本的是上面的 token 预算
+    const limit = { chat: chatLimit, followup: Math.max(chatLimit, 20) * 3, system: config.dailySystemLimit }[kind];
+    if (!(await store.consumeUsage(deviceId, day, kind, limit))) {
+      return json(429, { error: "daily_limit_reached", limit, pro });
     }
 
     // 只转发白名单里的字段。模型、token 上限、思考模式由后台决定，客户端传什么都不算：
@@ -314,6 +346,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       if (request.method === "POST" && pathname === "/attest/register") return await register(request);
       if (request.method === "POST" && pathname === "/attest/session") return await renew(request);
       if (request.method === "POST" && pathname === "/chat") return await chat(request);
+      if (request.method === "POST" && pathname === "/subscription") return await subscription(request);
       if (request.method === "DELETE" && pathname === "/device") return await deleteDevice(request);
       if (request.method === "GET" && pathname === "/health") return json(200, { ok: true });
       return json(404, { error: "not_found" });

@@ -1,0 +1,37 @@
+# App Store Connect 英文元数据（英文区首次上架用）
+
+名称：Dollman: Body Weather
+副标题：HRV & sleep: train or rest
+关键词：recovery,readiness,resting heart rate,training,fatigue,stress,overtraining,apple watch,workout,hrv
+推广文本：Hi, I'm Dollman. I read your HRV, sleep and training, then tell you one thing each morning: is today sunny or rainy for your body? Now with 30-day body rhythm.
+辅助功能（iPhone）：Differentiate without color, Reduce Motion
+营销网址：https://bodytalk.twomoro.com
+支持网址：https://bodytalk.twomoro.com/support
+隐私网址：https://bodytalk.twomoro.com/privacy
+
+## 描述
+
+Your Apple Health numbers, translated into one sentence: should you train today, or take it easy?
+
+Each morning, Dollman compares your heart rate variability (HRV), resting heart rate, sleep and training load with your own recent baseline, then reports today's Body Weather:
+
+· Sunny - well recovered, go hard
+· Cloudy - normal, train as planned
+· Showers - not fully recovered, keep it light
+· Storm - rest today
+
+More than a forecast:
+
+· Daily suggestion - one concrete action, with a "Why" view that shows every metric behind it
+· Flexible weekly plan - choose the sports you like and how many days a week; Dollman lays out the week and adjusts each day to your Body Weather. Tap any day to edit it, long-press when you're done
+· Trends & patterns - 14/30-day body rhythm charts, recovery patterns, and days worth revisiting
+· Workout reviews - recovery, food and next-time advice after each session; log a workout in 3 seconds when you didn't wear your watch
+· It remembers - when you're tired, Dollman asks why and follows up the next day; a 1-minute breathing exercise when you're feeling low
+· Sunday Letter - a weekly letter about your body's week, shareable as an image
+· Everywhere - Home Screen widgets, Apple Watch and a morning reminder
+
+Privacy & simplicity:
+Dollman only reads Apple Health and never writes to it. All Body Weather calculations happen on your iPhone; raw health data never leaves it. No account needed. The optional online text feature can be turned off and the app still works fully.
+
+Disclaimer:
+Dollman is not a medical device and does not provide medical diagnosis or advice. If you feel unwell, consult a doctor.

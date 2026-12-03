@@ -251,48 +251,48 @@ struct HealthKitSource: HealthDataSource {
         }
     }
 
-    /// 给训练明细卡和 AI 工具看的中文名称，避免 HIIT / 划船机 / 椭圆机等全变成「其他」。
+    /// 给训练明细卡和 AI 工具看的本地化运动名称，避免 HIIT / 划船机 / 椭圆机等全变成「其他」。
     static func activityName(for type: HKWorkoutActivityType) -> String {
         switch type {
-        case .running: "跑步"
-        case .trackAndField: "田径"
-        case .traditionalStrengthTraining: "传统力量"
-        case .functionalStrengthTraining: "功能力量"
-        case .coreTraining: "核心训练"
-        case .crossTraining: "交叉训练"
+        case .running: L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running")
+        case .trackAndField: L10n.pick(zhHans: "田径", zhHant: "田徑", en: "Track & Field")
+        case .traditionalStrengthTraining: L10n.pick(zhHans: "传统力量", zhHant: "傳統肌力", en: "Traditional Strength")
+        case .functionalStrengthTraining: L10n.pick(zhHans: "功能力量", zhHant: "功能肌力", en: "Functional Strength")
+        case .coreTraining: L10n.pick(zhHans: "核心训练", zhHant: "核心訓練", en: "Core Training")
+        case .crossTraining: L10n.pick(zhHans: "交叉训练", zhHant: "交叉訓練", en: "Cross Training")
         case .highIntensityIntervalTraining: "HIIT"
-        case .cycling: "骑行"
-        case .swimming: "游泳"
-        case .walking: "步行"
-        case .hiking: "徒步"
-        case .yoga: "瑜伽"
-        case .pilates: "普拉提"
-        case .barre: "把杆塑形"
-        case .flexibility: "拉伸"
-        case .cooldown: "放松整理"
-        case .preparationAndRecovery: "热身恢复"
-        case .mindAndBody: "身心放松"
-        case .taiChi: "太极"
-        case .basketball: "篮球"
-        case .soccer: "足球"
-        case .tennis: "网球"
-        case .badminton: "羽毛球"
-        case .tableTennis: "乒乓球"
-        case .volleyball: "排球"
-        case .pickleball: "匹克球"
-        case .squash: "壁球"
-        case .elliptical: "椭圆机"
-        case .rowing: "划船机"
-        case .stairClimbing, .stairs, .stepTraining: "爬楼有氧"
-        case .jumpRope: "跳绳"
-        case .cardioDance, .socialDance: "有氧舞蹈"
-        case .boxing, .kickboxing, .martialArts: "搏击"
-        case .climbing: "攀岩"
-        case .downhillSkiing, .crossCountrySkiing, .snowboarding: "滑雪"
-        case .skatingSports: "滑冰"
-        case .mixedCardio: "混合有氧"
-        case .swimBikeRun: "铁人三项"
-        default: "体能训练"
+        case .cycling: L10n.pick(zhHans: "骑行", zhHant: "騎行", en: "Cycling")
+        case .swimming: L10n.pick(zhHans: "游泳", zhHant: "游泳", en: "Swimming")
+        case .walking: L10n.pick(zhHans: "步行", zhHant: "步行", en: "Walking")
+        case .hiking: L10n.pick(zhHans: "徒步", zhHant: "健行", en: "Hiking")
+        case .yoga: L10n.pick(zhHans: "瑜伽", zhHant: "瑜珈", en: "Yoga")
+        case .pilates: L10n.pick(zhHans: "普拉提", zhHant: "皮拉提斯", en: "Pilates")
+        case .barre: L10n.pick(zhHans: "把杆塑形", zhHant: "把杆塑形", en: "Barre")
+        case .flexibility: L10n.pick(zhHans: "拉伸", zhHant: "伸展", en: "Stretching")
+        case .cooldown: L10n.pick(zhHans: "放松整理", zhHant: "緩和伸展", en: "Cooldown")
+        case .preparationAndRecovery: L10n.pick(zhHans: "热身恢复", zhHant: "熱身恢復", en: "Warmup & Recovery")
+        case .mindAndBody: L10n.pick(zhHans: "身心放松", zhHant: "身心放鬆", en: "Mind & Body")
+        case .taiChi: L10n.pick(zhHans: "太极", zhHant: "太極", en: "Tai Chi")
+        case .basketball: L10n.pick(zhHans: "篮球", zhHant: "籃球", en: "Basketball")
+        case .soccer: L10n.pick(zhHans: "足球", zhHant: "足球", en: "Soccer")
+        case .tennis: L10n.pick(zhHans: "网球", zhHant: "網球", en: "Tennis")
+        case .badminton: L10n.pick(zhHans: "羽毛球", zhHant: "羽球", en: "Badminton")
+        case .tableTennis: L10n.pick(zhHans: "乒乓球", zhHant: "桌球", en: "Table Tennis")
+        case .volleyball: L10n.pick(zhHans: "排球", zhHant: "排球", en: "Volleyball")
+        case .pickleball: L10n.pick(zhHans: "匹克球", zhHant: "匹克球", en: "Pickleball")
+        case .squash: L10n.pick(zhHans: "壁球", zhHant: "壁球", en: "Squash")
+        case .elliptical: L10n.pick(zhHans: "椭圆机", zhHant: "橢圓機", en: "Elliptical")
+        case .rowing: L10n.pick(zhHans: "划船机", zhHant: "划船機", en: "Rowing")
+        case .stairClimbing, .stairs, .stepTraining: L10n.pick(zhHans: "爬楼有氧", zhHant: "爬樓梯有氧", en: "Stair Cardio")
+        case .jumpRope: L10n.pick(zhHans: "跳绳", zhHant: "跳繩", en: "Jump Rope")
+        case .cardioDance, .socialDance: L10n.pick(zhHans: "有氧舞蹈", zhHant: "有氧舞蹈", en: "Cardio Dance")
+        case .boxing, .kickboxing, .martialArts: L10n.pick(zhHans: "搏击", zhHant: "拳擊", en: "Boxing")
+        case .climbing: L10n.pick(zhHans: "攀岩", zhHant: "攀岩", en: "Climbing")
+        case .downhillSkiing, .crossCountrySkiing, .snowboarding: L10n.pick(zhHans: "滑雪", zhHant: "滑雪", en: "Skiing")
+        case .skatingSports: L10n.pick(zhHans: "滑冰", zhHant: "滑冰", en: "Skating")
+        case .mixedCardio: L10n.pick(zhHans: "混合有氧", zhHant: "混合有氧", en: "Mixed Cardio")
+        case .swimBikeRun: L10n.pick(zhHans: "铁人三项", zhHant: "鐵人三項", en: "Triathlon")
+        default: L10n.pick(zhHans: "体能训练", zhHant: "體能訓練", en: "Workout")
         }
     }
 }

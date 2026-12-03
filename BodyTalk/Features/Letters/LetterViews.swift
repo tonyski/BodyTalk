@@ -4,8 +4,7 @@ import SwiftUI
 private enum LetterFormat {
     static func weekRange(_ letter: Letter) -> String {
         let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
-        let style = Date.FormatStyle().month().day()
-        return "\(start.formatted(style)) – \(letter.weekEnd.formatted(style))"
+        return "\(Fmt.monthDay(start)) – \(Fmt.monthDay(letter.weekEnd))"
     }
 
     /// 这一周出现最多的天气；一样多时取更差的那种，不把一周说得比实际轻松
@@ -18,9 +17,18 @@ private enum LetterFormat {
         }?.key
     }
 
-    /// 历史列表单行预览：去掉换行，中文段间直接衔接
+    /// 历史列表单行预览：中文段间直接衔接，英文用空格衔接避免词粘连
     static func preview(_ letter: Letter) -> String {
-        letter.text.replacingOccurrences(of: "\n", with: "")
+        let isLatin = letter.text.unicodeScalars.filter { $0.isASCII && CharacterSet.letters.contains($0) }.count
+            > letter.text.count / 3
+        if isLatin {
+            return letter.text
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+        }
+        return letter.text.replacingOccurrences(of: "\n", with: "")
     }
 }
 
@@ -163,9 +171,12 @@ struct LetterPaperOverlay: View {
     private var parsed: (paragraphs: [String], bestOf: String?, signature: String?) {
         var remaining = letter.text.trimmingCharacters(in: .whitespacesAndNewlines)
         var signature: String?
-        if let range = remaining.range(of: "\n", options: .backwards) {
+        if let sigRange = Highlights.trailingSignatureRange(in: remaining) {
+            signature = String(remaining[sigRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+            remaining = String(remaining[..<sigRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let range = remaining.range(of: "\n", options: .backwards) {
             let last = remaining[range.upperBound...].trimmingCharacters(in: .whitespaces)
-            if last.hasPrefix("——") {
+            if last.hasPrefix("——") || last.hasPrefix("—") || last.hasPrefix("–") || last.hasPrefix("--") || last.hasPrefix("- ") {
                 signature = last
                 remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
             }
@@ -174,10 +185,18 @@ struct LetterPaperOverlay: View {
         if let range = remaining.range(of: "\n\n", options: .backwards) {
             let tail = remaining[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
             if tail.hasPrefix("本周之最：") {
-                // 显示成「附：本周……」，兜底文案（含已存旧信）以「这周」开头，去掉免得读成「本周这周」
                 var line = tail.dropFirst("本周之最：".count)
                 if line.hasPrefix("这周") { line = line.dropFirst("这周".count) }
-                bestOf = String(line)
+                bestOf = "附：本周\(line)"
+                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if tail.hasPrefix("本週之最：") {
+                var line = tail.dropFirst("本週之最：".count)
+                if line.hasPrefix("這週") { line = line.dropFirst("這週".count) }
+                bestOf = "附：本週\(line)"
+                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if tail.hasPrefix("Highlight of the week:") {
+                let line = tail.dropFirst("Highlight of the week:".count).trimmingCharacters(in: .whitespaces)
+                bestOf = "P.S. \(line)"
                 remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
@@ -369,7 +388,9 @@ struct LetterPaperOverlay: View {
     }
 
     /// 日期在信纸抬头里已经有，标题不再重复，分享面板里也不会被截断
-    private let shareTitle = "偶人的周日来信"
+    private var shareTitle: String {
+        L10n.pick(zhHans: "偶人的周日来信", zhHant: "偶人的週日來信", en: "Dollman's Sunday Letter")
+    }
 
     /// 抬头：左日期、右这一周的小墨迹天气印记（无表格、无横线）
     private var paperHeader: some View {
@@ -414,14 +435,14 @@ struct LetterPaperOverlay: View {
                 Text(signature)
                     .font(.system(.body, design: .serif))
                     .foregroundStyle(inkColor.opacity(0.76))
-                sealStamp
+                sealStamp(for: signature)
             }
             .padding(.top, 10)
         }
 
         // 「本周之最」作信末手写批注感附言，自然收在印章之下
         if let bestOf = parts.bestOf {
-            Text("附：本周\(bestOf)")
+            Text(bestOf)
                 .font(.system(.footnote, design: .serif))
                 .lineSpacing(5)
                 .foregroundStyle(mutedInk)
@@ -476,9 +497,11 @@ struct LetterPaperOverlay: View {
         return Image(uiImage: image)
     }
 
-    /// 落款旁的朱砂红「偶」字小方印
-    private var sealStamp: some View {
-        Text("偶")
+    /// 落款旁的朱砂红小方印（随信件落款语言：英文落款盖「D」，中文落款盖「偶」）
+    private func sealStamp(for signature: String) -> some View {
+        let isEnglishSig = signature.localizedCaseInsensitiveContains("dollman")
+            || (!signature.contains("偶人") && L10n.isEnglish)
+        return Text(isEnglishSig ? "D" : "偶")
             .font(.system(size: 10, weight: .semibold, design: .serif))
             .foregroundStyle(sealColor.opacity(0.88))
             .frame(width: 18, height: 18)
@@ -549,9 +572,11 @@ struct LettersArchiveSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(
-                            "\(LetterFormat.weekRange(letter))\(isUnread ? "，未读" : "")，\(LetterFormat.preview(letter))"
-                        )
+                        .accessibilityLabel(L10n.clauseJoin([
+                            LetterFormat.weekRange(letter),
+                            isUnread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
+                            LetterFormat.preview(letter),
+                        ].compactMap { $0 }))
                     }
                 } footer: {
                     Text("每周日汇总这一周的身体记录写一封信。")

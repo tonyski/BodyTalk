@@ -23,7 +23,7 @@ struct ChoiceChip: View {
                 Text(title)
                     // 网格里一行、放不下略缩字号，格子高度保持一致
                     .lineLimit(1)
-                    .minimumScaleFactor(fillsColumn ? 0.75 : 1)
+                    .minimumScaleFactor(fillsColumn ? 0.68 : 1)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
             .padding(.horizontal, fillsColumn ? 8 : 12)
@@ -122,7 +122,7 @@ struct ChipFlow: Layout {
 /// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「补一条训练」共用，统一标题栏、关闭热区与自适应高度。
 struct FittedSheet<Content: View>: View {
     let title: String
-    var closeLabel = "关闭"
+    let closeLabel: String
     var spacing: CGFloat = 20
     var initialHeight: CGFloat = 420
     @ViewBuilder let content: () -> Content
@@ -132,13 +132,13 @@ struct FittedSheet<Content: View>: View {
 
     init(
         title: String,
-        closeLabel: String = "关闭",
+        closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
-        self.closeLabel = closeLabel
+        self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
         self.spacing = spacing
         self.initialHeight = initialHeight
         self.content = content
@@ -231,7 +231,7 @@ struct SportTileGrid: View {
                         Text(sport.title)
                             .font(.footnote.weight(selected ? .semibold : .medium))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.68)
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 11)
@@ -436,7 +436,7 @@ struct TwoLineCardButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel("\(title)，\(subtitle)")
+        .accessibilityLabel(L10n.clauseJoin([title, subtitle]))
     }
 }
 
@@ -448,14 +448,27 @@ struct LatestWorkoutReviewCard: View {
     private var isToday: Bool { Calendar.current.isDateInToday(workout.date) }
 
     private var title: String {
-        var parts = ["\(isToday ? "今天" : "昨天") · \(workout.name) \(workout.minutes) 分钟"]
+        let day = isToday
+            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+            : L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "Yesterday")
+        let session = L10n.pick(
+            zhHans: "\(workout.name) \(workout.minutes) 分钟",
+            zhHant: "\(workout.name) \(workout.minutes) 分鐘",
+            en: "\(workout.name) · \(workout.minutes) min"
+        )
+        var parts = ["\(day) · \(session)"]
         if let distance = workout.distanceText { parts.append(distance) }
         return parts.joined(separator: " · ")
     }
 
     /// 今天练完的（含跨零点刚练完）要看怎么恢复；昨天的只剩下次怎么接
     private var subtitle: String {
-        workout.finishedToday() ? "看怎么恢复、吃什么" : (workout.sport == .running ? "看下次怎么跑" : "看下次怎么练")
+        if workout.finishedToday() {
+            return L10n.pick(zhHans: "看怎么恢复、吃什么", zhHant: "看怎麼恢復、吃什麼", en: "Recovery & fueling tips")
+        }
+        return workout.sport == .running
+            ? L10n.pick(zhHans: "看下次怎么跑", zhHant: "看下次怎麼跑", en: "How to pace your next run")
+            : L10n.pick(zhHans: "看下次怎么练", zhHant: "看下次怎麼練", en: "How to plan your next workout")
     }
 
     var body: some View {
@@ -469,7 +482,12 @@ struct QuickLogPromptCard: View {
     let onTap: () -> Void
 
     var body: some View {
-        TwoLineCardButton(icon: "plus", title: "补一条训练", subtitle: "没戴表也能记，马上看怎么恢复", action: onTap)
+        TwoLineCardButton(
+            icon: "plus",
+            title: L10n.pick(zhHans: "补一条训练", zhHant: "補一條訓練", en: "Log a Workout"),
+            subtitle: L10n.pick(zhHans: "没戴表也能记，马上看怎么恢复", zhHant: "沒戴錶也能記，馬上獲得恢復建議", en: "No watch needed — get instant recovery tips"),
+            action: onTap
+        )
     }
 }
 
@@ -481,12 +499,20 @@ struct RecentTrainingCard: View {
 
     private var summaryText: String {
         if recent.totalMinutes > 0 {
-            return "\(recent.activeDays) 天 · \(recent.totalMinutes) 分钟"
+            return L10n.pick(
+                zhHans: "\(recent.activeDays) 天 · \(recent.totalMinutes) 分钟",
+                zhHant: "\(recent.activeDays) 天 · \(recent.totalMinutes) 分鐘",
+                en: "\(recent.activeDays) \(recent.activeDays == 1 ? "day" : "days") · \(recent.totalMinutes) min"
+            )
         }
         if recent.activeDays > 0 {
-            return "练了 \(recent.activeDays) 天"
+            return L10n.pick(
+                zhHans: "练了 \(recent.activeDays) 天",
+                zhHant: "練了 \(recent.activeDays) 天",
+                en: "\(recent.activeDays) \(recent.activeDays == 1 ? "day" : "days") trained"
+            )
         }
-        return "暂无计入的训练"
+        return L10n.pick(zhHans: "暂无计入的训练", zhHant: "暫無計入的訓練", en: "No counted workouts")
     }
 
     var body: some View {
@@ -524,7 +550,9 @@ struct RecentTrainingCard: View {
                         .foregroundStyle(recent.loadIsHigh ? Color.alertOnSky : .white.opacity(0.72))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .accessibilityLabel(recent.loadIsHigh ? "偏多，\(loadText)" : loadText)
+                        .accessibilityLabel(recent.loadIsHigh
+                            ? L10n.pick(zhHans: "偏多，\(loadText)", zhHant: "偏多，\(loadText)", en: "High, \(loadText)")
+                            : loadText)
                 }
                 if onTap != nil {
                     Image(systemName: "chevron.right")
@@ -571,14 +599,19 @@ struct RecentTrainingCard: View {
                             }
                         }
                         .frame(maxWidth: 16)
-                        Text(isToday ? "今" : day.date.formatted(.dateTime.weekday(.narrow)))
+                        Text(isToday ? L10n.pick(zhHans: "今", zhHant: "今", en: "T") : Fmt.date(day.date, "EEEEE"))
                             .font(.caption2.weight(isToday ? .bold : .regular))
                             .opacity(isToday ? 1 : 0.6)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(
-                        "\(isToday ? "今天" : day.date.formatted(.dateTime.weekday(.wide)))：\(day.minutes > 0 ? "\(day.minutes) 分钟" : (day.markedDone ? "练完了" : "没练"))")
+                        L10n.pick(
+                            zhHans: "\(isToday ? "今天" : Fmt.date(day.date, "EEEE"))：\(day.minutes > 0 ? "\(day.minutes) 分钟" : (day.markedDone ? "练完了" : "没练"))",
+                            zhHant: "\(isToday ? "今天" : Fmt.date(day.date, "EEEE"))：\(day.minutes > 0 ? "\(day.minutes) 分鐘" : (day.markedDone ? "練完了" : "沒練"))",
+                            en: "\(isToday ? "Today" : Fmt.date(day.date, "EEEE")): \(day.minutes > 0 ? "\(day.minutes) min" : (day.markedDone ? "Completed" : "Rest"))"
+                        )
+                    )
                 }
             }
         }
@@ -712,7 +745,9 @@ struct RecentWorkoutsSheet: View {
     /// 列表里只放时间、距离和强度；来源名进详情页看，避免被截成「Appl…」
     private func metaLine(for workout: RecentTraining.RecordedWorkout) -> String {
         var parts = [Fmt.workoutTime(workout.date, calendar: calendar)]
-        if workout.isIgnored { parts.insert("不计入", at: 0) }
+        if workout.isIgnored {
+            parts.insert(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Ignored"), at: 0)
+        }
         if let distance = workout.distanceText {
             parts.append(distance)
         }

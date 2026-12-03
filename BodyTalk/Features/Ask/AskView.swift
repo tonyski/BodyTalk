@@ -19,6 +19,7 @@ struct AskView: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var editingTraining = false
     @State private var showingBreathe = false
+    @State private var showingPaywall = false
     @State private var memoryBeforeEdit = UserMemory()
     @State private var profileBeforeEdit: Profile?
     @State private var optionTaps = 0
@@ -89,6 +90,9 @@ struct AskView: View {
             .sheet(isPresented: $showingBreathe) {
                 BreatheView(context: breatheContext)
             }
+            .sheet(isPresented: $showingPaywall) {
+                PaywallView { model.quotaRestored() }
+            }
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedback(.selection, trigger: optionTaps)
@@ -113,9 +117,23 @@ struct AskView: View {
             model.fallback = suggestions
             start()
         }
-        // 在这一页里点了「同意并打开」：接着发带过来的问题，或者出选项
+        // 在这一页里点了「同意并打开」：若是老会员，先把凭证报给后台再发问题，避免首次撞 429
         .onChange(of: gate) { _, new in
-            if new == .open { start() }
+            guard new == .open else { return }
+            if Membership.shared.isPro {
+                Task {
+                    await Membership.shared.refresh()
+                    start()
+                }
+            } else {
+                start()
+                Task { await Membership.shared.refresh() }
+            }
+        }
+        // 在「设置」或其他设备开通会员后，清掉缓存的限额状态，避免界面卡死
+        .onChange(of: Membership.shared.isPro) { _, isPro in
+            guard isPro else { return }
+            model.quotaRestored()
         }
     }
 
@@ -186,6 +204,9 @@ struct AskView: View {
         } else if shouldOfferBreathe {
             breatheLink
         }
+        if let last = model.turns.last, last.rateLimited, !Membership.shared.isPro {
+            upgradeOffer
+        }
         if model.isSuggesting {
             // 占位和出好的选项一样大小、一样靠右：出好时只是内容变了，下面的东西不会跳
             VStack(alignment: .trailing, spacing: 8) {
@@ -224,6 +245,33 @@ struct AskView: View {
             .padding(.top, 4)
             .transition(.opacity)
         }
+    }
+
+    /// 免费的次数用完了：和问题选项一样靠右放，点了是开通会员，不是又问一个问题
+    private var upgradeOffer: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            Text("还想接着问")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button {
+                showingPaywall = true
+            } label: {
+                optionLabel(
+                    L10n.pick(
+                        zhHans: "开通会员，不限次数",
+                        zhHant: "開通會員，不限次數",
+                        en: "Upgrade for unlimited questions"
+                    ),
+                    fullWidth: false
+                )
+            }
+            .buttonStyle(PressScaleButtonStyle())
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.top, 4)
+        .transition(.opacity)
+        // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
+        .task { await Membership.shared.loadSavingsIfNeeded() }
     }
 
     /// 选项下面：提示和「换一批」。淡的文字按钮，不和选项抢眼。
@@ -311,7 +359,7 @@ struct AskView: View {
     }
 
     private func followUpLink(
-        icon: String, title: String, color: Color, topPadding: CGFloat, action: @escaping () -> Void
+        icon: String, title: LocalizedStringKey, color: Color, topPadding: CGFloat, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -344,20 +392,19 @@ struct AskView: View {
         offersBreathing(at: model.turns.count - 1)
     }
 
-    /// 问到情绪、睡不着这类事时递呼吸练习。不含「压力」：默认就有「我最近身体压力大吗？」这道题，
-    /// 压力类问题改看本地估计（中、高才递），估计是「低」时不打扰
-    private static let breathingKeywords = ["心情", "低落", "焦虑", "失眠", "睡不着", "紧张", "情绪"]
+    /// 问到情绪、睡不着这类事时递呼吸练习（支持简/繁/英关键词）；压力类看结构化 `Evidence.Kind.elevatedStress`
+    private static let breathingKeywords = [
+        "心情", "低落", "焦虑", "焦慮", "失眠", "睡不着", "睡不著", "紧张", "緊張", "情绪", "情緒",
+        "mood", "anxious", "anxiety", "insomnia", "can't sleep", "tense", "overwhelmed", "down",
+    ]
 
     private func offersBreathing(at index: Int) -> Bool {
         guard model.turns.indices.contains(index) else { return false }
         let turn = model.turns[index]
         guard turn.role == .assistant, !turn.failed, !turn.text.isEmpty, !turn.savedPlan else { return false }
-        let highStress = turn.evidence.contains {
-            $0.topics.contains(.stress) && $0.lines.contains { $0 == "估计：中" || $0 == "估计：高" }
-        }
-        if highStress { return true }
+        if turn.evidence.contains(where: { $0.kind == .elevatedStress }) { return true }
         guard index > 0, model.turns[index - 1].role == .user else { return false }
-        let question = model.turns[index - 1].text
+        let question = model.turns[index - 1].text.lowercased()
         return Self.breathingKeywords.contains { question.contains($0) }
     }
 
@@ -390,6 +437,10 @@ struct AskView: View {
     /// 已有缓存对话时滚到底部继续看，没选项时补出选项
     private func start() {
         guard gate == .open, !model.isAnswering else { return }
+        if Membership.shared.isPro, model.turns.last?.rateLimited == true {
+            model.quotaRestored()
+            return
+        }
         if !model.turns.isEmpty {
             position.scrollTo(edge: .bottom)
         }
@@ -411,7 +462,7 @@ struct AskView: View {
                 Text("打开后，我能回答提问、帮你排这周的训练，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                PrimarySheetButton(title: "同意并打开") {
+                PrimarySheetButton(title: L10n.pick(zhHans: "同意并打开", zhHant: "同意並開啟", en: "Agree & Enable")) {
                     AIConsent.current = .granted
                     gate = .current
                 }
@@ -432,7 +483,13 @@ struct AskView: View {
     private func trainingEdited() {
         let changed = SharedStore.loadMemory() != memoryBeforeEdit || SharedStore.loadProfile() != profileBeforeEdit
         guard changed, !model.isAnswering else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { model.pin("按我刚改的，重排这周的训练") }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            model.pin(L10n.pick(
+                zhHans: "按我刚改的，重排这周的训练",
+                zhHant: "按我剛改的，重排這週的訓練",
+                en: "Rebuild this week's plan with my updates"
+            ))
+        }
     }
 
     /// 这一条回复正在流式生成中：只可能是最后一条

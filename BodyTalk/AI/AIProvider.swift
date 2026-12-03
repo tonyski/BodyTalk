@@ -96,11 +96,19 @@ enum AIAccess {
 
 /// 回答里附的依据卡片：模型查了哪些本地数据。
 struct Evidence: Sendable, Equatable, Identifiable {
+    enum Kind: Sendable, Equatable {
+        case general
+        case savedPlan
+        case elevatedStress
+    }
+
     let id = UUID()
     let title: String
     let lines: [String]
     /// 这类数据对应「依据与参考」里的哪几类来源：回答下面的「依据与参考」把它们排在最前
     var topics: [SourceTopic] = []
+    /// 结构化卡片类型：用于触发「查看这周安排」「呼吸练习」等按钮，不靠匹配本地化标题
+    var kind: Kind = .general
 }
 
 enum Keychain {
@@ -182,8 +190,15 @@ struct FakeAskProvider: AIProvider {
                     onEvidence?(Evidence(title: "最近 7 天睡眠", lines: ["平均 6 小时 12 分", "比上周少 40 分钟"], topics: [.sleep]))
                     try await Task.sleep(for: .milliseconds(400))
                     onEvidence?(Evidence(title: "静息心率", lines: ["今天 64，平时 58"], topics: [.restingHR]))
-                    if question.contains("排") {
-                        onEvidence?(Evidence(title: HealthToolbox.savedPlanTitle, lines: ["周四：轻松跑 30 分钟", "周六：长距离 60 分钟"]))
+                    if question.contains("排") || question.lowercased().contains("plan") {
+                        onEvidence?(Evidence(
+                            title: HealthToolbox.savedPlanTitle,
+                            lines: [
+                                L10n.pick(zhHans: "周四：轻松跑 30 分钟", zhHant: "週四：輕鬆跑 30 分鐘", en: "Thu: Easy Run · 30 min"),
+                                L10n.pick(zhHans: "周六：长距离 60 分钟", zhHant: "週六：長距離 60 分鐘", en: "Sat: Long Run · 60 min"),
+                            ],
+                            kind: .savedPlan
+                        ))
                     }
                     let sentence = "这是第 \(history.count / 2 + 1) 个回答。你最近睡得比平时少，静息心率也偏高一点，身体还在消化前几天的累。"
                     for i in 0 ..< 6 {

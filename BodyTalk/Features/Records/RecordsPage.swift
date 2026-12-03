@@ -200,7 +200,7 @@ struct RecordsPage: View {
         .padding(.horizontal, 4)
     }
 
-    private func rangePill(_ days: Int, title: String) -> some View {
+    private func rangePill(_ days: Int, title: LocalizedStringKey) -> some View {
         let active = windowDays == days
         return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -245,8 +245,8 @@ struct RecordsPage: View {
                 let progress = min(Double(sampleDays) / Double(target), 1)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(sampleDays < target
-                         ? "已记 \(sampleDays) / \(target) 天，凑够一周就能看出规律"
-                         : "这段时间波动不大，继续记录会看到更细的个人规律。")
+                         ? LocalizedStringKey("已记 \(sampleDays) / \(target) 天，凑够一周就能看出规律")
+                         : LocalizedStringKey("这段时间波动不大，继续记录会看到更细的个人规律。"))
                         .font(.subheadline.weight(.medium))
                         .opacity(0.88)
                     if sampleDays < target {
@@ -442,8 +442,8 @@ struct RecordsPage: View {
 
     private func shortDateTitle(_ date: Date, today: Date) -> String {
         if let rel = RecordsFormat.relativeDay(date, today: today, calendar: calendar) {
-            return "\(rel) · \(Fmt.date(date, "M月d日"))"
+            return "\(rel) · \(Fmt.monthDay(date))"
         }
-        return Fmt.date(date, "M月d日 EEE")
+        return Fmt.monthDayWeekday(date)
     }
 }

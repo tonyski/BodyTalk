@@ -1,8 +1,8 @@
 # 偶人后台
 
-只做三件事：确认请求来自真实设备上的本 App、按设备限额、带上 DeepSeek Key 转发并流式返回。DeepSeek Key 只在这里，不进 App。
+只做四件事：确认请求来自真实设备上的本 App、认订阅、按设备限额、带上 DeepSeek Key 转发并流式返回。DeepSeek Key 只在这里，不进 App。
 
-没有账号，不用登录。后台只存一个匿名的设备标识（App Attest 的密钥标识和公钥）和当日用量。不存健康摘要，不存对话内容，日志里只有方法、路径和状态码。
+没有账号，不用登录。后台只存一个匿名的设备标识（App Attest 的密钥标识和公钥）、会员到期时间和当日用量。不存健康摘要，不存对话内容，日志里只有方法、路径和状态码。
 
 ## 接口
 
@@ -11,6 +11,7 @@
 | GET | `/attest/challenge` | 取一个一次性挑战（5 分钟内有效，用过即废） |
 | POST | `/attest/register` | 新设备注册：`{keyId, attestation, challenge}`，验证后返回 `{token}` |
 | POST | `/attest/session` | 已注册的设备换新令牌：`{keyId, assertion, challenge}`，返回 `{token}`；后台不认识这台设备时返回 404 |
+| POST | `/subscription` | 带 `Authorization: Bearer <token>`；`{transaction}` 是 StoreKit 2 的 `jwsRepresentation`，验证通过后记下会员到期时间，返回 `{pro, until}` |
 | POST | `/chat` | 带 `Authorization: Bearer <token>`；请求体为 OpenAI 格式，后台注入模型和 Key、计数后流式转发 |
 | DELETE | `/device` | 删除这台设备的记录 |
 | GET | `/health` | 健康检查 |
@@ -29,16 +30,26 @@ App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台
 
 **重装 App 会得到一台“新设备”**，限额也随之重置。防这一点靠两道闸：每天新注册设备数上限（`DAILY_NEW_DEVICES`）和全局 token 预算。
 
+## 订阅
+
+只卖一样东西：问问偶人（含 AI 排课）每天能问的次数。没有账号，会员记在设备上：
+
+- App 启动时、买完时、续费后，把 `Transaction.currentEntitlements` 里的凭证发到 `/subscription`。
+- 后台验证凭证：证书链追溯到 Apple Root CA - G3（`APPLE_ROOT_CA_G3`）、叶子和中间证书带 App Store 的标记扩展、ES256 签名、Bundle ID（默认取 `APP_ATTEST_APP_ID` 里 TeamID 后面那段，也可以用 `APP_BUNDLE_ID` 单独指定）、是自动续期订阅、没有被撤销。正式环境和沙盒（TestFlight）的凭证都接受；Xcode 本地 StoreKit 测试的凭证只在 `ALLOW_DEV_ATTEST=1` 时接受。
+- 通过后记下到期时间，只往后延。到期时间一过就回到免费额度。
+- 没接 App Store 服务器通知：退款要到原定的到期时间才失效，最多晚一个计费周期。
+- 重装、换机后点「恢复购买」或者正常启动，App 会把凭证重新报给新的设备记录。
+
 ## 限额
 
-每台设备每天（按北京时间零点重置），超限返回 429：
+每台设备每天（按北京时间零点重置），超限返回 429，响应里的 `pro` 说明这台设备当时是不是会员：
 
-| 项 | 默认 | 说明 |
-|---|---|---|
-| 提问次数 `DAILY_CHAT_LIMIT` | 20 | 请求头 `X-BodyTalk-Purpose: chat`（含问问偶人与原地 AI 排课） |
-| 后续轮次 | 提问次数 × 3 | `chat-followup`：同一次提问里模型查完本地数据后的请求，不占提问次数 |
-| 其他请求 `DAILY_SYSTEM_LIMIT` | 20 | 天气文案、周日来信 |
-| token 预算 `DAILY_TOKENS_PER_DEVICE` | 150000 | 输入 + 输出，按 DeepSeek 返回的实际用量累计；超了只拦提问和排课，天气文案和周日来信照常 |
+| 项 | 免费 | 会员 | 说明 |
+|---|---|---|---|
+| 提问次数 `DAILY_CHAT_LIMIT` / `DAILY_CHAT_LIMIT_PRO` | 5 | 200 | 请求头 `X-BodyTalk-Purpose: chat`（含问问偶人与原地 AI 排课）。会员对外写「不限次」，200 只防脚本刷接口 |
+| 后续轮次 | 60 | 600 | `chat-followup`：查完本地数据后的请求和问题选项，不占提问次数；按「提问次数和 20 取大的 × 3」 |
+| 其他请求 `DAILY_SYSTEM_LIMIT` | 20 | 20 | 天气文案、周日来信 |
+| token 预算 `DAILY_TOKENS_PER_DEVICE` / `DAILY_TOKENS_PER_DEVICE_PRO` | 150000 | 400000 | 输入 + 输出，按 DeepSeek 返回的实际用量累计；超了只拦提问和排课，天气文案和周日来信照常 |
 
 所有设备合计：
 

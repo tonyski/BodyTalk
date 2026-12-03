@@ -14,6 +14,8 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var deleteFailed = false
     @State private var isDeleting = false
+    @State private var showingPaywall = false
+    private let membership = Membership.shared
     private let aiAvailable = AIAccess.isAvailable
 
     private var appVersion: String {
@@ -50,6 +52,29 @@ struct SettingsView: View {
                     } footer: {
                         // 说明紧跟开关：打开得到什么、发出去什么、关掉少了什么
                         Text("打开后，偶人会把汇总后的数字发给第三方文字生成服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其余在本地完成。")
+                    }
+                    // 会员只多给提问次数：不联网就用不上，联网打开时才显示
+                    if aiEnabled {
+                        Section {
+                            Button {
+                                showingPaywall = true
+                            } label: {
+                                HStack {
+                                    Text("偶人会员")
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Text(membership.isPro
+                                        ? LocalizedStringKey("已开通")
+                                        : LocalizedStringKey("每天能问 \(Membership.freeDailyQuestions) 次"))
+                                        .foregroundStyle(.secondary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
+                        .task { await membership.loadSavingsIfNeeded() }
                     }
                 }
 
@@ -111,6 +136,11 @@ struct SettingsView: View {
             }
             .onChange(of: aiEnabled) { _, enabled in
                 AIConsent.current = enabled ? .granted : .denied
+                // 刚打开联网：已经是会员的话，把凭证补报给后台
+                if enabled { Task { await membership.refresh() } }
+            }
+            .sheet(isPresented: $showingPaywall) {
+                PaywallView()
             }
             .onChange(of: notifyEnabled) { _, enabled in
                 // 权限被拒弹回 false 时不再二次回调，避免把 wantedButDenied 覆盖清空
@@ -234,7 +264,7 @@ private struct PrivacyView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func item(_ title: String, _ body: String) -> some View {
+    private func item(_ title: LocalizedStringKey, _ body: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -250,9 +280,9 @@ private struct PrivacyView: View {
 }
 
 private struct ExternalLinkLabel: View {
-    let title: String
+    let title: LocalizedStringKey
 
-    init(_ title: String) { self.title = title }
+    init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
         LabeledContent(title) {

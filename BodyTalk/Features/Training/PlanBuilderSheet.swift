@@ -60,38 +60,64 @@ struct PlanBuilderSheet: View {
 
     private var primaryButtonTitle: String {
         if allowsAI {
-            return hasExistingPlan ? "让偶人重新排" : "让偶人排这周"
+            return hasExistingPlan
+                ? L10n.pick(zhHans: "让偶人重新排", zhHant: "讓偶人重新排", en: "Have Dollman Rebuild")
+                : L10n.pick(zhHans: "让偶人排这周", zhHant: "讓偶人排這週", en: "Have Dollman Plan")
         }
-        return hasExistingPlan ? "重新生成安排" : "生成这周安排"
+        return hasExistingPlan
+            ? L10n.pick(zhHans: "重新生成安排", zhHant: "重新產生安排", en: "Regenerate Plan")
+            : L10n.pick(zhHans: "生成这周安排", zhHant: "產生這週安排", en: "Generate Plan")
     }
 
     private var primaryButtonSubtitle: String? {
-        allowsAI && AIConsent.current == .unknown ? "首次需同意联网" : nil
+        allowsAI && AIConsent.current == .unknown
+            ? L10n.pick(zhHans: "首次需同意联网", zhHant: "首次需同意連網", en: "Requires online permission first time")
+            : nil
     }
 
     private var sportsHint: String {
         if totalSelectedCount == 0 {
-            if inferredSports.isEmpty { return "可多选 · 不选按综合排" }
-            return "不选按\(inferredSports.map(\.title).joined(separator: "、"))排"
+            if inferredSports.isEmpty {
+                return L10n.pick(zhHans: "可多选 · 不选按综合排", zhHant: "可多選 · 不選按綜合排", en: "Multi-select · Mixed if empty")
+            }
+            let list = L10n.list(inferredSports.map(\.title))
+            return L10n.pick(zhHans: "不选按\(list)排", zhHant: "不選按\(list)排", en: "Uses \(list) if empty")
         }
-        // 没自己选过时预选的是推断出来的：说清楚是按记录选的，免得用户纳闷
         if !hasProfile, selectedCustomSports.isEmpty, !inferredSports.isEmpty, orderedSports == inferredSports {
-            return "按最近的训练记录选的 · 可多选"
+            return L10n.pick(zhHans: "按最近的训练记录选的 · 可多选", zhHant: "按最近的訓練記錄選的 · 可多選", en: "From recent workouts · Multi-select")
         }
-        return "已选 \(totalSelectedCount) 项 · 可多选"
+        return L10n.pick(
+            zhHans: "已选 \(totalSelectedCount) 项 · 可多选",
+            zhHant: "已選 \(totalSelectedCount) 項 · 可多選",
+            en: "\(totalSelectedCount) selected · Multi-select"
+        )
     }
 
     private var daysHint: String {
         if let inferredDays, days == inferredDays {
-            return "\(days) 天 · 按近 4 周习惯"
+            return L10n.pick(
+                zhHans: "\(days) 天 · 按近 4 周习惯",
+                zhHant: "\(days) 天 · 按近 4 週習慣",
+                en: "\(days) \(days == 1 ? "day" : "days") · Your 4-week habit"
+            )
         }
-        return "\(days) 天"
+        return L10n.pick(
+            zhHans: "\(days) 天",
+            zhHant: "\(days) 天",
+            en: "\(days) \(days == 1 ? "day" : "days")"
+        )
     }
 
     var body: some View {
-        FittedSheet(title: hasExistingPlan ? "重新安排这周" : "安排这周", spacing: 22, initialHeight: 460) {
+        FittedSheet(
+            title: hasExistingPlan
+                ? L10n.pick(zhHans: "重新安排这周", zhHant: "重新安排這週", en: "Rebuild This Week")
+                : L10n.pick(zhHans: "安排这周", zhHant: "安排這週", en: "Plan This Week"),
+            spacing: 22,
+            initialHeight: 460
+        ) {
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: "想练什么", hint: sportsHint)
+                SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"), hint: sportsHint)
                 // 8 个训练类型正好排成 4×2 对称网格，避免流式换行在最后一行落下单个孤立胶囊
                 SportTileGrid(
                     sports: Profile.Sport.selectableCases,
@@ -108,7 +134,7 @@ struct PlanBuilderSheet: View {
                     ChipFlow(spacing: 8) {
                         ForEach(availableCustomSports, id: \.self) { name in
                             let selected = selectedCustomSports.contains(name)
-                            ChoiceChip(title: name, icon: Profile.symbol(forCustom: name), selected: selected) {
+                            ChoiceChip(title: Profile.displayName(forCustom: name), icon: Profile.symbol(forCustom: name), selected: selected) {
                                 taps += 1
                                 if selected {
                                     selectedCustomSports.removeAll { $0 == name }
@@ -123,13 +149,13 @@ struct PlanBuilderSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: "一周练几天", hint: daysHint)
+                SheetSectionHeader(title: L10n.pick(zhHans: "一周练几天", zhHant: "一週練幾天", en: "Days per week"), hint: daysHint)
                 SegmentedOptionBar(
                     options: Array(PlanTemplate.dayOptions),
                     selection: days,
                     roundedDigits: true,
                     label: { "\($0)" },
-                    accessibilityLabel: { "\($0) 天" }
+                    accessibilityLabel: { L10n.pick(zhHans: "\($0) 天", zhHant: "\($0) 天", en: "\($0) \($0 == 1 ? "day" : "days")") }
                 ) { count in
                     taps += 1
                     days = count
@@ -144,12 +170,12 @@ struct PlanBuilderSheet: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    PrimarySheetButton(title: "同意并排这周") {
+                    PrimarySheetButton(title: L10n.pick(zhHans: "同意并排这周", zhHant: "同意並排這週", en: "Agree & Build Plan")) {
                         AIConsent.current = .granted
                         dismiss()
                         onConfirm(orderedSports, selectedCustomSports, days, true)
                     }
-                    SecondarySheetButton(title: "先不联网，直接排") {
+                    SecondarySheetButton(title: L10n.pick(zhHans: "先不联网，直接排", zhHant: "先不連網，直接排", en: "Stay Offline & Generate")) {
                         dismiss()
                         onConfirm(orderedSports, selectedCustomSports, days, false)
                     }
@@ -171,7 +197,7 @@ struct PlanBuilderSheet: View {
                     }
                     if allowsAI {
                         // 断网、次数用完时偶人排不了：留一条不用等的路，不至于这周排不上
-                        SecondarySheetButton(title: "不等偶人，直接生成") {
+                        SecondarySheetButton(title: L10n.pick(zhHans: "不等偶人，直接生成", zhHant: "不等偶人，直接產生", en: "Generate Offline Instead")) {
                             dismiss()
                             onConfirm(orderedSports, selectedCustomSports, days, false)
                         }

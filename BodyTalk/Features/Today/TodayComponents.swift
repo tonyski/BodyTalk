@@ -70,7 +70,7 @@ struct DollBubble: View {
         .sensoryFeedback(.selection, trigger: dismissTaps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
-        .accessibilityValue(isThinking ? "偶人在想怎么说" : "")
+        .accessibilityValue(isThinking ? LocalizedStringKey("偶人在想怎么说") : LocalizedStringKey(""))
         .accessibilityHint(bubbleAccessibilityHint)
         .accessibilityAddTraits(onDismiss != nil || showsAction ? .isButton : [])
         .optionalAccessibilityAction(defaultAccessibilityAction)
@@ -101,8 +101,12 @@ struct DollBubble: View {
     }
 
     private var bubbleAccessibilityHint: String {
-        if onDismiss != nil { return "点按回到今天的话" }
-        if showsAction, let action { return "点按\(action.title)" }
+        if onDismiss != nil {
+            return L10n.pick(zhHans: "点按回到今天的话", zhHant: "點按回到今天的話", en: "Tap to return to today's note")
+        }
+        if showsAction, let action {
+            return L10n.pick(zhHans: "点按\(action.title)", zhHant: "點按\(action.title)", en: "Tap to \(action.title.lowercased())")
+        }
         return ""
     }
 
@@ -318,14 +322,23 @@ struct FeelingTile: View {
 
     private var accessibilityHintText: String {
         if !isInteractive { return "" }
-        if isEditing { return "点按收起体感选择" }
-        return summary.feeling == nil ? "点按说说今天感觉怎么样" : "点按修改"
+        if isEditing {
+            return L10n.pick(zhHans: "点按收起体感选择", zhHant: "點按收起體感選擇", en: "Tap to close feeling picker")
+        }
+        return summary.feeling == nil
+            ? L10n.pick(zhHans: "点按说说今天感觉怎么样", zhHant: "點按說說今天感覺怎麼樣", en: "Tap to check in how you feel today")
+            : L10n.pick(zhHans: "点按修改", zhHant: "點按修改", en: "Tap to change")
     }
 
     private func accessibilityText(isLow: Bool) -> String {
-        var parts = [summary.feeling.map { "体感\($0.title)" } ?? "还没说今天的体感"]
-        if isLow { parts.append("心情不太好") }
-        return parts.joined(separator: "，")
+        let base = summary.feeling.map {
+            L10n.pick(zhHans: "体感\($0.title)", zhHant: "體感\($0.title)", en: "Feeling \($0.title)")
+        } ?? L10n.pick(zhHans: "还没说今天的体感", zhHant: "還沒說今天的體感", en: "Haven't checked in today")
+        var parts = [base]
+        if isLow {
+            parts.append(L10n.pick(zhHans: "心情不太好", zhHant: "心情不太好", en: "Low mood"))
+        }
+        return L10n.clauseJoin(parts)
     }
 }
 
@@ -352,7 +365,8 @@ struct ConditionSign: View {
                 }
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: 112)
                 .padding(.horizontal, 9)
                 .frame(height: 26)
                 .glassCard(cornerRadius: 7)
@@ -372,7 +386,7 @@ struct ConditionSign: View {
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.62)
         .accessibilityLabel("这几天\(condition.ongoingTitle)")
-        .accessibilityHint(isEnabled ? "点按告诉偶人好点没" : "")
+        .accessibilityHint(isEnabled ? LocalizedStringKey("点按告诉偶人好点没") : LocalizedStringKey(""))
     }
 }
 
@@ -542,8 +556,10 @@ struct ActionPill: View {
             .sensoryFeedback(.impact(weight: .light), trigger: unmarks)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(interactive ? .isButton : [])
-            .accessibilityValue(isDone ? "已练完" : "")
-            .accessibilityHint(onToggleDone == nil ? "" : isDone ? "点按取消「练完了」" : "点按标记今天练完了")
+            .accessibilityValue(isDone ? LocalizedStringKey("已练完") : LocalizedStringKey(""))
+            .accessibilityHint(onToggleDone == nil
+                ? LocalizedStringKey("")
+                : (isDone ? LocalizedStringKey("点按取消「练完了」") : LocalizedStringKey("点按标记今天练完了")))
             // 读屏的默认双击与操作菜单都走 toggle()，避免双击只触发视觉提示 TapGesture
             .optionalAccessibilityAction(onToggleDone == nil ? nil : { toggle() })
             .accessibilityActions {
@@ -574,8 +590,8 @@ struct NotifyBanner: View {
             Text(denied ? "通知没打开，早上的提醒送不到" : "每天早上提醒你看身体天气？")
                 .font(.footnote.weight(.medium))
                 .opacity(0.9)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .lineLimit(2)
+                .minimumScaleFactor(0.82)
             Spacer(minLength: 4)
             Button {
                 if denied {
@@ -631,11 +647,23 @@ struct CheckInView: View {
     var body: some View {
         let needed = WeatherConfig.standard.minBaselineDays
         let message = if snapshot.lacksHealthData {
-            "我读不到你的健康数据，今天就先听你的。"
+            L10n.pick(
+                zhHans: "我读不到你的健康数据，今天就先听你的。",
+                zhHant: "我讀不到你的健康資料，今天就先聽你的。",
+                en: "I can't read your health data yet, so I'll go by how you feel today."
+            )
         } else if snapshot.hasWatchData {
-            "我还在认识你，今天先听你的。"
+            L10n.pick(
+                zhHans: "我还在认识你，今天先听你的。",
+                zhHant: "我還在認識你，今天先聽你的。",
+                en: "I'm still getting to know you — tell me how you feel today."
+            )
         } else {
-            "没有心率数据，我就按你的体感、睡眠和训练来判断。"
+            L10n.pick(
+                zhHans: "没有心率数据，我就按你的体感、睡眠和训练来判断。",
+                zhHant: "沒有心率資料，我就按你的體感、睡眠和訓練來判斷。",
+                en: "Without heart-rate data, I'll read today from your check-in, sleep, and workouts."
+            )
         }
         VStack(spacing: 14) {
             Text("今天身体感觉怎么样？")

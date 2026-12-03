@@ -27,6 +27,11 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
       CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, id, kind));
       CREATE TABLE IF NOT EXISTS used_challenges (value TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
     `);
+    // 1.4 加的会员到期时间：老库里没有这一列
+    const columns = this.sql.exec<{ name: string }>("PRAGMA table_info(devices)").toArray();
+    if (!columns.some((column) => column.name === "pro_until")) {
+      this.sql.exec("ALTER TABLE devices ADD COLUMN pro_until INTEGER");
+    }
   }
 
   /** 用量只保留当天。id 为 "*" 的行是所有设备合计（全局 token、新设备数）。 */
@@ -49,17 +54,32 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
 
   async getDevice(id: string): Promise<Device | undefined> {
     const row = this.sql
-      .exec<{ id: string; public_key: string | null; counter: number; created_at: string }>("SELECT * FROM devices WHERE id = ?", id)
+      .exec<{ id: string; public_key: string | null; counter: number; created_at: string; pro_until: number | null }>(
+        "SELECT * FROM devices WHERE id = ?", id,
+      )
       .toArray()[0];
     if (!row) return undefined;
-    return { id: row.id, publicKey: row.public_key ?? undefined, counter: row.counter, createdAt: row.created_at };
+    return {
+      id: row.id,
+      publicKey: row.public_key ?? undefined,
+      counter: row.counter,
+      createdAt: row.created_at,
+      proUntil: row.pro_until ?? undefined,
+    };
   }
 
   async putDevice(device: Device) {
+    // 不用 INSERT OR REPLACE：那样会把会员到期时间一起清掉
     this.sql.exec(
-      "INSERT OR REPLACE INTO devices (id, public_key, counter, created_at) VALUES (?, ?, ?, ?)",
+      `INSERT INTO devices (id, public_key, counter, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET public_key = excluded.public_key, counter = excluded.counter, created_at = excluded.created_at`,
       device.id, device.publicKey ?? null, device.counter, device.createdAt,
     );
+  }
+
+  async extendPro(id: string, until: number) {
+    this.sql.exec("UPDATE devices SET pro_until = ? WHERE id = ? AND (pro_until IS NULL OR pro_until < ?)", until, id, until);
+    return this.sql.exec<{ pro_until: number | null }>("SELECT pro_until FROM devices WHERE id = ?", id).toArray()[0]?.pro_until ?? 0;
   }
 
   async advanceCounter(id: string, counter: number) {
@@ -75,8 +95,14 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
     return this.bump(day, "*", "new_devices", 1);
   }
 
-  async incrementUsage(id: string, day: string, kind: UsageKind) {
-    return this.bump(day, id, kind, 1);
+  async consumeUsage(id: string, day: string, kind: UsageKind, limit: number) {
+    if (this.cleanedDay !== day) {
+      this.sql.exec("DELETE FROM usage WHERE day <> ?", day);
+      this.cleanedDay = day;
+    }
+    if (this.read(day, id, kind) >= limit) return false;
+    this.bump(day, id, kind, 1);
+    return true;
   }
 
   async getTokens(id: string, day: string): Promise<TokenUsage> {

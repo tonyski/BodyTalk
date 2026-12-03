@@ -3,10 +3,10 @@ import SwiftUI
 extension Weather {
     var name: String {
         switch self {
-        case .sunny: "晴"
-        case .cloudy: "多云"
-        case .showers: "阵雨"
-        case .storm: "雷雨"
+        case .sunny: L10n.pick(zhHans: "晴", zhHant: "晴", en: "Sunny")
+        case .cloudy: L10n.pick(zhHans: "多云", zhHant: "多雲", en: "Cloudy")
+        case .showers: L10n.pick(zhHans: "阵雨", zhHant: "陣雨", en: "Showers")
+        case .storm: L10n.pick(zhHans: "雷雨", zhHant: "雷雨", en: "Storm")
         }
     }
 
@@ -22,20 +22,20 @@ extension Weather {
     /// 天气名下面的短说明。和 `advice` 的前半句同一个说法，免得同一种天气在不同地方叫法不一样
     var stateText: String {
         switch self {
-        case .sunny: "恢复得好"
-        case .cloudy: "状态正常"
-        case .showers: "还没缓过来"
-        case .storm: "需要歇一歇"
+        case .sunny: L10n.pick(zhHans: "恢复得好", zhHant: "恢復得好", en: "Well Recovered")
+        case .cloudy: L10n.pick(zhHans: "状态正常", zhHant: "狀態正常", en: "Feeling Steady")
+        case .showers: L10n.pick(zhHans: "还没缓过来", zhHant: "還沒緩過來", en: "Still Recovering")
+        case .storm: L10n.pick(zhHans: "需要歇一歇", zhHant: "需要歇一歇", en: "Need Rest")
         }
     }
 
     /// 这种天气是什么意思、今天该怎么练。偶人第一次解释天气和「天气是怎么算的」都用这一句
     var advice: String {
         switch self {
-        case .sunny: "恢复得好，可以上强度"
-        case .cloudy: "状态正常，照常练"
-        case .showers: "还没缓过来，练轻松的"
-        case .storm: "需要歇一歇，今天休息"
+        case .sunny: L10n.pick(zhHans: "恢复得好，可以上强度", zhHant: "恢復得好，可以上強度", en: "Well recovered — good for harder effort")
+        case .cloudy: L10n.pick(zhHans: "状态正常，照常练", zhHant: "狀態正常，照常練", en: "Feeling steady — train as usual")
+        case .showers: L10n.pick(zhHans: "还没缓过来，练轻松的", zhHant: "還沒緩過來，練輕鬆的", en: "Still recovering — keep it light")
+        case .storm: L10n.pick(zhHans: "需要歇一歇，今天休息", zhHant: "需要歇一歇，今天休息", en: "Need rest — take today off")
         }
     }
 

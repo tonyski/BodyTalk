@@ -8,17 +8,36 @@ struct WeatherEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
 
-    /// 只有今天的快照才算数；隔夜的不能当成今天的天气显示。
+    /// 只有今天且语言一致的快照才算数；隔夜或切语言前的旧快照不能混排显示。
     var today: WidgetSnapshot? {
-        guard let snapshot, Calendar.current.isDate(snapshot.date, inSameDayAs: date) else { return nil }
+        guard let snapshot,
+              Calendar.current.isDate(snapshot.date, inSameDayAs: date),
+              (snapshot.language ?? AppLanguage.zhHans.rawValue) == L10n.code
+        else { return nil }
         return snapshot
     }
 
-    static let sample = WeatherEntry(
-        date: Date(),
-        snapshot: WidgetSnapshot(
-            date: Calendar.current.startOfDay(for: Date()), weather: .sunny,
-            headline: "恢复得很足，今天我不拦你。", action: "适合高强度，可以冲一冲", updatedAt: Date()))
+    static var sample: WeatherEntry {
+        WeatherEntry(
+            date: Date(),
+            snapshot: WidgetSnapshot(
+                date: Calendar.current.startOfDay(for: Date()),
+                weather: .sunny,
+                headline: L10n.pick(
+                    zhHans: "恢复得很足，今天我不拦你。",
+                    zhHant: "恢復得很足，今天我不攔你。",
+                    en: "Well recovered — I won't hold you back today."
+                ),
+                action: L10n.pick(
+                    zhHans: "适合高强度，可以冲一冲",
+                    zhHant: "適合高強度，可以衝一衝",
+                    en: "Good day for intensity"
+                ),
+                updatedAt: Date(),
+                language: L10n.code
+            )
+        )
+    }
 }
 
 struct WeatherProvider: TimelineProvider {
@@ -53,8 +72,18 @@ struct WeatherWidgetView: View {
     /// 标题只说偶人的状态（「还没缓过来」），不单写「阵雨」：
     /// 桌面、锁屏和表盘上一个云雨图标加「阵雨」，会被当成真的天气预报。
     /// 天气由偶人的样子（打伞、躺平）和天空色带出来
-    private var title: String { weather?.stateText ?? (entry.today == nil ? "偶人" : "等你一句话") }
-    private var headline: String { entry.today?.headline ?? "点开看看今天适合做什么。" }
+    private var title: String {
+        weather?.stateText ?? (entry.today == nil
+            ? L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman")
+            : L10n.pick(zhHans: "等你一句话", zhHant: "等你一句話", en: "Check in"))
+    }
+    private var headline: String {
+        entry.today?.headline ?? L10n.pick(
+            zhHans: "点开看看今天适合做什么。",
+            zhHant: "點開看看今天適合做什麼。",
+            en: "Tap to see what fits your body today."
+        )
+    }
 
     var body: some View {
         #if os(iOS)
@@ -85,7 +114,9 @@ struct WeatherWidgetView: View {
                 fittedDoll(scale: 0.78)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(isDone ? "\(title)，已练完" : title)
+            .accessibilityLabel(isDone
+                ? L10n.pick(zhHans: "\(title)，已练完", zhHant: "\(title)，已練完", en: "\(title), completed")
+                : title)
             .containerBackground(.clear, for: .widget)
         case .accessoryRectangular:
             HStack(spacing: 6) {
@@ -226,10 +257,15 @@ struct WeatherWidgetView: View {
     }
 
     private var inlineText: String {
-        guard let today = entry.today, let weather else { return "偶人 · 点开看今天" }
-        let text = today.action.isEmpty ? "偶人：\(weather.stateText)" : "\(weather.stateText) · \(today.action)"
-        // 一行字里放不下小标签，演示数据在前面写明
-        return today.showsDemoTag ? "演示 · \(text)" : text
+        guard let today = entry.today, let weather else {
+            return L10n.pick(zhHans: "偶人 · 点开看今天", zhHant: "偶人 · 點開看今天", en: "Dollman · Tap for today")
+        }
+        let text = today.action.isEmpty
+            ? L10n.pick(zhHans: "偶人：\(weather.stateText)", zhHant: "偶人：\(weather.stateText)", en: "Dollman: \(weather.stateText)")
+            : "\(weather.stateText) · \(today.action)"
+        return today.showsDemoTag
+            ? L10n.pick(zhHans: "演示 · \(text)", zhHant: "演示 · \(text)", en: "Demo · \(text)")
+            : text
     }
 
     /// 天空色，加上只在偶人身后的一帧天气（雨丝、阳光、云）：压在字上的地方几乎没有

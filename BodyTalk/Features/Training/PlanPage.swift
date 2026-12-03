@@ -27,7 +27,11 @@ struct PlanPage: View {
     @State private var choosingAdjustment = false
     /// 原地调用 AI 排课 / 调课中（不再跳去对话页绕一圈）；planTask 非空即生成中，唯一状态源
     @State private var planTask: Task<Void, Never>?
-    @State private var generatingLabel = "正在按你近 4 周的训练排这周…"
+    @State private var generatingLabel = L10n.pick(
+        zhHans: "正在按你近 4 周的训练排这周…",
+        zhHant: "正在按你近 4 週的訓練排這週…",
+        en: "Building your week from recent workouts…"
+    )
     @State private var planNote: String?
     /// 点击「让偶人调整」但还没开启联网时，就地弹轻量确认
     @State private var pendingConsentAdjustment: String?
@@ -154,13 +158,17 @@ struct PlanPage: View {
             } message: {
                 if let target = pastMarkTarget, !target.isDone, let mins = target.recordedMinutes {
                     let label = target.actualLabel ?? target.actualSport?.title
-                    Text("「健康」记到了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? "") + "，要算这天练完了吗？")
+                    Text(L10n.pick(
+                        zhHans: "「健康」记到了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? "") + "，要算这天练完了吗？",
+                        zhHant: "「健康」記到了 \(mins) 分鐘" + (label.map { "（\($0)）" } ?? "") + "，要算這天練完了嗎？",
+                        en: "Apple Health logged \(mins) min" + (label.map { " (\($0))" } ?? "") + ". Mark this day done?"
+                    ))
                 }
             }
     }
 
     private var pastMarkTitle: String {
-        pastMarkTarget.map { "\(Fmt.date($0.date, "M/d EEE")) · \($0.title)" } ?? ""
+        pastMarkTarget.map { "\(Fmt.shortMonthDayWeekday($0.date)) · \($0.title)" } ?? ""
     }
 
     private func scrollContent(
@@ -424,28 +432,52 @@ struct PlanPage: View {
             if let lastFinished {
                 let progress = lastFinished.progress(today: today, weathers: weathers)
                 if progress.due > 0 {
-                    return "上一周练了 \(progress.done) / \(progress.due) 次。要按这个节奏继续排这周吗？"
+                    return L10n.pick(
+                        zhHans: "上一周练了 \(progress.done) / \(progress.due) 次。要按这个节奏继续排这周吗？",
+                        zhHant: "上一週練了 \(progress.done) / \(progress.due) 次。要按這個節奏繼續排這週嗎？",
+                        en: "You finished \(progress.done) of \(progress.due) sessions last week. Want to keep this rhythm going?"
+                    )
                 }
-                return "上一周过完了，要顺手排一份这周的安排吗？"
+                return L10n.pick(
+                    zhHans: "上一周过完了，要顺手排一份这周的安排吗？",
+                    zhHant: "上一週過完了，要順手排一份這週的安排嗎？",
+                    en: "Last week wrapped up — ready to plan this week?"
+                )
             }
-            return "选上你想练的类型，排一份这周的安排；之后每天我会按你的状态帮你调。"
+            return L10n.pick(
+                zhHans: "选上你想练的类型，排一份这周的安排；之后每天我会按你的状态帮你调。",
+                zhHant: "選上你想練的類型，排一份這週的安排；之後每天我會按你的狀態幫你調。",
+                en: "Pick what you want to train to build your week — I'll adapt each day to your body."
+            )
         }
         guard plan.items.contains(where: { $0.intensity != .rest }) else {
-            return "点任意一天，选上你想练的类型和时长。"
+            return L10n.pick(
+                zhHans: "点任意一天，选上你想练的类型和时长。",
+                zhHant: "點任意一天，選上你想練的類型和時長。",
+                en: "Tap any day to choose a workout type and duration."
+            )
         }
         var lines: [String] = []
         if let item = plan.item(on: today), item.isDone {
-            lines.append("今天练完了。")
+            lines.append(L10n.pick(zhHans: "今天练完了。", zhHant: "今天練完了。", en: "Today's workout is done."))
         } else if let todayPlan = model.planToday, todayPlan.changed {
             let weather = model.snapshot?.summary.weather
             let why = switch todayPlan.reason {
-            case .mood: "心情不太好"
+            case .mood: L10n.pick(zhHans: "心情不太好", zhHant: "心情不太好", en: "low mood")
             case let .condition(condition): Self.conditionWhy(condition)
             case .weather, nil: weather?.name ?? ""
             }
-            lines.append("今天\(why)，\(todayPlan.planned.text)换成了\(todayPlan.action)。")
+            lines.append(L10n.pick(
+                zhHans: "今天\(why)，\(todayPlan.planned.text)换成了\(todayPlan.action)。",
+                zhHant: "今天\(why)，\(todayPlan.planned.text)換成了\(todayPlan.action)。",
+                en: "Adjusted today (\(why)): swapped \(todayPlan.planned.text) for \(todayPlan.action)."
+            ))
         } else if let item = plan.item(on: today) {
-            lines.append(item.intensity == .rest ? "今天休息。" : "今天：\(item.text)。")
+            lines.append(
+                item.intensity == .rest
+                    ? L10n.pick(zhHans: "今天休息。", zhHant: "今天休息。", en: "Rest day today.")
+                    : L10n.pick(zhHans: "今天：\(item.text)。", zhHant: "今天：\(item.text)。", en: "Today: \(item.text).")
+            )
         }
         let done = plan.items.filter { $0.intensity != .rest && $0.isDone }.count
         let left = plan.items.filter { item in
@@ -456,12 +488,33 @@ struct PlanPage: View {
         }.count
         switch (done, left) {
         case (0, 0): break
-        case (0, _): lines.append("这周还有 \(left) 次训练。")
-        case (_, 0): lines.append("这周的训练都练完了。")
-        default: lines.append("这周练了 \(done) 次，还剩 \(left) 次。")
+        case (0, _):
+            lines.append(L10n.pick(
+                zhHans: "这周还有 \(left) 次训练。",
+                zhHant: "這週還有 \(left) 次訓練。",
+                en: "\(left) \(left == 1 ? "session" : "sessions") left this week."
+            ))
+        case (_, 0):
+            lines.append(L10n.pick(
+                zhHans: "这周的训练都练完了。",
+                zhHant: "這週的訓練都練完了。",
+                en: "All workouts done for this week."
+            ))
+        default:
+            lines.append(L10n.pick(
+                zhHans: "这周练了 \(done) 次，还剩 \(left) 次。",
+                zhHant: "這週練了 \(done) 次，還剩 \(left) 次。",
+                en: "\(done) done, \(left) left this week."
+            ))
         }
-        if lines.isEmpty { lines.append("点任意一天可以调整类型或时长。") }
-        return lines.joined(separator: "")
+        if lines.isEmpty {
+            lines.append(L10n.pick(
+                zhHans: "点任意一天可以调整类型或时长。",
+                zhHant: "點任意一天可以調整類型或時長。",
+                en: "Tap any day to adjust workout or duration."
+            ))
+        }
+        return L10n.sentenceJoin(lines)
     }
 
     // MARK: - 顶部轻卡：最近这一练（今天或昨天练过才出现）
@@ -587,9 +640,17 @@ struct PlanPage: View {
         let adjustedLine: String? = adjusted.map { text in
             if showDoneBadge, let adjustedPlan {
                 let prefix = switch adjustedPlan.reason {
-                case .mood: "心情调整"
-                case let .condition(condition): "\(condition.tag)调整"
-                case .weather, nil: "\(weather?.name ?? "")调整"
+                case .mood: L10n.pick(zhHans: "心情调整", zhHant: "心情調整", en: "Mood adjusted")
+                case let .condition(condition): L10n.pick(
+                    zhHans: "\(condition.tag)调整",
+                    zhHant: "\(condition.tag)調整",
+                    en: "\(condition.tag) adjusted"
+                )
+                case .weather, nil: L10n.pick(
+                    zhHans: "\(weather?.name ?? "")调整",
+                    zhHant: "\(weather?.name ?? "")調整",
+                    en: "\(weather?.name ?? "") adjusted"
+                )
                 }
                 return actualNote.map { "\(prefix) · \($0)" } ?? prefix
             }
@@ -598,7 +659,7 @@ struct PlanPage: View {
 
         let rowContent = HStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(isToday ? "今天" : item.date.formatted(.dateTime.weekday(.abbreviated)))
+                Text(isToday ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today") : Fmt.date(item.date, "EEE"))
                     .font(.subheadline.weight(isToday ? .semibold : .regular))
                 Text(Fmt.date(item.date, "M/d"))
                     .font(.caption)
@@ -606,8 +667,8 @@ struct PlanPage: View {
                     .opacity(0.55)
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(width: dateColumnWidth, alignment: .leading)
+            .minimumScaleFactor(0.75)
+            .frame(width: L10n.isEnglish ? max(dateColumnWidth, 84) : dateColumnWidth, alignment: .leading)
             .opacity(isPast ? 0.55 : 1)
 
             if item.intensity != .rest {
@@ -624,12 +685,13 @@ struct PlanPage: View {
                             .strikethrough(adjusted != nil)
                             .opacity(adjusted != nil ? 0.65 : 1)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .layoutPriority(1)
                         Text(meta(item))
                             .font(.footnote)
                             .opacity(0.68)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .minimumScaleFactor(0.8)
                     }
                     if let adjustedLine {
                         Text(adjustedLine)
@@ -708,24 +770,34 @@ struct PlanPage: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityHint(isEditable ? "点按修改这天的训练类型或时长" : (markable ? "点按补标或取消练完" : ""))
+        .accessibilityHint(
+            isEditable
+                ? LocalizedStringKey("点按修改这天的训练类型或时长")
+                : (markable ? LocalizedStringKey("点按补标或取消练完") : LocalizedStringKey(""))
+        )
     }
 
     private func meta(_ item: PlanItem) -> String {
-        let minutesText = item.minutes.map { "\($0) 分钟" }
-        // 标题本身已体现强度（如「轻松跑」「间歇跑」「大重量力量」），有分钟数时省略重复的强度后缀
+        let minutesText = item.minutes.map {
+            L10n.pick(zhHans: "\($0) 分钟", zhHant: "\($0) 分鐘", en: "\($0) min")
+        }
+        // 标题本身已体现强度（如「轻松跑」「Easy Run」「大重量力量」），有分钟数时省略重复的强度后缀
         let includeIntensity = minutesText == nil || !Self.titleExpressesIntensity(item.title, intensity: item.intensity)
         return [minutesText, includeIntensity ? item.intensity.title : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
     private static func titleExpressesIntensity(_ title: String, intensity: PlanIntensity) -> Bool {
+        let lower = title.lowercased()
         let keywords: [String] = switch intensity {
-        case .rest: ["休息"]
-        case .easy: ["轻松", "舒缓", "慢跑", "散步", "拉伸", "放松", "恢复"]
-        case .moderate: ["中等", "节奏", "常规", "流瑜伽", "快走"]
-        case .hard: ["高强度", "间歇", "大重量", "冲刺", "对抗", "深度"]
+        case .rest: ["休息", "rest"]
+        case .easy: ["轻松", "輕鬆", "舒缓", "舒緩", "慢跑", "散步", "拉伸", "伸展", "放松", "放鬆", "恢复", "恢復",
+                     "easy", "light", "gentle", "jog", "walk", "stretch", "mobility", "recovery"]
+        case .moderate: ["中等", "节奏", "節奏", "常规", "常規", "流瑜伽", "流動瑜珈", "快走", "健走",
+                         "moderate", "tempo", "steady", "brisk", "vinyasa"]
+        case .hard: ["高强度", "高強度", "间歇", "間歇", "大重量", "冲刺", "衝刺", "对抗", "對抗", "深度",
+                     "hard", "intense", "interval", "heavy", "sprint", "hiit", "deep"]
         }
-        return keywords.contains { title.contains($0) }
+        return keywords.contains { lower.contains($0) }
     }
 
     private func change(
@@ -740,20 +812,43 @@ struct PlanPage: View {
     /// 为什么改：按用户说的「最近这阵子」说人话
     static func conditionWhy(_ condition: Condition) -> String {
         switch condition {
-        case .sick: "还在养病"
-        case .sore: "肌肉还酸"
-        case .period: "在生理期"
-        case .lateNights: "最近熬夜"
+        case .sick: L10n.pick(zhHans: "还在养病", zhHant: "還在養病", en: "still recovering")
+        case .sore: L10n.pick(zhHans: "肌肉还酸", zhHant: "肌肉還痠", en: "sore muscles")
+        case .period: L10n.pick(zhHans: "在生理期", zhHant: "在生理期", en: "on period")
+        case .lateNights: L10n.pick(zhHans: "最近熬夜", zhHant: "最近熬夜", en: "late nights")
         }
     }
 
     private func adjustedNote(for adjusted: PlanAdjuster.Today?, weather: Weather?) -> String? {
         guard let adjusted, let weather, adjusted.changed else { return nil }
-        if PlanAdjuster.restsOn(weather) { return "\(weather.name)，改成休息" }
-        return switch adjusted.reason {
-        case .mood: "心情不太好，改成 \(adjusted.action)"
-        case let .condition(condition): "\(Self.conditionWhy(condition))，改成 \(adjusted.action)"
-        case .weather, nil: "\(weather.name)，改成 \(adjusted.action)"
+        if PlanAdjuster.restsOn(weather) {
+            return L10n.pick(
+                zhHans: "\(weather.name)，改成休息",
+                zhHant: "\(weather.name)，改成休息",
+                en: "\(weather.name) → Rest"
+            )
+        }
+        switch adjusted.reason {
+        case .mood:
+            return L10n.pick(
+                zhHans: "心情不太好，改成 \(adjusted.action)",
+                zhHant: "心情不太好，改成 \(adjusted.action)",
+                en: "Low mood → \(adjusted.action)"
+            )
+        case let .condition(condition):
+            let why = Self.conditionWhy(condition)
+            let enWhy = why.prefix(1).uppercased() + why.dropFirst()
+            return L10n.pick(
+                zhHans: "\(why)，改成 \(adjusted.action)",
+                zhHant: "\(why)，改成 \(adjusted.action)",
+                en: "\(enWhy) → \(adjusted.action)"
+            )
+        case .weather, nil:
+            return L10n.pick(
+                zhHans: "\(weather.name)，改成 \(adjusted.action)",
+                zhHant: "\(weather.name)，改成 \(adjusted.action)",
+                en: "\(weather.name) → \(adjusted.action)"
+            )
         }
     }
 
@@ -765,19 +860,22 @@ struct PlanPage: View {
         guard item.markedDone != false, let mins = item.recordedMinutes, mins > 0 else { return nil }
         let label = item.actualLabel ?? item.actualSport?.title
         if item.intensity == .rest || isStorm {
-            return label.map { "实练 \($0) \(mins) 分钟" } ?? "实练 \(mins) 分钟"
+            if let label {
+                return L10n.pick(zhHans: "实练 \(label) \(mins) 分钟", zhHant: "實練 \(label) \(mins) 分鐘", en: "Did \(label) · \(mins) min")
+            }
+            return L10n.pick(zhHans: "实练 \(mins) 分钟", zhHant: "實練 \(mins) 分鐘", en: "Did \(mins) min")
         }
         if item.isDone {
             guard item.doneMinutes != nil else { return nil }
             if item.switchedSport, let label {
-                return "实际：\(label) \(mins) 分钟"
+                return L10n.pick(zhHans: "实际：\(label) \(mins) 分钟", zhHant: "實際：\(label) \(mins) 分鐘", en: "Actual: \(label) · \(mins) min")
             }
             if adjusted == nil, let target = expectedMinutes, abs(mins - target) < 10 {
                 return nil
             }
-            return "实练 \(mins) 分钟"
+            return L10n.pick(zhHans: "实练 \(mins) 分钟", zhHant: "實練 \(mins) 分鐘", en: "Did \(mins) min")
         }
-        return "已记录 \(mins) 分钟"
+        return L10n.pick(zhHans: "已记录 \(mins) 分钟", zhHant: "已記錄 \(mins) 分鐘", en: "Logged \(mins) min")
     }
 
     /// 戴了手表却完全读不到体能训练（大概率漏开体能训练权限）时的单行轻提示；不打扰无表用户和休息周用户。
@@ -911,7 +1009,9 @@ struct PlanPage: View {
     /// 在训练页原地生成或调整本周安排；失败时自动退回本地模板（新建）或保留原安排（调整），不打断用户。
     private func generateAIPlan(sports: [Profile.Sport], customSports: [String], days: Int, adjustment: String?) {
         planTask?.cancel()
-        generatingLabel = adjustment != nil ? "正在帮你调这周的安排…" : "正在按你近 4 周的训练排这周…"
+        generatingLabel = adjustment != nil
+            ? L10n.pick(zhHans: "正在帮你调这周的安排…", zhHant: "正在幫你調這週的安排…", en: "Adjusting this week's plan…")
+            : L10n.pick(zhHans: "正在按你近 4 周的训练排这周…", zhHant: "正在按你近 4 週的訓練排這週…", en: "Building your week from recent workouts…")
         let demoAtStart = model.isDemo
         let task = Task {
             defer {
@@ -940,9 +1040,30 @@ struct PlanPage: View {
                 if adjustment == nil {
                     makeTemplatePlan(
                         sports: sports, days: days,
-                        note: quotaUsedUp ? "今天能问我的次数用完了，我先按你定的天数排好了这周。" : "这会儿没连上，我先按你定的天数排好了这周。")
+                        note: quotaUsedUp
+                            ? L10n.pick(
+                                zhHans: "今天能问我的次数用完了，我先按你定的天数排好了这周。",
+                                zhHant: "今天能問我的次數用完了，我先按你定的天數排好了這週。",
+                                en: "You've reached today's question limit, so I built your week locally based on your chosen days."
+                            )
+                            : L10n.pick(
+                                zhHans: "这会儿没连上，我先按你定的天数排好了这周。",
+                                zhHant: "這會兒沒連上，我先按你定的天數排好了這週。",
+                                en: "Offline right now — I built your week locally based on your chosen days."
+                            )
+                    )
                 } else {
-                    planNote = quotaUsedUp ? "今天能问我的次数用完了，安排先不动，明天再帮你调。" : "这会儿没连上，安排先不动，等会儿再试试。"
+                    planNote = quotaUsedUp
+                        ? L10n.pick(
+                            zhHans: "今天能问我的次数用完了，安排先不动，明天再帮你调。",
+                            zhHant: "今天能問我的次數用完了，安排先不動，明天再幫你調。",
+                            en: "You've reached today's limit — keeping your plan as is until tomorrow."
+                        )
+                        : L10n.pick(
+                            zhHans: "这会儿没连上，安排先不动，等会儿再试试。",
+                            zhHant: "這會兒沒連上，安排先不動，等會兒再試試。",
+                            en: "Offline right now — keeping your plan as is, try again shortly."
+                        )
                 }
             }
         }
@@ -1045,10 +1166,24 @@ struct PlanPage: View {
         commitPlan(nil, discardTodayCopy: true)
     }
 
-    static let adjustments: [(title: String, instruction: String)] = [
-        ("按今天的状态重排", "按我今天的状态，重排这周剩下的日子"),
-        ("少练一天", "这周少练一天，其余训练适当调整"),
-        ("多练一天", "这周多加一天训练，注意隔开高强度日"),
-        ("强度降一点", "把这周整体强度降轻一些"),
-    ]
+    static var adjustments: [(title: String, instruction: String)] {
+        [
+            (
+                L10n.pick(zhHans: "按今天的状态重排", zhHant: "按今天的狀態重排", en: "Rebuild for today's readiness"),
+                L10n.pick(zhHans: "按我今天的状态，重排这周剩下的日子", zhHant: "按我今天的狀態，重排這週剩下的日子", en: "Rebuild the rest of this week based on how my body feels today")
+            ),
+            (
+                L10n.pick(zhHans: "少练一天", zhHant: "少練一天", en: "One fewer workout day"),
+                L10n.pick(zhHans: "这周少练一天，其余训练适当调整", zhHant: "這週少練一天，其餘訓練適當調整", en: "Drop one workout day this week and rebalance the remaining sessions")
+            ),
+            (
+                L10n.pick(zhHans: "多练一天", zhHant: "多練一天", en: "Add one workout day"),
+                L10n.pick(zhHans: "这周多加一天训练，注意隔开高强度日", zhHant: "這週多加一天訓練，注意隔開高強度日", en: "Add one extra workout day this week while keeping hard days separated")
+            ),
+            (
+                L10n.pick(zhHans: "强度降一点", zhHant: "強度降一點", en: "Ease down the intensity"),
+                L10n.pick(zhHans: "把这周整体强度降轻一些", zhHant: "把這週整體強度降輕一些", en: "Lower the overall intensity across this week's workouts")
+            ),
+        ]
+    }
 }

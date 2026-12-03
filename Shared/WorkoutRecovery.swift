@@ -95,20 +95,39 @@ enum WorkoutRecovery {
         calendar: Calendar = .current
     ) -> String {
         let dayPrefix: String = if calendar.isDate(workout.date, inSameDayAs: today) {
-            "今天"
+            L10n.pick(zhHans: "今天", zhHant: "今天", en: "today")
         } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: today)),
                   calendar.isDate(workout.date, inSameDayAs: yesterday) {
-            "昨天"
+            L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "yesterday")
         } else {
-            Fmt.date(workout.date, "M/d", timeZone: calendar.timeZone)
+            L10n.isEnglish
+                ? Fmt.monthDay(workout.date, timeZone: calendar.timeZone)
+                : Fmt.date(workout.date, "M/d", timeZone: calendar.timeZone)
         }
         let time = Fmt.date(workout.date, "HH:mm", timeZone: calendar.timeZone)
-        var detail = "\(workout.minutes) 分钟\(workout.name)"
+        let isRunning = workout.sport == .running
+        if L10n.isEnglish {
+            var detail = "\(workout.minutes)-min \(inlineEnglishName(workout.name))"
+            if let distance = workout.distanceText { detail += " (\(distance))" }
+            let nextPhrase = isRunning ? "how to pace my next run" : "how to plan my next workout"
+            return "Review my \(detail) from \(dayPrefix) at \(time): how did it go, how should I recover and eat, and \(nextPhrase)?"
+        }
+        var detail = L10n.pick(
+            zhHans: "\(workout.minutes) 分钟\(workout.name)",
+            zhHant: "\(workout.minutes) 分鐘\(workout.name)",
+            en: ""
+        )
         if let distance = workout.distanceText {
             detail += "（\(distance)）"
         }
-        let nextPhrase = workout.sport == .running ? "下次怎么跑" : "下次怎么练"
-        return "复盘一下\(dayPrefix) \(time) 那次 \(detail)：练得怎么样、怎么恢复和吃、\(nextPhrase)？"
+        let nextPhrase = isRunning
+            ? L10n.pick(zhHans: "下次怎么跑", zhHant: "下次怎麼跑", en: "")
+            : L10n.pick(zhHans: "下次怎么练", zhHant: "下次怎麼練", en: "")
+        return L10n.pick(
+            zhHans: "复盘一下\(dayPrefix) \(time) 那次 \(detail)：练得怎么样、怎么恢复和吃、\(nextPhrase)？",
+            zhHant: "複盤一下\(dayPrefix) \(time) 那次 \(detail)：練得怎麼樣、怎麼恢復和吃、\(nextPhrase)？",
+            en: ""
+        )
     }
 
     // MARK: - 对比近 28 天同类平时水平
@@ -143,20 +162,44 @@ enum WorkoutRecovery {
                 let avgKm = peerDistances.reduce(0, +) / Double(peerDistances.count)
                 let diffKm = km - avgKm
                 if abs(diffKm) >= 0.8 {
-                    parts.append("距离比平时\(diffKm > 0 ? "多" : "少") \(Fmt.one(abs(diffKm))) 公里")
+                    let delta = Fmt.one(abs(diffKm))
+                    parts.append(L10n.pick(
+                        zhHans: "距离比平时\(diffKm > 0 ? "多" : "少") \(delta) 公里",
+                        zhHant: "距離比平時\(diffKm > 0 ? "多" : "少") \(delta) 公里",
+                        en: "\(delta) km \(diffKm > 0 ? "longer" : "shorter") than usual"
+                    ))
                 } else {
-                    parts.append("距离和平时差不多")
+                    parts.append(L10n.pick(
+                        zhHans: "距离和平时差不多",
+                        zhHant: "距離和平時差不多",
+                        en: "Distance right around your usual"
+                    ))
                 }
             }
         }
         if parts.isEmpty {
+            let inlineName = inlineEnglishName(workout.name)
             if abs(diffMinutes) >= 8 {
-                parts.append("时长比平时\(workout.name)\(diffMinutes > 0 ? "多" : "少") \(abs(diffMinutes)) 分钟")
+                let absMins = abs(diffMinutes)
+                parts.append(L10n.pick(
+                    zhHans: "时长比平时\(workout.name)\(diffMinutes > 0 ? "多" : "少") \(absMins) 分钟",
+                    zhHant: "時長比平時\(workout.name)\(diffMinutes > 0 ? "多" : "少") \(absMins) 分鐘",
+                    en: "\(absMins) min \(diffMinutes > 0 ? "longer" : "shorter") than your usual \(inlineName)"
+                ))
             } else {
-                parts.append("时长和平时\(workout.name)差不多")
+                parts.append(L10n.pick(
+                    zhHans: "时长和平时\(workout.name)差不多",
+                    zhHant: "時長和平時\(workout.name)差不多",
+                    en: "Duration right around your usual \(inlineName)"
+                ))
             }
         } else if abs(diffMinutes) >= 10 {
-            parts.append("时间\(diffMinutes > 0 ? "多了" : "少了") \(abs(diffMinutes)) 分钟")
+            let absMins = abs(diffMinutes)
+            parts.append(L10n.pick(
+                zhHans: "时间\(diffMinutes > 0 ? "多了" : "少了") \(absMins) 分钟",
+                zhHant: "時間\(diffMinutes > 0 ? "多了" : "少了") \(absMins) 分鐘",
+                en: "\(absMins) min \(diffMinutes > 0 ? "longer" : "shorter")"
+            ))
         }
 
         // 手动补记的努力分是估的，不拿来和手表的努力分比
@@ -165,13 +208,21 @@ enum WorkoutRecovery {
             if peerEfforts.count >= 3 {
                 let avgEffort = peerEfforts.reduce(0, +) / Double(peerEfforts.count)
                 if Double(effort) - avgEffort >= 1.5 {
-                    parts.append("体感比平时吃力")
+                    parts.append(L10n.pick(
+                        zhHans: "体感比平时吃力",
+                        zhHant: "體感比平時吃力",
+                        en: "felt tougher than usual"
+                    ))
                 } else if avgEffort - Double(effort) >= 1.5 {
-                    parts.append("体感比平时轻松")
+                    parts.append(L10n.pick(
+                        zhHans: "体感比平时轻松",
+                        zhHant: "體感比平時輕鬆",
+                        en: "felt easier than usual"
+                    ))
                 }
             }
         }
-        return parts.joined(separator: "，") + "。"
+        return L10n.clauseJoin(parts) + (L10n.isEnglish ? "." : "。")
     }
 
     // MARK: - 恢复 / 饮食 / 下次建议（每条一句，能直接照做）
@@ -186,18 +237,48 @@ enum WorkoutRecovery {
     ) -> String {
         let target = stretchTarget(for: workout.sport)
         if weather == .storm || (weather == .showers && isHard) {
-            return "拉伸\(target) 10 分钟，今晚提前半小时睡。"
+            return L10n.pick(
+                zhHans: "拉伸\(target) 10 分钟，今晚提前半小时睡。",
+                zhHant: "伸展\(target) 10 分鐘，今晚提前半小時睡。",
+                en: "Stretch \(target) for 10 min and turn in 30 min early tonight."
+            )
         }
         if isLate {
-            return "练得比较晚，轻拉伸 5 分钟，睡前别刷手机。"
+            return L10n.pick(
+                zhHans: "练得比较晚，轻拉伸 5 分钟，睡前别刷手机。",
+                zhHant: "練得比較晚，輕伸展 5 分鐘，睡前別滑手機。",
+                en: "Late session — do 5 min of light stretching and keep screens off before bed."
+            )
         }
         if isHard {
-            return "拉伸\(target) 10 分钟，今晚\(sleepShort ? "把觉补足" : "睡够平时时长")。"
+            return L10n.pick(
+                zhHans: "拉伸\(target) 10 分钟，今晚\(sleepShort ? "把觉补足" : "睡够平时时长")。",
+                zhHant: "伸展\(target) 10 分鐘，今晚\(sleepShort ? "把覺補足" : "睡滿平時時間")。",
+                en: "Stretch \(target) for 10 min and \(sleepShort ? "catch up on sleep tonight" : "get your usual full night of sleep")."
+            )
         }
         if isEasy {
-            return "负荷不大，活动下关节、喝点水就行。"
+            return L10n.pick(
+                zhHans: "负荷不大，活动下关节、喝点水就行。",
+                zhHant: "負荷不大，活動一下關節、喝點水就行。",
+                en: "Light load — just loosen up your joints and drink some water."
+            )
         }
-        return "拉伸\(target) 5 分钟，今晚照常睡。"
+        return L10n.pick(
+            zhHans: "拉伸\(target) 5 分钟，今晚照常睡。",
+            zhHant: "伸展\(target) 5 分鐘，今晚照常睡。",
+            en: "Stretch \(target) for 5 min and stick to your usual bedtime."
+        )
+    }
+
+    /// 英文句中保留缩写（HIIT）和专有名词（Pilates / Tai Chi）的大小写。
+    private static func inlineEnglishName(_ name: String) -> String {
+        switch name.lowercased() {
+        case "hiit": "HIIT"
+        case "pilates": "Pilates"
+        case "tai chi": "Tai Chi"
+        default: name.lowercased()
+        }
     }
 
     private static func nutritionLine(
@@ -207,23 +288,51 @@ enum WorkoutRecovery {
         isLate: Bool,
         goal: String?
     ) -> String {
-        let isFatLoss = goal?.contains("减脂") == true
+        let lowerGoal = goal?.lowercased() ?? ""
+        let isFatLoss = lowerGoal.contains("减脂") || lowerGoal.contains("減脂")
+            || lowerGoal.contains("fat loss") || lowerGoal.contains("lose weight")
+            || lowerGoal.contains("weight loss")
+            || lowerGoal.range(of: #"\b(cutting|fat cut|weight cut)\b"#, options: .regularExpression) != nil
         let highBurn = (workout.kcal ?? 0) >= 400 || workout.minutes >= 50
 
         if isLate {
             return isHard
-                ? "别吃太撑，饿了喝杯奶或吃根香蕉，好消化。"
-                : "补够温水，睡前两小时别吃重餐。"
+                ? L10n.pick(
+                    zhHans: "别吃太撑，饿了喝杯奶或吃根香蕉，好消化。",
+                    zhHant: "別吃太撐，餓了喝杯牛奶或吃根香蕉，好消化。",
+                    en: "Keep it light — if you're hungry, try a glass of milk or a banana."
+                )
+                : L10n.pick(
+                    zhHans: "补够温水，睡前两小时别吃重餐。",
+                    zhHant: "補夠溫水，睡前兩小時別吃大餐。",
+                    en: "Hydrate with warm water and skip heavy meals within 2 hours of bed."
+                )
         }
         if isHard || highBurn {
             return isFatLoss
-                ? "先补水；下一餐吃够蛋白和蔬菜，别硬饿。"
-                : "先补水，1–2 小时内吃顿有主食和蛋白的饭。"
+                ? L10n.pick(
+                    zhHans: "先补水；下一餐吃够蛋白和蔬菜，别硬饿。",
+                    zhHant: "先補水；下一餐吃夠蛋白質和蔬菜，別硬餓。",
+                    en: "Rehydrate first, then get plenty of protein and veggies at your next meal — don't starve yourself."
+                )
+                : L10n.pick(
+                    zhHans: "先补水，1–2 小时内吃顿有主食和蛋白的饭。",
+                    zhHant: "先補水，1–2 小時內吃頓有碳水和蛋白質的餐。",
+                    en: "Rehydrate first, and have a meal with carbs and protein within 1–2 hours."
+                )
         }
         if isEasy {
-            return "消耗不大，正常三餐，不需要额外加餐。"
+            return L10n.pick(
+                zhHans: "消耗不大，正常三餐，不需要额外加餐。",
+                zhHant: "消耗不大，正常三餐，不需要額外加餐。",
+                en: "Light burn — stick to normal meals, no extra snacks needed."
+            )
         }
-        return "先补水，下一餐兼顾主食和蛋白，少油腻。"
+        return L10n.pick(
+            zhHans: "先补水，下一餐兼顾主食和蛋白，少油腻。",
+            zhHant: "先補水，下一餐兼顧碳水和蛋白質，少油膩。",
+            en: "Rehydrate first, and keep your next meal balanced with carbs, protein, and light oil."
+        )
     }
 
     private static func nextStepLine(
@@ -233,33 +342,71 @@ enum WorkoutRecovery {
         sleepShort: Bool,
         limits: String?
     ) -> String {
-        let limitSuffix = limits.map { "，继续避开「\($0)」" } ?? ""
+        let limitSuffix: String = limits.map { limit in
+            L10n.pick(
+                zhHans: "，继续避开「\(limit)」",
+                zhHant: "，繼續避開「\(limit)」",
+                en: ", and keep working around \"\(limit)\""
+            )
+        } ?? ""
         if weather == .storm || (weather == .showers && isHard) {
-            return "接下来 1–2 天休息或轻松活动\(limitSuffix)。"
+            return L10n.pick(
+                zhHans: "接下来 1–2 天休息或轻松活动\(limitSuffix)。",
+                zhHant: "接下來 1–2 天休息或輕鬆活動\(limitSuffix)。",
+                en: "Rest or keep it light for the next 1–2 days\(limitSuffix)."
+            )
         }
         if isHard {
             let hint: String = switch workout.sport {
-            case .running: "先接一次慢跑或休一天，别连着顶配速"
-            case .strength: "下次换个部位练，或先休一天"
-            case .cycling: "先轻松骑一次或休一天"
-            default: "隔一天再上强度"
+            case .running:
+                L10n.pick(
+                    zhHans: "先接一次慢跑或休一天，别连着顶配速",
+                    zhHant: "先接一次慢跑或休一天，別連著拚配速",
+                    en: "Follow up with an easy jog or rest day instead of back-to-back hard runs"
+                )
+            case .strength:
+                L10n.pick(
+                    zhHans: "下次换个部位练，或先休一天",
+                    zhHant: "下次換個部位練，或先休一天",
+                    en: "Switch muscle groups next session or take a rest day first"
+                )
+            case .cycling:
+                L10n.pick(
+                    zhHans: "先轻松骑一次或休一天",
+                    zhHant: "先輕鬆騎一次或休一天",
+                    en: "Go for an easy spin or take a rest day next"
+                )
+            default:
+                L10n.pick(
+                    zhHans: "隔一天再上强度",
+                    zhHant: "隔一天再上強度",
+                    en: "Leave a day before your next hard effort"
+                )
             }
-            return "\(hint)\(limitSuffix)。"
+            return "\(hint)\(limitSuffix)\(L10n.isEnglish ? "." : "。")"
         }
         if sleepShort {
-            return "先把觉补回来，明天看身体天气再定\(limitSuffix)。"
+            return L10n.pick(
+                zhHans: "先把觉补回来，明天看身体天气再定\(limitSuffix)。",
+                zhHant: "先把覺補回來，明天看身體天氣再定\(limitSuffix)。",
+                en: "Catch up on sleep first, then check tomorrow's Body Weather\(limitSuffix)."
+            )
         }
-        return "按平时的节奏练就行，一周总量别猛加超过一成\(limitSuffix)。"
+        return L10n.pick(
+            zhHans: "按平时的节奏练就行，一周总量别猛加超过一成\(limitSuffix)。",
+            zhHant: "按平時的節奏練就行，一週總量別猛加超過一成\(limitSuffix)。",
+            en: "Keep your usual rhythm and avoid bumping weekly volume by more than 10%\(limitSuffix)."
+        )
     }
 
     private static func stretchTarget(for sport: Profile.Sport?) -> String {
         switch sport {
-        case .running, .walking: "小腿和大腿"
-        case .cycling: "大腿和髋部"
-        case .strength: "练到的肌群"
-        case .swimming: "肩背和胸"
-        case .ball: "小腿和膝周"
-        default: "全身"
+        case .running, .walking: L10n.pick(zhHans: "小腿和大腿", zhHant: "小腿和大腿", en: "your calves and thighs")
+        case .cycling: L10n.pick(zhHans: "大腿和髋部", zhHant: "大腿和髖部", en: "your quads and hips")
+        case .strength: L10n.pick(zhHans: "练到的肌群", zhHant: "練到的肌群", en: "the muscles you worked")
+        case .swimming: L10n.pick(zhHans: "肩背和胸", zhHant: "肩背和胸", en: "your shoulders, back, and chest")
+        case .ball: L10n.pick(zhHans: "小腿和膝周", zhHant: "小腿和膝周", en: "your calves and knees")
+        default: L10n.pick(zhHans: "全身", zhHant: "全身", en: "your whole body")
         }
     }
 }

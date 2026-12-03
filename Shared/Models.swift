@@ -14,7 +14,9 @@ enum Weather: String, Codable, CaseIterable, Sendable {
         }
         // 说身体的变化，不说「好 / 差」：「比昨天差」听着像在评判人。
         // 也不说「累」：右边的「体感」写的就是用户自己说的「累」，同一个字指两件事会让人以为趋势是按体感算的
-        return now < before ? "在好转" : "比昨天阴一些"
+        return now < before
+            ? L10n.pick(zhHans: "在好转", zhHant: "在好轉", en: "Improving")
+            : L10n.pick(zhHans: "比昨天阴一些", zhHant: "比昨天陰一些", en: "Slightly cloudier")
     }
 }
 
@@ -38,7 +40,7 @@ struct DailySummary: Codable, Sendable, Equatable {
 enum Mood: String, Codable, Sendable {
     case low
 
-    var title: String { "低落" }
+    var title: String { L10n.pick(zhHans: "低落", zhHant: "低落", en: "Low") }
 }
 
 /// 用户自己说的「最近这阵子」：管好几天的事，到期自己失效，不用手动关。
@@ -51,20 +53,20 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
     /// 「怎么了？」气泡里的选项，像跟偶人说话的口吻
     var title: String {
         switch self {
-        case .sick: "生病了"
-        case .sore: "肌肉酸"
-        case .period: "生理期"
-        case .lateNights: "熬夜了"
+        case .sick: L10n.pick(zhHans: "生病了", zhHant: "生病了", en: "Feeling sick")
+        case .sore: L10n.pick(zhHans: "肌肉酸", zhHant: "肌肉痠", en: "Sore muscles")
+        case .period: L10n.pick(zhHans: "生理期", zhHant: "生理期", en: "On my period")
+        case .lateNights: L10n.pick(zhHans: "熬夜了", zhHant: "熬夜了", en: "Up late")
         }
     }
 
     /// 首页体感旁的两个字：说的是这几天在做什么，而不是贴病名
     var tag: String {
         switch self {
-        case .sick: "养病"
-        case .sore: "拉伸"
-        case .period: "经期"
-        case .lateNights: "补觉"
+        case .sick: L10n.pick(zhHans: "养病", zhHant: "養病", en: "Sick")
+        case .sore: L10n.pick(zhHans: "拉伸", zhHant: "伸展", en: "Sore")
+        case .period: L10n.pick(zhHans: "经期", zhHant: "經期", en: "Period")
+        case .lateNights: L10n.pick(zhHans: "补觉", zhHant: "補覺", en: "Sleep")
         }
     }
 
@@ -80,10 +82,10 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
     /// 首页偶人脚边的小路牌：说的是这几天一直在的状态，不会被读成今天的体感
     var ongoingTitle: String {
         switch self {
-        case .sick: "养病中"
-        case .sore: "恢复中"
-        case .period: "经期中"
-        case .lateNights: "补觉中"
+        case .sick: L10n.pick(zhHans: "养病中", zhHant: "養病中", en: "Recovering")
+        case .sore: L10n.pick(zhHans: "恢复中", zhHant: "恢復中", en: "Sore")
+        case .period: L10n.pick(zhHans: "经期中", zhHant: "經期中", en: "Period")
+        case .lateNights: L10n.pick(zhHans: "补觉中", zhHant: "補覺中", en: "Catching up")
         }
     }
 
@@ -99,20 +101,40 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
     /// 给模型、记录页看的说法
     var summaryText: String {
         switch self {
-        case .sick: "生病恢复中"
-        case .sore: "肌肉酸痛"
-        case .period: "生理期"
-        case .lateNights: "出差熬夜"
+        case .sick: L10n.pick(zhHans: "生病恢复中", zhHant: "生病恢復中", en: "Recovering from illness")
+        case .sore: L10n.pick(zhHans: "肌肉酸痛", zhHant: "肌肉痠痛", en: "Muscle soreness")
+        case .period: L10n.pick(zhHans: "生理期", zhHant: "生理期", en: "Menstrual period")
+        case .lateNights: L10n.pick(zhHans: "出差熬夜", zhHant: "出差熬夜", en: "Late nights / travel")
         }
     }
 
     /// 第二天起每天早上偶人先问一句：问题、说好了、说还没
     var recoveryQuestion: (title: String, better: String, notYet: String) {
         switch self {
-        case .sick: ("身体好点没？", "好多了", "还没")
-        case .sore: ("肌肉还酸吗？", "不酸了", "还酸")
-        case .period: ("生理期结束了吗？", "结束了", "还没")
-        case .lateNights: ("觉补回来了吗？", "补回来了", "还没")
+        case .sick:
+            (
+                L10n.pick(zhHans: "身体好点没？", zhHant: "身體好點了嗎？", en: "Feeling any better?"),
+                L10n.pick(zhHans: "好多了", zhHant: "好多了", en: "Much better"),
+                L10n.pick(zhHans: "还没", zhHant: "還沒", en: "Not yet")
+            )
+        case .sore:
+            (
+                L10n.pick(zhHans: "肌肉还酸吗？", zhHant: "肌肉還痠嗎？", en: "Still sore today?"),
+                L10n.pick(zhHans: "不酸了", zhHant: "不痠了", en: "All good"),
+                L10n.pick(zhHans: "还酸", zhHant: "還痠", en: "Still sore")
+            )
+        case .period:
+            (
+                L10n.pick(zhHans: "生理期结束了吗？", zhHant: "生理期結束了嗎？", en: "Is your period over?"),
+                L10n.pick(zhHans: "结束了", zhHant: "結束了", en: "Yes, over"),
+                L10n.pick(zhHans: "还没", zhHant: "還沒", en: "Not yet")
+            )
+        case .lateNights:
+            (
+                L10n.pick(zhHans: "觉补回来了吗？", zhHant: "覺補回來了嗎？", en: "Caught up on sleep?"),
+                L10n.pick(zhHans: "补回来了", zhHant: "補回來了", en: "Caught up"),
+                L10n.pick(zhHans: "还没", zhHant: "還沒", en: "Not yet")
+            )
         }
     }
 }
@@ -155,9 +177,9 @@ enum Feeling: String, Codable, Sendable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .good: "精神"
-        case .ok: "一般"
-        case .tired: "累"
+        case .good: L10n.pick(zhHans: "精神", zhHant: "精神", en: "Energized")
+        case .ok: L10n.pick(zhHans: "一般", zhHant: "一般", en: "Okay")
+        case .tired: L10n.pick(zhHans: "累", zhHant: "累", en: "Tired")
         }
     }
 
@@ -249,13 +271,17 @@ struct WorkoutEntry: Sendable, Equatable {
     }
 
     var displayName: String {
-        activityName ?? sport?.title ?? "体能训练"
+        activityName ?? sport?.title ?? L10n.pick(zhHans: "体能训练", zhHant: "體能訓練", en: "Workout")
     }
 
     var intensityLabel: String {
-        if intensity < 0.85 { return "轻松" }
-        if intensity < 1.35 { return "中等" }
-        return "高强度"
+        Self.intensityLabel(for: intensity)
+    }
+
+    static func intensityLabel(for intensity: Double) -> String {
+        if intensity < 0.85 { return L10n.pick(zhHans: "轻松", zhHant: "輕鬆", en: "Easy") }
+        if intensity < 1.35 { return L10n.pick(zhHans: "中等", zhHant: "中等", en: "Moderate") }
+        return L10n.pick(zhHans: "高强度", zhHant: "高強度", en: "Hard")
     }
 }
 
@@ -299,6 +325,8 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var summary: DailySummary
     var copy: WeatherCopy?
     var copyIsAI = false
+    /// 生成当前 `copy` 时的语言标识（`zh-Hans` / `zh-Hant` / `en`）；切语言后当天的旧文案会自动重生成。可选：兼容旧数据
+    var copyLanguage: String? = nil
     /// 用户自己长按标的练没练：true 是练完了，false 是没练（「健康」把散步算成了训练时改回来），
     /// nil 是没标、跟着「健康」。自己标的优先
     var markedDone: Bool?
@@ -315,6 +343,7 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     mutating func discardCopy() {
         copy = nil
         copyIsAI = false
+        copyLanguage = nil
     }
 }
 
@@ -342,6 +371,8 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var isDone: Bool? = nil
     /// 晚间模式：建议换成了今晚早点睡（可选：兼容旧快照）
     var isEvening: Bool? = nil
+    /// 生成这份快照时的语言（可选：兼容旧快照）
+    var language: String? = nil
 
     /// 要不要标「演示」：旧快照没有这一项，算作不是
     var showsDemoTag: Bool { isDemo == true }
@@ -362,15 +393,15 @@ struct Profile: Codable, Sendable, Equatable {
 
         var title: String {
             switch self {
-            case .running: "跑步"
-            case .strength: "力量训练"
-            case .cycling: "骑行"
-            case .swimming: "游泳"
-            case .ball: "球类"
-            case .yoga: "瑜伽"
-            case .walking: "徒步快走"
-            case .mobility: "拉伸恢复"
-            case .mixed: "综合 / 其他"
+            case .running: L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running")
+            case .strength: L10n.pick(zhHans: "力量训练", zhHant: "肌力訓練", en: "Strength")
+            case .cycling: L10n.pick(zhHans: "骑行", zhHant: "騎行", en: "Cycling")
+            case .swimming: L10n.pick(zhHans: "游泳", zhHant: "游泳", en: "Swimming")
+            case .ball: L10n.pick(zhHans: "球类", zhHant: "球類", en: "Ball Sports")
+            case .yoga: L10n.pick(zhHans: "瑜伽", zhHant: "瑜珈", en: "Yoga")
+            case .walking: L10n.pick(zhHans: "徒步快走", zhHant: "健走徒步", en: "Walking")
+            case .mobility: L10n.pick(zhHans: "拉伸恢复", zhHant: "伸展恢復", en: "Stretching")
+            case .mixed: L10n.pick(zhHans: "综合 / 其他", zhHant: "綜合 / 其他", en: "Mixed / Other")
             }
         }
 
@@ -388,20 +419,47 @@ struct Profile: Codable, Sendable, Equatable {
             }
         }
 
-        /// 从训练名称推断归属类型：兼容旧数据或未标注类型的 AI 安排
+        /// 英文短词按词边界匹配，避免 "run" 命中 "crunches"、"spin" 命中 "spine"、"ride" 命中 "stride"。
+        private static func hasWord(_ lower: String, _ word: String) -> Bool {
+            lower.range(of: "\\b\(word)\\b", options: .regularExpression) != nil
+        }
+
+        /// 从训练名称推断归属类型：兼容旧数据或未标注类型的 AI 安排（支持简/繁/英）
         static func infer(fromTitle title: String) -> Sport? {
-            // 瑜伽普拉提先认：默认课名「普拉提核心」里的「核心」不能把它归成力量
-            if title.contains("瑜伽") || title.contains("普拉提") { return .yoga }
-            if title.contains("跑") || title.contains("马拉松") { return .running }
-            if title.contains("力量") || title.contains("深蹲") || title.contains("卧推")
-                || title.contains("上肢") || title.contains("下肢") || title.contains("核心")
-                || title.contains("器械") { return .strength }
-            if title.contains("骑") || title.contains("单车") { return .cycling }
-            if title.contains("游") { return .swimming }
-            if title.contains("球") || title.contains("羽毛") { return .ball }
-            if title.contains("徒步") || title.contains("快走") || title.contains("散步") || title.contains("爬山")
-                || title.contains("登山") { return .walking }
-            if title.contains("拉伸") || title.contains("灵活") || title.contains("放松") || title.contains("泡沫轴") || title.contains("恢复") { return .mobility }
+            let lower = title.lowercased()
+            // 1. 瑜伽普拉提、显式拉伸先认：避免「普拉提核心」/ "Pilates Core" / "Full Body Stretch" 被误归成力量
+            if lower.contains("瑜伽") || lower.contains("瑜珈") || lower.contains("普拉提") || lower.contains("皮拉提斯")
+                || lower.contains("yoga") || lower.contains("pilates") { return .yoga }
+            if lower.contains("拉伸") || lower.contains("伸展") || lower.contains("灵活") || lower.contains("靈活")
+                || lower.contains("放松") || lower.contains("放鬆") || lower.contains("泡沫轴") || lower.contains("滾筒")
+                || lower.contains("stretch") || lower.contains("mobility")
+                || lower.contains("foam roll") || lower.contains("cooldown") { return .mobility }
+            // 2. 具体耐力/力量/球类/徒步（放在泛指「恢复/recovery」前面，避免「恢复跑 / Recovery Run」被误判为拉伸）
+            if lower.contains("跑") || lower.contains("马拉松") || lower.contains("馬拉松")
+                || hasWord(lower, "run") || lower.contains("running") || hasWord(lower, "jog")
+                || lower.contains("jogging") || lower.contains("marathon") || lower.contains("sprint") { return .running }
+            if lower.contains("力量") || lower.contains("肌力") || lower.contains("重訓") || lower.contains("深蹲")
+                || lower.contains("卧推") || lower.contains("臥推") || lower.contains("上肢") || lower.contains("下肢")
+                || lower.contains("核心") || lower.contains("器械") || lower.contains("strength")
+                || lower.contains("weight") || lower.contains("lift") || lower.contains("squat")
+                || lower.contains("upper body") || lower.contains("lower body") || lower.contains("full body")
+                || hasWord(lower, "core") || lower.contains("kettlebell") { return .strength }
+            if lower.contains("骑") || lower.contains("騎") || lower.contains("单车") || lower.contains("單車")
+                || lower.contains("cycl") || lower.contains("bike")
+                || hasWord(lower, "ride") || lower.contains("riding")
+                || hasWord(lower, "spin") || lower.contains("spinning") { return .cycling }
+            if lower.contains("游") || lower.contains("swim") { return .swimming }
+            if lower.contains("球") || lower.contains("羽毛") || lower.contains("tennis") || lower.contains("badminton")
+                || lower.contains("basketball") || lower.contains("soccer") || lower.contains("football")
+                || lower.contains("volleyball") || lower.contains("pickleball") || lower.contains("squash")
+                || lower.contains("ping pong") || lower.contains("golf") || lower.contains("baseball")
+                || lower.contains("softball") || lower.contains("hockey") || lower.contains("rugby")
+                || hasWord(lower, "ball") || hasWord(lower, "match") { return .ball }
+            if lower.contains("徒步") || lower.contains("快走") || lower.contains("散步") || lower.contains("健走")
+                || lower.contains("爬山") || lower.contains("登山") || lower.contains("walk") || lower.contains("hike")
+                || lower.contains("hiking") || lower.contains("trek") { return .walking }
+            // 3. 纯恢复类安排（未指向上述任何具体运动）归为拉伸恢复
+            if lower.contains("恢复") || lower.contains("恢復") || lower.contains("recovery") { return .mobility }
             return nil
         }
     }
@@ -411,27 +469,38 @@ struct Profile: Codable, Sendable, Equatable {
     /// 大类之外的具体项目（「跳绳」「HIIT」或用户自己写的）：给偶人看原话，排课时按 `infer` 归到大类
     var custom: [String] = []
 
-    /// 常练里的更多项目：大类之外常见的几种，点选即可，不用自己打字
+    /// 常练里的更多项目（存盘规范值，保持历史兼容）；展示时用 `displayName(forCustom:)`
     static let customPresets = ["HIIT", "跳绳", "登山"]
+
+    /// 具体项目的本地化展示名（预设项目随语言显示，用户手写的原样返回）
+    static func displayName(forCustom name: String) -> String {
+        switch name.lowercased() {
+        case "hiit": "HIIT"
+        case "跳绳", "跳繩", "jump rope": L10n.pick(zhHans: "跳绳", zhHant: "跳繩", en: "Jump Rope")
+        case "登山", "mountain hiking", "hiking": L10n.pick(zhHans: "登山", zhHant: "登山", en: "Hiking")
+        case "普拉提", "皮拉提斯", "pilates": L10n.pick(zhHans: "普拉提", zhHant: "皮拉提斯", en: "Pilates")
+        default: name
+        }
+    }
 
     /// 具体项目归到哪个大类：预设里认不出大类的两项单独指定（只用于常练设置，
     /// 不改通用的 `infer`，免得手表记的 HIIT、「间歇骑」这类课在打卡时被归错）；其余按名字推断
     static func category(forCustom name: String) -> Sport? {
-        switch name {
-        case "HIIT": .strength
-        case "跳绳": .running
+        switch name.lowercased() {
+        case "hiit": .strength
+        case "跳绳", "跳繩", "jump rope": .running
         default: Sport.infer(fromTitle: name)
         }
     }
 
     /// 具体项目的图标：常见项目用对应的系统运动图标，自己写的按归属大类，认不出用通用图标
     static func symbol(forCustom name: String) -> String {
-        switch name {
-        case "HIIT": "figure.highintensity.intervaltraining"
+        switch name.lowercased() {
+        case "hiit": "figure.highintensity.intervaltraining"
         // 不在预设里，但练普拉提的人常会自己加：给它专属图标，不和「瑜伽」用同一个
-        case "普拉提": "figure.pilates"
-        case "跳绳": "figure.jumprope"
-        case "登山": "figure.hiking"
+        case "普拉提", "皮拉提斯", "pilates": "figure.pilates"
+        case "跳绳", "跳繩", "jump rope": "figure.jumprope"
+        case "登山", "hiking", "mountain hiking": "figure.hiking"
         default: category(forCustom: name)?.symbol ?? "figure.mixed.cardio"
         }
     }
@@ -445,8 +514,8 @@ struct Profile: Codable, Sendable, Equatable {
 
     /// 给人看、给偶人看的描述：大类名 + 具体项目原话
     var summaryText: String? {
-        let names = sports.map(\.title) + custom
-        return names.isEmpty ? nil : names.joined(separator: "、")
+        let names = sports.map(\.title) + custom.map(Self.displayName(forCustom:))
+        return names.isEmpty ? nil : L10n.list(names)
     }
 
     /// 兼容单运动视角：取第一项作为主要运动（含具体项目归到的大类），未选时为 .mixed
@@ -460,13 +529,24 @@ struct Profile: Codable, Sendable, Equatable {
         self.custom = Self.cleaned(custom)
     }
 
-    /// 具体项目去空白、去重，保持用户添加的顺序
+    /// 将已知预设项目的简/繁/英输入归一化为存盘规范值，避免切语言或手输时产生重复项。
+    static func canonicalCustom(_ name: String) -> String {
+        switch name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "hiit": "HIIT"
+        case "跳绳", "跳繩", "jump rope": "跳绳"
+        case "登山", "mountain hiking", "hiking": "登山"
+        case "普拉提", "皮拉提斯", "pilates": "普拉提"
+        default: name.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    /// 具体项目去空白、规范化并去重，保持用户添加的顺序
     static func cleaned(_ raw: [String]) -> [String] {
         var seen = Set<String>()
         return raw.compactMap { name in
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
-            return trimmed
+            let canonical = canonicalCustom(name)
+            guard !canonical.isEmpty, seen.insert(canonical.lowercased()).inserted else { return nil }
+            return canonical
         }
     }
 
@@ -539,8 +619,10 @@ struct RecentTraining: Codable, Sendable, Equatable {
         /// 距离拆成数值和单位（简报页大字要分开排）：游泳不足 1 公里按米，其余按公里
         var distanceParts: (value: String, unit: String)? {
             guard let km = distanceKm else { return nil }
-            if sport == .swimming, km < 1 { return ("\(Int((km * 1000).rounded()))", "米") }
-            return (Fmt.one(km), "公里")
+            if sport == .swimming, km < 1 {
+                return ("\(Int((km * 1000).rounded()))", L10n.pick(zhHans: "米", zhHant: "公尺", en: "m"))
+            }
+            return (Fmt.one(km), L10n.pick(zhHans: "公里", zhHant: "公里", en: "km"))
         }
 
         /// 给人看的距离：「7.2 公里」「800 米」
@@ -567,11 +649,21 @@ struct RecentTraining: Codable, Sendable, Equatable {
             return ManualWorkout.Feel(effortScore: effortScore.map(Double.init))
         }
 
+        /// 当前语言下的强度档名：优先按原始强度系数实时算，避免切语言后缓存残留旧语言
+        var localizedIntensityLabel: String {
+            if let intensity { return WorkoutEntry.intensityLabel(for: intensity) }
+            return intensityLabel
+        }
+
         /// 给人看的强度：手动记录写「感觉刚好」，有努力分写「努力 7/10」，否则用强度档
         var effortText: String {
-            if let feel = manualFeel { return "感觉\(feel.title)" }
-            if let effortScore { return "努力 \(effortScore)/10" }
-            return intensityLabel
+            if let feel = manualFeel {
+                return L10n.pick(zhHans: "感觉\(feel.title)", zhHant: "感覺\(feel.title)", en: "Felt \(feel.title.lowercased())")
+            }
+            if let effortScore {
+                return L10n.pick(zhHans: "努力 \(effortScore)/10", zhHant: "努力 \(effortScore)/10", en: "Effort \(effortScore)/10")
+            }
+            return localizedIntensityLabel
         }
 
         /// 本次训练是否较重（时长 ≥45 分钟、校准强度 ≥1.35 或努力分 ≥7）
@@ -591,6 +683,8 @@ struct RecentTraining: Codable, Sendable, Equatable {
     let loadIsHigh: Bool
     /// 近 7 天逐条训练（从新到旧）；旧缓存未存时为 nil
     var workouts: [RecordedWorkout]? = nil
+    /// 生成这份缓存时的语言（可选：兼容旧缓存）
+    var language: String? = nil
 
     var activeDays: Int { days.filter(\.didTrain).count }
     var totalMinutes: Int { days.reduce(0) { $0 + $1.minutes } }
@@ -652,9 +746,9 @@ struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
 
         var title: String {
             switch self {
-            case .easy: "轻松"
-            case .moderate: "刚好"
-            case .hard: "挺累"
+            case .easy: L10n.pick(zhHans: "轻松", zhHant: "輕鬆", en: "Easy")
+            case .moderate: L10n.pick(zhHans: "刚好", zhHant: "剛好", en: "Just right")
+            case .hard: L10n.pick(zhHans: "挺累", zhHant: "挺累", en: "Tough")
             }
         }
 
@@ -704,7 +798,7 @@ struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
             workoutID: id,
             endDate: date.addingTimeInterval(Double(minutes) * 60),
             activityName: sport.title,
-            sourceName: "手动记录",
+            sourceName: L10n.pick(zhHans: "手动记录", zhHant: "手動記錄", en: "Manual"),
             effortScore: feel.effortScore,
             isAppleWatch: false,
             isCasualActivity: false

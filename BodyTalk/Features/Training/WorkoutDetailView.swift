@@ -25,7 +25,9 @@ struct WorkoutDetailView: View {
 
     private var navigationSubtitle: String {
         let time = Fmt.workoutTime(workout.date, calendar: calendar)
-        return isManual ? "\(time) · 手动记录" : time
+        return isManual
+            ? L10n.pick(zhHans: "\(time) · 手动记录", zhHant: "\(time) · 手動記錄", en: "\(time) · Manual")
+            : time
     }
 
     private var hasManageAction: Bool {
@@ -66,14 +68,14 @@ struct WorkoutDetailView: View {
             } else {
                 Section {
                     if showsRecovery {
-                        guidanceRow(icon: "figure.cooldown", title: "恢复", text: brief.recovery)
-                        guidanceRow(icon: "drop.fill", title: "吃喝", text: brief.nutrition)
+                        guidanceRow(icon: "figure.cooldown", title: L10n.pick(zhHans: "恢复", zhHant: "恢復", en: "Recovery"), text: brief.recovery)
+                        guidanceRow(icon: "drop.fill", title: L10n.pick(zhHans: "吃喝", zhHant: "飲食", en: "Fuel"), text: brief.nutrition)
                     }
-                    guidanceRow(icon: "arrow.forward.circle", title: "下次", text: brief.nextStep)
+                    guidanceRow(icon: "arrow.forward.circle", title: L10n.pick(zhHans: "下次", zhHant: "下次", en: "Next"), text: brief.nextStep)
                 }
 
                 if allowsAI, let onAskReview {
-                    AskDollListSection(title: "问偶人细聊这次") {
+                    AskDollListSection(title: L10n.pick(zhHans: "问偶人细聊这次", zhHant: "問偶人細聊這次", en: "Ask Dollman about this workout")) {
                         onAskReview(WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar))
                     }
                 }
@@ -108,25 +110,52 @@ struct WorkoutDetailView: View {
     // MARK: - 数据：主要的两到三项大字，其余一行小字
 
     private struct Metric: Identifiable {
+        enum Kind: String { case duration, distance, pace, feel, effort }
+        let kind: Kind
         let label: String
         let value: String
         let unit: String
-        var id: String { label }
+        var id: String { kind.rawValue }
     }
 
     private var metrics: [Metric] {
-        var list = [Metric(label: "时长", value: "\(workout.minutes)", unit: "分钟")]
+        var list = [Metric(
+            kind: .duration,
+            label: L10n.pick(zhHans: "时长", zhHant: "時長", en: "Duration"),
+            value: "\(workout.minutes)",
+            unit: L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min")
+        )]
         if let distance = workout.distanceParts {
-            list.append(Metric(label: "距离", value: distance.value, unit: distance.unit))
+            list.append(Metric(
+                kind: .distance,
+                label: L10n.pick(zhHans: "距离", zhHant: "距離", en: "Distance"),
+                value: distance.value,
+                unit: distance.unit
+            ))
         }
         if let pace = workout.paceValue {
-            list.append(Metric(label: "配速", value: pace, unit: "/公里"))
+            list.append(Metric(
+                kind: .pace,
+                label: L10n.pick(zhHans: "配速", zhHant: "配速", en: "Pace"),
+                value: pace,
+                unit: L10n.pick(zhHans: "/公里", zhHant: "/公里", en: "/km")
+            ))
         }
         if list.count < 3 {
             if let feel = workout.manualFeel {
-                list.append(Metric(label: "感觉", value: feel.title, unit: ""))
+                list.append(Metric(
+                    kind: .feel,
+                    label: L10n.pick(zhHans: "感觉", zhHant: "感覺", en: "Feel"),
+                    value: feel.title,
+                    unit: ""
+                ))
             } else if let effort = workout.effortScore {
-                list.append(Metric(label: "努力", value: "\(effort)", unit: "/10"))
+                list.append(Metric(
+                    kind: .effort,
+                    label: L10n.pick(zhHans: "努力", zhHant: "努力", en: "Effort"),
+                    value: "\(effort)",
+                    unit: "/10"
+                ))
             }
         }
         return list
@@ -175,9 +204,15 @@ struct WorkoutDetailView: View {
     /// 没进大字的补充信息：努力程度（大字里没放时）、千卡、同步来源（手动记录已收进顶栏副标题）
     private var secondaryLine: String? {
         var parts: [String] = []
-        let shownEffort = metrics.contains { $0.label == "努力" || $0.label == "感觉" }
+        let shownEffort = metrics.contains { $0.kind == .effort || $0.kind == .feel }
         if !shownEffort { parts.append(workout.effortText) }
-        if let kcal = workout.kcal, kcal >= 20 { parts.append("\(Int(kcal.rounded())) 千卡") }
+        if let kcal = workout.kcal, kcal >= 20 {
+            parts.append(L10n.pick(
+                zhHans: "\(Int(kcal.rounded())) 千卡",
+                zhHant: "\(Int(kcal.rounded())) 大卡",
+                en: "\(Int(kcal.rounded())) kcal"
+            ))
+        }
         if !isManual, let source = workout.sourceName, !source.isEmpty { parts.append(source) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

@@ -15,14 +15,33 @@ enum BodyPatterns {
             case sleep, training, baseline, condition
         }
 
+        /// 语义主题：用于决定跳转提问等分支逻辑，不依赖展示文案字符匹配
+        enum Topic: String, Sendable, Equatable {
+            case sleepThreshold
+            case sleepSteady
+            case sleepShort
+            case trainingStreak
+            case trainingSteady
+            case trainingSlowRecovery
+            case hrvRising
+            case hrvDropping
+            case rhrDropping
+            case rhrRising
+            case baselineSteady
+            case conditionRecovery
+        }
+
         let kind: Kind
+        let topic: Topic
         let icon: String
         let title: String
         let detail: String
         let isCaution: Bool
 
-        var id: String { "\(kind.rawValue)-\(title)" }
-        var promptLine: String { "\(title)（\(detail)）" }
+        var id: String { "\(kind.rawValue)-\(topic.rawValue)" }
+        var promptLine: String {
+            L10n.isEnglish ? "\(title) (\(detail))" : "\(title)（\(detail)）"
+        }
     }
 
     /// 一条值得回看的日子（下雨归因、状态高光、或记过体感/事件）
@@ -46,20 +65,50 @@ enum BodyPatterns {
 
     /// 单日异常项判断（曲线标橙点、探针提示、下雨归因共用同一套标准）
     struct DayFlags: Equatable, Sendable {
+        /// 固定优先级顺序：次数相同时结果恒定，且不依赖中文字符串作字典 Key
+        enum Cause: String, CaseIterable, Sendable {
+            case sleep, hrv, rhr, load, feeling
+
+            var label: String {
+                switch self {
+                case .sleep: L10n.pick(zhHans: "睡得偏少", zhHant: "睡得偏少", en: "Short sleep")
+                case .hrv: L10n.pick(zhHans: "HRV 偏低", zhHant: "HRV 偏低", en: "Low HRV")
+                case .rhr: L10n.pick(zhHans: "心率偏高", zhHant: "心率偏高", en: "Elevated RHR")
+                case .load: L10n.pick(zhHans: "训练量偏多", zhHant: "訓練量偏多", en: "High training load")
+                case .feeling: L10n.pick(zhHans: "体感累", zhHant: "體感累", en: "Felt tired")
+                }
+            }
+
+            /// 嵌入英文句子时保留 HRV/RHR 缩写大小写并保证语法自然
+            var inlineLabel: String {
+                switch self {
+                case .sleep: L10n.pick(zhHans: "睡得偏少", zhHant: "睡得偏少", en: "short sleep")
+                case .hrv: L10n.pick(zhHans: "HRV 偏低", zhHant: "HRV 偏低", en: "low HRV")
+                case .rhr: L10n.pick(zhHans: "心率偏高", zhHant: "心率偏高", en: "elevated resting HR")
+                case .load: L10n.pick(zhHans: "训练量偏多", zhHant: "訓練量偏多", en: "high training load")
+                case .feeling: L10n.pick(zhHans: "体感累", zhHant: "體感累", en: "feeling tired")
+                }
+            }
+        }
+
         let hrvLow: Bool
         let rhrHigh: Bool
         let sleepShort: Bool
         let loadHigh: Bool
         let tired: Bool
 
-        var causeLabels: [String] {
-            var list: [String] = []
-            if sleepShort { list.append("睡得偏少") }
-            if hrvLow { list.append("HRV 偏低") }
-            if rhrHigh { list.append("心率偏高") }
-            if loadHigh { list.append("训练量偏多") }
-            if tired { list.append("体感累") }
+        var causes: [Cause] {
+            var list: [Cause] = []
+            if sleepShort { list.append(.sleep) }
+            if hrvLow { list.append(.hrv) }
+            if rhrHigh { list.append(.rhr) }
+            if loadHigh { list.append(.load) }
+            if tired { list.append(.feeling) }
             return list
+        }
+
+        var causeLabels: [String] {
+            causes.map(\.label)
         }
     }
 
@@ -124,12 +173,23 @@ enum BodyPatterns {
     ) -> Verdict {
         let total = records.count
         guard total >= 5 else {
-            let summary = if total == 0 {
-                "每天出了身体天气，这里会帮你看出长期的恢复规律。"
+            let summary: String = if total == 0 {
+                L10n.pick(
+                    zhHans: "每天出了身体天气，这里会帮你看出长期的恢复规律。",
+                    zhHant: "每天出了身體天氣，這裡會幫你看出長期的恢復規律。",
+                    en: "As your daily Body Weather builds up, your long-term recovery patterns will appear here."
+                )
             } else {
-                "已经记了 \(total) 天。再攒几天数据，我就能看出你的睡眠、训练和恢复规律。"
+                L10n.pick(
+                    zhHans: "已经记了 \(total) 天。再攒几天数据，我就能看出你的睡眠、训练和恢复规律。",
+                    zhHant: "已經記了 \(total) 天。再攢幾天資料，我就能看出你的睡眠、訓練和恢復規律。",
+                    en: "Logged \(total) \(total == 1 ? "day" : "days") so far. Give me a few more days and I'll spot your sleep, training, and recovery patterns."
+                )
             }
-            return Verdict(title: "正在认识你的身体", summary: summary)
+            return Verdict(
+                title: L10n.pick(zhHans: "正在认识你的身体", zhHant: "正在認識你的身體", en: "Getting to know your body"),
+                summary: summary
+            )
         }
 
         let weathers = records.compactMap(\.summary.weather)
@@ -150,50 +210,95 @@ enum BodyPatterns {
         // 标题：直接给阶段判断，兼顾长期底子与近期转折
         let title: String
         if rainyCount >= max(3, total / 3) || fairRatio < 0.55 {
-            title = "最近有点偏消耗"
+            title = L10n.pick(zhHans: "最近有点偏消耗", zhHant: "最近有點偏消耗", en: "Running a bit drained")
         } else if recentDip {
-            title = "这几天有点偏消耗"
+            title = L10n.pick(zhHans: "这几天有点偏消耗", zhHant: "這幾天有點偏消耗", en: "A bit drained lately")
         } else if let hrvShift, hrvShift >= 3, fairRatio >= 0.7 {
-            title = "最近状态在回升"
+            title = L10n.pick(zhHans: "最近状态在回升", zhHant: "最近狀態在回升", en: "Recovery is climbing")
         } else if let rhrShift, rhrShift <= -2, fairRatio >= 0.7 {
-            title = "最近恢复底子在变好"
+            title = L10n.pick(zhHans: "最近恢复底子在变好", zhHant: "最近恢復底子在變好", en: "Your recovery base is improving")
         } else if fairRatio >= 0.85 {
-            title = "最近底子很稳"
+            title = L10n.pick(zhHans: "最近底子很稳", zhHant: "最近底子很穩", en: "Solid and steady")
         } else if fairRatio >= 0.68 {
-            title = "最近状态不错"
+            title = L10n.pick(zhHans: "最近状态不错", zhHant: "最近狀態不錯", en: "Looking good lately")
         } else {
-            title = "最近状态有起伏"
+            title = L10n.pick(zhHans: "最近状态有起伏", zhHant: "最近狀態有起伏", en: "A few ups and downs")
         }
 
         // 一句话总览：先交待事实，再补一句最关键的走向或诱因
-        let spanText = total >= windowDays - 2 ? "近 \(windowDays) 天" : "最近 \(total) 天"
-        var parts: [String] = []
-        if rainyCount == 0 {
-            parts.append("\(spanText)全是好天气")
+        var sentences: [String] = []
+        if L10n.isEnglish {
+            let span = total >= windowDays - 2 ? "Over the last \(windowDays) days" : "Over the last \(total) days"
+            var first: String
+            if rainyCount == 0 {
+                first = "\(span), every day was fair"
+            } else {
+                first = "\(span): \(fairCount) fair \(fairCount == 1 ? "day" : "days") and \(rainyCount) rainy \(rainyCount == 1 ? "day" : "days")"
+            }
+            if trainedCount > 0 {
+                first += ", with \(trainedCount) training \(trainedCount == 1 ? "day" : "days")"
+            }
+            sentences.append(first + ".")
         } else {
-            parts.append("\(spanText)有 \(fairCount) 天好天气、\(rainyCount) 天有雨")
+            let spanText = total >= windowDays - 2 ? "近 \(windowDays) 天" : "最近 \(total) 天"
+            var parts: [String] = []
+            if rainyCount == 0 {
+                parts.append(L10n.pick(
+                    zhHans: "\(spanText)全是好天气",
+                    zhHant: "\(spanText)全是好天氣",
+                    en: ""
+                ))
+            } else {
+                parts.append(L10n.pick(
+                    zhHans: "\(spanText)有 \(fairCount) 天好天气、\(rainyCount) 天有雨",
+                    zhHant: "\(spanText)有 \(fairCount) 天好天氣、\(rainyCount) 天有雨",
+                    en: ""
+                ))
+            }
+            if trainedCount > 0 {
+                parts.append(L10n.pick(zhHans: "练了 \(trainedCount) 天", zhHant: "練了 \(trainedCount) 天", en: ""))
+            }
+            sentences.append(parts.joined(separator: "，") + "。")
         }
-        if trainedCount > 0 {
-            parts.append("练了 \(trainedCount) 天")
-        }
-        var summary = parts.joined(separator: "，") + "。"
 
         if recentDip, fairRatio >= 0.7 {
             if let topCause = dominantRainyCause(in: Array(records.suffix(5)), sleepBaseline: sleepBaseline, config: config) {
-                summary += "前面底子挺稳，这几天转雨主要跟着「\(topCause)」。"
+                sentences.append(L10n.pick(
+                    zhHans: "前面底子挺稳，这几天转雨主要跟着「\(topCause.label)」。",
+                    zhHant: "前面底子挺穩，這幾天轉雨主要跟著「\(topCause.label)」。",
+                    en: "Your base was steady earlier, and the recent dip mostly followed \(topCause.inlineLabel)."
+                ))
             } else {
-                summary += "前面底子挺稳，这几天连着掉了点状态，先留点恢复空档。"
+                sentences.append(L10n.pick(
+                    zhHans: "前面底子挺稳，这几天连着掉了点状态，先留点恢复空档。",
+                    zhHant: "前面底子挺穩，這幾天連著掉了點狀態，先留點恢復空檔。",
+                    en: "Your base was steady earlier, with a small dip over the last few days — leave a little extra recovery room."
+                ))
             }
         } else if rainyCount >= 2 {
             if let topCause = dominantRainyCause(in: records, sleepBaseline: sleepBaseline, config: config) {
-                summary += "下雨多半跟着「\(topCause)」。"
+                sentences.append(L10n.pick(
+                    zhHans: "下雨多半跟着「\(topCause.label)」。",
+                    zhHant: "下雨多半跟著「\(topCause.label)」。",
+                    en: "Rainy days mostly followed \(topCause.inlineLabel)."
+                ))
             }
         } else if let hrvShift, hrvShift >= 3 {
-            summary += "后半段 HRV 平均抬高了 \(Fmt.int(hrvShift)) ms。"
+            let delta = Fmt.int(hrvShift)
+            sentences.append(L10n.pick(
+                zhHans: "后半段 HRV 平均抬高了 \(delta) ms。",
+                zhHant: "後半段 HRV 平均抬高了 \(delta) ms。",
+                en: "Average HRV rose by \(delta) ms in the second half."
+            ))
         } else if let rhrShift, rhrShift <= -2 {
-            summary += "静息心率比前半段降了 \(Fmt.int(-rhrShift)) bpm。"
+            let delta = Fmt.int(-rhrShift)
+            sentences.append(L10n.pick(
+                zhHans: "静息心率比前半段降了 \(delta) bpm。",
+                zhHant: "靜息心率比前半段降了 \(delta) bpm。",
+                en: "Resting heart rate dropped by \(delta) bpm compared to the first half."
+            ))
         }
-        return Verdict(title: title, summary: summary)
+        return Verdict(title: title, summary: L10n.sentenceJoin(sentences))
     }
 
     // MARK: - 2. 偶人观察到的身体规律
@@ -244,11 +349,22 @@ enum BodyPatterns {
             let goodFair = goodNights.filter { $0.summary.weather?.isFair == true }.count
             if shortRainy * 2 >= shortNights.count {
                 let goodPct = Int((Double(goodFair) / Double(goodNights.count) * 100).rounded())
+                let shortH = hoursText(shortCutoff)
+                let goodH = hoursText(goodCutoff)
                 return Pattern(
                     kind: .sleep,
+                    topic: .sleepThreshold,
                     icon: "moon.stars.fill",
-                    title: "睡少于 \(hoursText(shortCutoff)) 小时，身体很容易报警",
-                    detail: "最近 \(shortNights.count) 晚睡不够，有 \(shortRainy) 天掉了状态；睡够 \(hoursText(goodCutoff)) 小时时好天气占 \(goodPct)%。",
+                    title: L10n.pick(
+                        zhHans: "睡少于 \(shortH) 小时，身体很容易报警",
+                        zhHant: "睡少於 \(shortH) 小時，身體很容易亮紅燈",
+                        en: "Under \(shortH)h of sleep often triggers a dip"
+                    ),
+                    detail: L10n.pick(
+                        zhHans: "最近 \(shortNights.count) 晚睡不够，有 \(shortRainy) 天掉了状态；睡够 \(goodH) 小时时好天气占 \(goodPct)%。",
+                        zhHant: "最近 \(shortNights.count) 晚睡不夠，有 \(shortRainy) 天掉了狀態；睡滿 \(goodH) 小時時好天氣占 \(goodPct)%。",
+                        en: "In your last \(shortNights.count) short nights, \(shortRainy) led to a dip. With \(goodH)h+ of sleep, \(goodPct)% of days stayed fair."
+                    ),
                     isCaution: true
                 )
             }
@@ -259,25 +375,43 @@ enum BodyPatterns {
         if enoughNights.count * 10 >= withSleep.count * 7,
            let avg = Baseline.mean(withSleep.compactMap(\.summary.sleepHours)) {
             let enoughFair = enoughNights.filter { $0.summary.weather?.isFair == true }.count
-            let fairNote = enoughNights.count >= 4 && enoughFair * 10 >= enoughNights.count * 8
-                ? "，其中 \(enoughFair) 天都是晴或多云"
-                : ""
+            let showFairNote = enoughNights.count >= 4 && enoughFair * 10 >= enoughNights.count * 8
+            let avgText = Fmt.one(avg)
             return Pattern(
                 kind: .sleep,
+                topic: .sleepSteady,
                 icon: "moon.stars.fill",
-                title: "睡得稳，是最近状态的底气",
-                detail: "近 \(withSleep.count) 晚均睡 \(Fmt.one(avg)) 小时，有 \(enoughNights.count) 晚睡够 7 小时\(fairNote)。",
+                title: L10n.pick(
+                    zhHans: "睡得稳，是最近状态的底气",
+                    zhHant: "睡得穩，是最近狀態的底氣",
+                    en: "Steady sleep is backing up your recovery"
+                ),
+                detail: L10n.pick(
+                    zhHans: "近 \(withSleep.count) 晚均睡 \(avgText) 小时，有 \(enoughNights.count) 晚睡够 7 小时\(showFairNote ? "，其中 \(enoughFair) 天都是晴或多云" : "")。",
+                    zhHant: "近 \(withSleep.count) 晚均睡 \(avgText) 小時，有 \(enoughNights.count) 晚睡滿 7 小時\(showFairNote ? "，其中 \(enoughFair) 天都是晴或多雲" : "")。",
+                    en: "Averaged \(avgText)h across the last \(withSleep.count) nights, hitting 7h+ on \(enoughNights.count) nights\(showFairNote ? " — \(enoughFair) of those days were fair" : "")."
+                ),
                 isCaution: false
             )
         }
 
         // 整体睡眠偏短（均值 < 6.5h）
         if let avg = Baseline.mean(withSleep.compactMap(\.summary.sleepHours)), avg < 6.5 {
+            let avgText = Fmt.one(avg)
             return Pattern(
                 kind: .sleep,
+                topic: .sleepShort,
                 icon: "moon.zzz.fill",
-                title: "最近睡眠时长偏紧",
-                detail: "近 \(withSleep.count) 晚平均只睡了 \(Fmt.one(avg)) 小时，多补半小时最容易把恢复拉回来。",
+                title: L10n.pick(
+                    zhHans: "最近睡眠时长偏紧",
+                    zhHant: "最近睡眠時間偏少",
+                    en: "Sleep has been running a little short"
+                ),
+                detail: L10n.pick(
+                    zhHans: "近 \(withSleep.count) 晚平均只睡了 \(avgText) 小时，多补半小时最容易把恢复拉回来。",
+                    zhHant: "近 \(withSleep.count) 晚平均只睡了 \(avgText) 小時，多補半小時最容易把恢復拉回來。",
+                    en: "Averaged \(avgText)h over the last \(withSleep.count) nights. Adding even 30 minutes is the quickest way to boost recovery."
+                ),
                 isCaution: true
             )
         }
@@ -315,9 +449,18 @@ enum BodyPatterns {
         if streakChecked >= 2, streakRainy >= 2 {
             return Pattern(
                 kind: .training,
+                topic: .trainingStreak,
                 icon: "figure.run",
-                title: "连练 3 天以上，第二天容易掉状态",
-                detail: "连练第 3 天往后的 \(streakChecked) 天里，有 \(streakRainy) 天转成阵雨或雷雨，中间插一天轻松或休息更稳。",
+                title: L10n.pick(
+                    zhHans: "连练 3 天以上，第二天容易掉状态",
+                    zhHant: "連練 3 天以上，隔天容易掉狀態",
+                    en: "3+ training days in a row often brings a dip"
+                ),
+                detail: L10n.pick(
+                    zhHans: "连练第 3 天往后的 \(streakChecked) 天里，有 \(streakRainy) 天转成阵雨或雷雨，中间插一天轻松或休息更稳。",
+                    zhHant: "連練第 3 天之後的 \(streakChecked) 天裡，有 \(streakRainy) 天轉成陣雨或雷雨，中間插一天輕鬆或休息更穩。",
+                    en: "After 3+ consecutive training days, \(streakRainy) out of \(streakChecked) following days turned rainy. Mixing in an easy or rest day keeps things steadier."
+                ),
                 isCaution: true
             )
         }
@@ -339,17 +482,36 @@ enum BodyPatterns {
         if fairRatio >= 0.75 {
             return Pattern(
                 kind: .training,
+                topic: .trainingSteady,
                 icon: "figure.run",
-                title: "现在的训练节奏，身体接得住",
-                detail: "练完的 \(nextDayTotal) 次里，有 \(nextDayFair) 次第二天依然保持晴或多云，恢复和负荷很合拍。",
+                title: L10n.pick(
+                    zhHans: "现在的训练节奏，身体接得住",
+                    zhHant: "現在的訓練節奏，身體接得住",
+                    en: "Your body is handling this training rhythm well"
+                ),
+                detail: L10n.pick(
+                    zhHans: "练完的 \(nextDayTotal) 次里，有 \(nextDayFair) 次第二天依然保持晴或多云，恢复和负荷很合拍。",
+                    zhHant: "練完的 \(nextDayTotal) 次裡，有 \(nextDayFair) 次隔天依然保持晴或多雲，恢復和負荷很合拍。",
+                    en: "After \(nextDayTotal) sessions, you stayed fair on \(nextDayFair) next mornings — load and recovery are well matched."
+                ),
                 isCaution: false
             )
         } else if fairRatio <= 0.5 {
+            let rainyNext = nextDayTotal - nextDayFair
             return Pattern(
                 kind: .training,
+                topic: .trainingSlowRecovery,
                 icon: "figure.run",
-                title: "练完第二天常常还没缓过来",
-                detail: "最近 \(nextDayTotal) 次训练后，有 \(nextDayTotal - nextDayFair) 次第二天落到阵雨或雷雨，可以适当拉长恢复间隔。",
+                title: L10n.pick(
+                    zhHans: "练完第二天常常还没缓过来",
+                    zhHant: "練完隔天常常還沒緩過來",
+                    en: "Next-day recovery is taking a bit longer"
+                ),
+                detail: L10n.pick(
+                    zhHans: "最近 \(nextDayTotal) 次训练后，有 \(rainyNext) 次第二天落到阵雨或雷雨，可以适当拉长恢复间隔。",
+                    zhHant: "最近 \(nextDayTotal) 次訓練後，有 \(rainyNext) 次隔天落到陣雨或雷雨，可以適當拉長恢復間隔。",
+                    en: "After your last \(nextDayTotal) sessions, \(rainyNext) next days landed in showers or storm. Try spacing hard sessions further apart."
+                ),
                 isCaution: true
             )
         }
@@ -363,20 +525,40 @@ enum BodyPatterns {
 
         if hrvs.count >= 12, let shift = halfShift(hrvs) {
             if shift >= 3 {
+                let delta = Fmt.int(shift)
                 return Pattern(
                     kind: .baseline,
+                    topic: .hrvRising,
                     icon: "waveform.path.ecg",
-                    title: "HRV 在稳步往上走",
-                    detail: "后半段均值比前半段高了 \(Fmt.int(shift)) ms，身体的恢复底子正在变好。",
+                    title: L10n.pick(
+                        zhHans: "HRV 在稳步往上走",
+                        zhHant: "HRV 在穩步往上走",
+                        en: "HRV is trending upward"
+                    ),
+                    detail: L10n.pick(
+                        zhHans: "后半段均值比前半段高了 \(delta) ms，身体的恢复底子正在变好。",
+                        zhHant: "後半段均值比前半段高了 \(delta) ms，身體的恢復底子正在變好。",
+                        en: "Second-half average is \(delta) ms higher than the first half — your recovery base is getting stronger."
+                    ),
                     isCaution: false
                 )
             }
             if shift <= -3 {
+                let delta = Fmt.int(-shift)
                 return Pattern(
                     kind: .baseline,
+                    topic: .hrvDropping,
                     icon: "waveform.path.ecg",
-                    title: "HRV 比前半段低了一截",
-                    detail: "后半段均值下降了 \(Fmt.int(-shift)) ms，最近累积的疲劳还没完全散开。",
+                    title: L10n.pick(
+                        zhHans: "HRV 比前半段低了一截",
+                        zhHant: "HRV 比前半段低了一截",
+                        en: "HRV dipped below the first half"
+                    ),
+                    detail: L10n.pick(
+                        zhHans: "后半段均值下降了 \(delta) ms，最近累积的疲劳还没完全散开。",
+                        zhHant: "後半段均值下降了 \(delta) ms，最近累積的疲勞還沒完全散開。",
+                        en: "Second-half average is down by \(delta) ms, suggesting recent fatigue hasn't fully cleared."
+                    ),
                     isCaution: true
                 )
             }
@@ -384,20 +566,40 @@ enum BodyPatterns {
 
         if rhrs.count >= 12, let shift = halfShift(rhrs) {
             if shift <= -2 {
+                let delta = Fmt.int(-shift)
                 return Pattern(
                     kind: .baseline,
+                    topic: .rhrDropping,
                     icon: "heart.fill",
-                    title: "静息心率稳稳降了下来",
-                    detail: "后半段均值比前半段低了 \(Fmt.int(-shift)) bpm，心肺恢复状态不错。",
+                    title: L10n.pick(
+                        zhHans: "静息心率稳稳降了下来",
+                        zhHant: "靜息心率穩穩降了下來",
+                        en: "Resting heart rate is trending lower"
+                    ),
+                    detail: L10n.pick(
+                        zhHans: "后半段均值比前半段低了 \(delta) bpm，心肺恢复状态不错。",
+                        zhHant: "後半段均值比前半段低了 \(delta) bpm，心肺恢復狀態不錯。",
+                        en: "Second-half average dropped by \(delta) bpm, a good sign for cardiovascular recovery."
+                    ),
                     isCaution: false
                 )
             }
             if shift >= 2.5 {
+                let delta = Fmt.int(shift)
                 return Pattern(
                     kind: .baseline,
+                    topic: .rhrRising,
                     icon: "heart.fill",
-                    title: "静息心率最近偏高",
-                    detail: "后半段均值比前半段高了 \(Fmt.int(shift)) bpm，身体在承受额外压力。",
+                    title: L10n.pick(
+                        zhHans: "静息心率最近偏高",
+                        zhHant: "靜息心率最近偏高",
+                        en: "Resting heart rate has been running high"
+                    ),
+                    detail: L10n.pick(
+                        zhHans: "后半段均值比前半段高了 \(delta) bpm，身体在承受额外压力。",
+                        zhHant: "後半段均值比前半段高了 \(delta) bpm，身體在承受額外壓力。",
+                        en: "Second-half average is up by \(delta) bpm — your body is carrying extra strain."
+                    ),
                     isCaution: true
                 )
             }
@@ -406,11 +608,22 @@ enum BodyPatterns {
         // 两者都很稳时给一条正向定心丸
         if hrvs.count >= 12, rhrs.count >= 12,
            let hrvMean = Baseline.mean(hrvs), let rhrMean = Baseline.mean(rhrs) {
+            let h = Fmt.int(hrvMean)
+            let r = Fmt.int(rhrMean)
             return Pattern(
                 kind: .baseline,
+                topic: .baselineSteady,
                 icon: "waveform.path.ecg",
-                title: "心率和 HRV 一直很稳",
-                detail: "这段时间 HRV 稳在 \(Fmt.int(hrvMean)) ms 左右，静息心率约 \(Fmt.int(rhrMean)) bpm，没有明显透支迹象。",
+                title: L10n.pick(
+                    zhHans: "心率和 HRV 一直很稳",
+                    zhHant: "心率和 HRV 一直很穩",
+                    en: "Heart rate and HRV have stayed steady"
+                ),
+                detail: L10n.pick(
+                    zhHans: "这段时间 HRV 稳在 \(h) ms 左右，静息心率约 \(r) bpm，没有明显透支迹象。",
+                    zhHant: "這段時間 HRV 穩在 \(h) ms 左右，靜息心率約 \(r) bpm，沒有明顯透支跡象。",
+                    en: "HRV stayed around \(h) ms and resting HR around \(r) bpm, with no signs of overreaching."
+                ),
                 isCaution: false
             )
         }
@@ -427,11 +640,21 @@ enum BodyPatterns {
         let after = records.filter { $0.id > lastCondition.id }
         if let recovered = after.first(where: { $0.summary.condition != condition && $0.summary.weather?.isFair == true }) {
             let days = max(1, calendar.dateComponents([.day], from: lastCondition.id, to: recovered.id).day ?? 1)
+            let dateText = Fmt.monthDay(recovered.id)
             return Pattern(
                 kind: .condition,
+                topic: .conditionRecovery,
                 icon: condition.symbol,
-                title: "上次「\(condition.tag)」后，\(days) 天缓了过来",
-                detail: "\(Fmt.date(recovered.id, "M月d日"))天色重新放晴，以后遇到类似情况心里就有底了。",
+                title: L10n.pick(
+                    zhHans: "上次「\(condition.tag)」后，\(days) 天缓了过来",
+                    zhHant: "上次「\(condition.tag)」後，\(days) 天緩了過來",
+                    en: "Bounced back in \(days) \(days == 1 ? "day" : "days") after \(condition.summaryText.lowercased())"
+                ),
+                detail: L10n.pick(
+                    zhHans: "\(dateText)天色重新放晴，以后遇到类似情况心里就有底了。",
+                    zhHant: "\(dateText)天色重新放晴，以後遇到類似情況心裡就有底了。",
+                    en: "Your sky cleared back up on \(dateText) — a helpful reference next time this comes up."
+                ),
                 isCaution: false
             )
         }
@@ -466,12 +689,12 @@ enum BodyPatterns {
             } else if let headline = day.copy?.headline {
                 subtitle = headline
             } else {
-                subtitle = day.summary.weather?.stateText ?? "状态偏低"
+                subtitle = day.summary.weather?.stateText ?? L10n.pick(zhHans: "状态偏低", zhHant: "狀態偏低", en: "Low readiness")
             }
             picked.append(KeyDay(
                 record: day,
                 reason: .rainy(causes: causes),
-                badge: day.summary.weather?.name ?? "有雨",
+                badge: day.summary.weather?.name ?? L10n.pick(zhHans: "有雨", zhHant: "有雨", en: "Rainy"),
                 subtitle: subtitle,
                 isAlert: true
             ))
@@ -494,8 +717,12 @@ enum BodyPatterns {
                 picked.append(KeyDay(
                     record: special,
                     reason: .lowMood,
-                    badge: "心情低落",
-                    subtitle: special.copy?.headline ?? "那天记下了心情不太好",
+                    badge: L10n.pick(zhHans: "心情低落", zhHant: "心情低落", en: "Low mood"),
+                    subtitle: special.copy?.headline ?? L10n.pick(
+                        zhHans: "那天记下了心情不太好",
+                        zhHant: "那天記下了心情不太好",
+                        en: "Noted feeling down that day"
+                    ),
                     isAlert: false
                 ))
             }
@@ -511,8 +738,12 @@ enum BodyPatterns {
             picked.append(KeyDay(
                 record: peak,
                 reason: .peakHRV(ms),
-                badge: "HRV 最高",
-                subtitle: "达到 \(ms) ms，这段时间恢复最足的一天",
+                badge: L10n.pick(zhHans: "HRV 最高", zhHant: "HRV 最高", en: "Peak HRV"),
+                subtitle: L10n.pick(
+                    zhHans: "达到 \(ms) ms，这段时间恢复最足的一天",
+                    zhHant: "達到 \(ms) ms，這段時間恢復最足的一天",
+                    en: "Reached \(ms) ms — your strongest recovery day in this stretch"
+                ),
                 isAlert: false
             ))
             usedDates.insert(peak.id)
@@ -523,11 +754,12 @@ enum BodyPatterns {
            let bestSleep = records.filter({ ($0.summary.sleepHours ?? 0) >= 7.0 && !usedDates.contains($0.id) })
                .max(by: { ($0.summary.sleepHours ?? 0) < ($1.summary.sleepHours ?? 0) }),
            let hours = bestSleep.summary.sleepHours {
+            let h = Fmt.one(hours)
             picked.append(KeyDay(
                 record: bestSleep,
                 reason: .peakSleep(hours),
-                badge: "睡得最久",
-                subtitle: "睡了 \(Fmt.one(hours)) 小时",
+                badge: L10n.pick(zhHans: "睡得最久", zhHant: "睡得最久", en: "Longest sleep"),
+                subtitle: L10n.pick(zhHans: "睡了 \(h) 小时", zhHant: "睡了 \(h) 小時", en: "Slept \(h) hours"),
                 isAlert: false
             ))
             usedDates.insert(bestSleep.id)
@@ -567,26 +799,54 @@ enum BodyPatterns {
         }
         if let weather = record.summary.weather, !weather.isFair { return true }
         if record.summary.condition != nil || record.summary.mood == .low { return true }
-        return !flags(for: record, sleepBaseline: sleepBaseline, config: config).causeLabels.isEmpty
+        return !flags(for: record, sleepBaseline: sleepBaseline, config: config).causes.isEmpty
     }
 
     /// 记录页点击一条需要留意的规律后，带进「问问偶人」的用户口吻提问。
     static func askQuestion(for pattern: Pattern) -> String {
-        switch pattern.kind {
-        case .sleep:
-            pattern.title.contains("报警")
-                ? "我一睡少就容易掉状态，平时怎么调更稳？"
-                : "我最近睡眠偏少，怎么调恢复更快？"
-        case .training:
-            pattern.title.contains("连练")
-                ? "我连练 3 天容易掉状态，以后怎么排更稳？"
-                : "我练完第二天常缓不过来，训练怎么调？"
-        case .baseline:
-            pattern.title.contains("HRV")
-                ? "我最近 HRV 比之前低了一截，怎么缓回来？"
-                : "我最近静息心率偏高，需要怎么调整？"
-        case .condition:
-            "结合我最近的身体规律，接下来怎么安排更好？"
+        switch pattern.topic {
+        case .sleepThreshold:
+            L10n.pick(
+                zhHans: "我一睡少就容易掉状态，平时怎么调更稳？",
+                zhHant: "我一睡少就容易掉狀態，平時怎麼調更穩？",
+                en: "I dip easily when I sleep less — how can I stay steadier?"
+            )
+        case .sleepShort:
+            L10n.pick(
+                zhHans: "我最近睡眠偏少，怎么调恢复更快？",
+                zhHant: "我最近睡眠偏少，怎麼調恢復更快？",
+                en: "My sleep has been short lately — how can I recover faster?"
+            )
+        case .trainingStreak:
+            L10n.pick(
+                zhHans: "我连练 3 天容易掉状态，以后怎么排更稳？",
+                zhHant: "我連練 3 天容易掉狀態，以後怎麼排更穩？",
+                en: "Training 3+ days straight wears me down — how should I schedule?"
+            )
+        case .trainingSlowRecovery:
+            L10n.pick(
+                zhHans: "我练完第二天常缓不过来，训练怎么调？",
+                zhHant: "我練完隔天常緩不過來，訓練怎麼調？",
+                en: "I'm often still recovering the day after workouts — what should I adjust?"
+            )
+        case .hrvDropping:
+            L10n.pick(
+                zhHans: "我最近 HRV 比之前低了一截，怎么缓回来？",
+                zhHant: "我最近 HRV 比之前低了一截，怎麼緩回來？",
+                en: "My HRV dropped lately — how can I bounce back?"
+            )
+        case .rhrRising:
+            L10n.pick(
+                zhHans: "我最近静息心率偏高，需要怎么调整？",
+                zhHant: "我最近靜息心率偏高，需要怎麼調整？",
+                en: "My resting heart rate is elevated lately — what should I change?"
+            )
+        case .sleepSteady, .trainingSteady, .hrvRising, .rhrDropping, .baselineSteady, .conditionRecovery:
+            L10n.pick(
+                zhHans: "结合我最近的身体规律，接下来怎么安排更好？",
+                zhHant: "結合我最近的身體規律，接下來怎麼安排更好？",
+                en: "Based on my recent patterns, how should I plan the days ahead?"
+            )
         }
     }
 
@@ -596,26 +856,50 @@ enum BodyPatterns {
         sleepBaseline: Double? = nil,
         config: WeatherConfig = .standard
     ) -> String {
-        let dateText = Fmt.date(record.id, "M月d日")
-        let causes = flags(for: record, sleepBaseline: sleepBaseline, config: config).causeLabels
+        let dateText = Fmt.monthDay(record.id)
+        let causeItems = flags(for: record, sleepBaseline: sleepBaseline, config: config).causes
         if let weather = record.summary.weather, !weather.isFair {
-            if !causes.isEmpty {
-                let reason = causes.prefix(2).joined(separator: "、")
-                return "为什么\(dateText)状态掉了（\(reason)）？以后怎么避开？"
+            if !causeItems.isEmpty {
+                let reason = L10n.list(Array(causeItems.prefix(2)).map(\.inlineLabel))
+                return L10n.pick(
+                    zhHans: "为什么\(dateText)状态掉了（\(reason)）？以后怎么避开？",
+                    zhHant: "為什麼\(dateText)狀態掉了（\(reason)）？以後怎麼避開？",
+                    en: "Why did I dip on \(dateText) (\(reason))? How can I avoid it?"
+                )
             }
-            return "为什么\(dateText)那天是\(weather.name)？以后怎么避开？"
+            return L10n.pick(
+                zhHans: "为什么\(dateText)那天是\(weather.name)？以后怎么避开？",
+                zhHant: "為什麼\(dateText)那天是\(weather.name)？以後怎麼避開？",
+                en: "Why was \(dateText) \(weather.name.lowercased())? How can I avoid it?"
+            )
         }
         if let condition = record.summary.condition {
-            return "\(dateText)在\(condition.summaryText)，之后恢复得怎么样？"
+            return L10n.pick(
+                zhHans: "\(dateText)在\(condition.summaryText)，之后恢复得怎么样？",
+                zhHant: "\(dateText)在\(condition.summaryText)，之後恢復得怎麼樣？",
+                en: "I noted \(condition.summaryText.lowercased()) on \(dateText) — how has my recovery looked since?"
+            )
         }
         if record.summary.mood == .low {
-            return "\(dateText)心情不太好，那几天身体受影响大吗？"
+            return L10n.pick(
+                zhHans: "\(dateText)心情不太好，那几天身体受影响大吗？",
+                zhHant: "\(dateText)心情不太好，那幾天身體受影響大嗎？",
+                en: "My mood was low on \(dateText) — did it affect my body much?"
+            )
         }
-        if !causes.isEmpty {
-            let reason = causes.prefix(2).joined(separator: "、")
-            return "\(dateText)那天\(reason)，对后面恢复影响大吗？"
+        if !causeItems.isEmpty {
+            let reason = L10n.list(Array(causeItems.prefix(2)).map(\.inlineLabel))
+            return L10n.pick(
+                zhHans: "\(dateText)那天\(reason)，对后面恢复影响大吗？",
+                zhHant: "\(dateText)那天\(reason)，對後面恢復影響大嗎？",
+                en: "I noticed \(reason) on \(dateText) — did that affect my recovery?"
+            )
         }
-        return "帮我看看\(dateText)那天的身体状态？"
+        return L10n.pick(
+            zhHans: "帮我看看\(dateText)那天的身体状态？",
+            zhHant: "幫我看看\(dateText)那天的身體狀態？",
+            en: "Can you take a look at how my body did on \(dateText)?"
+        )
     }
 
     // MARK: - 内部计算
@@ -640,19 +924,17 @@ enum BodyPatterns {
         in records: [DayRecord],
         sleepBaseline: Double?,
         config: WeatherConfig
-    ) -> String? {
+    ) -> DayFlags.Cause? {
         let rainy = records.filter { $0.summary.weather == .showers || $0.summary.weather == .storm }
         guard !rainy.isEmpty else { return nil }
-        var counts: [String: Int] = [:]
+        var counts: [DayFlags.Cause: Int] = [:]
         for day in rainy {
-            for cause in flags(for: day, sleepBaseline: sleepBaseline, config: config).causeLabels {
+            for cause in flags(for: day, sleepBaseline: sleepBaseline, config: config).causes {
                 counts[cause, default: 0] += 1
             }
         }
-        // 按固定优先级遍历（与 causeLabels 同序）：次数相同时结果恒定，不会因字典哈希随机顺序导致界面重绘时闪烁切换
-        let order = ["睡得偏少", "HRV 偏低", "心率偏高", "训练量偏多", "体感累"]
-        return order
-            .compactMap { label in counts[label].map { (label, $0) } }
+        return DayFlags.Cause.allCases
+            .compactMap { cause in counts[cause].map { (cause, $0) } }
             .max { a, b in a.1 < b.1 }?.0
     }
 }

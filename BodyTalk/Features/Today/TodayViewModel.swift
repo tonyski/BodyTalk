@@ -115,15 +115,17 @@ final class TodayViewModel {
         else { return }
         snapshot = cached
         days = SharedStore.loadDays(demo: isDemo)
-        // 只用和今天同一天的训练缓存：后台 HealthKit 刷新更新了 today.json 但未重写 recent.json 时不展示昨天的 7 日柱
+        // 只用和今天同一天且语言一致的训练缓存（兼容老版本 nil 视作简体中文）
         let cachedRecent = SharedStore.loadRecentTraining(demo: isDemo)
-        recentTraining = cachedRecent?.days.last?.date == cached.summary.date ? cachedRecent : nil
+        recentTraining = (cachedRecent?.days.last?.date == cached.summary.date
+            && (cachedRecent?.language ?? AppLanguage.zhHans.rawValue) == L10n.code) ? cachedRecent : nil
         isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
         refreshPlan()
         if cached.summary.weather != nil {
-            baseCopy = todayRecord?.copy ?? LocalTemplates.copy(
+            let usableCopy = (todayRecord?.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code ? todayRecord?.copy : nil
+            baseCopy = usableCopy ?? LocalTemplates.copy(
                 for: cached, plan: planToday, highlights: Highlights.moments(days))
-            copyIsAI = todayRecord?.copy != nil && todayRecord?.copyIsAI == true
+            copyIsAI = usableCopy != nil && todayRecord?.copyIsAI == true
         }
         refreshLetters()
         phase = .ready
@@ -159,10 +161,13 @@ final class TodayViewModel {
     /// 最近值得夸的事（本地算，只认真实数字）。
     var highlights: [String] { Highlights.recent(days) }
 
-    /// 今天之前最近 3 天偶人说过的话：发给 AI，让它换个说法，别天天一个句式。
+    /// 今天之前最近 3 天同语言偶人说过的话：发给 AI，让它换个说法，别天天一个句式，也避免切语言后带入旧语言标题。
     var recentHeadlines: [String] {
         let today = snapshot?.summary.date
-        return days.filter { $0.id != today }.suffix(3).compactMap { $0.copy?.headline }
+        return days
+            .filter { $0.id != today && ($0.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code }
+            .suffix(3)
+            .compactMap { $0.copy?.headline }
     }
 
     /// 和昨天的天气比，只在天气变了时说。不拿单日 HRV 几毫秒的波动说事：那在噪声里，
@@ -208,20 +213,46 @@ final class TodayViewModel {
     /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
     /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）；有安排时，「排」换成「调」。
     var askSuggestions: [String] {
-        let planText = plan == nil ? "帮我排这周的训练" : "帮我调一下这周的安排"
+        let planText = plan == nil
+            ? L10n.pick(zhHans: "帮我排这周的训练", zhHant: "幫我排這週的訓練", en: "Plan my training this week")
+            : L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
         var base = weatherSuggestions(planText: planText)
-        if isDoneToday, base.count == 3, !base[2].contains("练完") {
-            base[2] = "今天练完怎么恢复？"
+        if isDoneToday, base.count == 3, snapshot?.summary.weather != .sunny {
+            base[2] = L10n.pick(
+                zhHans: "今天练完怎么恢复？",
+                zhHant: "今天練完怎麼恢復？",
+                en: "How should I recover after today's workout?"
+            )
         }
         return base
     }
 
     private func weatherSuggestions(planText: String) -> [String] {
         switch snapshot?.summary.weather {
-        case .sunny: [planText, "这周睡得怎么样？", "练完吃点什么恢复快？"]
-        case .cloudy: [planText, "我最近身体压力大吗？", "下午总犯困怎么办？"]
-        case .showers: ["我为什么没恢复好？", "今天还能练吗？", "今晚怎么睡得更好？"]
-        case .storm: ["哪几项不对劲？", "我要休息几天？", "这两天吃点什么好？"]
+        case .sunny:
+            [
+                planText,
+                L10n.pick(zhHans: "这周睡得怎么样？", zhHant: "這週睡得怎麼樣？", en: "How has my sleep been this week?"),
+                L10n.pick(zhHans: "练完吃点什么恢复快？", zhHant: "練完吃點什麼恢復快？", en: "What should I eat after working out?"),
+            ]
+        case .cloudy:
+            [
+                planText,
+                L10n.pick(zhHans: "我最近身体压力大吗？", zhHant: "我最近身體壓力大嗎？", en: "Is my physical stress high lately?"),
+                L10n.pick(zhHans: "下午总犯困怎么办？", zhHant: "下午總犯睏怎麼辦？", en: "Why do I crash every afternoon?"),
+            ]
+        case .showers:
+            [
+                L10n.pick(zhHans: "我为什么没恢复好？", zhHant: "我為什麼沒恢復好？", en: "Why haven't I recovered well?"),
+                L10n.pick(zhHans: "今天还能练吗？", zhHant: "今天還能練嗎？", en: "Can I still work out today?"),
+                L10n.pick(zhHans: "今晚怎么睡得更好？", zhHant: "今晚怎麼睡得更好？", en: "How can I sleep better tonight?"),
+            ]
+        case .storm:
+            [
+                L10n.pick(zhHans: "哪几项不对劲？", zhHant: "哪幾項不對勁？", en: "Which signals look off today?"),
+                L10n.pick(zhHans: "我要休息几天？", zhHant: "我要休息幾天？", en: "How many rest days do I need?"),
+                L10n.pick(zhHans: "这两天吃点什么好？", zhHant: "這兩天吃點什麼好？", en: "What should I eat while resting?"),
+            ]
         case nil: []
         }
     }
@@ -676,19 +707,26 @@ final class TodayViewModel {
                                    let avg = snapshot.summary.load28dAvg,
                                    avg > 0 {
             if load / avg >= 1.5 {
-                "平时 \(Fmt.one(load / avg)) 倍"
+                L10n.pick(
+                    zhHans: "平时 \(Fmt.one(load / avg)) 倍",
+                    zhHant: "平時 \(Fmt.one(load / avg)) 倍",
+                    en: "\(Fmt.one(load / avg))x usual"
+                )
             } else {
                 switch Int(((load / avg - 1) * 100).rounded()) {
-                case -4 ... 4: "和平时差不多"
-                case let pct where pct > 0: "比平时多 \(pct)%"
-                case let pct: "比平时少 \(-pct)%"
+                case -4 ... 4:
+                    L10n.pick(zhHans: "和平时差不多", zhHant: "和平時差不多", en: "Right around usual")
+                case let pct where pct > 0:
+                    L10n.pick(zhHans: "比平时多 \(pct)%", zhHant: "比平時多 \(pct)%", en: "+\(pct)% vs usual")
+                case let pct:
+                    L10n.pick(zhHans: "比平时少 \(-pct)%", zhHant: "比平時少 \(-pct)%", en: "-\(-pct)% vs usual")
                 }
             }
         } else {
             nil
         }
         let loadIsHigh = loadSignal?.isAbnormal == true
-        return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh, workouts: recentWorkouts)
+        return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh, workouts: recentWorkouts, language: L10n.code)
     }
 
     /// 点了周日来信通知：只把这周的信备好（已经写过就立刻返回），不重读整份健康数据
@@ -718,7 +756,9 @@ final class TodayViewModel {
             return
         }
 
-        if let record = todayRecord, record.copyIsAI, let stored = record.copy {
+        if let record = todayRecord, record.copyIsAI,
+           (record.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code,
+           let stored = record.copy {
             baseCopy = stored
             copyIsAI = true
         } else {
@@ -761,6 +801,7 @@ final class TodayViewModel {
             guard $0.summary == snapshot.summary else { return }
             $0.copy = finalCopy
             $0.copyIsAI = isAI
+            $0.copyLanguage = finalCopy != nil ? L10n.code : nil
         }
         let published: WeatherCopy? = if isEvening, let h = headline(includeHighlights: true), let a = action {
             WeatherCopy(headline: h, action: a)

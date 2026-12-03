@@ -16,11 +16,24 @@ enum LocalTemplates {
         } else if snapshot.summary.mood == .low {
             // 心情低落：先接住心情，不夸、不催练
             if let plan, plan.changed, plan.reason == .mood {
-                headline = "心情不太好的话，原定的\(plan.planned.title)先放一放，轻松动一动就行。"
+                let planned = plan.planned.title
+                headline = L10n.pick(
+                    zhHans: "心情不太好的话，原定的\(planned)先放一放，轻松动一动就行。",
+                    zhHant: "心情不太好的話，原定的\(planned)先放一放，輕鬆動一動就行。",
+                    en: "Since you're feeling down, let's set \(planned) aside and keep movement gentle today."
+                )
             } else {
                 headline = weather.isFair
-                    ? "心情不太好的话，今天先对自己好一点，动一动也行，不勉强。"
-                    : "心情不太好，身体也还没缓过来，今天就好好歇着。"
+                    ? L10n.pick(
+                        zhHans: "心情不太好的话，今天先对自己好一点，动一动也行，不勉强。",
+                        zhHant: "心情不太好的話，今天先對自己好一點，動一動也行，不勉強。",
+                        en: "Be gentle with yourself today — light movement is fine, no pressure."
+                    )
+                    : L10n.pick(
+                        zhHans: "心情不太好，身体也还没缓过来，今天就好好歇着。",
+                        zhHant: "心情不太好，身體也還沒緩過來，今天就好好歇著。",
+                        en: "Tough mood and your body is still recovering — take today to rest."
+                    )
             }
         }
         return WeatherCopy(
@@ -37,19 +50,75 @@ enum LocalTemplates {
         let postponed = plan.flatMap { $0.changed && $0.reason == .condition(condition) ? $0.planned.title : nil }
         let base: String = switch condition {
         case .sick:
-            postponed.map { "还在养病，原定的\($0)先放一放，多喝水、早点睡。" }
-                ?? "还在养病，这几天不练也没关系，多喝水、早点睡。"
+            if let p = postponed {
+                L10n.pick(
+                    zhHans: "还在养病，原定的\(p)先放一放，多喝水、早点睡。",
+                    zhHant: "還在養病，原定的\(p)先放一放，多喝水、早點睡。",
+                    en: "Still recovering — skip \(p) for now, hydrate, and get to bed early."
+                )
+            } else {
+                L10n.pick(
+                    zhHans: "还在养病，这几天不练也没关系，多喝水、早点睡。",
+                    zhHant: "還在養病，這幾天不練也沒關係，多喝水、早點睡。",
+                    en: "Still recovering — totally fine to skip workouts, hydrate, and sleep early."
+                )
+            }
         case .sore:
-            postponed.map { "肌肉还酸着，原定的\($0)换成拉伸，让它缓一缓。" }
-                ?? "肌肉还酸着，今天多拉伸，别再加量。"
+            if let p = postponed {
+                L10n.pick(
+                    zhHans: "肌肉还酸着，原定的\(p)换成拉伸，让它缓一缓。",
+                    zhHant: "肌肉還痠著，原定的\(p)換成伸展，讓它緩一緩。",
+                    en: "Muscles are still sore — swap \(p) for gentle stretching today."
+                )
+            } else {
+                L10n.pick(
+                    zhHans: "肌肉还酸着，今天多拉伸，别再加量。",
+                    zhHant: "肌肉還痠著，今天多伸展，別再加量。",
+                    en: "Muscles are still sore — stretch it out and hold off on extra load."
+                )
+            }
         case .period:
-            postponed.map { "这几天在生理期，原定的\($0)先放轻，不跳不冲。" }
-                ?? (weather.isFair ? "这几天在生理期，想动就轻松动，不跳不冲。" : "这几天在生理期，身体也还没缓过来，好好歇着。")
+            if let p = postponed {
+                L10n.pick(
+                    zhHans: "这几天在生理期，原定的\(p)先放轻，不跳不冲。",
+                    zhHant: "這幾天在生理期，原定的\(p)先放輕，不跳不衝。",
+                    en: "On your period — let's dial \(p) down and skip heavy jumping or sprints."
+                )
+            } else if weather.isFair {
+                L10n.pick(
+                    zhHans: "这几天在生理期，想动就轻松动，不跳不冲。",
+                    zhHant: "這幾天在生理期，想動就輕鬆動，不跳不衝。",
+                    en: "On your period — move gently if you feel like it, no intense impact."
+                )
+            } else {
+                L10n.pick(
+                    zhHans: "这几天在生理期，身体也还没缓过来，好好歇着。",
+                    zhHant: "這幾天在生理期，身體也還沒緩過來，好好歇著。",
+                    en: "On your period and still recovering — give yourself full rest today."
+                )
+            }
         case .lateNights:
-            postponed.map { "最近熬得多，原定的\($0)先放轻，今晚把觉补回来。" }
-                ?? "最近熬得多，今天别硬上，今晚把觉补回来。"
+            if let p = postponed {
+                L10n.pick(
+                    zhHans: "最近熬得多，原定的\(p)先放轻，今晚把觉补回来。",
+                    zhHant: "最近熬得多，原定的\(p)先放輕，今晚把覺補回來。",
+                    en: "Been up late lately — ease off \(p) and catch up on sleep tonight."
+                )
+            } else {
+                L10n.pick(
+                    zhHans: "最近熬得多，今天别硬上，今晚把觉补回来。",
+                    zhHant: "最近熬得多，今天別硬撐，今晚把覺補回來。",
+                    en: "Too many late nights — don't push hard today, catch up on sleep tonight."
+                )
+            }
         }
-        return moodLow ? "心情也不太好的话，对自己好一点。" + base : base
+        guard moodLow else { return base }
+        let prefix = L10n.pick(
+            zhHans: "心情也不太好的话，对自己好一点。",
+            zhHant: "心情也不太好的話，對自己好一點。",
+            en: "Be extra kind to yourself today."
+        )
+        return L10n.sentenceJoin([prefix, base])
     }
 
     /// 一句话按当天具体偏离了什么来写，而不是每种天气固定一句：
@@ -66,194 +135,390 @@ enum LocalTemplates {
         let order: [SignalKind] = [.sleep, .feeling, .hrv, .restingHR, .load]
         let phrases = order.filter(abnormal.contains).map { kind -> String in
             switch kind {
-            case .sleep: s.sleepHours.map { "昨晚只睡了 \(Fmt.one($0)) 小时" } ?? "昨晚睡少了"
-            case .feeling: abnormal.contains(.sleep) ? "你自己也说累" : "你说累"
-            case .hrv: "HRV 掉了"
-            case .restingHR: "静息心率偏高"
-            case .load: "这周练多了"
+            case .sleep:
+                if let hours = s.sleepHours {
+                    let h = Fmt.one(hours)
+                    return L10n.pick(
+                        zhHans: "昨晚只睡了 \(h) 小时",
+                        zhHant: "昨晚只睡了 \(h) 小時",
+                        en: "only \(h)h of sleep last night"
+                    )
+                }
+                return L10n.pick(zhHans: "昨晚睡少了", zhHant: "昨晚睡少了", en: "short sleep last night")
+            case .feeling:
+                return abnormal.contains(.sleep)
+                    ? L10n.pick(zhHans: "你自己也说累", zhHant: "你自己也說累", en: "you're feeling tired too")
+                    : L10n.pick(zhHans: "你说累", zhHant: "你說累", en: "you're feeling tired")
+            case .hrv:
+                return L10n.pick(zhHans: "HRV 掉了", zhHant: "HRV 掉了", en: "HRV dipped")
+            case .restingHR:
+                return L10n.pick(zhHans: "静息心率偏高", zhHant: "靜息心率偏高", en: "resting HR is up")
+            case .load:
+                return L10n.pick(zhHans: "这周练多了", zhHant: "這週練多了", en: "training load is high this week")
             }
         }
 
         switch weather {
         case .sunny:
-            if snapshot.isSimplified { return "你说精神不错，睡眠和训练也没拖后腿，放开练。" }
+            if snapshot.isSimplified {
+                return L10n.pick(
+                    zhHans: "你说精神不错，睡眠和训练也没拖后腿，放开练。",
+                    zhHant: "你說精神不錯，睡眠和訓練也沒拖後腿，放開練。",
+                    en: "You're feeling energized with sleep and training on track — go for it."
+                )
+            }
             if highlights.contains(.clearedUp) {
-                return "昨天还有雨，今天缓过来了，放开练。"
+                return L10n.pick(
+                    zhHans: "昨天还有雨，今天缓过来了，放开练。",
+                    zhHant: "昨天還有雨，今天緩過來了，放開練。",
+                    en: "Rainy yesterday, bounced right back today — you're good to push."
+                )
             }
             if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0, hrv >= base * 1.05 {
-                return "HRV 比平时还高 \(Fmt.int(hrv - base)) ms，恢复得很足，可以上强度。"
+                let delta = Fmt.int(hrv - base)
+                return L10n.pick(
+                    zhHans: "HRV 比平时还高 \(delta) ms，恢复得很足，可以上强度。",
+                    zhHant: "HRV 比平時還高 \(delta) ms，恢復得很足，可以上強度。",
+                    en: "HRV is \(delta) ms above your usual — well recovered and ready for harder work."
+                )
             }
             if let moment = highlights.first {
                 switch moment {
                 case .hrvBack:
-                    return "HRV 回到平时了，身体缓过来，今天可以放开练。"
+                    return L10n.pick(
+                        zhHans: "HRV 回到平时了，身体缓过来，今天可以放开练。",
+                        zhHant: "HRV 回到平時了，身體緩過來，今天可以放開練。",
+                        en: "HRV is back to your usual — your body is ready to push today."
+                    )
                 case let .sleepStreak(n):
-                    return "连着 \(n) 晚睡够了，底子很稳，今天放开练。"
+                    return L10n.pick(
+                        zhHans: "连着 \(n) 晚睡够了，底子很稳，今天放开练。",
+                        zhHant: "連著 \(n) 晚睡夠了，底子很穩，今天放開練。",
+                        en: "\(n) straight nights of solid sleep — great base, go for it today."
+                    )
                 case .steady, .hrvBest, .clearedUp:
                     break
                 }
             }
             if let sleep = s.sleepHours, let usual = snapshot.sleepBaselineHours, sleep >= usual + 0.5 {
-                return "昨晚睡了 \(Fmt.one(sleep)) 小时，比平时多，今天放开练。"
+                let h = Fmt.one(sleep)
+                return L10n.pick(
+                    zhHans: "昨晚睡了 \(h) 小时，比平时多，今天放开练。",
+                    zhHant: "昨晚睡了 \(h) 小時，比平時多，今天放開練。",
+                    en: "Slept \(h) hours last night, more than usual — ready to push today."
+                )
             }
-            return "各项都在线，恢复得很足，今天我不拦你。"
+            return L10n.pick(
+                zhHans: "各项都在线，恢复得很足，今天我不拦你。",
+                zhHant: "各項都在線，恢復得很足，今天我不攔你。",
+                en: "Everything looks strong and well recovered — I won't hold you back today."
+            )
 
         case .cloudy:
             guard let kind = order.first(where: abnormal.contains) else {
                 if snapshot.isSimplified {
-                    return s.feeling == .good ? "你说精神不错，照常来。" : "你说一般，那就按平时的来。"
+                    return s.feeling == .good
+                        ? L10n.pick(zhHans: "你说精神不错，照常来。", zhHant: "你說精神不錯，照常來。", en: "You're feeling good — train as usual.")
+                        : L10n.pick(zhHans: "你说一般，那就按平时的来。", zhHant: "你說一般，那就按平時的來。", en: "Feeling okay — stick to your usual routine.")
                 }
                 if let moment = highlights.first {
                     switch moment {
-                    case .hrvBack: return "HRV 回到平时了，身体缓过来，照常来。"
-                    case let .sleepStreak(n): return "连着 \(n) 晚睡得挺稳，今天照常来。"
-                    case let .steady(n): return "连着 \(n) 天状态在线，今天照常来。"
-                    case .hrvBest, .clearedUp: break
+                    case .hrvBack:
+                        return L10n.pick(
+                            zhHans: "HRV 回到平时了，身体缓过来，照常来。",
+                            zhHant: "HRV 回到平時了，身體緩過來，照常來。",
+                            en: "HRV is back to usual — you're steady, train as normal."
+                        )
+                    case let .sleepStreak(n):
+                        return L10n.pick(
+                            zhHans: "连着 \(n) 晚睡得挺稳，今天照常来。",
+                            zhHant: "連著 \(n) 晚睡得挺穩，今天照常來。",
+                            en: "\(n) nights of steady sleep — keep your normal pace today."
+                        )
+                    case let .steady(n):
+                        return L10n.pick(
+                            zhHans: "连着 \(n) 天状态在线，今天照常来。",
+                            zhHant: "連著 \(n) 天狀態在線，今天照常來。",
+                            en: "\(n) steady days in a row — business as usual today."
+                        )
+                    case .hrvBest, .clearedUp:
+                        break
                     }
                 }
-                return "和平时差不多，照常来。"
+                return L10n.pick(
+                    zhHans: "和平时差不多，照常来。",
+                    zhHant: "和平時差不多，照常來。",
+                    en: "Right around your usual — go ahead as normal."
+                )
             }
             switch kind {
-            case .sleep: return "\(phrases[0])，别的都稳，照常练但别加码。"
-            case .feeling: return "你说累，数据倒还稳，今天收着点练。"
-            case .hrv: return "HRV 比平时低了一点，照常练，别硬顶。"
+            case .sleep:
+                let p = phrases[0]
+                return L10n.pick(
+                    zhHans: "\(p)，别的都稳，照常练但别加码。",
+                    zhHant: "\(p)，別的都穩，照常練但別加碼。",
+                    en: "\(capitalizeFirst(p)), though everything else looks steady — train normally without pushing extra."
+                )
+            case .feeling:
+                return L10n.pick(
+                    zhHans: "你说累，数据倒还稳，今天收着点练。",
+                    zhHant: "你說累，資料倒還穩，今天收著點練。",
+                    en: "Metrics look steady, but since you feel tired, dial it back a notch."
+                )
+            case .hrv:
+                return L10n.pick(
+                    zhHans: "HRV 比平时低了一点，照常练，别硬顶。",
+                    zhHant: "HRV 比平時低了一點，照常練，別硬撐。",
+                    en: "HRV is a little below usual — train as normal, just don't redline."
+                )
             case .restingHR:
                 if let hr = s.restingHR, let base = s.restingHRBaseline {
-                    return "静息心率比平时高 \(Fmt.int(hr - base)) 下，今天收着点练。"
+                    let delta = Fmt.int(hr - base)
+                    return L10n.pick(
+                        zhHans: "静息心率比平时高 \(delta) 下，今天收着点练。",
+                        zhHant: "靜息心率比平時高 \(delta) 下，今天收著點練。",
+                        en: "Resting heart rate is \(delta) bpm above usual — keep today a bit controlled."
+                    )
                 }
-                return "静息心率偏高，今天收着点练。"
-            case .load: return "这周练得比平时多，今天别再加量。"
+                return L10n.pick(
+                    zhHans: "静息心率偏高，今天收着点练。",
+                    zhHant: "靜息心率偏高，今天收著點練。",
+                    en: "Resting heart rate is running high — take it a bit easier today."
+                )
+            case .load:
+                return L10n.pick(
+                    zhHans: "这周练得比平时多，今天别再加量。",
+                    zhHant: "這週練得比平時多，今天別再加量。",
+                    en: "You've trained more than usual this week — hold off on adding volume today."
+                )
             }
 
         case .showers:
-            let suffix = if let plan, plan.changed, plan.reason == .weather {
-                "原定的\(plan.planned.title)先放一放。"
+            let suffix: String = if let plan, plan.changed, plan.reason == .weather {
+                L10n.pick(
+                    zhHans: "原定的\(plan.planned.title)先放一放。",
+                    zhHant: "原定的\(plan.planned.title)先放一放。",
+                    en: "let's set \(plan.planned.title) aside for today."
+                )
             } else {
-                "今天悠着点。"
+                L10n.pick(zhHans: "今天悠着点。", zhHant: "今天放輕鬆點。", en: "take it easy today.")
             }
-            if phrases.isEmpty { return suffix }
+            if phrases.isEmpty { return capitalizeFirst(suffix) }
+            if L10n.isEnglish {
+                let lead = capitalizeFirst(phrases.prefix(2).joined(separator: " and "))
+                return "\(lead) — \(suffix)"
+            }
             return phrases.prefix(2).joined(separator: "，") + "，" + suffix
 
         case .storm:
             if let plan, plan.changed, plan.reason == .weather {
-                let tail = "原定的\(plan.planned.title)先不练，今天歇着。"
-                if phrases.isEmpty { return tail }
+                let tail = L10n.pick(
+                    zhHans: "原定的\(plan.planned.title)先不练，今天歇着。",
+                    zhHant: "原定的\(plan.planned.title)先不練，今天歇著。",
+                    en: "skip \(plan.planned.title) and rest today."
+                )
+                if phrases.isEmpty { return capitalizeFirst(tail) }
+                if L10n.isEnglish {
+                    return "\(capitalizeFirst(phrases.prefix(2).joined(separator: " and "))) — \(tail)"
+                }
                 return phrases.prefix(2).joined(separator: "，") + "，" + tail
             }
-            if phrases.isEmpty { return "听我的，今天歇着。" }
-            // 只点最容易感受到的两项，一句话里塞三四项读不下来
+            if phrases.isEmpty {
+                return L10n.pick(zhHans: "听我的，今天歇着。", zhHant: "聽我的，今天歇著。", en: "Trust me on this one — rest today.")
+            }
+            if L10n.isEnglish {
+                let lead = capitalizeFirst(phrases.prefix(2).joined(separator: " and "))
+                let tail = phrases.count > 2
+                    ? "several signals hit at once — rest today."
+                    : "trust me, take a rest day."
+                return "\(lead) — \(tail)"
+            }
             return phrases.prefix(2).joined(separator: "，")
-                + (phrases.count > 2 ? "，好几项一起来了，今天歇着。" : "，听我的，今天歇着。")
+                + (phrases.count > 2
+                    ? L10n.pick(zhHans: "，好几项一起来了，今天歇着。", zhHant: "，好幾項一起來了，今天歇著。", en: "")
+                    : L10n.pick(zhHans: "，听我的，今天歇着。", zhHant: "，聽我的，今天歇著。", en: ""))
         }
     }
 
     /// 建议动作按主要运动说得具体一点。
     static func action(for weather: Weather, sport: Profile.Sport) -> String {
         switch (weather, sport) {
-        case (.sunny, .running): "可以跑间歇或节奏跑"
-        case (.sunny, .strength): "可以上大重量，冲一冲"
-        case (.sunny, .cycling): "可以骑一节强度课"
-        case (.sunny, .swimming): "可以游强度组"
-        case (.sunny, .ball): "可以放开打满全场"
-        case (.sunny, .yoga): "可以练一节流瑜伽或普拉提"
-        case (.sunny, .walking): "适合户外长距离快走或徒步"
-        case (.sunny, .mobility): "活动开全身，加点核心练习"
-        case (.sunny, .mixed): "适合高强度，可以冲一冲"
+        case (.sunny, .running):
+            L10n.pick(zhHans: "可以跑间歇或节奏跑", zhHant: "可以跑間歇或節奏跑", en: "Intervals or tempo run")
+        case (.sunny, .strength):
+            L10n.pick(zhHans: "可以上大重量，冲一冲", zhHant: "可以上大重量，衝一衝", en: "Go heavy on strength")
+        case (.sunny, .cycling):
+            L10n.pick(zhHans: "可以骑一节强度课", zhHant: "可以騎一節強度課", en: "High-intensity ride")
+        case (.sunny, .swimming):
+            L10n.pick(zhHans: "可以游强度组", zhHant: "可以游強度組", en: "Hard swim sets")
+        case (.sunny, .ball):
+            L10n.pick(zhHans: "可以放开打满全场", zhHant: "可以放開打滿全場", en: "Go all out on court")
+        case (.sunny, .yoga):
+            L10n.pick(zhHans: "可以练一节流瑜伽或普拉提", zhHant: "可以練一節流動瑜珈或皮拉提斯", en: "Vinyasa yoga or Pilates")
+        case (.sunny, .walking):
+            L10n.pick(zhHans: "适合户外长距离快走或徒步", zhHant: "適合戶外長距離健走或健行", en: "Long brisk walk or hike")
+        case (.sunny, .mobility):
+            L10n.pick(zhHans: "活动开全身，加点核心练习", zhHant: "活動開全身，加點核心練習", en: "Full mobility + core")
+        case (.sunny, .mixed):
+            L10n.pick(zhHans: "适合高强度，可以冲一冲", zhHant: "適合高強度，可以衝一衝", en: "Good day for intensity")
 
-        // 有安排时首页换成安排里今天那项（见 PlanAdjuster.finalCopy），走到这里的多半还没排，不说「按计划」
-        case (.cloudy, .running): "照平时跑，配速别硬顶"
-        case (.cloudy, .strength): "照平时练，重量照常"
-        case (.cloudy, .yoga): "照平时练一节瑜伽或核心"
-        case (.cloudy, .walking): "快走或散步 40 分钟"
-        case (.cloudy, .mobility): "全身拉伸和灵活性练习"
-        case (.cloudy, _): "照平时练，中等强度"
+        case (.cloudy, .running):
+            L10n.pick(zhHans: "照平时跑，配速别硬顶", zhHant: "照平時跑，配速別硬拚", en: "Usual run, steady pace")
+        case (.cloudy, .strength):
+            L10n.pick(zhHans: "照平时练，重量照常", zhHant: "照平時練，重量照常", en: "Normal strength session")
+        case (.cloudy, .yoga):
+            L10n.pick(zhHans: "照平时练一节瑜伽或核心", zhHant: "照平時練一節瑜珈或核心", en: "Usual yoga or core")
+        case (.cloudy, .walking):
+            L10n.pick(zhHans: "快走或散步 40 分钟", zhHant: "健走或散步 40 分鐘", en: "40 min brisk walk")
+        case (.cloudy, .mobility):
+            L10n.pick(zhHans: "全身拉伸和灵活性练习", zhHant: "全身伸展和活動度練習", en: "Full stretch & mobility")
+        case (.cloudy, _):
+            L10n.pick(zhHans: "照平时练，中等强度", zhHant: "照平時練，中等強度", en: "Normal moderate session")
 
-        case (.showers, .running): "轻松跑 30 分钟或散步"
-        case (.showers, .strength): "减量练技术或拉伸"
-        case (.showers, .cycling): "轻松骑 30 分钟，别冲坡"
-        case (.showers, .yoga): "舒缓瑜伽或拉伸 25 分钟"
-        case (.showers, .walking): "轻松散步 20 分钟"
-        case (.showers, .mobility): "轻柔拉伸 15 分钟"
-        case (.showers, _): "轻松有氧、拉伸或散步"
+        case (.showers, .running):
+            L10n.pick(zhHans: "轻松跑 30 分钟或散步", zhHant: "輕鬆跑 30 分鐘或散步", en: "Easy 30 min jog or walk")
+        case (.showers, .strength):
+            L10n.pick(zhHans: "减量练技术或拉伸", zhHant: "減量練技術或伸展", en: "Light technique or stretch")
+        case (.showers, .cycling):
+            L10n.pick(zhHans: "轻松骑 30 分钟，别冲坡", zhHant: "輕鬆騎 30 分鐘，別衝坡", en: "Easy 30 min flat spin")
+        case (.showers, .yoga):
+            L10n.pick(zhHans: "舒缓瑜伽或拉伸 25 分钟", zhHant: "舒緩瑜珈或伸展 25 分鐘", en: "Gentle yoga · 25 min")
+        case (.showers, .walking):
+            L10n.pick(zhHans: "轻松散步 20 分钟", zhHant: "輕鬆散步 20 分鐘", en: "Easy 20 min walk")
+        case (.showers, .mobility):
+            L10n.pick(zhHans: "轻柔拉伸 15 分钟", zhHant: "輕柔伸展 15 分鐘", en: "Gentle 15 min stretch")
+        case (.showers, _):
+            L10n.pick(zhHans: "轻松有氧、拉伸或散步", zhHant: "輕鬆有氧、伸展或散步", en: "Easy cardio, stretch, or walk")
 
-        case (.storm, _): "今天休息，早点睡"
+        case (.storm, _):
+            L10n.pick(zhHans: "今天休息，早点睡", zhHant: "今天休息，早點睡", en: "Rest today, sleep early")
         }
     }
 
-    /// 21 点以后，建议动作换成今晚能做的一件小事（今天已经过完了，再说「去跑间歇」没有意义）。
-    /// 每句都以「今晚」开头：建议是悄悄换的，得让人一眼看出这是晚上的建议。
-    /// 这是按今天的信号给的经验建议，不是预测。
+    /// 21 点以后，建议动作换成今晚能做的一件小事。
     static func tonightAction(for snapshot: TodaySnapshot, trainedHard: Bool = false) -> String {
         let abnormal = Set(snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind))
-        if abnormal.contains(.sleep) { return "今晚提前 30 分钟上床" }
-        if abnormal.contains(.load) { return "今晚睡前拉伸 10 分钟" }
-        if trainedHard { return "今晚拉伸 10 分钟，早点睡" }
-        if abnormal.contains(.hrv) || abnormal.contains(.restingHR) { return "今晚别熬夜，按时睡" }
-        if abnormal.contains(.feeling) { return "今晚早点躺下" }
-        return "今晚按平时的时间睡"
+        if abnormal.contains(.sleep) {
+            return L10n.pick(zhHans: "今晚提前 30 分钟上床", zhHant: "今晚提前 30 分鐘上床", en: "Tonight: bed 30 min early")
+        }
+        if abnormal.contains(.load) {
+            return L10n.pick(zhHans: "今晚睡前拉伸 10 分钟", zhHant: "今晚睡前伸展 10 分鐘", en: "Tonight: 10 min stretch")
+        }
+        if trainedHard {
+            return L10n.pick(zhHans: "今晚拉伸 10 分钟，早点睡", zhHant: "今晚伸展 10 分鐘，早點睡", en: "Tonight: stretch & sleep early")
+        }
+        if abnormal.contains(.hrv) || abnormal.contains(.restingHR) {
+            return L10n.pick(zhHans: "今晚别熬夜，按时睡", zhHant: "今晚別熬夜，按時睡", en: "Tonight: sleep on time")
+        }
+        if abnormal.contains(.feeling) {
+            return L10n.pick(zhHans: "今晚早点躺下", zhHant: "今晚早點躺下", en: "Tonight: turn in early")
+        }
+        return L10n.pick(zhHans: "今晚按平时的时间睡", zhHant: "今晚按平時的時間睡", en: "Tonight: usual bedtime")
     }
 
     /// 晚间偶人说的话：早上那句讲的是「今天怎么练」，晚上还挂着就和下面「今晚……」的建议对不上。
-    /// 心情低落时语气温和，不催保持状态。控制在一行内：两行时系统会对半拆，把「早点睡」拆开。
-    /// `trained`：今天的训练练完了。首页晚上不另起一行写「今天练过了」，由这句话带上
     static func tonightHeadline(
         for weather: Weather, mood: Mood? = nil, condition: Condition? = nil,
         trained: Bool = false, trainedHard: Bool = false,
         workoutName: String? = nil, highlight: Highlights.Moment? = nil
     ) -> String {
         switch condition {
-        case .sick: return trained ? "养病还动了一下，今晚早点睡。" : "养病要紧，今晚早点睡。"
-        case .lateNights: return "今晚把觉补回来，早点睡。"
-        case .sore, .period, nil: break
+        case .sick:
+            return trained
+                ? L10n.pick(zhHans: "养病还动了一下，今晚早点睡。", zhHant: "養病還動了一下，今晚早點睡。", en: "Nice light movement while recovering — turn in early tonight.")
+                : L10n.pick(zhHans: "养病要紧，今晚早点睡。", zhHant: "養病要緊，今晚早點睡。", en: "Focus on getting better — sleep early tonight.")
+        case .lateNights:
+            return L10n.pick(zhHans: "今晚把觉补回来，早点睡。", zhHant: "今晚把覺補回來，早點睡。", en: "Catch up on sleep and turn in early tonight.")
+        case .sore, .period, nil:
+            break
         }
         if trained {
-            if mood == .low { return "练完了，辛苦了，今晚早点歇着。" }
+            if mood == .low {
+                return L10n.pick(zhHans: "练完了，辛苦了，今晚早点歇着。", zhHant: "練完了，辛苦了，今晚早點歇著。", en: "You got it done today — rest up early tonight.")
+            }
             if let shortName = shortTonightWorkoutName(workoutName) {
+                if L10n.isEnglish {
+                    return trainedHard
+                        ? "Tough \(shortName) today — get to bed early to recover."
+                        : "Nice \(shortName) today — sleep well and recover."
+                }
                 // 英文名（HIIT）和中文之间留空格，与全站「HRV 比平时……」的写法一致；挨着全角标点的一侧不留
                 let lead = shortName.first?.isASCII == true ? " " : ""
                 return trainedHard
-                    ? "今天的\(lead)\(shortName)\(lead)练得不轻，早点睡缓一缓。"
-                    : "今天练了\(lead)\(shortName)，早点睡，好好恢复。"
+                    ? L10n.pick(
+                        zhHans: "今天的\(lead)\(shortName)\(lead)练得不轻，早点睡缓一缓。",
+                        zhHant: "今天的\(lead)\(shortName)\(lead)練得不輕，早點睡緩一緩。",
+                        en: ""
+                    )
+                    : L10n.pick(
+                        zhHans: "今天练了\(lead)\(shortName)，早点睡，好好恢复。",
+                        zhHant: "今天練了\(lead)\(shortName)，早點睡，好好恢復。",
+                        en: ""
+                    )
             }
             return trainedHard
-                ? "今天练得不轻，早点睡，明天会缓得更快。"
-                : "今天练过了，早点睡，让身体缓一缓。"
+                ? L10n.pick(zhHans: "今天练得不轻，早点睡，明天会缓得更快。", zhHant: "今天練得不輕，早點睡，明天會緩得更快。", en: "Solid effort today — sleep early so you bounce back faster.")
+                : L10n.pick(zhHans: "今天练过了，早点睡，让身体缓一缓。", zhHant: "今天練過了，早點睡，讓身體緩一緩。", en: "Great session today — get some good rest tonight.")
         }
-        if mood == .low { return "今天辛苦了，早点歇着，明天慢慢来。" }
+        if mood == .low {
+            return L10n.pick(zhHans: "今天辛苦了，早点歇着，明天慢慢来。", zhHant: "今天辛苦了，早點歇著，明天慢慢來。", en: "Long day — get some rest and take tomorrow slow.")
+        }
         if weather.isFair, let highlight {
             switch highlight {
             case .clearedUp where weather == .sunny:
-                return "今天缓过来了，早点睡接着稳住。"
+                return L10n.pick(zhHans: "今天缓过来了，早点睡接着稳住。", zhHant: "今天緩過來了，早點睡接著穩住。", en: "You bounced back today — sleep early to keep it steady.")
             case let .sleepStreak(n):
-                return "连睡 \(n) 晚好觉了，今晚接着早点睡。"
+                return L10n.pick(zhHans: "连睡 \(n) 晚好觉了，今晚接着早点睡。", zhHant: "連睡 \(n) 晚好覺了，今晚接著早點睡。", en: "\(n) great nights of sleep in a row — keep the streak going tonight.")
             case .hrvBack:
-                return "状态回到平时了，按时睡，明早见。"
+                return L10n.pick(zhHans: "状态回到平时了，按时睡，明早见。", zhHant: "狀態回到平時了，按時睡，明早見。", en: "Back to your usual baseline — sleep on time, see you tomorrow.")
             case .steady, .hrvBest, .clearedUp:
                 break
             }
         }
         return switch weather {
-        case .sunny: "状态不错，早点睡，明天接着保持。"
-        case .cloudy: "今天就到这儿，按时睡，明早再看。"
-        case .showers: "今晚睡好最要紧，明早我再看你。"
-        case .storm: "辛苦了，早点睡，明早我再看你。"
+        case .sunny: L10n.pick(zhHans: "状态不错，早点睡，明天接着保持。", zhHant: "狀態不錯，早點睡，明天接著保持。", en: "Feeling strong — sleep early and carry it into tomorrow.")
+        case .cloudy: L10n.pick(zhHans: "今天就到这儿，按时睡，明早再看。", zhHant: "今天就到這兒，按時睡，明早再看。", en: "That's a wrap for today — sleep on time and check in tomorrow.")
+        case .showers: L10n.pick(zhHans: "今晚睡好最要紧，明早我再看你。", zhHant: "今晚睡好最要緊，明早我再看你。", en: "Good sleep matters most tonight — I'll check in with you tomorrow.")
+        case .storm: L10n.pick(zhHans: "辛苦了，早点睡，明早我再看你。", zhHant: "辛苦了，早點睡，明早我再看你。", en: "Take it easy and get to sleep early — see you in the morning.")
         }
     }
 
-    /// 晚间文案只嵌入读起来自然的短项目名；泛称（体能训练、步行、混合有氧等）回落到「今天练过了」。
+    /// 晚间文案只嵌入读起来自然的短项目名（支持简/繁/英活动名）；泛称回落到「今天练过了」。
     private static func shortTonightWorkoutName(_ raw: String?) -> String? {
         guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
-        switch name {
-        case "传统力量", "功能力量", "力量训练", "核心训练":
-            return "力量"
-        case "跑步", "骑行", "游泳", "瑜伽", "普拉提", "徒步", "HIIT", "跳绳", "攀岩", "划船机", "椭圆机", "搏击":
-            return name
+        switch name.lowercased() {
+        case "传统力量", "功能力量", "力量训练", "核心训练",
+             "傳統肌力", "功能肌力", "肌力訓練", "核心訓練",
+             "traditional strength", "functional strength", "strength", "strength training", "core training", "core":
+            return L10n.pick(zhHans: "力量", zhHant: "肌力", en: "strength session")
+        case "跑步", "running", "run":
+            return L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "run")
+        case "骑行", "騎行", "cycling", "ride":
+            return L10n.pick(zhHans: "骑行", zhHant: "騎行", en: "ride")
+        case "游泳", "swimming", "swim":
+            return L10n.pick(zhHans: "游泳", zhHant: "游泳", en: "swim")
+        case "瑜伽", "瑜珈", "yoga":
+            return L10n.pick(zhHans: "瑜伽", zhHant: "瑜珈", en: "yoga")
+        case "普拉提", "皮拉提斯", "pilates":
+            return L10n.pick(zhHans: "普拉提", zhHant: "皮拉提斯", en: "Pilates")
+        case "徒步", "健行", "hiking", "hike":
+            return L10n.pick(zhHans: "徒步", zhHant: "健行", en: "hike")
+        case "hiit":
+            return "HIIT"
+        case "跳绳", "跳繩", "jump rope":
+            return L10n.pick(zhHans: "跳绳", zhHant: "跳繩", en: "jump rope")
+        case "攀岩", "climbing":
+            return L10n.pick(zhHans: "攀岩", zhHant: "攀岩", en: "climb")
+        case "划船机", "划船機", "rowing":
+            return L10n.pick(zhHans: "划船机", zhHant: "划船機", en: "row")
+        case "椭圆机", "橢圓機", "elliptical":
+            return L10n.pick(zhHans: "椭圆机", zhHant: "橢圓機", en: "elliptical session")
+        case "搏击", "拳擊", "kickboxing", "boxing":
+            return L10n.pick(zhHans: "搏击", zhHant: "拳擊", en: "boxing session")
         default:
             return nil
         }
     }
-
-    /// 没有 AI 时的周日来信见 `LetterTemplate`（Shared，便于单测）。
 
     /// 详情页里每项信号的一行说明。信号名在行标题里，这里只写数字。
     static func detail(for signal: Signal, in snapshot: TodaySnapshot) -> String? {
@@ -261,28 +526,79 @@ enum LocalTemplates {
         switch signal.kind {
         case .hrv:
             guard let hrv = s.hrv3d, let base = s.hrvBaseline else { return nil }
-            return "3 日均值 \(Fmt.int(hrv)) ms，平时 \(Fmt.int(base)) ms"
+            let h = Fmt.int(hrv), b = Fmt.int(base)
+            return L10n.pick(
+                zhHans: "3 日均值 \(h) ms，平时 \(b) ms",
+                zhHant: "3 日均值 \(h) ms，平時 \(b) ms",
+                en: "3-day avg \(h) ms · usual \(b) ms"
+            )
         case .restingHR:
             guard let hr = s.restingHR, let base = s.restingHRBaseline else { return nil }
             let diff = hr - base
-            let relation = abs(diff) < 1 ? "和平时持平" : "比平时\(diff > 0 ? "高" : "低") \(Fmt.int(abs(diff))) bpm"
-            return "\(Fmt.int(hr)) bpm，\(relation)"
+            let h = Fmt.int(hr), d = Fmt.int(abs(diff))
+            if abs(diff) < 1 {
+                return L10n.pick(
+                    zhHans: "\(h) bpm，和平时持平",
+                    zhHant: "\(h) bpm，和平時持平",
+                    en: "\(h) bpm · right at your usual"
+                )
+            }
+            return L10n.pick(
+                zhHans: "\(h) bpm，比平时\(diff > 0 ? "高" : "低") \(d) bpm",
+                zhHant: "\(h) bpm，比平時\(diff > 0 ? "高" : "低") \(d) bpm",
+                en: "\(h) bpm · \(d) bpm \(diff > 0 ? "above" : "below") usual"
+            )
         case .sleep:
             guard let sleep = s.sleepHours else { return nil }
-            var text = "\(Fmt.one(sleep)) 小时"
-            if let usual = snapshot.sleepBaselineHours { text += "，平时 \(Fmt.one(usual)) 小时" }
-            if let ratio = s.deepSleepRatio { text += "，深睡 \(Int((ratio * 100).rounded()))%" }
-            return text
+            let sh = Fmt.one(sleep)
+            var parts = [L10n.pick(zhHans: "\(sh) 小时", zhHant: "\(sh) 小時", en: "\(sh) hrs")]
+            if let usual = snapshot.sleepBaselineHours {
+                let u = Fmt.one(usual)
+                parts.append(L10n.pick(zhHans: "平时 \(u) 小时", zhHant: "平時 \(u) 小時", en: "usual \(u) hrs"))
+            }
+            if let ratio = s.deepSleepRatio {
+                let pct = Int((ratio * 100).rounded())
+                parts.append(L10n.pick(zhHans: "深睡 \(pct)%", zhHant: "深睡 \(pct)%", en: "deep \(pct)%"))
+            }
+            return L10n.isEnglish ? parts.joined(separator: " · ") : parts.joined(separator: "，")
         case .load:
             guard let load = s.load7d, let avg = s.load28dAvg, avg > 0 else { return nil }
-            // 「平时」= 近 4 周的每周平均。多出一半以上时说倍数，比百分比好懂（「2.1 倍」而不是「高 108%」）
             let ratio = load / avg
-            if ratio >= 1.5 { return "近 7 天的训练量是平时一周的 \(Fmt.one(ratio)) 倍" }
+            if ratio >= 1.5 {
+                let r = Fmt.one(ratio)
+                return L10n.pick(
+                    zhHans: "近 7 天的训练量是平时一周的 \(r) 倍",
+                    zhHant: "近 7 天的訓練量是平時一週的 \(r) 倍",
+                    en: "Last 7 days are \(r)x your usual weekly load"
+                )
+            }
             let percent = Int(((ratio - 1) * 100).rounded())
-            return percent == 0 ? "近 7 天和平时一周差不多" : "近 7 天比平时一周\(percent > 0 ? "多" : "少") \(abs(percent))%"
+            if percent == 0 {
+                return L10n.pick(
+                    zhHans: "近 7 天和平时一周差不多",
+                    zhHant: "近 7 天和平時一週差不多",
+                    en: "Last 7 days match your usual weekly load"
+                )
+            }
+            let p = abs(percent)
+            return L10n.pick(
+                zhHans: "近 7 天比平时一周\(percent > 0 ? "多" : "少") \(p)%",
+                zhHant: "近 7 天比平時一週\(percent > 0 ? "多" : "少") \(p)%",
+                en: "Last 7 days are \(p)% \(percent > 0 ? "above" : "below") your usual week"
+            )
         case .feeling:
-            return s.feeling.map { "你说今天「\($0.title)」" }
+            return s.feeling.map { feeling in
+                L10n.pick(
+                    zhHans: "你说今天「\(feeling.title)」",
+                    zhHant: "你說今天「\(feeling.title)」",
+                    en: "You checked in as \"\(feeling.title)\""
+                )
+            }
         }
     }
 
+    private static func capitalizeFirst(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.uppercased() + text.dropFirst()
+    }
 }
