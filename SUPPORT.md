@@ -26,4 +26,4 @@
 
 遇到问题或有建议，请发邮件至 ztonyski@outlook.com，我们会尽快回复。
 
-隐私政策：https://bodytalk.twomoro.com/privacy
+> 隐私政策：https://bodytalk.twomoro.com/privacy

@@ -16,7 +16,7 @@ enum LocalTemplates {
         } else if snapshot.summary.mood == .low {
             // 心情低落：先接住心情，不夸、不催练
             if let plan, plan.changed, plan.reason == .mood {
-                let planned = plan.planned.title
+                let planned = plan.planned.displayTitle
                 headline = L10n.pick(
                     zhHans: "心情不太好的话，原定的\(planned)先放一放，轻松动一动就行。",
                     zhHant: "心情不太好的話，原定的\(planned)先放一放，輕鬆動一動就行。",
@@ -47,7 +47,7 @@ enum LocalTemplates {
     static func conditionHeadline(
         _ condition: Condition, weather: Weather, plan: PlanAdjuster.Today?, moodLow: Bool
     ) -> String {
-        let postponed = plan.flatMap { $0.changed && $0.reason == .condition(condition) ? $0.planned.title : nil }
+        let postponed = plan.flatMap { $0.changed && $0.reason == .condition(condition) ? $0.planned.displayTitle : nil }
         let base: String = switch condition {
         case .sick:
             if let p = postponed {
@@ -296,9 +296,9 @@ enum LocalTemplates {
         case .showers:
             let suffix: String = if let plan, plan.changed, plan.reason == .weather {
                 L10n.pick(
-                    zhHans: "原定的\(plan.planned.title)先放一放。",
-                    zhHant: "原定的\(plan.planned.title)先放一放。",
-                    en: "let's set \(plan.planned.title) aside for today."
+                    zhHans: "原定的\(plan.planned.displayTitle)先放一放。",
+                    zhHant: "原定的\(plan.planned.displayTitle)先放一放。",
+                    en: "let's set \(plan.planned.displayTitle) aside for today."
                 )
             } else {
                 L10n.pick(zhHans: "今天悠着点。", zhHant: "今天放輕鬆點。", en: "take it easy today.")
@@ -313,9 +313,9 @@ enum LocalTemplates {
         case .storm:
             if let plan, plan.changed, plan.reason == .weather {
                 let tail = L10n.pick(
-                    zhHans: "原定的\(plan.planned.title)先不练，今天歇着。",
-                    zhHant: "原定的\(plan.planned.title)先不練，今天歇著。",
-                    en: "skip \(plan.planned.title) and rest today."
+                    zhHans: "原定的\(plan.planned.displayTitle)先不练，今天歇着。",
+                    zhHant: "原定的\(plan.planned.displayTitle)先不練，今天歇著。",
+                    en: "skip \(plan.planned.displayTitle) and rest today."
                 )
                 if phrases.isEmpty { return capitalizeFirst(tail) }
                 if L10n.isEnglish {

@@ -20,6 +20,140 @@ struct PlanTests {
         PlanItem(date: today, title: title, minutes: minutes, intensity: intensity)
     }
 
+    // MARK: AI 计划预览
+
+    @Test func midweekPreviewKeepsCycleAndCompletedWorkout() throws {
+        let past = PlanItem(date: day(-3), title: "Run", minutes: 40, intensity: .easy, markedDone: true)
+        let doneToday = PlanItem(date: today, title: "Row", minutes: 30, intensity: .easy, recordedMinutes: 30)
+        let next = PlanItem(date: day(1), title: "Intervals", minutes: 40, intensity: .hard)
+        let rest = PlanItem(date: day(2), title: "Rest", minutes: nil, intensity: .rest)
+        let original = WeekPlan(items: [past, doneToday, next, rest], createdAt: day(-3))
+        let target = PlanDraft.Target(original: original, now: today, calendar: calendar)
+        let lighter = PlanItem(date: next.date, title: "Easy run", minutes: 25, intensity: .easy)
+        let outOfRange = PlanItem(date: day(3), title: "Long run", minutes: 90, intensity: .hard)
+        let draft = try target.draft(from: WeekPlan(items: [lighter, outOfRange], createdAt: today), note: nil)
+
+        #expect(target.dates == [next.date, rest.date])
+        #expect(draft.changes == [lighter])
+        #expect(draft.plan.items == [past, doneToday, lighter, rest])
+        #expect(draft.plan.createdAt == original.createdAt)
+        #expect(draft.canApply(to: original, now: today))
+        #expect(!draft.canApply(to: draft.plan, now: today))
+        #expect(!draft.canApply(to: original, now: day(1)))
+    }
+
+    @Test func workoutPreviewOnlyChangesNextTrainingDay() throws {
+        let rest = PlanItem(date: day(1), title: "Rest", minutes: nil, intensity: .rest)
+        let next = PlanItem(date: day(2), title: "Intervals", minutes: 40, intensity: .hard)
+        let later = PlanItem(date: day(4), title: "Tempo", minutes: 40, intensity: .moderate)
+        let original = WeekPlan(items: [rest, next, later], createdAt: today)
+        let target = PlanDraft.Target(original: original, now: today, nextWorkoutOnly: true, calendar: calendar)
+        let lighter = PlanItem(date: next.date, title: "Easy run", minutes: 30, intensity: .easy)
+        let draft = try target.draft(from: WeekPlan(items: [lighter], createdAt: today), note: nil)
+
+        #expect(target.dates == [next.date])
+        #expect(draft.plan.items == [rest, lighter, later])
+    }
+
+    @Test func nextWorkoutIncludesTodayUntilItIsCompleted() {
+        let first = PlanItem(date: today, title: "Run", minutes: 35, intensity: .easy)
+        let later = PlanItem(date: day(1), title: "Ride", minutes: 45, intensity: .moderate)
+        let plan = WeekPlan(items: [first, later], createdAt: day(-1))
+        let next = PlanDraft.Target(original: plan, now: today, nextWorkoutOnly: true, calendar: calendar)
+        let afterTraining = PlanDraft.Target(
+            original: plan, now: today, nextWorkoutOnly: true, protectedDates: [today], calendar: calendar
+        )
+
+        #expect(next.dates == [today])
+        #expect(afterTraining.dates == [later.date])
+    }
+
+    @Test func offlineAdjustmentUsesOnlyRemainingWorkoutCount() throws {
+        let completed = [-3, -1].map {
+            PlanItem(date: day($0), title: "Run", minutes: 35, intensity: .easy, markedDone: true)
+        }
+        let original = WeekPlan(
+            items: (-3 ... 3).map { offset in
+                completed.first { $0.date == day(offset) }
+                    ?? PlanItem(date: day(offset), title: "Rest", minutes: nil, intensity: .rest)
+            }, createdAt: day(-3)
+        )
+        let target = PlanDraft.Target(original: original, now: today, trainingDays: 3, calendar: calendar)
+        let draft = try PlanTemplate.draft(for: target, sports: [.running], daysPerWeek: 3, todayWeather: .showers, note: nil)
+
+        #expect(draft.plan.items.filter { $0.intensity != .rest }.count == 3)
+        #expect(draft.plan.items.filter(\.isDone) == completed)
+        #expect(draft.changes.count == 1)
+        #expect(draft.changes.first?.date == day(1))
+        #expect(draft.plan.items.last?.date == day(3))
+    }
+
+    @Test func offlineAdjustmentKeepsStormDayFreeWhenThereIsNoRoom() {
+        let workout = PlanItem(date: today, title: "Run", minutes: 40, intensity: .moderate)
+        let original = WeekPlan(items: [workout], createdAt: today)
+        let target = PlanDraft.Target(original: original, now: today, trainingDays: 1, calendar: calendar)
+        #expect(throws: PlanDraft.ValidationError.stormNeedsRest) {
+            try PlanTemplate.draft(for: target, sports: [.running], daysPerWeek: 1, todayWeather: .storm, note: nil)
+        }
+    }
+
+    @Test func draftRejectsMissingDaysAndWrongWorkoutCount() throws {
+        let onlyOne = PlanItem(date: today, title: "Run", minutes: 40, intensity: .easy)
+        let target = PlanDraft.Target(original: nil, now: today, trainingDays: 2, calendar: calendar)
+        #expect(throws: PlanDraft.ValidationError.incomplete) {
+            try target.draft(from: WeekPlan(items: [onlyOne], createdAt: today), note: nil)
+        }
+        let items = [onlyOne] + (1 ..< 7).map { PlanItem(date: day($0), title: "Rest", minutes: nil, intensity: .rest) }
+        #expect(throws: PlanDraft.ValidationError.invalidSchedule) {
+            try target.draft(from: WeekPlan(items: items, createdAt: today), note: nil)
+        }
+    }
+
+    @Test func stormDraftReservesTwoRestDaysBeforeSubmitting() throws {
+        let impossible = PlanDraft.Target(original: nil, now: today, trainingDays: 6, weather: .storm, calendar: calendar)
+        #expect(!impossible.canMeetTrainingDays)
+
+        let target = PlanDraft.Target(original: nil, now: today, trainingDays: 5, weather: .storm, calendar: calendar)
+        #expect(target.canMeetTrainingDays)
+        #expect(target.intensityLimits == [today: .rest, day(1): .rest])
+        let draft = try PlanTemplate.draft(for: target, sports: [.running], daysPerWeek: 5, note: nil)
+        #expect(draft.plan.items.prefix(2).allSatisfy { $0.intensity == .rest })
+        #expect(draft.plan.items.count { $0.intensity != .rest } == 5)
+
+        let misplaced = draft.plan.swapping(day(1), with: day(2), calendar: calendar)
+        #expect(throws: PlanDraft.ValidationError.invalidSchedule) {
+            try target.draft(from: misplaced, note: nil)
+        }
+
+        let afterWorkout = PlanDraft.Target(original: nil, now: today, trainingDays: 6,
+                                            protectedDates: [today], weather: .storm, calendar: calendar)
+        #expect(afterWorkout.intensityLimits == [day(1): .rest])
+        #expect(afterWorkout.canMeetTrainingDays)
+    }
+
+    @Test func equivalentDraftTitleKeepsExistingSport() throws {
+        let workout = PlanItem(date: today, title: "Café Circuit", minutes: 30, intensity: .easy, sport: .swimming)
+        let original = WeekPlan(items: [workout], createdAt: today)
+        let proposal = try WeekPlan.parse(arguments: ["days": [[
+            "date": dateString(0), "title": "Cafe\u{301} Circuit", "minutes": 30, "intensity": "easy",
+        ]]], today: today, calendar: calendar, original: original)
+        #expect(proposal.items.first?.resolvedSport == .swimming)
+
+        let target = PlanDraft.Target(original: original, now: today, calendar: calendar)
+        #expect(throws: PlanDraft.ValidationError.empty) { try target.draft(from: proposal, note: nil) }
+    }
+
+    @Test func draftChecksHardDaysAgainstLockedHistory() {
+        let yesterday = PlanItem(date: day(-1), title: "Intervals", minutes: 40, intensity: .hard, markedDone: true)
+        let todayItem = PlanItem(date: today, title: "Easy", minutes: 40, intensity: .easy)
+        let original = WeekPlan(items: [yesterday, todayItem], createdAt: day(-1))
+        let target = PlanDraft.Target(original: original, now: today, calendar: calendar)
+        let hard = PlanItem(date: today, title: "Intervals", minutes: 25, intensity: .hard)
+        #expect(throws: PlanDraft.ValidationError.invalidSchedule) {
+            try target.draft(from: WeekPlan(items: [hard], createdAt: today), note: nil)
+        }
+    }
+
     // MARK: 按天气调整
 
     @Test func goodWeatherKeepsThePlan() {

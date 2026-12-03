@@ -6,7 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 import { createApp } from "./app.ts";
 import type { AppConfig } from "./app.ts";
 import { ConfigError, configFromEnv } from "./settings.ts";
-import type { Device, Store, TokenUsage, UsageKind } from "./store.ts";
+import { isNewerSubscription, reserve, settle } from "./store.ts";
+import type { Device, Ledger, Reservation, Store, Subscription, UsageKind } from "./store.ts";
 
 interface WorkerEnv {
   STORE: DurableObjectNamespace<StoreObject>;
@@ -16,8 +17,11 @@ interface WorkerEnv {
 /** 全部状态只在一个实例里：这个 App 的量级远到不了单个 Durable Object 的上限，换来的是计数绝对准确。 */
 export class StoreObject extends DurableObject<WorkerEnv> implements Store {
   private readonly sql: SqlStorage;
-  /** 上次清理旧用量时的日期：换日后第一次写入时清掉前一天的记录 */
-  private cleanedDay = "";
+  private latestDay = "";
+  private readonly ledger: Ledger = {
+    read: (day, scope, kind) => this.read(day, scope, kind),
+    bump: (day, scope, kind, amount) => this.bump(day, scope, kind, amount),
+  };
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
@@ -25,6 +29,10 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, public_key TEXT, counter INTEGER NOT NULL, created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY (day, id, kind));
+      CREATE TABLE IF NOT EXISTS subscriptions (
+        id TEXT PRIMARY KEY, until INTEGER NOT NULL, signed_at INTEGER NOT NULL,
+        notification INTEGER NOT NULL, purchase_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0
+      );
       CREATE TABLE IF NOT EXISTS used_challenges (value TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
     `);
     // 1.4 加的会员到期时间：老库里没有这一列
@@ -32,18 +40,27 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
     if (!columns.some((column) => column.name === "pro_until")) {
       this.sql.exec("ALTER TABLE devices ADD COLUMN pro_until INTEGER");
     }
+    if (!columns.some((column) => column.name === "subscription_id")) {
+      this.sql.exec("ALTER TABLE devices ADD COLUMN subscription_id TEXT");
+    }
+    const subscriptionColumns = this.sql.exec<{ name: string }>("PRAGMA table_info(subscriptions)").toArray();
+    if (!subscriptionColumns.some((column) => column.name === "revoked")) {
+      this.sql.exec("ALTER TABLE subscriptions ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
-  /** 用量只保留当天。id 为 "*" 的行是所有设备合计（全局 token、新设备数）。 */
+  private prune(day: string): void {
+    if (day <= this.latestDay) return;
+    // Keep yesterday for streams that started before midnight. Lifetime trials are separate rows.
+    const previous = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+    this.sql.exec("DELETE FROM usage WHERE day < ? AND day <> 'trial'", previous);
+    this.latestDay = day;
+  }
   private bump(day: string, id: string, kind: string, by: number): number {
-    if (this.cleanedDay !== day) {
-      this.sql.exec("DELETE FROM usage WHERE day <> ?", day);
-      this.cleanedDay = day;
-    }
     return this.sql
       .exec<{ value: number }>(
-        "INSERT INTO usage (day, id, kind, value) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = value + excluded.value RETURNING value",
-        day, id, kind, by,
+        "INSERT INTO usage (day, id, kind, value) VALUES (?, ?, ?, MAX(0, ?)) ON CONFLICT DO UPDATE SET value = MAX(0, value + ?) RETURNING value",
+        day, id, kind, by, by,
       )
       .one().value;
   }
@@ -54,8 +71,10 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
 
   async getDevice(id: string): Promise<Device | undefined> {
     const row = this.sql
-      .exec<{ id: string; public_key: string | null; counter: number; created_at: string; pro_until: number | null }>(
-        "SELECT * FROM devices WHERE id = ?", id,
+      .exec<{ id: string; public_key: string | null; counter: number; created_at: string; pro_until: number | null; subscription_id: string | null }>(
+        `SELECT d.id, d.public_key, d.counter, d.created_at, d.subscription_id,
+         CASE WHEN d.subscription_id IS NULL THEN d.pro_until ELSE s.until END AS pro_until
+         FROM devices d LEFT JOIN subscriptions s ON d.subscription_id = s.id WHERE d.id = ?`, id,
       )
       .toArray()[0];
     if (!row) return undefined;
@@ -65,6 +84,7 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
       counter: row.counter,
       createdAt: row.created_at,
       proUntil: row.pro_until ?? undefined,
+      subscriptionId: row.subscription_id ?? undefined,
     };
   }
 
@@ -77,9 +97,41 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
     );
   }
 
-  async extendPro(id: string, until: number) {
-    this.sql.exec("UPDATE devices SET pro_until = ? WHERE id = ? AND (pro_until IS NULL OR pro_until < ?)", until, id, until);
-    return this.sql.exec<{ pro_until: number | null }>("SELECT pro_until FROM devices WHERE id = ?", id).toArray()[0]?.pro_until ?? 0;
+  private subscription(id: string): Subscription | undefined {
+    const row = this.sql.exec<{ until: number; signed_at: number; notification: number; purchase_at: number; revoked: number }>(
+      "SELECT until, signed_at, notification, purchase_at, revoked FROM subscriptions WHERE id = ?", id,
+    ).toArray()[0];
+    if (row) return { id, until: row.until, signedAt: row.signed_at, notification: row.notification === 1, purchaseAt: row.purchase_at, revoked: row.revoked === 1 };
+  }
+
+  private recordSubscription(subscription: Subscription): void {
+    if (!isNewerSubscription(this.subscription(subscription.id), subscription)) return;
+    this.sql.exec(
+      `INSERT INTO subscriptions (id, until, signed_at, notification, purchase_at, revoked) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET until = excluded.until, signed_at = excluded.signed_at,
+       notification = excluded.notification, purchase_at = excluded.purchase_at, revoked = excluded.revoked`,
+      subscription.id, subscription.until, subscription.signedAt, Number(subscription.notification), subscription.purchaseAt,
+      Number(subscription.revoked === true),
+    );
+  }
+
+  async linkSubscription(deviceId: string, subscription: Subscription) {
+    return this.ctx.storage.transactionSync(() => {
+      const device = this.sql.exec<{ subscription_id: string | null }>(
+        "SELECT subscription_id FROM devices WHERE id = ?", deviceId,
+      ).toArray()[0];
+      if (!device) return 0;
+      this.recordSubscription(subscription);
+      const next = this.subscription(subscription.id)!;
+      const existing = device.subscription_id ? this.subscription(device.subscription_id) : undefined;
+      if (existing && existing.id !== next.id && existing.until > next.until) return existing.until;
+      this.sql.exec("UPDATE devices SET subscription_id = ?, pro_until = NULL WHERE id = ?", next.id, deviceId);
+      return next.until;
+    });
+  }
+
+  async updateSubscription(subscription: Subscription) {
+    this.ctx.storage.transactionSync(() => this.recordSubscription(subscription));
   }
 
   async advanceCounter(id: string, counter: number) {
@@ -92,26 +144,21 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
   }
 
   async countNewDevice(day: string) {
+    this.prune(day);
     return this.bump(day, "*", "new_devices", 1);
   }
 
-  async consumeUsage(id: string, day: string, kind: UsageKind, limit: number) {
-    if (this.cleanedDay !== day) {
-      this.sql.exec("DELETE FROM usage WHERE day <> ?", day);
-      this.cleanedDay = day;
-    }
-    if (this.read(day, id, kind) >= limit) return false;
-    this.bump(day, id, kind, 1);
-    return true;
+  async getUsage(day: string, scope: string, kind: UsageKind) {
+    return this.read(day, scope, kind);
   }
 
-  async getTokens(id: string, day: string): Promise<TokenUsage> {
-    return { device: this.read(day, id, "tokens"), global: this.read(day, "*", "tokens") };
+  async reserveRequest(request: Reservation) {
+    this.prune(request.day);
+    return this.ctx.storage.transactionSync(() => reserve(this.ledger, request));
   }
 
-  async addTokens(id: string, day: string, tokens: number) {
-    this.bump(day, id, "tokens", tokens);
-    this.bump(day, "*", "tokens", tokens);
+  async settleRequest(request: Reservation, actual: number, refundRequest: boolean) {
+    this.ctx.storage.transactionSync(() => settle(this.ledger, request, actual, refundRequest));
   }
 
   async useChallenge(challenge: string, expiresAt: number, now: number) {

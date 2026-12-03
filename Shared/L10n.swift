@@ -68,6 +68,14 @@ enum AppLanguage: String, CaseIterable, Sendable {
     }
 
     var isEnglish: Bool { self == .en }
+
+    func pick(zhHans: String, zhHant: String, en: String) -> String {
+        switch self {
+        case .zhHans: zhHans
+        case .zhHant: zhHant
+        case .en: en
+        }
+    }
 }
 
 /// 统一多语言查表与语言感知排版辅助。
@@ -106,11 +114,7 @@ enum L10n {
 
     /// 针对语序、标点或语气差异较大的三语文案直接按语言选取。
     static func pick(zhHans: String, zhHant: String, en: String) -> String {
-        switch language {
-        case .zhHans: zhHans
-        case .zhHant: zhHant
-        case .en: en
-        }
+        language.pick(zhHans: zhHans, zhHant: zhHant, en: en)
     }
 
     /// 列表拼接：中「、」/ 英「, 」。
@@ -126,5 +130,17 @@ enum L10n {
     /// 完整句之间拼接：中文无缝衔接，英文留空格。
     static func sentenceJoin(_ items: [String]) -> String {
         items.filter { !$0.isEmpty }.joined(separator: isEnglish ? " " : "")
+    }
+}
+
+enum WebsitePage: String {
+    case privacy, support
+
+    var url: URL { url(for: L10n.language) }
+
+    func url(for language: AppLanguage) -> URL {
+        let origin = URL(string: "https://bodytalk.twomoro.com")!
+        let base = language == .zhHans ? origin : origin.appending(path: language.rawValue)
+        return base.appending(path: rawValue)
     }
 }

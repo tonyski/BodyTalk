@@ -3,6 +3,8 @@ import SwiftUI
 
 @MainActor @Observable
 final class AskViewModel {
+    enum PlanIntent { case week, nextWorkout }
+
     struct Turn: Identifiable {
         let id = UUID()
         let role: ChatMessage.Role
@@ -11,12 +13,15 @@ final class AskViewModel {
         var failed = false
         /// 没答上来是因为今天的提问次数用完了：这时「再问一次」也没用
         var rateLimited = false
-        /// 这次回答存下了一周安排
-        var savedPlan: Bool { evidence.contains { $0.kind == .savedPlan } }
+        var waitingForMembership = false
+        var planIntent: PlanIntent?
+        var draft: PlanDraft?
+        var savedPlan = false
     }
 
     private(set) var turns: [Turn] = []
     private var answering: Task<Void, Never>?
+    private let persistsSession: Bool
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
     private(set) var options: [String] = []
@@ -73,8 +78,9 @@ final class AskViewModel {
         return "\(Fmt.isoDate(Date()))|\(L10n.code)|\(mode)"
     }
 
-    init() {
-        if let cached = Self.sessionCache, cached.key == Self.sessionKey {
+    init(persistsSession: Bool = true) {
+        self.persistsSession = persistsSession
+        if persistsSession, let cached = Self.sessionCache, cached.key == Self.sessionKey {
             turns = cached.turns
             options = cached.options
             canRefresh = cached.canRefresh
@@ -83,6 +89,7 @@ final class AskViewModel {
     }
 
     private func saveSession() {
+        guard persistsSession else { return }
         guard !turns.isEmpty else {
             Self.sessionCache = nil
             return
@@ -106,7 +113,7 @@ final class AskViewModel {
         shownThisRound = []
         pinned = nil
         note = nil
-        Self.sessionCache = nil
+        if persistsSession { Self.sessionCache = nil }
         loadOptions()
     }
 
@@ -116,19 +123,25 @@ final class AskViewModel {
 
     /// 发给 AI 的对话历史：没答上来的不算
     private var history: [ChatMessage] {
-        turns.filter { !$0.failed && !$0.text.isEmpty }
-            .map { ChatMessage(role: $0.role, content: $0.text) }
+        zip(turns, turns.dropFirst()).flatMap { user, answer -> [ChatMessage] in
+            guard user.role == .user, answer.role == .assistant, !answer.failed,
+                  !user.text.isEmpty, !answer.text.isEmpty
+            else { return [] }
+            return [ChatMessage(role: .user, content: user.text), ChatMessage(role: .assistant, content: answer.text)]
+        }
     }
 
     /// 发出一个问题。回答在 answering 里跑，页面关掉时可以取消。上一个还在答时不接。
-    func submit(_ question: String) {
+    func submit(_ question: String, planIntent: PlanIntent? = nil) {
         guard answering == nil else { return }
         stopSuggesting()
         options = []
         shownThisRound = []
         pinned = nil
+        let intent = planIntent ?? (turns.last?.failed == true && turns.dropLast().last?.text == question
+            ? turns.dropLast().last?.planIntent : nil)
         answering = Task { [weak self] in
-            await self?.send(question)
+            await self?.send(question, planIntent: intent)
             // 被取消时 cancel() 已经清过了，不再动它
             guard !Task.isCancelled else { return }
             self?.answering = nil
@@ -198,6 +211,7 @@ final class AskViewModel {
         let previous = options
 
         // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
+        if turns.last?.draft != nil { return }
         if let last = turns.last, last.failed {
             options = last.rateLimited ? [] : turns.dropLast().last.map { [$0.text] } ?? []
             return
@@ -209,8 +223,9 @@ final class AskViewModel {
         // 只算一次：openingKey 要读两份本地 JSON
         let key = openingKey
         if !refresh, turns.isEmpty, let cached = Self.openingCache, cached.key == key {
-            options = cached.questions
-            shownThisRound = cached.questions
+            let quick = Array(localLeft.prefix(2))
+            options = Array((quick + cached.questions.filter { !quick.contains($0) }).prefix(5))
+            shownThisRound = options
             canRefresh = true
             return
         }
@@ -219,7 +234,7 @@ final class AskViewModel {
         let isOpening = turns.isEmpty
         // 只带最近几个，提示词不会越换越长
         let avoid = refresh ? Array(shownThisRound.suffix(15)) : []
-        options = []
+        options = withPinned(refresh ? previous : Array(localLeft.prefix(3)))
         isSuggesting = true
         suggesting = Task { [weak self] in
             var generated: [String] = []
@@ -235,7 +250,8 @@ final class AskViewModel {
             if isOpening, !fresh.isEmpty { Self.openingCache = (key, fresh) }
             withAnimation(.easeOut(duration: 0.25)) {
                 if !fresh.isEmpty {
-                    self.options = self.withPinned(fresh)
+                    let quick = isOpening && !refresh ? Array(localLeft.prefix(2)) : []
+                    self.options = Array(self.withPinned(quick + fresh.filter { !quick.contains($0) }).prefix(isOpening ? 5 : 3))
                     self.shownThisRound += fresh
                     self.canRefresh = true
                 } else if refresh {
@@ -274,16 +290,36 @@ final class AskViewModel {
         options = withPinned(options)
     }
 
-    /// 开通会员后：次数又够了，把「用完了」的那一问变回可以「再问一次」
-    func quotaRestored() {
-        guard let index = turns.indices.last, turns[index].rateLimited else { return }
-        turns[index].rateLimited = false
-        loadOptions()
+    func resumeAfterPurchase() {
+        guard answering == nil, turns.last?.waitingForMembership == true,
+              Membership.shared.isActivated, let question = turns.dropLast().last
+        else { return }
+        turns.removeLast(2)
+        submit(question.text, planIntent: question.planIntent)
     }
 
-    private func send(_ question: String) async {
+    func finishDraft(applying: Bool, progress: (WeekPlan) -> WeekPlan) {
+        guard let turn = turns.last, let draft = turn.draft else { return }
+        let saved = applying && PlanService.apply(draft, demo: TodayPipeline.isDemo, progress: progress) != nil
+        update(turn.id) {
+            $0.draft = nil
+            $0.savedPlan = saved
+            if saved {
+                $0.text = L10n.pick(zhHans: "安排已更新。", zhHant: "安排已更新。", en: "Plan updated.")
+            } else if !applying {
+                $0.text = L10n.pick(zhHans: "原安排保留。", zhHant: "原安排保留。", en: "Keeping your current plan.")
+            }
+        }
+        saveSession()
+        loadOptions()
+        if applying && !saved {
+            note = L10n.pick(zhHans: "安排有更新，请重新生成预览。", zhHant: "安排有更新，請重新產生預覽。", en: "Your plan changed. Create a new preview.")
+        }
+    }
+
+    private func send(_ question: String, planIntent: PlanIntent?) async {
         let history = self.history
-        turns.append(Turn(role: .user, text: question))
+        turns.append(Turn(role: .user, text: question, planIntent: planIntent))
         let answer = Turn(role: .assistant, text: "")
         let id = answer.id
         turns.append(answer)
@@ -301,7 +337,11 @@ final class AskViewModel {
             return
         }
 
-        // 模型每查完一项本地数据，依据卡片就立刻出现，而不是等回答说完才一起冒出来
+        if let planIntent {
+            await makeDraft(for: question, intent: planIntent, history: history, answerID: id)
+            return
+        }
+        // 模型每查完一项本地数据，依据卡片就立刻出现
         let provider = AIAccess.provider { [weak self] evidence in
             Task { @MainActor in
                 withAnimation(.easeOut(duration: 0.2)) {
@@ -329,7 +369,8 @@ final class AskViewModel {
         } catch {
             guard !Task.isCancelled else { return }
             update(id) {
-                $0.rateLimited = (error as? AIError) == .rateLimited
+                $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
+                $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
                 // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
                 if $0.text.isEmpty {
                     $0.text = message(for: error)
@@ -342,6 +383,46 @@ final class AskViewModel {
         }
     }
 
+    private func makeDraft(for question: String, intent: PlanIntent, history: [ChatMessage], answerID: UUID) async {
+        let demo = TodayPipeline.isDemo
+        let nextWorkout = intent == .nextWorkout
+        let daysPerWeek = SharedStore.loadMemory().daysPerWeek
+        let target = PlanService.draftTarget(trainingDays: nextWorkout ? nil : daysPerWeek,
+                                             nextWorkoutOnly: nextWorkout, usesWeatherLimits: true, demo: demo)
+        if let reason = PlanService.draftBlockReason(target) {
+            update(answerID) {
+                $0.text = reason
+                $0.failed = true
+            }
+            return
+        }
+        let profile = SharedStore.loadProfile()
+        let days = target.original?.items.filter { $0.intensity != .rest }.count
+        let preferredDays = daysPerWeek ?? 3
+        let context = nextWorkout ? history.suffix(2).map(\.content).joined(separator: "\n") : ""
+        let request = context.isEmpty ? question : question + "\n" + String(context.prefix(1500))
+        do {
+            let draft = try await AIAccess.provider().generateWeekPlan(
+                sports: profile?.sports ?? [], customSports: profile?.custom ?? [],
+                daysPerWeek: target.trainingDays ?? (target.isAdjustment ? days ?? preferredDays : preferredDays),
+                adjustment: request, target: target
+            )
+            guard !Task.isCancelled, TodayPipeline.isDemo == demo else { return }
+            update(answerID) {
+                $0.draft = draft
+                $0.text = L10n.pick(zhHans: "先看看这份安排。", zhHant: "先看看這份安排。", en: "Here's a draft to review.")
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            update(answerID) {
+                $0.text = message(for: error)
+                $0.failed = true
+                $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
+                $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
+            }
+        }
+    }
+
     /// 按 id 改一条回答：取消、重新开始后这条可能已经不在了，这时什么都不做（用下标会越界闪退）
     private func update(_ id: Turn.ID, _ change: (inout Turn) -> Void) {
         guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
@@ -350,8 +431,12 @@ final class AskViewModel {
 
     private func message(for error: Error) -> String {
         switch error as? AIError {
+        case .planMembershipRequired:
+            return L10n.pick(zhHans: "免费 AI 排课体验已用过，会员可以继续调整安排。",
+                             zhHant: "免費 AI 排課體驗已用過，會員可以繼續調整安排。",
+                             en: "You've used your free AI plan. Membership includes ongoing plan adjustments.")
         case .rateLimited:
-            if Membership.shared.isPro {
+            if Membership.shared.isActivated {
                 return L10n.pick(
                     zhHans: "今天问得太多了，偶人要歇一歇，明天再聊。",
                     zhHant: "今天問得太多了，偶人要歇一歇，明天再聊。",

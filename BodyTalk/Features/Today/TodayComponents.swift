@@ -4,42 +4,27 @@ import SwiftUI
 
 /// 偶人说话的气泡。
 struct DollBubble: View {
-    /// 偶人顺口多问的一句（例如「睡前跟我呼吸 1 分钟」），点了就去做
-    struct Action {
-        let title: String
-        let run: () -> Void
-    }
-
     let text: String
     /// 正在等 AI 写那句话
     var isThinking = false
     /// 临时说话、或后面还有话时传入：轻点气泡可提前换下一句或回到今天的话（画面上不画额外符号）
     var onDismiss: (() -> Void)? = nil
-    /// 说今天那句话时，话下面跟一个小入口；临时说话时不提前占位，避免气泡底部出现大段空白
-    var action: Action? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 仅用户主动点击跳过/切下一句时轻震，自动倒计时切句不震
     @State private var dismissTaps = 0
 
-    private var showsAction: Bool { action != nil && onDismiss == nil }
-
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack {
+            // 用相同的字体和行距预留两行，短句居中，换句时偶人的位置不变。
+            line("M\nM")
+                .hidden()
+                .accessibilityHidden(true)
             line(text)
                 .contentTransition(.opacity)
-                // 字本身不接点按：说今天那句话时气泡里只有小入口能点，和以前整只气泡不挡手势一致
-                .allowsHitTesting(false)
-                .padding(.horizontal, 20)
-                // 纯文字态统一上下 20pt；带底部操作行时底部收紧到 16pt 接分割线
-                .padding(.top, 20)
-                .padding(.bottom, showsAction ? 16 : 20)
-            if showsAction, let action {
-                actionButton(action)
-                    .transition(.opacity)
-                    .accessibilityHidden(true)
-            }
         }
+        .allowsHitTesting(false)
+        .padding(20)
         .frame(maxWidth: .infinity)
         // 等 AI 时的小转圈放在主体矩形角上，不占位置：出现和消失都不会把下面的内容顶来顶去
         .overlay(alignment: .topTrailing) {
@@ -64,15 +49,14 @@ struct DollBubble: View {
             }
         }
         .speechBubble()
-        // 动画挂在气泡外壳之后：换句或操作行出现/收起时，底框和文字同步缩放，不出现残影
+        // 动画挂在气泡外壳之后，换句时底框和文字同步变化。
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: text)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsAction)
         .sensoryFeedback(.selection, trigger: dismissTaps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
         .accessibilityValue(isThinking ? LocalizedStringKey("偶人在想怎么说") : LocalizedStringKey(""))
         .accessibilityHint(bubbleAccessibilityHint)
-        .accessibilityAddTraits(onDismiss != nil || showsAction ? .isButton : [])
+        .accessibilityAddTraits(onDismiss != nil ? .isButton : [])
         .optionalAccessibilityAction(defaultAccessibilityAction)
         .accessibilityActions {
             if let onDismiss {
@@ -81,56 +65,22 @@ struct DollBubble: View {
                     onDismiss()
                 }
             }
-            if showsAction, let action {
-                Button(action.title, action: action.run)
-            }
         }
     }
 
     private var defaultAccessibilityAction: (() -> Void)? {
-        if let onDismiss {
-            return {
-                dismissTaps += 1
-                onDismiss()
-            }
+        guard let onDismiss else { return nil }
+        return {
+            dismissTaps += 1
+            onDismiss()
         }
-        if showsAction, let action {
-            return action.run
-        }
-        return nil
     }
 
     private var bubbleAccessibilityHint: String {
         if onDismiss != nil {
             return L10n.pick(zhHans: "点按回到今天的话", zhHant: "點按回到今天的話", en: "Tap to return to today's note")
         }
-        if showsAction, let action {
-            return L10n.pick(zhHans: "点按\(action.title)", zhHant: "點按\(action.title)", en: "Tap to \(action.title.lowercased())")
-        }
         return ""
-    }
-
-    /// 气泡底部的一行：细线隔开，整行可点，像卡片下面的操作行。不加底色、不加下划线，和那句话是一体的
-    private func actionButton(_ action: Action) -> some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(.white.opacity(0.14))
-                .frame(height: 0.5)
-                .padding(.horizontal, 20)
-            Button(action: action.run) {
-                HStack(spacing: 4) {
-                    Text(action.title)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .opacity(0.6)
-                }
-                .font(.subheadline.weight(.medium))
-                .opacity(0.9)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressScaleButtonStyle())
-        }
     }
 
     private func line(_ text: String) -> some View {
@@ -142,45 +92,121 @@ struct DollBubble: View {
     }
 }
 
+/// 偶人身边的呼吸入口，窄处可缩为短标签或图标。
+struct BreatheShortcut: View {
+    static let tapSize: CGFloat = 44
+
+    let isQuiet: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let title = L10n.pick(zhHans: "呼吸 1 分钟", zhHant: "呼吸 1 分鐘", en: "Breathe · 1 min")
+        let compactTitle = L10n.pick(zhHans: "呼吸", zhHant: "呼吸", en: "Breathe")
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                if !isQuiet {
+                    label(title)
+                }
+                label(title, showsIcon: false)
+                if !isQuiet {
+                    label(compactTitle)
+                }
+                label(compactTitle, showsIcon: false, fitsAvailableWidth: isQuiet)
+                if !isQuiet {
+                    label(nil)
+                }
+            }
+            .background {
+                Group {
+                    if isQuiet {
+                        Capsule().fill(.black.opacity(0.14))
+                    } else {
+                        Color.clear.glassCard(cornerRadius: 17)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            .frame(minHeight: Self.tapSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel("跟我呼吸 1 分钟")
+    }
+
+    private func label(_ title: String?, showsIcon: Bool = true, fitsAvailableWidth: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            if showsIcon {
+                Image(systemName: "wind")
+                    .accessibilityHidden(true)
+            }
+            if let title {
+                Text(title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(fitsAvailableWidth ? 0.75 : 1)
+            }
+        }
+        .font(.system(.caption, design: .rounded).weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, fitsAvailableWidth ? 4 : 10)
+        .frame(minWidth: Self.tapSize, minHeight: isQuiet ? 26 : 34)
+        .fixedSize(horizontal: !fitsAvailableWidth, vertical: false)
+    }
+}
+
 /// 浮在偶人右肩旁的未读来信气泡：与顶部 SpeechBubble / glassCard 同材质（深底微透 + 极轻细边），
 /// 内置偶人同画风的暖米白手绘信封 + 红围巾同色火漆小印，拆阅后即消失。
 struct DollLetterBubble: View {
+    static let buttonSize: CGFloat = 64
+
     let isActive: Bool
+    /// 小圆点朝向的位置，以按钮浮动前的中心为原点。
+    var tailTarget: CGPoint? = nil
     let action: () -> Void
 
     @State private var floating = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
-            ZStack(alignment: .bottomLeading) {
-                Circle()
-                    .fill(.black.opacity(0.22))
-                    .overlay { Circle().strokeBorder(.white.opacity(0.08), lineWidth: 0.75) }
-                    .frame(width: 8, height: 8)
-                    .offset(x: -1, y: 1)
-                    .accessibilityHidden(true)
+        let isLifted = floating && isActive && !reduceMotion
+        let floatOffset: CGFloat = isLifted ? -3.5 : 2.5
+        let tailAngle: Angle = if let tailTarget {
+            .radians(atan2(floatOffset - tailTarget.y, -tailTarget.x))
+        } else {
+            .degrees(-45)
+        }
 
-                Circle()
-                    .fill(.black.opacity(0.18))
-                    .overlay { Circle().strokeBorder(.white.opacity(0.06), lineWidth: 0.75) }
-                    .frame(width: 4.5, height: 4.5)
-                    .offset(x: -7, y: 7)
-                    .accessibilityHidden(true)
+        Button(action: action) {
+            ZStack {
+                // 两颗圆点从信封中心向左排开，再一起转向偶人。
+                ZStack {
+                    Circle()
+                        .fill(.black.opacity(0.22))
+                        .overlay { Circle().strokeBorder(.white.opacity(0.08), lineWidth: 0.75) }
+                        .frame(width: 8, height: 8)
+                        .offset(x: -34)
+
+                    Circle()
+                        .fill(.black.opacity(0.18))
+                        .overlay { Circle().strokeBorder(.white.opacity(0.06), lineWidth: 0.75) }
+                        .frame(width: 4.5, height: 4.5)
+                        .offset(x: -45)
+                }
+                .rotationEffect(tailAngle)
+                .accessibilityHidden(true)
 
                 MiniEnvelopeIcon()
                     .frame(width: 30, height: 22)
-                    .rotationEffect(.degrees(floating && isActive && !reduceMotion ? -2 : -7))
+                    .rotationEffect(.degrees(isLifted ? -2 : -7))
                     .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
                     .frame(width: 54, height: 54)
                     .background(.black.opacity(0.22), in: Circle())
                     .overlay { Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.75) }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: Self.buttonSize, height: Self.buttonSize)
             .contentShape(Circle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        .offset(y: floating && isActive && !reduceMotion ? -3.5 : 2.5)
+        .offset(y: floatOffset)
         .task(id: isActive && !reduceMotion) {
             guard isActive, !reduceMotion else {
                 floating = false
@@ -366,7 +392,6 @@ struct ConditionSign: View {
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .frame(maxWidth: 112)
                 .padding(.horizontal, 9)
                 .frame(height: 26)
                 .glassCard(cornerRadius: 7)
@@ -379,7 +404,7 @@ struct ConditionSign: View {
             .rotationEffect(.degrees(-4), anchor: .bottom)
             // 点击区补到 44pt 宽高
             .padding(.horizontal, 6)
-            .frame(minHeight: 44, alignment: .bottom)
+            .frame(minWidth: 44, minHeight: 44, alignment: .bottom)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())

@@ -1,0 +1,61 @@
+# Dollman Privacy Policy
+
+Last updated: December 3, 2026
+
+## What we read
+
+With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity. Dollman never writes to Apple Health.
+
+## Health data stays on your iPhone
+
+Dollman reads and processes this raw data on your iPhone to calculate your daily Body Weather. Raw health data is never uploaded to our servers or sent to a third party.
+
+Daily summaries, history, letters, and settings are saved on your phone. Any recent condition you select, including being on your period, is also saved on your phone. Dollman does not infer it from health data or read menstrual cycle records from Apple Health.
+
+## What we send to a third-party service
+
+Only after you explicitly agree, Dollman sends the following to DeepSeek, a third-party text generation service. This is used to write your daily message, answer your questions, and write Sunday Letters:
+
+- Aggregated health summaries and patterns calculated on your phone, such as “3-day average HRV: 48 ms, baseline: 52 ms,” “6.5 hours of sleep last night, average bedtime: 23:40,” or a summary of sleep or workout patterns observed over the last 30 days.
+- How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights while traveling). A selected condition is shared only during the time period you chose.
+- The usual activities, goals, injuries, and limitations you entered in Your Training, plus the number of training days you chose and your current weekly plan.
+- Questions you select in Ask Dollman and earlier turns in the current conversation, so Dollman can answer in context and suggest follow-up questions.
+
+Dollman does not send individual health samples, names, email addresses, or locations.
+
+You can switch off online access in Settings at any time. Once it is off, Dollman stops sending health summaries and questions. Each Ask Dollman answer lists the data it consulted. The kinds of information it can share are listed above.
+
+Our servers forward this information to DeepSeek. They do not store the content of requests or replies, including in logs. DeepSeek handles the information it receives under its own privacy policy.
+
+## No account required
+
+You do not need to sign up or log in to use Dollman.
+
+To prevent abuse, Dollman uses Apple's App Attest to show our servers that the request comes from a genuine app on a real device. This process does not involve your Apple Account, name, email address, or phone number.
+
+Our servers store:
+
+- An anonymous device identifier and its public key. The app generates them on your device, and they change when you reinstall the app.
+- Daily request and token counts and whether this device has used its free AI plan, to enforce usage limits.
+- When you buy or restore a membership, the app sends our servers a transaction signed by Apple. We store the original transaction ID, subscription status and relevant dates, and the link between the device and the subscription. We use this information to verify membership, share allowances across devices, and process changes such as renewals and refunds.
+
+## Deleting your data
+
+You can select Delete All Data in Settings. This:
+
+- Deletes the device record from our servers.
+- Clears the history, letters, and settings on this iPhone.
+- Keeps the subscription record keyed by the original transaction ID so purchases can be restored and later subscription changes from Apple can be processed.
+- Leaves your Apple Health data intact.
+
+## Notifications
+
+If you turn on morning reminders, Dollman schedules local notifications. Your iPhone generates the notification content without sending it through a server.
+
+## Medical information
+
+Dollman does not diagnose or infer medical conditions. It offers guidance based on your own historical data. If you feel unwell, consult a healthcare professional.
+
+## Contact
+
+Dollman is operated by 朱桉志. For questions about this policy or your data, email ztonyski@outlook.com.

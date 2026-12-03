@@ -214,3 +214,38 @@ struct PlanBuilderSheet: View {
         .sensoryFeedback(.selection, trigger: taps)
     }
 }
+
+
+/// Both AI entry points use the same confirmation card.
+struct PlanDraftCard: View {
+    let draft: PlanDraft
+    var onApply: () -> Void
+    var onDiscard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.pick(zhHans: "安排预览", zhHant: "安排預覽", en: "Plan preview"))
+                .font(.headline)
+            if let note = draft.note {
+                Text(note).font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(draft.changes) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Fmt.shortMonthDayWeekday(item.date))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if draft.target.isAdjustment, let before = draft.target.original?.item(on: item.date) {
+                        Text(before.text).font(.subheadline).foregroundStyle(.secondary).strikethrough()
+                    }
+                    Text(item.text).font(.subheadline.weight(.medium))
+                }
+                .accessibilityElement(children: .combine)
+            }
+            PrimarySheetButton(title: L10n.pick(zhHans: "应用安排", zhHant: "套用安排", en: "Apply plan"), action: onApply)
+            SecondarySheetButton(title: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"), action: onDiscard)
+        }
+        .padding(16)
+        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+}

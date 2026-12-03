@@ -1,9 +1,13 @@
 // 验证 App 发来的订阅凭证：StoreKit 2 的 Transaction.jwsRepresentation。
 // 步骤对照 Apple 的 app-store-server-library：证书链追溯到 Apple Root CA - G3、
 // 叶子和中间证书带 Apple 的标记扩展、ES256 签名正确，再看交易内容。
-import { verify, X509Certificate } from "node:crypto";
+import { sign, verify, X509Certificate } from "node:crypto";
+import type { Subscription } from "./store.ts";
 
 export interface StoreKitConfig {
+  environment?: "Production" | "Sandbox";
+  appAppleId?: number;
+  serverAPI?: { issuerId: string; keyId: string; privateKey: string };
   /** App 的 Bundle ID，凭证必须是给这个 App 的 */
   bundleId: string;
   /** Apple Root CA - G3（PEM） */
@@ -14,10 +18,9 @@ export interface StoreKitConfig {
   productIds?: readonly string[];
 }
 
-export interface VerifiedSubscription {
-  /** 会员到期时间（毫秒） */
-  expiresAt: number;
-  productId: string;
+interface VerifiedSubscription {
+  originalTransactionId: string;
+  entitlement: Subscription;
   environment: string;
 }
 
@@ -43,8 +46,7 @@ const cachedRootCA = (pem: string): X509Certificate => {
   return cert;
 };
 
-/** 验证一笔订阅交易。凭证不可信时抛错；可信就返回到期时间（可能已经过期，由调用方判断）。 */
-export function verifySubscription(config: StoreKitConfig, jws: string): VerifiedSubscription {
+function verifyPayload(config: StoreKitConfig, jws: string, allowLocal = false): Record<string, unknown> {
   const parts = jws.split(".");
   if (parts.length !== 3) throw new Error("凭证格式不对");
   const [headerPart, payloadPart, signaturePart] = parts as [string, string, string];
@@ -54,9 +56,9 @@ export function verifySubscription(config: StoreKitConfig, jws: string): Verifie
   const environment = String(payload.environment ?? "");
   const isXcode = environment === "Xcode";
   if (isXcode) {
-    if (!config.allowXcode) throw new Error("不接受 Xcode 本地测试的凭证");
+    if (!config.allowXcode || !allowLocal) throw new Error("不接受 Xcode 本地测试的凭证");
   } else {
-    if (environment !== "Production" && environment !== "Sandbox") throw new Error("环境不对");
+    if (environment && environment !== (config.environment ?? "Production")) throw new Error("环境不对");
     if (header.alg !== "ES256") throw new Error("签名算法不对");
     const chain = header.x5c;
     if (!Array.isArray(chain) || chain.length < 2 || !chain.every((item) => typeof item === "string")) {
@@ -91,14 +93,130 @@ export function verifySubscription(config: StoreKitConfig, jws: string): Verifie
     if (!signed) throw new Error("签名不对");
   }
 
-  if (payload.bundleId !== config.bundleId) throw new Error("不是这个 App 的凭证");
-  if (payload.type !== "Auto-Renewable Subscription") throw new Error("不是订阅");
-  if (payload.revocationDate != null) throw new Error("已退款或撤销");
-  if (typeof payload.expiresDate !== "number" || typeof payload.productId !== "string") {
-    throw new Error("凭证缺少字段");
+  return payload;
+}
+
+function numberField(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("日期不对");
+  return value;
+}
+
+export function verifySubscription(config: StoreKitConfig, jws: string): VerifiedSubscription {
+  const payload = verifyPayload(config, jws, true);
+  const environment = String(payload.environment ?? "");
+  if (environment !== "Xcode" && environment !== (config.environment ?? "Production")) throw new Error("环境不对");
+  if (payload.bundleId !== config.bundleId || payload.type !== "Auto-Renewable Subscription") {
+    throw new Error("不是这个 App 的订阅");
   }
-  if (config.productIds && !config.productIds.includes(payload.productId)) {
+  const { productId, originalTransactionId } = payload;
+  if (typeof originalTransactionId !== "string" || !/^\d{1,32}$/.test(originalTransactionId)) {
+    throw new Error("缺少原始交易标识");
+  }
+  if (typeof productId !== "string" || (config.productIds && !config.productIds.includes(productId))) {
     throw new Error("不是支持的订阅商品");
   }
-  return { expiresAt: payload.expiresDate, productId: payload.productId, environment };
+  const expiresAt = numberField(payload.expiresDate);
+  return {
+    originalTransactionId, environment,
+    entitlement: {
+      id: `${environment}:${originalTransactionId}`,
+      until: payload.revocationDate == null && payload.isUpgraded !== true ? expiresAt : 0,
+      signedAt: numberField(payload.signedDate),
+      purchaseAt: numberField(payload.purchaseDate),
+      notification: false,
+      revoked: payload.revocationDate != null,
+    },
+  };
+}
+
+function verifyRenewalInfo(config: StoreKitConfig, jws: unknown, transaction: VerifiedSubscription) {
+  if (typeof jws !== "string") throw new Error("缺少续费信息");
+  const renewal = verifyPayload(config, jws);
+  if (renewal.originalTransactionId !== transaction.originalTransactionId || renewal.environment !== transaction.environment) {
+    throw new Error("续费信息不匹配");
+  }
+  return renewal;
+}
+
+interface SubscriptionStatus {
+  status?: unknown;
+  signedTransactionInfo?: unknown;
+  signedRenewalInfo?: unknown;
+}
+
+function untilForStatus(
+  config: StoreKitConfig, status: SubscriptionStatus, transaction: VerifiedSubscription,
+  renewal?: ReturnType<typeof verifyRenewalInfo>,
+): number {
+  switch (status.status) {
+    case 1: return transaction.entitlement.until;
+    case 4: return numberField((renewal ?? verifyRenewalInfo(config, status.signedRenewalInfo, transaction)).gracePeriodExpiresDate);
+    case 2:
+    case 3:
+    case 5: return 0;
+    default: throw new Error("订阅状态不对");
+  }
+}
+
+const entitlementEvents = new Set([
+  "SUBSCRIBED", "DID_RENEW", "DID_FAIL_TO_RENEW", "EXPIRED", "GRACE_PERIOD_EXPIRED",
+  "REFUND", "REFUND_REVERSED", "REVOKE", "RENEWAL_EXTENDED", "OFFER_REDEEMED",
+]);
+
+export function verifyNotification(config: StoreKitConfig, jws: string): Subscription | undefined {
+  const notification = verifyPayload(config, jws);
+  if (!entitlementEvents.has(String(notification.notificationType))) return undefined;
+  const data = notification.data as (SubscriptionStatus & { bundleId?: unknown; appAppleId?: unknown; environment?: unknown }) | undefined;
+  if (!data || data.bundleId !== config.bundleId || data.environment !== (config.environment ?? "Production") ||
+      (config.appAppleId !== undefined && data.environment === "Production" && data.appAppleId !== config.appAppleId) ||
+      typeof data.signedTransactionInfo !== "string") {
+    throw new Error("通知与 App 不匹配");
+  }
+  const transaction = verifySubscription(config, data.signedTransactionInfo);
+  if (transaction.environment !== data.environment) throw new Error("交易环境不匹配");
+  const revoked = data.status === 5 || notification.notificationType === "REFUND" || notification.notificationType === "REVOKE";
+  const until = revoked ? 0 : untilForStatus(config, data, transaction);
+  return { ...transaction.entitlement, until, revoked, signedAt: numberField(notification.signedDate), notification: true };
+}
+
+export async function getSubscriptionStatus(
+  config: StoreKitConfig, transaction: VerifiedSubscription, fetchImpl: typeof fetch, now: number,
+): Promise<Subscription> {
+  if (!config.serverAPI) return transaction.entitlement;
+  const { issuerId, keyId, privateKey } = config.serverAPI;
+  const iat = Math.floor(now / 1000);
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwt = `${encode({ alg: "ES256", kid: keyId, typ: "JWT" })}.${encode({
+    iss: issuerId, iat, exp: iat + 300, aud: "appstoreconnect-v1", bid: config.bundleId,
+  })}`;
+  const signature = sign("sha256", Buffer.from(jwt), { key: privateKey, dsaEncoding: "ieee-p1363" });
+  const host = transaction.environment === "Sandbox" ? "api.storekit-sandbox.apple.com" : "api.storekit.apple.com";
+  const response = await fetchImpl(`https://${host}/inApps/v1/subscriptions/${transaction.originalTransactionId}`, {
+    headers: { authorization: `Bearer ${jwt}.${signature.toString("base64url")}` },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error("Apple 订阅状态查询失败");
+  const payload = await response.json() as {
+    bundleId?: string; environment?: string; appAppleId?: number;
+    data?: Array<{ lastTransactions?: Array<SubscriptionStatus & { originalTransactionId?: string }> }>;
+  };
+  if (payload.bundleId !== config.bundleId || payload.environment !== transaction.environment ||
+      (config.appAppleId !== undefined && payload.environment === "Production" && payload.appAppleId !== config.appAppleId)) {
+    throw new Error("Apple 订阅状态与 App 不匹配");
+  }
+  const status = payload.data?.flatMap((group) => group.lastTransactions ?? [])
+    .find((item) => item.originalTransactionId === transaction.originalTransactionId);
+  if (typeof status?.signedTransactionInfo !== "string") throw new Error("Apple 未返回订阅状态");
+  const latest = verifySubscription(config, status.signedTransactionInfo);
+  if (latest.originalTransactionId !== transaction.originalTransactionId) throw new Error("Apple 返回的交易不匹配");
+  const renewal = status.signedRenewalInfo === undefined
+    ? undefined : verifyRenewalInfo(config, status.signedRenewalInfo, latest);
+  const signedAt = renewal
+    ? Math.max(latest.entitlement.signedAt, numberField(renewal.signedDate))
+    : latest.entitlement.signedAt;
+  const revoked = status.status === 5 || latest.entitlement.revoked === true;
+  return {
+    ...latest.entitlement, until: revoked ? 0 : untilForStatus(config, status, latest, renewal),
+    revoked, signedAt, notification: true,
+  };
 }

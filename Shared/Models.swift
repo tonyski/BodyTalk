@@ -361,8 +361,8 @@ struct Letter: Codable, Sendable, Equatable, Identifiable {
 struct WidgetSnapshot: Codable, Sendable, Equatable {
     let date: Date
     let weather: Weather?
-    let headline: String
-    let action: String
+    private(set) var headline: String
+    private(set) var action: String
     let updatedAt: Date
     /// 演示数据：小组件和手表在标题旁标一个小「演示」，不再往这句话前面塞「（演示）」占地方。
     /// 可选：旧版本 iPhone 同步来的快照没有这一项
@@ -373,6 +373,38 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var isEvening: Bool? = nil
     /// 生成这份快照时的语言（可选：兼容旧快照）
     var language: String? = nil
+
+    static func checkInHeadline(language: AppLanguage = L10n.language) -> String {
+        language.pick(
+            zhHans: "告诉我今天感觉怎么样，我来报天气。",
+            zhHant: "告訴我今天感覺怎麼樣，我來報天氣。",
+            en: "Tell me how you feel today and I'll read your weather.")
+    }
+
+    /// 天气和完成状态与语言无关。接收端只替换语言不匹配的文案。
+    func forDisplay(
+        on day: Date, language: AppLanguage = L10n.language, calendar: Calendar = .current
+    ) -> Self? {
+        guard calendar.isDate(date, inSameDayAs: day) else { return nil }
+        guard (self.language ?? AppLanguage.zhHans.rawValue) != language.rawValue else { return self }
+        var localized = self
+        localized.language = language.rawValue
+        localized.headline = if weather == nil {
+            Self.checkInHeadline(language: language)
+        } else if showsEvening {
+            language.pick(
+                zhHans: "打开偶人查看今晚的建议。",
+                zhHant: "打開偶人查看今晚的建議。",
+                en: "Open Dollman for tonight's advice.")
+        } else {
+            language.pick(
+                zhHans: "打开偶人查看今天的建议。",
+                zhHant: "打開偶人查看今天的建議。",
+                en: "Open Dollman for today's advice.")
+        }
+        localized.action = ""
+        return localized
+    }
 
     /// 要不要标「演示」：旧快照没有这一项，算作不是
     var showsDemoTag: Bool { isDemo == true }

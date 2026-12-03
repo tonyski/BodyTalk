@@ -13,7 +13,7 @@ export function configFromEnv(env: Env): AppConfig {
   const required = (name: string) => env[name] || fail(`缺少环境变量 ${name}，见 wrangler.toml 和 .dev.vars.example`);
   const number = (name: string, fallback: number) => {
     const value = Number(env[name] || fallback);
-    return Number.isFinite(value) ? value : fail(`${name} 必须是数字`);
+    return Number.isSafeInteger(value) && value >= 0 ? value : fail(`${name} 必须是非负整数`);
   };
 
   const sessionSecret = required("SESSION_SECRET");
@@ -40,6 +40,21 @@ export function configFromEnv(env: Env): AppConfig {
   const storeKitRootCA = env.APPLE_ROOT_CA_G3 ?? "";
   if (!storeKitRootCA && !allowDevAttestation) fail("缺少 Apple Root CA - G3，见 README 的「订阅」一节");
 
+  const storeKitEnvironment = env.STOREKIT_ENV ?? "Production";
+  if (storeKitEnvironment !== "Production" && storeKitEnvironment !== "Sandbox") {
+    return fail("STOREKIT_ENV 必须是 Production 或 Sandbox");
+  }
+  const serverAPI = env.APPLE_IAP_ISSUER_ID || env.APPLE_IAP_KEY_ID || env.APPLE_IAP_PRIVATE_KEY
+    ? {
+        issuerId: required("APPLE_IAP_ISSUER_ID"),
+        keyId: required("APPLE_IAP_KEY_ID"),
+        privateKey: required("APPLE_IAP_PRIVATE_KEY"),
+      }
+    : undefined;
+  const dailyTokensGlobal = number("DAILY_TOKENS_GLOBAL", 5_000_000);
+  const dailyTokensReservedPro = number("DAILY_TOKENS_RESERVED_PRO", Math.floor(dailyTokensGlobal / 5));
+  if (dailyTokensReservedPro > dailyTokensGlobal) return fail("DAILY_TOKENS_RESERVED_PRO 不能超过全局预算");
+
   return {
     deepSeekApiKey: required("DEEPSEEK_API_KEY"),
     deepSeekModel: env.DEEPSEEK_MODEL || "deepseek-flash",
@@ -54,15 +69,20 @@ export function configFromEnv(env: Env): AppConfig {
     storeKit: {
       bundleId,
       rootCA: storeKitRootCA,
+      environment: storeKitEnvironment,
+      appAppleId: env.APPLE_APP_ID ? number("APPLE_APP_ID", 0) : undefined,
+      serverAPI,
       allowXcode: allowDevAttestation,
       productIds: ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"],
     },
     dailyChatLimit: number("DAILY_CHAT_LIMIT", 5),
     dailyChatLimitPro: number("DAILY_CHAT_LIMIT_PRO", 200),
+    dailyPlanLimitPro: number("DAILY_PLAN_LIMIT_PRO", 5),
+    dailyTokensReservedPro,
     dailySystemLimit: number("DAILY_SYSTEM_LIMIT", 20),
     dailyTokensPerDevice: number("DAILY_TOKENS_PER_DEVICE", 150_000),
     dailyTokensPerDevicePro: number("DAILY_TOKENS_PER_DEVICE_PRO", 400_000),
-    dailyTokensGlobal: number("DAILY_TOKENS_GLOBAL", 5_000_000),
+    dailyTokensGlobal,
     dailyNewDevices: number("DAILY_NEW_DEVICES", 500),
     maxTokens: 1000,
   };

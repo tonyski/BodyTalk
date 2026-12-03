@@ -43,7 +43,9 @@ final class TodayViewModel {
     /// 主屏文字是不是 AI 写的（否则是本地模板）
     private var copyIsAI = false
     private(set) var isAskingAI = false
-    private(set) var demoScenario: DemoScenario = .off
+    private(set) var demoScenario = DemoScenario.current
+    /// 重新进入同一个场景也是一次新的演示，旧场景的异步结果要作废。
+    private(set) var demoScenarioRevision = 0
     var isDemo: Bool { demoScenario != .off }
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
@@ -79,7 +81,10 @@ final class TodayViewModel {
     /// 正在跑的那次刷新。刷新途中又有人要刷新（点了体感、下拉、回到前台），
     /// 不直接丢掉，记一笔，等这次跑完立刻再跑一次，调用方也一直等到最新结果出来。
     private var loadTask: Task<Void, Never>?
+    private var didLoadInitialCache = false
     private var reloadRequested = false
+    /// 和刷新走同一条队列。连续选择时只保留下一次要加载的场景。
+    private var requestedDemoScenario: DemoScenario?
     /// 上次从「健康」读到的原始数据。只改了体感或心情时拿它重算，不再查一遍「健康」：点完马上出结果
     /// 按演示场景记：换了场景（或真实 / 演示切换）就不能再用
     private var lastRaw: (raw: RawHealthData, at: Date, scenario: DemoScenario)?
@@ -89,7 +94,8 @@ final class TodayViewModel {
     private static let rawReuseWindow: TimeInterval = 120
     /// 正在等 AI 写主屏文案的请求；要重新刷新时取消它，不让旧摘要的文案拖住新结果
     private var copyTask: Task<WeatherCopy?, Never>?
-    private var lastAIAttempt: (summary: DailySummary, at: Date)?
+    private var letterTask: Task<Void, Never>?
+    private var lastAIAttempt: (summary: DailySummary, language: String, at: Date)?
     private static let seenLettersKey = "letters.seenCount"
     /// 演示里看过几封信只记在这次打开里：和真实的计数分开，免得看过演示信后，第一封真实来信没有小点
     private var demoSeenLetters = 0
@@ -106,28 +112,65 @@ final class TodayViewModel {
         return SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
     }
 
-    /// 启动时先用上次存下的今天的结果把界面画出来，再在后台刷新。
-    /// 这样第一帧就是内容，不会先闪一下「加载中」。
-    init() {
-        demoScenario = DemoScenario.current
-        guard let cached = SharedStore.loadToday(demo: isDemo),
-              Calendar.current.isDateInToday(cached.summary.date)
+    private struct PlanState: Sendable {
+        let plan: WeekPlan?
+        let condition: ConditionSpan?
+        let sport: Profile.Sport
+
+        init(demo: Bool) {
+            plan = SharedStore.loadPlan(demo: demo)
+            condition = SharedStore.loadCondition(demo: demo)
+            sport = SharedStore.effectiveSport(demo: demo)
+        }
+    }
+
+    private struct InitialCache: Sendable {
+        let snapshot: TodaySnapshot
+        let days: [DayRecord]
+        let recent: RecentTraining?
+        let eveningTrainer: Bool
+        let plan: PlanState
+        let letters: [Letter]
+    }
+
+    /// 启动时在后台读缓存，先显示最近一次的结果，再刷新当天数据。
+    private func loadInitialCache() async {
+        guard !didLoadInitialCache else { return }
+        didLoadInitialCache = true
+        guard requestedDemoScenario == nil else { return }
+
+        let scenario = demoScenario
+        let demo = scenario != .off
+        let cache = await Task.detached(priority: .userInitiated) { () -> InitialCache? in
+            guard let snapshot = SharedStore.loadToday(demo: demo),
+                  Calendar.current.isDateInToday(snapshot.summary.date)
+            else { return nil }
+            return InitialCache(
+                snapshot: snapshot, days: SharedStore.loadDays(demo: demo),
+                recent: SharedStore.loadRecentTraining(demo: demo),
+                eveningTrainer: SharedStore.loadEveningTrainer(demo: demo),
+                plan: PlanState(demo: demo), letters: SharedStore.loadLetters(demo: demo))
+        }.value
+        guard let cache, requestedDemoScenario == nil, scenario == DemoScenario.current,
+              Calendar.current.isDateInToday(cache.snapshot.summary.date)
         else { return }
-        snapshot = cached
-        days = SharedStore.loadDays(demo: isDemo)
+
+        snapshot = cache.snapshot
+        days = cache.days
         // 只用和今天同一天且语言一致的训练缓存（兼容老版本 nil 视作简体中文）
-        let cachedRecent = SharedStore.loadRecentTraining(demo: isDemo)
-        recentTraining = (cachedRecent?.days.last?.date == cached.summary.date
-            && (cachedRecent?.language ?? AppLanguage.zhHans.rawValue) == L10n.code) ? cachedRecent : nil
-        isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
-        refreshPlan()
-        if cached.summary.weather != nil {
+        recentTraining = cache.recent.flatMap { recent in
+            recent.days.last?.date == cache.snapshot.summary.date
+                && (recent.language ?? AppLanguage.zhHans.rawValue) == L10n.code ? recent : nil
+        }
+        isEvening = Self.isEveningNow(eveningTrainer: cache.eveningTrainer)
+        applyPlan(cache.plan)
+        if cache.snapshot.summary.weather != nil {
             let usableCopy = (todayRecord?.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code ? todayRecord?.copy : nil
             baseCopy = usableCopy ?? LocalTemplates.copy(
-                for: cached, plan: planToday, highlights: Highlights.moments(days))
+                for: cache.snapshot, plan: planToday, highlights: Highlights.moments(days))
             copyIsAI = usableCopy != nil && todayRecord?.copyIsAI == true
         }
-        refreshLetters()
+        applyLetters(cache.letters)
         phase = .ready
     }
 
@@ -213,9 +256,7 @@ final class TodayViewModel {
     /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
     /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）；有安排时，「排」换成「调」。
     var askSuggestions: [String] {
-        let planText = plan == nil
-            ? L10n.pick(zhHans: "帮我排这周的训练", zhHant: "幫我排這週的訓練", en: "Plan my training this week")
-            : L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
+        let planText = PlanService.planQuestion(hasPlan: plan != nil)
         var base = weatherSuggestions(planText: planText)
         if isDoneToday, base.count == 3, snapshot?.summary.weather != .sunny {
             base[2] = L10n.pick(
@@ -260,14 +301,19 @@ final class TodayViewModel {
     // MARK: - 加载
 
     func load() async {
+        await queueLoad().value
+    }
+
+    @discardableResult
+    private func queueLoad() -> Task<Void, Never> {
         if let loadTask {
             reloadRequested = true
             copyTask?.cancel()
-            await loadTask.value
-            return
+            return loadTask
         }
         let task = Task { [weak self] in
             guard let self else { return }
+            await loadInitialCache()
             repeat {
                 reloadRequested = false
                 await performLoad()
@@ -275,21 +321,57 @@ final class TodayViewModel {
             loadTask = nil
         }
         loadTask = task
-        await task.value
+        return task
     }
 
     private func performLoad() async {
-        demoScenario = DemoScenario.current
+        // 通知也能单独触发写信。先等已取消的旧场景任务收尾，再清理演示存储。
+        if requestedDemoScenario != nil, let letterTask { await letterTask.value }
+        if let requestedDemoScenario {
+            self.requestedDemoScenario = nil
+            if requestedDemoScenario != DemoScenario.current {
+                SharedStore.eraseDemoData()
+                demoSeenLetters = 0
+                demoSkippedCheckInDay = nil
+                lastRaw = nil
+                lastAIAttempt = nil
+                reuseRawRequested = false
+                DemoScenario.current = requestedDemoScenario
+            }
+        }
+
+        let scenario = DemoScenario.current
+        if scenario == .off, isDemo {
+            resetAfterDemo()
+            // 先清掉小组件、手表和推送里的演示内容；读到真实数据后重新写入。
+            await Outputs.clearPublished()
+            guard requestedDemoScenario == nil else { return }
+        }
+
         let reusable = reuseRawRequested ? recentRaw : nil
         reuseRawRequested = false
-        switch await TodayPipeline.run(reusing: reusable) {
+        let result = await TodayPipeline.run(reusing: reusable)
+        guard requestedDemoScenario == nil, scenario == DemoScenario.current else {
+            reloadRequested = true
+            return
+        }
+
+        // 同一次主线程更新中提交场景、天气、训练和文案，再等异步润色。
+        let scenarioChanged = demoScenario != scenario
+        if scenarioChanged {
+            demoScenario = scenario
+            demoScenarioRevision += 1
+        }
+        switch result {
         case .unavailable:
             phase = .unavailable
+            if MorningNotifier.isEnabled { await MorningNotifier.reschedule() }
         case .needsAuthorization:
             phase = .onboarding
+            if MorningNotifier.isEnabled { await MorningNotifier.reschedule() }
         case let .ready(snapshot, days, raw):
             // 复用时也要换成这次的 raw（里面合并了刚补记/删除的手动训练），但读取时间不变，不延长复用窗口
-            lastRaw = (raw, reusable == nil ? Date() : (lastRaw?.at ?? Date()), DemoScenario.current)
+            lastRaw = (raw, reusable == nil ? Date() : (lastRaw?.at ?? Date()), scenario)
             self.snapshot = snapshot
             self.days = days
             let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: isDemo)
@@ -300,15 +382,16 @@ final class TodayViewModel {
             recentTraining = Self.buildRecentTraining(
                 from: raw.workouts, ignored: ignored, days: days, snapshot: snapshot)
             SharedStore.saveRecentTraining(recentTraining, demo: isDemo)
-            refreshPlan()
+            applyPlan(PlanState(demo: isDemo))
             updatedAt = Date()
             isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
             phase = .ready
+            if scenarioChanged { applyLetters(SharedStore.loadLetters(demo: isDemo)) }
             // 推送问题在等 AI 写那句话之前就定下来：摘要一变首页就会让偶人开口，那时得已经知道要先问推送
             refreshNudge()
             await refreshCopy()
-            await LetterService.generateIfDue(days: days)
-            refreshLetters()
+            guard requestedDemoScenario == nil else { return }
+            await refreshLettersIfDue()
         }
     }
 
@@ -328,13 +411,11 @@ final class TodayViewModel {
         await load()
     }
 
-    func useDemoData(scenario: DemoScenario = .sunny) async {
-        guard !isDemo || DemoScenario.current != scenario else { return }
-        // 每次进演示或切换演示场景都从干净的演示数据开始，不带上一次演示里点过的体感
-        SharedStore.eraseDemoData()
-        demoSeenLetters = 0
-        DemoScenario.current = scenario
-        await load()
+    func selectDemoScenario(_ scenario: DemoScenario) {
+        guard scenario != (requestedDemoScenario ?? DemoScenario.current) else { return }
+        requestedDemoScenario = scenario
+        letterTask?.cancel()
+        queueLoad()
     }
 
     // MARK: - 用户操作
@@ -368,9 +449,21 @@ final class TodayViewModel {
 
     /// 当前场景下已去重且未被用户忽略的体能训练记录（读内存缓存，不触发磁盘 I/O）
     var activeWorkouts: [WorkoutEntry] {
-        guard let lastRaw, lastRaw.scenario == DemoScenario.current else { return [] }
+        guard let lastRaw, lastRaw.scenario == demoScenario else { return [] }
         if ignoredWorkoutIDs.isEmpty { return lastRaw.raw.workouts }
         return lastRaw.raw.workouts.filter { !ignoredWorkoutIDs.contains($0.stableID) }
+    }
+
+    func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
+        plan.updatingProgress(
+            with: activeWorkouts,
+            marks: Dictionary(days.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
+            weathers: Dictionary(days.compactMap { day in day.summary.weather.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
+            moods: Dictionary(days.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
+            conditions: Dictionary(days.compactMap { day in day.summary.condition.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
+            sport: SharedStore.effectiveSport(demo: isDemo),
+            today: Date()
+        )
     }
 
     /// 今天从「健康」里读到的有效训练（用于排课时感知「今天已经练过了」）
@@ -539,17 +632,17 @@ final class TodayViewModel {
         await load()
     }
 
-    /// 退出演示，回到真实数据（还没授权的话回到引导页）。
-    func exitDemo() async {
-        guard isDemo else { return }
-        SharedStore.eraseDemoData()
-        DemoScenario.current = .off
-        // 立刻收起「退出演示」按钮，免得连点两次
+    /// 退出演示时清空界面，等真实数据或授权状态准备好再显示。
+    private func resetAfterDemo() {
         demoScenario = .off
+        demoScenarioRevision += 1
         snapshot = nil
         baseCopy = nil
+        copyIsAI = false
         days = []
         recentTraining = nil
+        plan = nil
+        planToday = nil
         lastFinishedPlan = nil
         conditionSpan = nil
         ignoredWorkoutIDs = []
@@ -559,9 +652,6 @@ final class TodayViewModel {
         hasUnreadLetter = false
         nudge = nil
         phase = .loading
-        // 小组件、手表和推送里还留着演示内容，先清掉；读到真实数据后会重新写入
-        await Outputs.clearPublished()
-        await load()
     }
 
     // MARK: - 偶人问推送
@@ -624,7 +714,7 @@ final class TodayViewModel {
         }
         MorningNotifier.isEnabled = true
         dismissNudge()
-        await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
+        await MorningNotifier.reschedule()
     }
 
     // MARK: - 偶人问的「今天身体感觉怎么样」
@@ -633,17 +723,22 @@ final class TodayViewModel {
 
     /// 点过「先不说」的那天。存在 UserDefaults 里，这里留一份让界面能观察到
     private var skippedCheckInDay = UserDefaults.standard.object(forKey: skippedCheckInKey) as? Date
+    private var demoSkippedCheckInDay: Date?
 
     /// 今天点过「先不说」：偶人今天不再追着问，点右上角的「体感」可以随时补
     var skippedCheckInToday: Bool {
         guard let date = snapshot?.summary.date else { return false }
-        return skippedCheckInDay == date
+        return (isDemo ? demoSkippedCheckInDay : skippedCheckInDay) == date
     }
 
     func skipCheckIn() {
         guard let date = snapshot?.summary.date else { return }
-        UserDefaults.standard.set(date, forKey: Self.skippedCheckInKey)
-        skippedCheckInDay = date
+        if isDemo {
+            demoSkippedCheckInDay = date
+        } else {
+            UserDefaults.standard.set(date, forKey: Self.skippedCheckInKey)
+            skippedCheckInDay = date
+        }
         // 问体感期间暂缓了当日 AI 文案请求；点「先不说」收起后补发一次，复用缓存的原始数据
         if AIAccess.isReady, !copyIsAI, !isEvening {
             reuseRawRequested = true
@@ -663,11 +758,12 @@ final class TodayViewModel {
         }
     }
 
-    private func refreshPlan() {
-        plan = PlanService.current()
-        lastFinishedPlan = plan == nil ? PlanService.lastFinished() : nil
-        conditionSpan = SharedStore.loadCondition(demo: isDemo)
-        sport = SharedStore.effectiveSport(demo: isDemo)
+    private func applyPlan(_ state: PlanState) {
+        let now = Date()
+        plan = state.plan.flatMap { $0.isOver(today: now) ? nil : $0 }
+        lastFinishedPlan = plan == nil ? state.plan.flatMap { PlanService.lastFinished($0, now: now) } : nil
+        conditionSpan = state.condition
+        sport = state.sport
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
     }
 
@@ -736,12 +832,24 @@ final class TodayViewModel {
             await loadTask.value
             return
         }
-        await LetterService.generateIfDue(days: days)
-        refreshLetters()
+        await refreshLettersIfDue()
     }
 
-    private func refreshLetters() {
-        let loaded = SharedStore.loadLetters(demo: isDemo)
+    private func refreshLettersIfDue() async {
+        if let letterTask {
+            await letterTask.value
+        } else {
+            let task = Task { [weak self, days] in
+                _ = await LetterService.generateIfDue(days: days)
+                self?.letterTask = nil
+            }
+            letterTask = task
+            await task.value
+        }
+        if requestedDemoScenario == nil { applyLetters(SharedStore.loadLetters(demo: isDemo)) }
+    }
+
+    private func applyLetters(_ loaded: [Letter]) {
         letters = loaded
         hasUnreadLetter = loaded.count > seenLetters
     }
@@ -752,48 +860,56 @@ final class TodayViewModel {
         guard let snapshot else { return }
         guard snapshot.summary.weather != nil else {
             baseCopy = nil
+            copyIsAI = false
             await Outputs.publish(snapshot: snapshot, copy: nil)
             return
         }
 
+        let language = L10n.code
         if let record = todayRecord, record.copyIsAI,
-           (record.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code,
+           (record.copyLanguage ?? AppLanguage.zhHans.rawValue) == language,
            let stored = record.copy {
             baseCopy = stored
             copyIsAI = true
-        } else {
-            baseCopy = LocalTemplates.copy(for: snapshot, plan: planToday, highlights: Highlights.moments(days))
-            copyIsAI = false
-            // 正在等用户答每日体感（气泡被问题占着看不到正文），或已是晚间模式（不展示白天 AI 文案）时，
-            // 先用本地模板发布到小组件/手表，暂不发 AI 请求，避免答完体感作废重算导致一天发两次请求
-            let waitingCheckIn = snapshot.summary.feeling == nil && !skippedCheckInToday
-            // 同一份摘要 10 分钟内只问一次 AI：断网或限额时，每次回到前台都重试没有意义
-            let recentlyTried = lastAIAttempt.map { $0.summary == snapshot.summary && Date().timeIntervalSince($0.at) < 600 } ?? false
-            // 已经有人要重新刷新了：这份摘要马上作废，不用再问 AI
-            if !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !reloadRequested {
-                lastAIAttempt = (snapshot.summary, Date())
-                isAskingAI = true
-                defer { isAskingAI = false }
-                let summary = snapshot.summary
-                let recentHeadlines = recentHeadlines
-                let highlights = highlights
-                let request = Task {
-                    try? await AIAccess.provider().weatherCopy(
-                        for: summary, recentHeadlines: recentHeadlines, highlights: highlights)
-                }
-                copyTask = request
-                let aiCopy = await request.value
-                copyTask = nil
-                // 是被新的刷新取消的，不算问过：重跑时摘要要是没变（比如只是回到前台），还得接着问
-                if request.isCancelled { lastAIAttempt = nil }
-                if let aiCopy, !request.isCancelled, self.snapshot == snapshot {
-                    baseCopy = aiCopy
-                    copyIsAI = true
-                }
-                // 断网、超时、限额、解析失败：保留本地模板
-            }
+            await publishCopy(for: snapshot)
+            return
         }
 
+        baseCopy = LocalTemplates.copy(for: snapshot, plan: planToday, highlights: Highlights.moments(days))
+        copyIsAI = false
+        await saveAndPublishCopy(for: snapshot, language: language)
+
+        let summary = snapshot.summary
+        let waitingCheckIn = summary.feeling == nil && !skippedCheckInToday
+        let recentlyTried = lastAIAttempt.map {
+            $0.summary == summary && $0.language == language && Date().timeIntervalSince($0.at) < 600
+        } ?? false
+        guard !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !reloadRequested,
+              requestedDemoScenario == nil, todayRecord?.summary == summary, L10n.code == language
+        else { return }
+
+        lastAIAttempt = (summary, language, Date())
+        isAskingAI = true
+        defer { isAskingAI = false }
+        let recentHeadlines = recentHeadlines
+        let highlights = highlights
+        let request = Task {
+            try? await AIAccess.provider().weatherCopy(
+                for: summary, recentHeadlines: recentHeadlines, highlights: highlights)
+        }
+        copyTask = request
+        let aiCopy = await request.value
+        copyTask = nil
+        if request.isCancelled { lastAIAttempt = nil }
+        guard let aiCopy, !request.isCancelled, !reloadRequested, self.snapshot == snapshot,
+              requestedDemoScenario == nil, L10n.code == language, Calendar.current.isDateInToday(summary.date)
+        else { return }
+        baseCopy = aiCopy
+        copyIsAI = true
+        await saveAndPublishCopy(for: snapshot, language: language)
+    }
+
+    private func saveAndPublishCopy(for snapshot: TodaySnapshot, language: String) async {
         let isAI = copyIsAI
         let finalCopy = baseCopy
         days = SharedStore.update(snapshot.summary.date, demo: isDemo) {
@@ -801,8 +917,13 @@ final class TodayViewModel {
             guard $0.summary == snapshot.summary else { return }
             $0.copy = finalCopy
             $0.copyIsAI = isAI
-            $0.copyLanguage = finalCopy != nil ? L10n.code : nil
+            $0.copyLanguage = finalCopy != nil ? language : nil
         }
+        guard todayRecord?.summary == snapshot.summary else { return }
+        await publishCopy(for: snapshot)
+    }
+
+    private func publishCopy(for snapshot: TodaySnapshot) async {
         let published: WeatherCopy? = if isEvening, let h = headline(includeHighlights: true), let a = action {
             WeatherCopy(headline: h, action: a)
         } else {

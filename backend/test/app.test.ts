@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash, createPrivateKey, createPublicKey, createSign, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, createSign, sign, verify } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -152,21 +152,35 @@ const appStore = makeStoreKitChain("appstore");
 const fakeStore = makeStoreKitChain("fakestore");
 const unmarkedStore = makeStoreKitChain("unmarked", { leafOid: false });
 
-/** 签一份订阅凭证，字段默认是一笔一个月后到期的正式环境订阅 */
-function transaction(fields: Record<string, unknown> = {}, chain = appStore) {
+const purchaseDate = Date.now() - 86_400_000;
+
+function signApplePayload(fields: Record<string, unknown>, chain = appStore) {
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const header = b64({ alg: "ES256", x5c: chain.x5c });
-  const payload = b64({
+  const payload = b64(fields);
+  const signature = sign("sha256", Buffer.from(`${header}.${payload}`), { key: chain.key, dsaEncoding: "ieee-p1363" });
+  return `${header}.${payload}.${signature.toString("base64url")}`;
+}
+
+function transaction(fields: Record<string, unknown> = {}, chain = appStore) {
+  return signApplePayload({
     bundleId: BUNDLE_ID,
     productId: "com.bodytalk.app.pro.monthly",
+    originalTransactionId: "1700000000000001",
     type: "Auto-Renewable Subscription",
     environment: "Production",
+    purchaseDate,
     signedDate: Date.now(),
     expiresDate: Date.now() + 30 * 86_400_000,
     ...fields,
+  }, chain);
+}
+
+function appleNotification(notificationType: string, signedTransactionInfo: string, status: number, other: Record<string, unknown> = {}) {
+  return signApplePayload({
+    notificationType, signedDate: Date.now() + 1000,
+    data: { bundleId: BUNDLE_ID, environment: "Production", signedTransactionInfo, status, ...other },
   });
-  const signature = sign("sha256", Buffer.from(`${header}.${payload}`), { key: chain.key, dsaEncoding: "ieee-p1363" });
-  return `${header}.${payload}.${signature.toString("base64url")}`;
 }
 
 // ———— 测试环境 ————
@@ -181,6 +195,8 @@ const config: AppConfig = {
   storeKit: { bundleId: BUNDLE_ID, rootCA: appStore.root, allowXcode: false },
   dailyChatLimit: 2,
   dailyChatLimitPro: 4,
+  dailyPlanLimitPro: 2,
+  dailyTokensReservedPro: 0,
   dailySystemLimit: 3,
   dailyTokensPerDevice: 1_000_000,
   dailyTokensPerDevicePro: 1_000_000,
@@ -192,11 +208,18 @@ const config: AppConfig = {
 function setup(overrides: Partial<AppConfig> = {}) {
   const upstreamCalls: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   /** 上游每次回答声明用掉的 token；undefined 表示响应里不带 usage */
-  const upstream = { totalTokens: 100 as number | undefined };
+  const upstream = {
+    totalTokens: 100 as number | undefined,
+    status: 200,
+    content: "你好",
+    beforeResponse: undefined as (() => Promise<void>) | undefined,
+  };
 
   const fetchStub = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     upstreamCalls.push({ url: String(input), headers: new Headers(init?.headers), body });
+    await upstream.beforeResponse?.();
+    if (upstream.status !== 200) return new Response(null, { status: upstream.status });
     const usage = upstream.totalTokens === undefined ? "" : `,"usage":{"total_tokens":${upstream.totalTokens}}`;
     if (body.stream) {
       return new Response(
@@ -204,7 +227,7 @@ function setup(overrides: Partial<AppConfig> = {}) {
         { headers: { "content-type": "text/event-stream" } },
       );
     }
-    return new Response(`{"choices":[{"message":{"content":"你好"}}]${usage}}`, {
+    return new Response(`{"choices":[{"message":{"content":${JSON.stringify(upstream.content)}}}]${usage}}`, {
       headers: { "content-type": "application/json" },
     });
   }) as typeof fetch;
@@ -468,38 +491,33 @@ test("请求次数：按北京时间零点重置", async () => {
   assert.equal((await post("/chat", chatBody, chat)).status, 200);
 });
 
-test("token 预算：按上游返回的实际用量累计，用完当天不再转发", async () => {
-  const { post, signIn, store, upstream, upstreamCalls } = setup({ dailyTokensPerDevice: 250, dailyChatLimit: 100 });
+test("token 预算：先按保守上限预留，再按上游的实际用量结算", async () => {
+  const { post, signIn, store, upstream, upstreamCalls } = setup({ dailyTokensPerDevice: 430, dailyChatLimit: 100 });
   const { device, auth } = await signIn();
   const day = beijingToday();
   const chat = { ...auth, ...asChat };
+  const short = { ...chatBody, max_tokens: 10 };
 
-  // 流式：用量在最后一个数据块里
-  upstream.totalTokens = 100;
-  await (await post("/chat", chatBody, chat)).text();
-  assert.equal((await store.getTokens(device.keyId, day)).device, 100);
+  upstream.totalTokens = 130;
+  const streamed = await post("/chat", short, chat);
+  assert.equal(streamed.status, 200);
+  await streamed.text();
+  assert.equal((await store.getTokens(device.keyId, day)).device, 130);
 
-  // 非流式
-  upstream.totalTokens = 120;
-  await (await post("/chat", { ...chatBody, stream: false }, chat)).text();
-  assert.equal((await store.getTokens(device.keyId, day)).device, 220);
+  upstream.totalTokens = 130;
+  const buffered = await post("/chat", { ...short, stream: false }, chat);
+  assert.equal(buffered.status, 200);
+  await buffered.text();
+  assert.equal((await store.getTokens(device.keyId, day)).device, 260);
 
-  // 还没到 250，再放行一次；这次之后超了
-  upstream.totalTokens = 80;
-  await (await post("/chat", chatBody, chat)).text();
-  assert.equal((await store.getTokens(device.keyId, day)).device, 300);
-
-  const blocked = await post("/chat", chatBody, chat);
+  const blocked = await post("/chat", short, chat);
   assert.equal(blocked.status, 429);
   assert.equal(((await blocked.json()) as { error: string }).error, "daily_token_budget_reached");
-  assert.equal(upstreamCalls.length, 3); // 被拦下的请求没有发给上游
+  assert.equal(upstreamCalls.length, 2);
 
-  // 天气文案、周日来信不受单设备 token 预算限制，只看自己的次数上限
-  assert.equal((await post("/chat", chatBody, auth)).status, 200);
-
-  // 别的设备不受影响
+  assert.equal((await post("/chat", short, auth)).status, 200);
   const another = await signIn();
-  assert.equal((await post("/chat", chatBody, another.auth)).status, 200);
+  assert.equal((await post("/chat", short, another.auth)).status, 200);
 });
 
 test("token 预算：上游没给用量时按保守估算记账", async () => {
@@ -521,19 +539,135 @@ test("token 预算：客户端中途断开也会记账", async () => {
   assert.ok((await store.getTokens(device.keyId, day)).device > 0);
 });
 
-test("全局 token 预算：所有设备合计用完后，全部暂停", async () => {
-  const { post, signIn, upstream } = setup({ dailyTokensGlobal: 150 });
+test("全局 token 预算：并发请求共享预留，结算后释放未使用额度", async () => {
+  const { post, signIn, upstream } = setup({ dailyTokensGlobal: 400 });
   const first = await signIn();
   const second = await signIn();
-  upstream.totalTokens = 100;
-  await (await post("/chat", chatBody, first.auth)).text();
-  await (await post("/chat", chatBody, second.auth)).text();
+  const short = { ...chatBody, max_tokens: 10 };
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  upstream.beforeResponse = async () => { start(); await wait; };
 
-  for (const { auth } of [first, second]) {
-    const response = await post("/chat", chatBody, auth);
-    assert.equal(response.status, 503);
-    assert.equal(((await response.json()) as { error: string }).error, "global_budget_exhausted");
+  const firstReply = post("/chat", short, first.auth);
+  await started;
+  try {
+    const blocked = await post("/chat", short, second.auth);
+    assert.equal(blocked.status, 503);
+    assert.equal(((await blocked.json()) as { error: string }).error, "global_budget_exhausted");
+  } finally {
+    release();
   }
+  await (await firstReply).text();
+  assert.equal((await post("/chat", short, second.auth)).status, 200);
+});
+
+test("免费请求用完一般预算后，会员仍可使用预留容量", async () => {
+  const { post, signIn, upstream } = setup({ dailyTokensGlobal: 650, dailyTokensReservedPro: 420 });
+  const free = await signIn();
+  const member = await signIn();
+  upstream.totalTokens = 100;
+  const short = { ...chatBody, stream: false, max_tokens: 1 };
+  const headers = { ...free.auth, ...asChat };
+  const first = await post("/chat", short, headers);
+  assert.equal(first.status, 200);
+  await first.text();
+  assert.equal((await post("/chat", short, headers)).status, 503);
+  assert.equal((await post("/subscription", { transaction: transaction() }, member.auth)).status, 200);
+  assert.equal((await post("/chat", short, { ...member.auth, ...asChat })).status, 200);
+});
+
+test("跨日流式结算保留新一天计数", async () => {
+  const { post, signIn, clock, store } = setup({ dailyChatLimit: 1 });
+  const { device, auth } = await signIn();
+  const chat = { ...auth, ...asChat };
+  const nextBeijingMidnight = Math.ceil((Date.now() + 8 * 3600_000) / 86_400_000) * 86_400_000 - 8 * 3600_000;
+  clock.offset = nextBeijingMidnight - 1000 - Date.now();
+  const yesterday = new Date(Date.now() + clock.offset + 8 * 3600_000).toISOString().slice(0, 10);
+  const previous = await post("/chat", chatBody, chat);
+  clock.offset += 2000;
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  await previous.text();
+  assert.equal((await store.getTokens(device.keyId, yesterday)).device, 100);
+  assert.equal((await post("/chat", chatBody, chat)).status, 429);
+});
+
+test("免费排课体验独立于提问次数，上游拒绝时释放体验资格", async () => {
+  const { app, post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const plan = { ...auth, "x-bodytalk-purpose": "plan" };
+  upstream.status = 503;
+  const request = { ...chatBody, stream: false };
+  assert.equal((await post("/chat", request, plan)).status, 502);
+  upstream.status = 200;
+  assert.equal((await post("/chat", request, plan)).status, 502); // No valid plan returned
+  upstream.content = JSON.stringify({ days: [{ date: beijingToday(), intensity: "rest" }] });
+  assert.equal((await post("/chat", request, plan)).status, 200);
+  const repeated = await post("/chat", request, plan);
+  assert.equal(repeated.status, 429);
+  assert.equal(repeated.headers.get("x-bodytalk-error"), "plan_membership_required");
+  const quota = await app(new Request("http://localhost/usage", { headers: auth }));
+  const snapshot = await quota.json() as { questionsRemaining: number; plansRemaining: number; resetAt: number };
+  assert.equal(snapshot.questionsRemaining, 2);
+  assert.equal(snapshot.plansRemaining, 0);
+  assert.ok(snapshot.resetAt > Date.now());
+});
+
+test("排课回包缺日期或训练天数错误时返还体验；有效草案才扣次", async () => {
+  const { post, signIn, upstream, upstreamCalls } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const dates = ["2026-12-03", "2026-12-04"];
+  const request = { ...chatBody, stream: false, plan_validation: {
+    editableDates: dates, originalDays: [], trainingDays: 1,
+  } };
+  const rest = (date: string) => ({ date, title: "Rest", intensity: "rest" });
+  upstream.content = JSON.stringify({ days: [rest(dates[0]!)] });
+  assert.equal((await post("/chat", request, headers)).status, 502);
+  upstream.content = JSON.stringify({ days: dates.map(rest) });
+  assert.equal((await post("/chat", request, headers)).status, 502);
+  upstream.content = JSON.stringify({ days: [
+    { date: dates[0], title: "Run", intensity: "easy", minutes: 30 }, rest(dates[1]!),
+  ] });
+  assert.equal((await post("/chat", request, headers)).status, 200);
+  assert.equal((await post("/chat", request, headers)).status, 429);
+  assert.ok(upstreamCalls.every(({ body }) => body.plan_validation === undefined));
+});
+
+test("排课草案违反雷雨或阵雨的强度限制时返还体验", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const [today, tomorrow, later] = ["2026-12-03", "2026-12-04", "2026-12-05"];
+  const validation = { editableDates: [today, tomorrow, later], originalDays: [], trainingDays: 1 };
+  const request = { ...chatBody, stream: false };
+  const rest = (date: string) => ({ date, title: "Rest", intensity: "rest" });
+  const run = { date: tomorrow, title: "Run", minutes: 30, intensity: "moderate" };
+  upstream.content = JSON.stringify({ days: [rest(today), run, rest(later)] });
+  for (const limit of ["rest", "easy"]) {
+    const plan_validation = { ...validation, intensityLimits: { [today]: limit, [tomorrow]: limit } };
+    assert.equal((await post("/chat", { ...request, plan_validation }, headers)).status, 502);
+  }
+  upstream.content = JSON.stringify({ days: [rest(today), rest(tomorrow), { ...run, date: later }] });
+  const plan_validation = { ...validation, intensityLimits: { [today]: "rest", [tomorrow]: "rest" } };
+  assert.equal((await post("/chat", { ...request, plan_validation }, headers)).status, 200);
+});
+
+test("提问工具后续轮次与原始会话绑定，每次提问最多三轮", async () => {
+  const { post, signIn } = setup();
+  const first = await signIn();
+  const second = await signIn();
+  const response = await post("/chat", chatBody, { ...first.auth, "x-bodytalk-purpose": "ask" });
+  const turn = response.headers.get("x-bodytalk-turn");
+  assert.ok(turn);
+  await response.text();
+  const followup = { "x-bodytalk-purpose": "tool-followup", "x-bodytalk-turn": turn };
+  assert.equal((await post("/chat", chatBody, { ...second.auth, ...followup })).status, 400);
+  for (let index = 0; index < 3; index++) {
+    assert.equal((await post("/chat", chatBody, { ...first.auth, ...followup })).status, 200);
+  }
+  assert.equal((await post("/chat", chatBody, { ...first.auth, ...followup })).status, 429);
 });
 
 // ———— 其他 ————
@@ -555,9 +689,10 @@ test("订阅：凭证验证通过后，这台设备按会员额度算", async ()
   assert.equal(((await response.json()) as { pro: boolean }).pro, true);
   assert.ok((await store.getDevice(device.keyId))!.proUntil! > Date.now());
 
-  // 会员 4 次：前面只成功问过 2 次（被 429 拦掉的不扣次数），升级后还能再问 2 次
-  assert.equal((await post("/chat", chatBody, chat)).status, 200);
-  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  // 会员额度从激活时可用，之后所有设备共用。
+  for (let index = 0; index < config.dailyChatLimitPro; index++) {
+    assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  }
   const proLimited = await post("/chat", chatBody, chat);
   assert.equal(proLimited.status, 429);
   assert.equal(((await proLimited.json()) as { pro: boolean }).pro, true);
@@ -568,7 +703,7 @@ test("订阅：过期了就回到免费额度；旧凭证不会把到期时间�
   const { device, auth } = await signIn();
   const until = Date.now() + 86_400_000;
   assert.equal((await post("/subscription", { transaction: transaction({ expiresDate: until }) }, auth)).status, 200);
-  const old = await post("/subscription", { transaction: transaction({ expiresDate: Date.now() - 1000 }) }, auth);
+  const old = await post("/subscription", { transaction: transaction({ expiresDate: Date.now() - 1000, purchaseDate: purchaseDate - 86_400_000 }) }, auth);
   assert.equal(((await old.json()) as { pro: boolean }).pro, true);
   assert.equal((await store.getDevice(device.keyId))!.proUntil, until);
 
@@ -588,7 +723,7 @@ test("订阅：拒绝伪造、篡改或不对的凭证", async () => {
   assert.equal(await status(transaction({}, unmarkedStore)), 400); // 叶子证书没有 App Store 标记
   assert.equal(await status(transaction({ bundleId: "com.other.app" })), 400);
   assert.equal(await status(transaction({ type: "Non-Consumable" })), 400);
-  assert.equal(await status(transaction({ revocationDate: Date.now() })), 400);
+  assert.equal(await status(transaction({ environment: "Sandbox" })), 400);
   assert.equal(await status(transaction({ environment: "Xcode" })), 400);
   // 改了到期时间，签名就对不上
   const [header, payload, signature] = transaction().split(".");
@@ -615,6 +750,180 @@ test("订阅：设备重新注册不会丢掉会员", async () => {
   await post("/subscription", { transaction: transaction() }, auth);
   await signIn(device);
   assert.ok((await store.getDevice(device.keyId))!.proUntil! > Date.now());
+});
+
+test("同一订阅跨设备共享额度，退款撤销，并拒绝旧凭证恢复会员", async () => {
+  const { app, post, signIn } = setup();
+  const first = await signIn();
+  const second = await signIn();
+  const receipt = transaction();
+  for (const { auth } of [first, second]) assert.equal((await post("/subscription", { transaction: receipt }, auth)).status, 200);
+  const plan = { "x-bodytalk-purpose": "plan" };
+  assert.equal((await post("/chat", chatBody, { ...first.auth, ...plan })).status, 200);
+  assert.equal((await post("/chat", chatBody, { ...second.auth, ...plan })).status, 200);
+  assert.equal((await post("/chat", chatBody, { ...first.auth, ...plan })).status, 429);
+
+  const signedPayload = appleNotification("REFUND", transaction({ revocationDate: Date.now() }), 5);
+  assert.equal((await post("/subscription/notifications", { signedPayload })).status, 204);
+  const stale = await post("/subscription", { transaction: receipt }, first.auth);
+  assert.equal((await stale.json() as { pro: boolean }).pro, false);
+  const other = await app(new Request("http://localhost/usage", { headers: second.auth }));
+  assert.equal((await other.json() as { pro: boolean }).pro, false);
+});
+
+test("同一周期的 StoreKit 退款凭证覆盖旧开通通知，旧凭证不能恢复会员", async () => {
+  const { post, signIn } = setup();
+  const { auth } = await signIn();
+  const current = transaction();
+  const signedPayload = appleNotification("SUBSCRIBED", current, 1);
+  assert.equal((await post("/subscription/notifications", { signedPayload })).status, 204);
+  assert.equal((await (await post("/subscription", { transaction: current }, auth)).json() as { pro: boolean }).pro, true);
+  const revoked = transaction({ revocationDate: Date.now(), signedDate: Date.now() + 2000 });
+  const refund = await post("/subscription", { transaction: revoked }, auth);
+  assert.equal((await refund.json() as { pro: boolean }).pro, false);
+  const reissued = transaction({ signedDate: Date.now() + 3000 });
+  const rejected = await post("/subscription", { transaction: reissued }, auth);
+  assert.equal((await rejected.json() as { pro: boolean }).pro, false);
+  // 延迟或重放的旧开通通知不能复活已撤销的订阅
+  assert.equal((await post("/subscription/notifications", { signedPayload })).status, 204);
+  assert.equal((await (await post("/subscription", { transaction: reissued }, auth)).json() as { pro: boolean }).pro, false);
+  // 晚于撤销的 REFUND_REVERSED 通知可以恢复
+  const reversed = signApplePayload({
+    notificationType: "REFUND_REVERSED", signedDate: Date.now() + 4000,
+    data: { bundleId: BUNDLE_ID, environment: "Production", signedTransactionInfo: reissued, status: 1 },
+  });
+  assert.equal((await post("/subscription/notifications", { signedPayload: reversed })).status, 204);
+  assert.equal((await (await post("/subscription", { transaction: reissued }, auth)).json() as { pro: boolean }).pro, true);
+});
+
+test("App Store Server API 同步使用 Apple 签发时间，不会被本地时钟偏快阻塞后续退款通知", async () => {
+  const apiKey = appStore.key.export({ type: "pkcs8", format: "pem" }).toString();
+  const receiptSignedAt = Date.now();
+  const receipt = transaction({ signedDate: receiptSignedAt });
+  const renewal = signApplePayload({
+    environment: "Production", originalTransactionId: "1700000000000001", signedDate: receiptSignedAt + 500,
+  });
+  const store = new MemoryStore();
+  let returnedAppId = 6833844171;
+  // 本地时钟比 Apple 快 10 秒
+  const app = createApp({
+    config: {
+      ...config,
+      storeKit: {
+        ...config.storeKit,
+        appAppleId: 6833844170,
+        serverAPI: { issuerId: "issuer", keyId: "key", privateKey: apiKey },
+      },
+    },
+    store,
+    now: () => receiptSignedAt + 10_000,
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      assert.equal(String(input), "https://api.storekit.apple.com/inApps/v1/subscriptions/1700000000000001");
+      const token = new Headers(init?.headers).get("authorization")?.slice(7);
+      assert.ok(token);
+      const [header, claims, signature] = token.split(".") as [string, string, string];
+      const decode = (part: string) => JSON.parse(Buffer.from(part, "base64url").toString());
+      assert.deepEqual(decode(header), { alg: "ES256", kid: "key", typ: "JWT" });
+      const iat = Math.floor((receiptSignedAt + 10_000) / 1000);
+      assert.deepEqual(decode(claims), { iss: "issuer", iat, exp: iat + 300, aud: "appstoreconnect-v1", bid: BUNDLE_ID });
+      assert.ok(verify("sha256", Buffer.from(`${header}.${claims}`), {
+        key: createPublicKey(appStore.key), dsaEncoding: "ieee-p1363",
+      }, Buffer.from(signature, "base64url")));
+      return Response.json({
+        bundleId: BUNDLE_ID, environment: "Production", appAppleId: returnedAppId,
+        data: [{ lastTransactions: [{
+          originalTransactionId: "1700000000000001", status: 1,
+          signedTransactionInfo: receipt, signedRenewalInfo: renewal,
+        }] }],
+      });
+    }) as typeof fetch,
+  });
+  const challenge = ((await (await app(new Request("http://localhost/attest/challenge"))).json()) as { challenge: string }).challenge;
+  const device = fakeDevice();
+  const { token } = (await (await app(new Request("http://localhost/attest/register", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ keyId: device.keyId, attestation: device.attestation(challenge), challenge }),
+  }))).json()) as { token: string };
+  const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+  const sync = () => app(new Request("http://localhost/subscription", {
+    method: "POST", headers: auth, body: JSON.stringify({ transaction: receipt }),
+  }));
+  assert.equal((await sync()).status, 503);
+  assert.equal((await store.getDevice(device.keyId))?.subscriptionId, undefined);
+  returnedAppId = 6833844170;
+  const linked = await sync();
+  assert.equal(linked.status, 200);
+  assert.equal(((await linked.json()) as { pro: boolean }).pro, true);
+
+  // 随后到达的 REFUND 通知签发时间晚于 receiptSignedAt，但早于 Worker 的本地时钟
+  const refund = signApplePayload({
+    notificationType: "REFUND", signedDate: receiptSignedAt + 1000,
+    data: {
+      bundleId: BUNDLE_ID, environment: "Production", appAppleId: 6833844170,
+      signedTransactionInfo: transaction({ revocationDate: receiptSignedAt + 1000, signedDate: receiptSignedAt + 1000 }),
+      status: 5,
+    },
+  });
+  assert.equal((await app(new Request("http://localhost/subscription/notifications", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signedPayload: refund }),
+  }))).status, 204);
+  const usage = await app(new Request("http://localhost/usage", { headers: auth }));
+  assert.equal(((await usage.json()) as { pro: boolean }).pro, false);
+});
+
+test("排课调整只改标题编码、超出显示长度的文字或非法项目时返还体验", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const date = "2026-12-03";
+  const title = "Café " + "🚴‍♀️".repeat(43);
+  const day = { date, title, intensity: "easy", minutes: 30, sport: "cycling" };
+  const request = {
+    ...chatBody, stream: false,
+    plan_validation: {
+      editableDates: [date],
+      originalDays: [day],
+    },
+  };
+  upstream.content = JSON.stringify({ days: [{ ...day, title: title.normalize("NFD"), sport: "cardio" }] });
+  assert.equal((await post("/chat", request, headers)).status, 502);
+  upstream.content = JSON.stringify({ days: [{ ...day, title: title + " extra" }] });
+  assert.equal((await post("/chat", request, headers)).status, 502);
+  upstream.content = JSON.stringify({ days: [{ ...day, sport: "walking" }] });
+  assert.equal((await post("/chat", request, headers)).status, 200);
+});
+
+test("调整稿忽略原计划中锁定的日期，但拒绝计划范围外的日期", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const locked = { date: "2026-12-02", title: "Run", intensity: "hard", minutes: 45 };
+  const editable = { date: "2026-12-03", title: "Ride", intensity: "moderate", minutes: 40 };
+  const request = {
+    ...chatBody, stream: false,
+    plan_validation: { editableDates: [editable.date], originalDays: [locked, editable] },
+  };
+  const rest = { date: editable.date, title: "Rest", intensity: "rest" };
+  upstream.content = JSON.stringify({ days: [rest, { ...locked, date: "2026-12-01" }] });
+  assert.equal((await post("/chat", request, headers)).status, 502);
+  upstream.content = JSON.stringify({ days: [rest, locked] });
+  assert.equal((await post("/chat", request, headers)).status, 200);
+});
+
+test("账单宽限期使用 Apple 签名的宽限到期时间", async () => {
+  const { post, signIn } = setup();
+  const { auth } = await signIn();
+  const receipt = transaction({ expiresDate: Date.now() - 1000 });
+  const grace = Date.now() + 86_400_000;
+  const renewal = signApplePayload({
+    environment: "Production", originalTransactionId: "1700000000000001",
+    signedDate: Date.now(), gracePeriodExpiresDate: grace,
+  });
+  const signedPayload = appleNotification("DID_FAIL_TO_RENEW", receipt, 4, { signedRenewalInfo: renewal });
+  assert.equal((await post("/subscription/notifications", { signedPayload })).status, 204);
+  const response = await post("/subscription", { transaction: receipt }, auth);
+  assert.equal((await response.json() as { until: number }).until, grace);
 });
 
 test("DELETE /device：删除设备记录，旧令牌失效", async () => {

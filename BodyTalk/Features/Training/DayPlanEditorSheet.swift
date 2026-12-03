@@ -17,7 +17,7 @@ struct DayPlanEditorSheet: View {
 
     @State private var isRest: Bool
     @State private var selectedSport: Profile.Sport?
-    @State private var title: String
+    @State private var customTitle: String?
     @State private var intensity: PlanIntensity
     @State private var minutes: Int
     @State private var isDone: Bool
@@ -43,7 +43,7 @@ struct DayPlanEditorSheet: View {
         let rest = item.intensity == .rest
         _isRest = State(initialValue: rest)
         _selectedSport = State(initialValue: rest ? nil : item.resolvedSport)
-        _title = State(initialValue: rest ? "" : item.title)
+        _customTitle = State(initialValue: rest || item.usesDefaultTitle ? nil : UserMemory.clean(item.title))
         _intensity = State(initialValue: rest ? .moderate : item.intensity)
         _minutes = State(initialValue: item.minutes ?? 30)
         _isDone = State(initialValue: item.isDone)
@@ -58,6 +58,10 @@ struct DayPlanEditorSheet: View {
 
     private var durationOptions: [Int] {
         Self.baseMinutes.contains(minutes) ? Self.baseMinutes : (Self.baseMinutes + [minutes]).sorted()
+    }
+
+    private var sessionTitle: String {
+        customTitle ?? (selectedSport ?? .mixed).defaultSession(for: intensity).title
     }
 
     private var headingText: String {
@@ -113,7 +117,7 @@ struct DayPlanEditorSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 SheetSectionHeader(
                     title: L10n.pick(zhHans: "训练类型", zhHant: "訓練類型", en: "Workout Type"),
-                    hint: (!isRest && !title.isEmpty) ? title : nil
+                    hint: isRest ? nil : sessionTitle
                 )
                 // 「休息」+ 8 个训练类型共 9 项，3×3 等宽网格避免最后一行落下孤立胶囊
                 ChipGrid {
@@ -138,16 +142,11 @@ struct DayPlanEditorSheet: View {
                     // 强度和时长上下并排，用同一套分段轨道，读起来是一组
                     SegmentedOptionBar(options: intensityOptions, selection: intensity, height: 34, label: \.title) { value in
                         taps += 1
-                        intensity = value
-                    }
-                    .onChange(of: intensity) { oldIntensity, newIntensity in
-                        // 只在课名还是默认名时跟着换（AI 起的具体课名不覆盖）；时长也还是默认值时一起换
                         let sport = selectedSport ?? .mixed
-                        let previous = sport.defaultSession(for: oldIntensity)
-                        guard title.isEmpty || title == previous.title else { return }
-                        let next = sport.defaultSession(for: newIntensity)
-                        title = next.title
-                        if minutes == previous.minutes { minutes = next.minutes }
+                        if customTitle == nil, minutes == sport.defaultSession(for: intensity).minutes {
+                            minutes = sport.defaultSession(for: value).minutes
+                        }
+                        intensity = value
                     }
 
                     SegmentedOptionBar(
@@ -229,10 +228,9 @@ struct DayPlanEditorSheet: View {
         selectedSport = sport
         if switched {
             let defaultIntensity: PlanIntensity = sport == .mobility ? .easy : .moderate
-            let session = sport.defaultSession(for: defaultIntensity)
             intensity = defaultIntensity
-            title = session.title
-            minutes = session.minutes
+            customTitle = nil
+            minutes = sport.defaultSession(for: defaultIntensity).minutes
         }
     }
 
@@ -240,20 +238,19 @@ struct DayPlanEditorSheet: View {
         let dayName = Calendar.current.isDateInToday(target.date)
             ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
             : Fmt.date(target.date, "EEE")
-        let targetTitle = target.intensity == .rest ? PlanIntensity.rest.title : target.title
-        return "\(dayName) \(Fmt.date(target.date, "M/d")) · \(targetTitle)"
+        return "\(dayName) \(Fmt.date(target.date, "M/d")) · \(target.displayTitle)"
     }
 
     private var draft: PlanItem.Draft {
         if isRest {
             return PlanItem.Draft(title: PlanIntensity.rest.title, minutes: nil, intensity: .rest, sport: nil)
         }
-        let fallback = (selectedSport ?? .mixed).defaultSession(for: intensity).title
         return PlanItem.Draft(
-            title: UserMemory.clean(title) ?? fallback,
+            title: sessionTitle,
             minutes: minutes,
             intensity: intensity,
-            sport: selectedSport
+            sport: selectedSport,
+            isDefaultSession: customTitle == nil
         )
     }
 }

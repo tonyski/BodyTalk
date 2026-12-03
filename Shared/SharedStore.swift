@@ -5,23 +5,34 @@ import Foundation
 enum SharedStore {
     static let appGroup = "group.com.bodytalk.app"
 
-    private static var directory: URL {
+    private static let directory: URL = {
         let fm = FileManager.default
         let base = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
             ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("BodyTalk", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        return base.appendingPathComponent("BodyTalk", isDirectory: true)
+    }()
+
+    private static func read(_ name: String) -> Data? {
+        try? Data(contentsOf: directory.appendingPathComponent(name))
     }
 
     private static func load<T: Decodable>(_ type: T.Type, from name: String) -> T? {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { return nil }
+        guard let data = read(name) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
 
     private static func save<T: Encodable>(_ value: T, to name: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: directory.appendingPathComponent(name), options: .atomic)
+        let url = directory.appendingPathComponent(name)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            let error = error as NSError
+            guard error.domain == NSCocoaErrorDomain, error.code == CocoaError.fileNoSuchFile.rawValue else { return }
+            // 首次写入或清空数据后才需要建目录。
+            guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     /// 传 nil 就删掉这个文件。
@@ -220,11 +231,12 @@ enum SharedStore {
 
     /// 从训练记录推断出来的常练类型（支持多项，兼容旧版单值 sport.json）。
     static func loadInferredSports(demo: Bool = false) -> [Profile.Sport] {
-        let file = DemoFile.sport.name(demo: demo)
-        if let list = load([Profile.Sport].self, from: file) {
+        guard let data = read(DemoFile.sport.name(demo: demo)) else { return [] }
+        let decoder = JSONDecoder()
+        if let list = try? decoder.decode([Profile.Sport].self, from: data) {
             return Profile.normalized(list)
         }
-        if let legacy = load(Profile.Sport.self, from: file), legacy != .mixed {
+        if let legacy = try? decoder.decode(Profile.Sport.self, from: data), legacy != .mixed {
             return [legacy]
         }
         return []

@@ -140,7 +140,7 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.suggestQuestions(count: count)),
                 Message(role: "user", content: user),
             ],
-            jsonMode: true, maxTokens: L10n.isEnglish ? 420 : 300, usage: "chat-followup"
+            jsonMode: true, maxTokens: L10n.isEnglish ? 420 : 300, usage: "suggestions"
         )
         struct Payload: Decodable { let questions: [String] }
         guard let data = content.data(using: .utf8),
@@ -161,15 +161,15 @@ struct ChatProvider: AIProvider {
     }
 
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, now: Date
-    ) async throws -> GeneratedPlan {
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+    ) async throws -> PlanDraft {
         let today = try Self.todayContext()
-        let workouts = await HealthToolbox.execute(name: "get_workouts", arguments: #"{"days":28}"#, now: now)
+        let workouts = await HealthToolbox.execute(name: "get_workouts", arguments: #"{"days":28}"#, now: target.today)
         let summaryHeader = L10n.pick(zhHans: "\n今天的摘要：\n", zhHant: "\n今天的摘要：\n", en: "\nToday's summary:\n")
         let workoutsHeader = L10n.pick(zhHans: "\n近 28 天训练摘要：\n", zhHant: "\n近 28 天訓練摘要：\n", en: "\nLast 28-day workouts:\n")
         var user = today.calendar + today.memory + summaryHeader + today.summary
         user += workoutsHeader + workouts.json
-        let patterns = Self.recentPatterns(today: now, days: today.days).map(\.promptLine)
+        let patterns = Self.recentPatterns(today: target.today, days: today.days).map(\.promptLine)
         if !patterns.isEmpty {
             let prefix = L10n.pick(
                 zhHans: "\n近 30 天观察到的个人身体规律：\n",
@@ -185,11 +185,13 @@ struct ChatProvider: AIProvider {
             let prefix = L10n.pick(zhHans: "\n本次想练的项目：", zhHant: "\n本次想練的項目：", en: "\nSports to focus on: ")
             user += prefix + L10n.list(picks)
         }
-        user += L10n.pick(
-            zhHans: "\n目标每周训练天数：\(daysPerWeek) 天",
-            zhHant: "\n目標每週訓練天數：\(daysPerWeek) 天",
-            en: "\nTarget training days per week: \(daysPerWeek)"
-        )
+        if target.trainingDays == nil {
+            user += L10n.pick(
+                zhHans: "\n平时每周训练 \(daysPerWeek) 天，可按状态调整。",
+                zhHant: "\n平時每週訓練 \(daysPerWeek) 天，可按狀態調整。",
+                en: "\nUsually trains \(daysPerWeek) days per week. Adjust based on readiness."
+            )
+        }
         if let adjustment, !adjustment.isEmpty {
             user += L10n.pick(
                 zhHans: "\n本次调整要求：\(adjustment)",
@@ -198,19 +200,29 @@ struct ChatProvider: AIProvider {
             )
         }
 
+        user += PlanService.draftScope(target)
+        let validation = PlanValidation(target)
         let content = try await complete(
             [
                 Message(role: "system", content: Prompts.weekPlan),
                 Message(role: "user", content: user),
             ],
-            jsonMode: true, maxTokens: 700, usage: "chat"
+            jsonMode: true, maxTokens: 700, usage: "plan", planValidation: validation
         )
         guard let data = content.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { throw AIError.unparsable }
-        let plan = try WeekPlan.parse(arguments: object, today: now)
+        if let days = object["days"] as? [[String: Any]] {
+            let locked = Set(validation.originalDays.map(\.date)).subtracting(validation.editableDates)
+            object["days"] = days.filter { day in
+                guard let date = day["date"] as? String else { return true }
+                return !locked.contains(date)
+            }
+        }
+        let plan = try WeekPlan.parse(arguments: object, today: target.today, calendar: target.calendar,
+                                      original: target.isAdjustment ? target.original : nil)
         let note = UserMemory.clean(object["note"] as? String ?? "")
-        return GeneratedPlan(plan: plan, note: note)
+        return try target.draft(from: plan, note: note)
     }
 
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
@@ -226,8 +238,14 @@ struct ChatProvider: AIProvider {
 
                     // 模型可能连续几轮调工具；最多 4 轮，防止绕圈。单次问答内复用同一份原始健康数据，避免重复查 HealthKit
                     var cachedRaw: RawHealthData?
+                    var turnKey: String?
                     for round in 0 ..< 4 {
-                        let calls = try await stream(messages, allowTools: round < 3, isFollowUp: round > 0) { continuation.yield($0) }
+                        let usage = round > 0 ? (turnKey == nil ? "chat-followup" : "tool-followup") : "ask"
+                        let result = try await stream(
+                            messages, allowTools: round < 3, usage: usage, turnKey: turnKey
+                        ) { continuation.yield($0) }
+                        if round == 0 { turnKey = result.turnKey }
+                        let calls = result.calls
                         guard !calls.isEmpty else { break }
                         messages.append(Message(role: "assistant", content: "", tool_calls: calls))
                         for call in calls {
@@ -310,7 +328,36 @@ struct ChatProvider: AIProvider {
         var function: Function
     }
 
-    private func body(_ messages: [Message], jsonMode: Bool, maxTokens: Int, stream: Bool, tools: Bool) throws -> Data {
+    private struct PlanValidation: Encodable {
+        struct Day: Encodable {
+            let date: String
+            let title: String
+            let intensity: PlanIntensity
+            let minutes: Int?
+            let sport: Profile.Sport?
+        }
+
+        let editableDates: [String]
+        let originalDays: [Day]
+        let trainingDays: Int?
+        let intensityLimits: [String: PlanIntensity]
+
+        init(_ target: PlanDraft.Target) {
+            func dateKey(_ date: Date) -> String { Fmt.isoDate(date, timeZone: target.calendar.timeZone) }
+            editableDates = target.dates.map(dateKey)
+            originalDays = (target.isAdjustment ? target.original?.items ?? [] : []).map {
+                Day(date: dateKey($0.date), title: $0.displayTitle, intensity: $0.intensity,
+                    minutes: $0.minutes, sport: $0.resolvedSport)
+            }
+            trainingDays = target.trainingDays
+            intensityLimits = Dictionary(uniqueKeysWithValues: target.intensityLimits.map { (dateKey($0.key), $0.value) })
+        }
+    }
+
+    private func body(
+        _ messages: [Message], jsonMode: Bool, maxTokens: Int, stream: Bool, tools: Bool,
+        planValidation: PlanValidation? = nil
+    ) throws -> Data {
         // 模型和思考模式由后台决定，这里不传
         var object: [String: Any] = [
             "messages": try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages)),
@@ -319,15 +366,17 @@ struct ChatProvider: AIProvider {
         ]
         if jsonMode { object["response_format"] = ["type": "json_object"] }
         if tools { object["tools"] = try JSONSerialization.jsonObject(with: Data(Prompts.tools.utf8)) }
+        if let planValidation {
+            object["plan_validation"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(planValidation))
+        }
         return try JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])
     }
 
-    /// 发一次请求。`usage` 告诉后台记在哪个限额里：chat = 用户的一次提问，
-    /// chat-followup = 同一次提问里查完数据后的后续轮次和问题选项，system = 天气文案和周日来信。
+    /// 发一次请求。`usage` 告诉后台计入哪类额度。
     /// 会话过期（401）时，重新验证设备后自动再试一次。
     /// 提问被拦（429）而这台设备明明是会员时，多半是之前凭证没报到后台：重报一次再试一次。
     private func perform<T>(
-        _ body: Data, usage: String = "system",
+        _ body: Data, usage: String = "system", turnKey: String? = nil,
         _ send: (URLRequest) async throws -> (T, URLResponse)
     ) async throws -> T {
         guard AIConsent.current == .granted, let baseURL = AIAccess.backendURL else {
@@ -341,12 +390,14 @@ struct ChatProvider: AIProvider {
             var request = URLRequest(url: baseURL.appendingPathComponent("chat"))
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(usage, forHTTPHeaderField: "X-BodyTalk-Purpose")
+            request.setValue(turnKey, forHTTPHeaderField: "X-BodyTalk-Turn")
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
 
             let (value, response) = try await send(request)
-            switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+            let http = response as? HTTPURLResponse
+            switch http?.statusCode ?? 0 {
             case 200:
                 return value
             case 401:
@@ -354,11 +405,14 @@ struct ChatProvider: AIProvider {
                 await DeviceAuth.shared.invalidate()
                 attempt += 1
             case 429:
-                // 当天的次数或 token 预算用完了。天气文案和周日来信的上限不分会员，不用重报
-                guard usage != "system", !resynced, await Membership.shared.isPro,
-                      await Membership.shared.resync()
-                else { throw AIError.rateLimited }
-                resynced = true
+                let serverPro = http?.value(forHTTPHeaderField: "X-BodyTalk-Is-Pro")
+                if usage != "system", serverPro != "true", !resynced, await Membership.shared.isPro,
+                   await Membership.shared.resync() {
+                    resynced = true
+                    continue
+                }
+                let error = http?.value(forHTTPHeaderField: "X-BodyTalk-Error")
+                throw error == "plan_membership_required" ? AIError.planMembershipRequired : AIError.rateLimited
             case let status:
                 throw AIError.badResponse(status: status)
             }
@@ -377,9 +431,11 @@ struct ChatProvider: AIProvider {
     }
 
     private func complete(
-        _ messages: [Message], jsonMode: Bool, maxTokens: Int, usage: String = "system"
+        _ messages: [Message], jsonMode: Bool, maxTokens: Int, usage: String = "system",
+        planValidation: PlanValidation? = nil
     ) async throws -> String {
-        let data = try body(messages, jsonMode: jsonMode, maxTokens: maxTokens, stream: false, tools: false)
+        let data = try body(messages, jsonMode: jsonMode, maxTokens: maxTokens, stream: false, tools: false,
+                            planValidation: planValidation)
         let responseData = try await perform(data, usage: usage) { try await Self.session.data(for: $0) }
         guard let content = try JSONDecoder().decode(Completion.self, from: responseData)
             .choices.first?.message.content
@@ -415,12 +471,15 @@ struct ChatProvider: AIProvider {
 
     /// 流式读一轮回答：文字增量交给 `onText`，返回这一轮模型要求的工具调用（没有就是空数组）。
     private func stream(
-        _ messages: [Message], allowTools: Bool, isFollowUp: Bool, onText: (String) -> Void
-    ) async throws -> [ToolCall] {
+        _ messages: [Message], allowTools: Bool, usage: String, turnKey: String?,
+        onText: (String) -> Void
+    ) async throws -> (calls: [ToolCall], turnKey: String?) {
         // 一周计划按天分行，要比日常回答长；后台的上限是 1000
         let data = try body(messages, jsonMode: false, maxTokens: 900, stream: true, tools: allowTools)
-        let bytes = try await perform(data, usage: isFollowUp ? "chat-followup" : "chat") {
-            try await Self.session.bytes(for: $0)
+        let (bytes, nextTurn) = try await perform(data, usage: usage, turnKey: turnKey) {
+            let (bytes, response) = try await Self.session.bytes(for: $0)
+            let nextTurn = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-BodyTalk-Turn")
+            return ((bytes, nextTurn), response)
         }
 
         var calls: [Int: ToolCall] = [:]
@@ -443,6 +502,7 @@ struct ChatProvider: AIProvider {
                 calls[index] = call
             }
         }
-        return calls.sorted { $0.key < $1.key }.map(\.value).filter { !$0.function.name.isEmpty }
+        let ordered = calls.sorted { $0.key < $1.key }.map(\.value).filter { !$0.function.name.isEmpty }
+        return (ordered, nextTurn)
     }
 }

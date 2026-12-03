@@ -1,12 +1,6 @@
 import Foundation
 import Security
 
-/// AI 原地排好的一周安排和偶人的一句简短说明。
-struct GeneratedPlan: Sendable, Equatable {
-    let plan: WeekPlan
-    let note: String?
-}
-
 protocol AIProvider: Sendable {
     /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
@@ -18,10 +12,10 @@ protocol AIProvider: Sendable {
     /// 问问偶人里给用户点的问题选项。`history` 为空时是刚打开对话页；
     /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String]
-    /// 在训练页原地生成结构化一周安排（不经过对话页）。`adjustment` 非空时表示按指令调整当前安排。
+    /// 生成可预览的一周安排。`adjustment` 可提供额外的调整要求。
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, now: Date
-    ) async throws -> GeneratedPlan
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+    ) async throws -> PlanDraft
 }
 
 enum AIError: Error, Equatable {
@@ -29,6 +23,7 @@ enum AIError: Error, Equatable {
     /// 后台不认这台设备（重试一次后仍然如此）
     case unauthorized
     case rateLimited
+    case planMembershipRequired
     case badResponse(status: Int)
     case unparsable
 }
@@ -98,7 +93,6 @@ enum AIAccess {
 struct Evidence: Sendable, Equatable, Identifiable {
     enum Kind: Sendable, Equatable {
         case general
-        case savedPlan
         case elevatedStress
     }
 
@@ -174,12 +168,11 @@ struct FakeAskProvider: AIProvider {
     }
 
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, now: Date
-    ) async throws -> GeneratedPlan {
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+    ) async throws -> PlanDraft {
         try await Task.sleep(for: .milliseconds(700))
-        let plan = PlanTemplate.make(daysPerWeek: daysPerWeek, sports: sports, today: now)
         let note = adjustment != nil ? "按你的要求把这周的安排调顺了。" : "按你近几周的节奏排了这周，每天我会随天气帮你调。"
-        return GeneratedPlan(plan: plan, note: note)
+        return try PlanTemplate.draft(for: target, sports: sports, daysPerWeek: daysPerWeek, note: note)
     }
 
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
@@ -190,16 +183,6 @@ struct FakeAskProvider: AIProvider {
                     onEvidence?(Evidence(title: "最近 7 天睡眠", lines: ["平均 6 小时 12 分", "比上周少 40 分钟"], topics: [.sleep]))
                     try await Task.sleep(for: .milliseconds(400))
                     onEvidence?(Evidence(title: "静息心率", lines: ["今天 64，平时 58"], topics: [.restingHR]))
-                    if question.contains("排") || question.lowercased().contains("plan") {
-                        onEvidence?(Evidence(
-                            title: HealthToolbox.savedPlanTitle,
-                            lines: [
-                                L10n.pick(zhHans: "周四：轻松跑 30 分钟", zhHant: "週四：輕鬆跑 30 分鐘", en: "Thu: Easy Run · 30 min"),
-                                L10n.pick(zhHans: "周六：长距离 60 分钟", zhHant: "週六：長距離 60 分鐘", en: "Sat: Long Run · 60 min"),
-                            ],
-                            kind: .savedPlan
-                        ))
-                    }
                     let sentence = "这是第 \(history.count / 2 + 1) 个回答。你最近睡得比平时少，静息心率也偏高一点，身体还在消化前几天的累。"
                     for i in 0 ..< 6 {
                         try await Task.sleep(for: .milliseconds(150))

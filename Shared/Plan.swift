@@ -67,35 +67,37 @@ enum PlanIntensity: String, Codable, Sendable, CaseIterable {
 
 extension Profile.Sport {
     /// 按训练类型与强度给出最自然的默认课程名与建议时长：单日编辑与离线模板共用同一份映射。
-    func defaultSession(for intensity: PlanIntensity) -> (title: String, minutes: Int) {
+    func defaultSession(
+        for intensity: PlanIntensity, language: AppLanguage = L10n.language
+    ) -> (title: String, minutes: Int) {
         switch (self, intensity) {
-        case (.running, .easy): (L10n.pick(zhHans: "轻松跑", zhHant: "輕鬆跑", en: "Easy Run"), 30)
-        case (.running, .hard): (L10n.pick(zhHans: "间歇跑", zhHant: "間歇跑", en: "Interval Run"), 40)
-        case (.running, _): (L10n.pick(zhHans: "节奏跑", zhHant: "節奏跑", en: "Tempo Run"), 40)
-        case (.strength, .easy): (L10n.pick(zhHans: "核心训练", zhHant: "核心訓練", en: "Core Session"), 30)
-        case (.strength, .hard): (L10n.pick(zhHans: "大重量力量", zhHant: "大重量肌力", en: "Heavy Strength"), 45)
-        case (.strength, _): (L10n.pick(zhHans: "全身力量", zhHant: "全身肌力", en: "Full Body Strength"), 45)
-        case (.cycling, .easy): (L10n.pick(zhHans: "轻松骑", zhHant: "輕鬆騎", en: "Easy Ride"), 45)
-        case (.cycling, .hard): (L10n.pick(zhHans: "间歇骑", zhHant: "間歇騎", en: "Interval Ride"), 45)
-        case (.cycling, _): (L10n.pick(zhHans: "节奏骑", zhHant: "節奏騎", en: "Tempo Ride"), 60)
-        case (.swimming, .easy): (L10n.pick(zhHans: "轻松游", zhHant: "輕鬆游", en: "Easy Swim"), 30)
-        case (.swimming, .hard): (L10n.pick(zhHans: "间歇游", zhHant: "間歇游", en: "Interval Swim"), 45)
-        case (.swimming, _): (L10n.pick(zhHans: "中等配速游", zhHant: "中等配速游", en: "Steady Swim"), 45)
-        case (.ball, .easy): (L10n.pick(zhHans: "轻松打球", zhHant: "輕鬆打球", en: "Light Ball Session"), 45)
-        case (.ball, .hard): (L10n.pick(zhHans: "高强度对抗", zhHant: "高強度對抗", en: "Intense Match Play"), 60)
-        case (.ball, _): (L10n.pick(zhHans: "常规打球", zhHant: "常規打球", en: "Ball Sports"), 60)
-        case (.yoga, .easy): (L10n.pick(zhHans: "舒缓瑜伽", zhHant: "舒緩瑜珈", en: "Gentle Yoga"), 30)
-        case (.yoga, .hard): (L10n.pick(zhHans: "普拉提核心", zhHant: "皮拉提斯核心", en: "Pilates Core"), 45)
-        case (.yoga, _): (L10n.pick(zhHans: "流瑜伽", zhHant: "流動瑜珈", en: "Vinyasa Yoga"), 45)
-        case (.walking, .easy): (L10n.pick(zhHans: "轻松散步", zhHant: "輕鬆散步", en: "Easy Walk"), 30)
-        case (.walking, .hard): (L10n.pick(zhHans: "户外徒步", zhHant: "戶外健行", en: "Outdoor Hike"), 60)
-        case (.walking, _): (L10n.pick(zhHans: "快走有氧", zhHant: "健走有氧", en: "Brisk Walk"), 45)
-        case (.mobility, .easy): (L10n.pick(zhHans: "全身拉伸", zhHant: "全身伸展", en: "Full Body Stretch"), 20)
-        case (.mobility, .hard): (L10n.pick(zhHans: "深度放松拉伸", zhHant: "深度放鬆伸展", en: "Deep Stretch"), 30)
-        case (.mobility, _): (L10n.pick(zhHans: "关节灵活性", zhHant: "關節活動度", en: "Joint Mobility"), 20)
-        case (.mixed, .easy): (L10n.pick(zhHans: "轻松有氧", zhHant: "輕鬆有氧", en: "Easy Cardio"), 30)
-        case (.mixed, .hard): (L10n.pick(zhHans: "高强度间歇", zhHant: "高強度間歇", en: "HIIT Session"), 30)
-        case (.mixed, _): (L10n.pick(zhHans: "中等有氧", zhHant: "中等有氧", en: "Moderate Cardio"), 45)
+        case (.running, .easy): (language.pick(zhHans: "轻松跑", zhHant: "輕鬆跑", en: "Easy Run"), 30)
+        case (.running, .hard): (language.pick(zhHans: "间歇跑", zhHant: "間歇跑", en: "Interval Run"), 40)
+        case (.running, _): (language.pick(zhHans: "节奏跑", zhHant: "節奏跑", en: "Tempo Run"), 40)
+        case (.strength, .easy): (language.pick(zhHans: "核心训练", zhHant: "核心訓練", en: "Core Session"), 30)
+        case (.strength, .hard): (language.pick(zhHans: "大重量力量", zhHant: "大重量肌力", en: "Heavy Strength"), 45)
+        case (.strength, _): (language.pick(zhHans: "全身力量", zhHant: "全身肌力", en: "Full Body Strength"), 45)
+        case (.cycling, .easy): (language.pick(zhHans: "轻松骑", zhHant: "輕鬆騎", en: "Easy Ride"), 45)
+        case (.cycling, .hard): (language.pick(zhHans: "间歇骑", zhHant: "間歇騎", en: "Interval Ride"), 45)
+        case (.cycling, _): (language.pick(zhHans: "节奏骑", zhHant: "節奏騎", en: "Tempo Ride"), 60)
+        case (.swimming, .easy): (language.pick(zhHans: "轻松游", zhHant: "輕鬆游", en: "Easy Swim"), 30)
+        case (.swimming, .hard): (language.pick(zhHans: "间歇游", zhHant: "間歇游", en: "Interval Swim"), 45)
+        case (.swimming, _): (language.pick(zhHans: "中等配速游", zhHant: "中等配速游", en: "Steady Swim"), 45)
+        case (.ball, .easy): (language.pick(zhHans: "轻松打球", zhHant: "輕鬆打球", en: "Light Ball Session"), 45)
+        case (.ball, .hard): (language.pick(zhHans: "高强度对抗", zhHant: "高強度對抗", en: "Intense Match Play"), 60)
+        case (.ball, _): (language.pick(zhHans: "常规打球", zhHant: "常規打球", en: "Ball Sports"), 60)
+        case (.yoga, .easy): (language.pick(zhHans: "舒缓瑜伽", zhHant: "舒緩瑜珈", en: "Gentle Yoga"), 30)
+        case (.yoga, .hard): (language.pick(zhHans: "普拉提核心", zhHant: "皮拉提斯核心", en: "Pilates Core"), 45)
+        case (.yoga, _): (language.pick(zhHans: "流瑜伽", zhHant: "流動瑜珈", en: "Vinyasa Yoga"), 45)
+        case (.walking, .easy): (language.pick(zhHans: "轻松散步", zhHant: "輕鬆散步", en: "Easy Walk"), 30)
+        case (.walking, .hard): (language.pick(zhHans: "户外徒步", zhHant: "戶外健行", en: "Outdoor Hike"), 60)
+        case (.walking, _): (language.pick(zhHans: "快走有氧", zhHant: "健走有氧", en: "Brisk Walk"), 45)
+        case (.mobility, .easy): (language.pick(zhHans: "全身拉伸", zhHant: "全身伸展", en: "Full Body Stretch"), 20)
+        case (.mobility, .hard): (language.pick(zhHans: "深度放松拉伸", zhHant: "深度放鬆伸展", en: "Deep Stretch"), 30)
+        case (.mobility, _): (language.pick(zhHans: "关节灵活性", zhHant: "關節活動度", en: "Joint Mobility"), 20)
+        case (.mixed, .easy): (language.pick(zhHans: "轻松有氧", zhHant: "輕鬆有氧", en: "Easy Cardio"), 30)
+        case (.mixed, .hard): (language.pick(zhHans: "高强度间歇", zhHant: "高強度間歇", en: "HIIT Session"), 30)
+        case (.mixed, _): (language.pick(zhHans: "中等有氧", zhHant: "中等有氧", en: "Moderate Cardio"), 45)
         }
     }
 }
@@ -107,6 +109,7 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
         let minutes: Int?
         let intensity: PlanIntensity
         let sport: Profile.Sport?
+        var isDefaultSession = false
     }
     /// 当天 0 点
     let date: Date
@@ -116,6 +119,8 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     let intensity: PlanIntensity
     /// 这天安排的训练类型；休息日为 nil，旧数据未存时亦为 nil
     var sport: Profile.Sport? = nil
+    /// 默认课由项目与强度唯一确定。nil 表示旧数据没有记录课名的来源。
+    var isDefaultSession: Bool? = nil
     /// 这天「健康」里记到且达到完成门槛的训练分钟数；还没练、未达门槛或休息/雷雨日是 nil
     var doneMinutes: Int? = nil
     /// 这天「健康」里实际记录到的有效训练总分钟数（含未满门槛、休息日加练等），用于透明展示
@@ -128,6 +133,22 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     var markedDone: Bool? = nil
 
     var id: Date { date }
+
+    var usesDefaultTitle: Bool {
+        guard intensity != .rest else { return false }
+        if let isDefaultSession { return isDefaultSession }
+        // 旧数据只在项目、强度、原始默认时长和三语课名都吻合时，按默认课显示。
+        let sport = sport ?? .mixed
+        return AppLanguage.allCases.contains { language in
+            let session = sport.defaultSession(for: intensity, language: language)
+            return title == session.title && minutes == session.minutes
+        }
+    }
+
+    var displayTitle: String {
+        if intensity == .rest { return intensity.title }
+        return usesDefaultTitle ? (sport ?? .mixed).defaultSession(for: intensity).title : title
+    }
 
     /// 实际归属类型：优先用明确记录的 sport，否则按标题关键词推断；休息日为 nil
     var resolvedSport: Profile.Sport? {
@@ -153,9 +174,8 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
 
     /// 「间歇跑 40 分钟」
     var text: String {
-        guard intensity != .rest, let minutes, minutes > 0 else {
-            return intensity == .rest ? PlanIntensity.rest.title : title
-        }
+        let title = displayTitle
+        guard intensity != .rest, let minutes, minutes > 0 else { return title }
         return L10n.pick(
             zhHans: "\(title) \(minutes) 分钟",
             zhHant: "\(title) \(minutes) 分鐘",
@@ -278,10 +298,12 @@ struct WeekPlan: Codable, Sendable, Equatable {
         let a = items[idxA], b = items[idxB]
         next[idxA] = PlanItem(
             date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity, sport: b.sport,
+            isDefaultSession: b.isDefaultSession,
             doneMinutes: a.doneMinutes, recordedMinutes: a.recordedMinutes, actualSport: a.actualSport,
             actualLabel: a.actualLabel, markedDone: a.markedDone)
         next[idxB] = PlanItem(
             date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity, sport: a.sport,
+            isDefaultSession: a.isDefaultSession,
             doneMinutes: b.doneMinutes, recordedMinutes: b.recordedMinutes, actualSport: b.actualSport,
             actualLabel: b.actualLabel, markedDone: b.markedDone)
         return WeekPlan(items: next, createdAt: createdAt)
@@ -304,6 +326,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
             minutes: isRest ? nil : draft.minutes,
             intensity: draft.intensity,
             sport: resolvedSport,
+            isDefaultSession: draft.isDefaultSession,
             doneMinutes: isRest ? nil : current.doneMinutes,
             recordedMinutes: current.recordedMinutes,
             actualSport: current.actualSport,
@@ -333,17 +356,19 @@ struct WeekPlan: Codable, Sendable, Equatable {
         case badIntensity(String)
     }
 
-    /// 解析 `save_week_plan` 的参数。日期必须落在今天起的 7 天里，同一天只留最后一条。
+    /// 解析模型草案。日期必须落在今天起的 7 天里，同一天只留最后一条。
     /// 不合规就整份拒收：存一份缺斤少两的安排，比不存更糟。
-    static func parse(arguments: [String: Any], today: Date, calendar: Calendar = .current) throws -> WeekPlan {
+    static func parse(
+        arguments: [String: Any], today: Date, calendar: Calendar = .current, original: WeekPlan? = nil
+    ) throws -> WeekPlan {
         guard let days = arguments["days"] as? [[String: Any]], !days.isEmpty else { throw ParseError.empty }
         let start = calendar.startOfDay(for: today)
         guard let end = calendar.date(byAdding: .day, value: 6, to: start) else { throw ParseError.empty }
 
         let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
 
         var byDate: [Date: PlanItem] = [:]
@@ -354,21 +379,143 @@ struct WeekPlan: Codable, Sendable, Equatable {
             guard date >= start, date <= end else { throw ParseError.outOfRange(raw) }
             let rawIntensity = day["intensity"] as? String ?? ""
             guard let intensity = PlanIntensity(rawValue: rawIntensity) else { throw ParseError.badIntensity(rawIntensity) }
-            let title = UserMemory.clean(day["title"] as? String ?? "") ?? intensity.title
+            let cleanedTitle = UserMemory.clean(day["title"] as? String ?? "") ?? intensity.title
+            let title = String(cleanedTitle.prefix(48))
             let minutes = (day["minutes"] as? Int).flatMap { (1 ... 300).contains($0) ? $0 : nil }
             let rawSport = (day["sport"] as? String).flatMap(Profile.Sport.init(rawValue:))
             let sport: Profile.Sport? = if intensity == .rest {
                 nil
             } else if let rawSport, rawSport != .mixed {
                 rawSport
+            } else if let previous = original?.item(on: date, calendar: calendar), previous.displayTitle == title {
+                previous.resolvedSport
             } else {
-                Profile.Sport.infer(fromTitle: title)
+                Profile.Sport.infer(fromTitle: cleanedTitle)
             }
             byDate[date] = PlanItem(
-                date: date, title: String(title.prefix(48)),
-                minutes: intensity == .rest ? nil : minutes, intensity: intensity, sport: sport)
+                date: date, title: title,
+                minutes: intensity == .rest ? nil : minutes, intensity: intensity, sport: sport,
+                isDefaultSession: false)
         }
         return WeekPlan(items: byDate.values.sorted { $0.date < $1.date }, createdAt: Date())
+    }
+}
+
+// MARK: - AI 安排预览
+
+struct PlanDraft: Sendable, Equatable {
+    enum ValidationError: Error, Equatable {
+        case empty, incomplete, invalidSchedule, stormNeedsRest
+    }
+
+    struct Target: Sendable, Equatable {
+        let original: WeekPlan?
+        let today: Date
+        let dates: [Date]
+        let isAdjustment: Bool
+        let trainingDays: Int?
+        let intensityLimits: [Date: PlanIntensity]
+        let calendar: Calendar
+
+        init(
+            original: WeekPlan?, now: Date, trainingDays: Int? = nil,
+            nextWorkoutOnly: Bool = false, protectedDates: Set<Date> = [], weather: Weather? = nil,
+            calendar: Calendar = .current
+        ) {
+            let today = calendar.startOfDay(for: now)
+            self.original = original
+            self.today = today
+            self.calendar = calendar
+            let current = original.flatMap { $0.isOver(today: today, calendar: calendar) ? nil : $0 }
+            isAdjustment = current != nil
+            self.trainingDays = trainingDays
+            if let current {
+                let editable = current.items.filter {
+                    $0.date >= today && !$0.isDone && $0.recordedMinutes == nil && !protectedDates.contains($0.date)
+                }
+                dates = nextWorkoutOnly
+                    ? editable.first { $0.intensity != .rest }.map { [$0.date] } ?? []
+                    : editable.map(\.date)
+            } else {
+                dates = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+            }
+            if let weather, weather == .storm || weather == .showers,
+               let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) {
+                let limit: PlanIntensity = weather == .storm ? .rest : .easy
+                let limited = dates.filter { ($0 == today || $0 == tomorrow) && !protectedDates.contains($0) }
+                intensityLimits = Dictionary(uniqueKeysWithValues: limited.map { ($0, limit) })
+            } else {
+                intensityLimits = [:]
+            }
+        }
+
+        var lockedTrainingDays: Int {
+            guard isAdjustment, let original else { return 0 }
+            let editable = Set(dates)
+            return original.items.count { !editable.contains($0.date) && $0.intensity != .rest }
+        }
+
+        var canMeetTrainingDays: Bool {
+            guard let trainingDays else { return true }
+            let cycleSize = isAdjustment ? original?.items.count ?? dates.count : dates.count
+            let available = dates.count { intensityLimits[$0] != .rest }
+            let maximum = min(lockedTrainingDays + available, cycleSize == 7 ? 6 : cycleSize)
+            return trainingDays >= lockedTrainingDays && trainingDays <= maximum
+        }
+
+        func draft(from proposal: WeekPlan, note: String?) throws -> PlanDraft {
+            let allowed = Set(dates)
+            let proposed = proposal.items.filter { allowed.contains($0.date) }
+            guard !proposed.isEmpty else { throw ValidationError.empty }
+            if !isAdjustment, proposed.count != dates.count {
+                throw ValidationError.incomplete
+            }
+            let existing = isAdjustment ? original?.items ?? [] : []
+            let replacements = Dictionary(proposed.map { ($0.date, $0) }, uniquingKeysWith: { _, latest in latest })
+            let changedDates = Set(proposed.filter { candidate in
+                guard let old = original?.item(on: candidate.date), isAdjustment else { return true }
+                if old.intensity == .rest && candidate.intensity == .rest { return false }
+                return candidate.displayTitle != old.displayTitle || candidate.minutes != old.minutes
+                    || candidate.intensity != old.intensity || candidate.resolvedSport != old.resolvedSport
+            }.map(\.date))
+            guard !changedDates.isEmpty else { throw ValidationError.empty }
+            guard proposed.allSatisfy({ $0.intensity == .rest || $0.minutes != nil }) else {
+                throw ValidationError.invalidSchedule
+            }
+            let items = isAdjustment ? existing.map { item in
+                changedDates.contains(item.date) ? replacements[item.date] ?? item : item
+            } : proposed
+            guard items.allSatisfy({ item in
+                guard let limit = intensityLimits[item.date] else { return true }
+                return item.intensity == .rest || item.intensity == limit
+            }) else { throw ValidationError.invalidSchedule }
+            let training = items.filter { $0.intensity != .rest }
+            guard items.count < 7 || training.count < items.count,
+                  trainingDays.map({ training.count == $0 }) ?? true
+            else { throw ValidationError.invalidSchedule }
+            for (first, second) in zip(items, items.dropFirst()) {
+                guard first.intensity == .hard, second.intensity == .hard,
+                      changedDates.contains(first.date) || changedDates.contains(second.date)
+                else { continue }
+                if calendar.dateComponents([.day], from: first.date, to: second.date).day == 1 {
+                    throw ValidationError.invalidSchedule
+                }
+            }
+            let createdAt = isAdjustment ? original?.createdAt ?? proposal.createdAt : proposal.createdAt
+            return PlanDraft(target: self, plan: WeekPlan(items: items, createdAt: createdAt),
+                             changedDates: changedDates, note: note)
+        }
+    }
+
+    let target: Target
+    let plan: WeekPlan
+    let changedDates: Set<Date>
+    let note: String?
+
+    var changes: [PlanItem] { plan.items.filter { changedDates.contains($0.date) } }
+
+    func canApply(to current: WeekPlan?, now: Date = Date()) -> Bool {
+        target.calendar.isDate(now, inSameDayAs: target.today) && current == target.original
     }
 }
 
@@ -623,6 +770,54 @@ enum PlanTemplate {
         let label: String?
     }
 
+    static func draft(
+        for target: PlanDraft.Target, sports: [Profile.Sport], daysPerWeek: Int, todayWeather: Weather? = nil, note: String?
+    ) throws -> PlanDraft {
+        guard target.canMeetTrainingDays else { throw PlanDraft.ValidationError.invalidSchedule }
+        let eligible = target.dates.filter { target.intensityLimits[$0] != .rest }
+        let locked = target.lockedTrainingDays
+        let remaining = if let total = target.trainingDays {
+            total - locked
+        } else {
+            min(max(0, daysPerWeek - locked), eligible.count, max(0, dayOptions.upperBound - locked))
+        }
+        let future = eligible.filter { $0 != target.today }
+        if todayWeather == .storm, future.count < remaining { throw PlanDraft.ValidationError.stormNeedsRest }
+        let avoidToday = todayWeather == .storm || (todayWeather == .showers && future.count >= remaining)
+        let available = avoidToday ? future : eligible
+        guard available.count >= remaining, remaining <= dayOptions.upperBound else {
+            throw PlanDraft.ValidationError.invalidSchedule
+        }
+
+        let sample = make(daysPerWeek: remaining, sports: sports, today: target.today, calendar: target.calendar)
+        let workouts = sample.items.filter { $0.intensity != .rest }
+        let training = Dictionary(uniqueKeysWithValues: (0 ..< remaining).map { index in
+            (available[index * available.count / remaining], workouts[index])
+        })
+        let allowed = Set(target.dates)
+        let lockedHardDays = Set((target.original?.items ?? []).filter {
+            !allowed.contains($0.date) && $0.intensity == .hard
+        }.map(\.date))
+        let items = target.dates.map { date -> PlanItem in
+            guard let workout = training[date] else {
+                return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest)
+            }
+            let neighbors = [-1, 1].compactMap { target.calendar.date(byAdding: .day, value: $0, to: date) }
+            let intensity: PlanIntensity
+            if target.intensityLimits[date] == .easy || (date == target.today && todayWeather == .showers) {
+                intensity = .easy
+            } else if workout.intensity == .hard && neighbors.contains(where: lockedHardDays.contains) {
+                intensity = .moderate
+            } else {
+                intensity = workout.intensity
+            }
+            let session = (workout.sport ?? .mixed).defaultSession(for: intensity)
+            return PlanItem(date: date, title: session.title, minutes: session.minutes,
+                            intensity: intensity, sport: workout.sport, isDefaultSession: true)
+        }
+        return try target.draft(from: WeekPlan(items: items, createdAt: target.today), note: note)
+    }
+
     static func make(
         daysPerWeek: Int,
         sports: [Profile.Sport],
@@ -672,6 +867,7 @@ enum PlanTemplate {
                     // 阵雨天今天已练完时标为轻松，避免刚生成的已完成记录又被 PlanAdjuster 划删除线
                     intensity: todayWeather == .showers ? .easy : .moderate,
                     sport: actualSport,
+                    isDefaultSession: false,
                     doneMinutes: todayWorkout.minutes,
                     recordedMinutes: todayWorkout.minutes,
                     actualSport: actualSport,
@@ -688,7 +884,8 @@ enum PlanTemplate {
                 title: session.title,
                 minutes: session.minutes,
                 intensity: intensity,
-                sport: chosenSport == .mixed ? nil : chosenSport
+                sport: chosenSport == .mixed ? nil : chosenSport,
+                isDefaultSession: true
             )
         }
         return WeekPlan(items: items, createdAt: Date())

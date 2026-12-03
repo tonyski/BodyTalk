@@ -17,7 +17,10 @@ enum TodayPipeline {
     static let fullBackfillDoneKey = "pipeline.fullBackfillDone"
 
     /// `reusing`：刚读过的原始数据。只改了体感或心情时传进来，直接重算，不再查一遍「健康」
+    @MainActor
     static func run(now: Date = Date(), reusing cached: RawHealthData? = nil) async -> Result {
+        let scenario = DemoScenario.current
+        let isDemo = scenario != .off
         if !isDemo {
             guard HealthKitSource.isAvailable else { return .unavailable }
             if await HealthKitSource().shouldRequestAuthorization() { return .needsAuthorization }
@@ -34,8 +37,14 @@ enum TodayPipeline {
 
         // 读不到任何数据（没授权，或者没有穿戴设备）也照常往下走：
         // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
-        let healthRaw = if let cached { cached } else { await sourceRawData(now: now, lookbackDays: lookbackDays) }
-        var raw = mergingManualWorkouts(into: healthRaw, now: now)
+        let healthRaw = if let cached {
+            cached
+        } else if isDemo {
+            DemoSource(scenario: scenario).fetch(now: now, lookbackDays: lookbackDays)
+        } else {
+            await readHealthKit(now: now, lookbackDays: lookbackDays)
+        }
+        var raw = mergingManualWorkouts(into: healthRaw, now: now, demo: isDemo)
         raw.workouts = SummaryBuilder.deduplicateWorkouts(raw.workouts)
 
         // 过滤用户手动忽略的体能训练（如误记散步），用于天气负荷、打卡、常练类型与历史摘要；
@@ -105,20 +114,24 @@ enum TodayPipeline {
 
     /// 原始数据（已合并本地手动补记训练）：演示模式用演示数据，否则读 HealthKit。「问问身体」的工具也用它。
     static func rawData(now: Date = Date()) async -> RawHealthData {
-        let raw = await sourceRawData(now: now)
-        return mergingManualWorkouts(into: raw, now: now)
+        let scenario = DemoScenario.current
+        let raw = if scenario == .off {
+            await readHealthKit(now: now, lookbackDays: 42)
+        } else {
+            DemoSource(scenario: scenario).fetch(now: now)
+        }
+        return mergingManualWorkouts(into: raw, now: now, demo: scenario != .off)
     }
 
-    private static func sourceRawData(now: Date, lookbackDays: Int = 42) async -> RawHealthData {
-        let source: any HealthDataSource = isDemo ? DemoSource(scenario: DemoScenario.current) : HealthKitSource()
-        return (try? await source.fetch(now: now, lookbackDays: lookbackDays)) ?? RawHealthData()
+    private static func readHealthKit(now: Date, lookbackDays: Int) async -> RawHealthData {
+        (try? await HealthKitSource().fetch(now: now, lookbackDays: lookbackDays)) ?? RawHealthData()
     }
 
     /// 把本机手动补记的训练并进 RawHealthData；先清掉旧缓存里可能残留的 manual 条目，保证增删即时生效。
-    private static func mergingManualWorkouts(into raw: RawHealthData, now: Date) -> RawHealthData {
+    private static func mergingManualWorkouts(into raw: RawHealthData, now: Date, demo: Bool) -> RawHealthData {
         let calendar = Calendar.current
         let cutoff = calendar.date(byAdding: .day, value: -ManualWorkout.keepDays, to: calendar.startOfDay(for: now)) ?? now
-        let manuals = SharedStore.loadManualWorkouts(demo: isDemo)
+        let manuals = SharedStore.loadManualWorkouts(demo: demo)
             .filter { $0.date >= cutoff && $0.date <= now.addingTimeInterval(3600) }
             .map(\.asWorkoutEntry)
         var merged = raw

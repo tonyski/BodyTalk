@@ -102,6 +102,52 @@ struct LocalizationTests {
         }
     }
 
+    @Test func defaultPlanTitlesFollowLanguageAndKeepTheirSource() throws {
+        let day = makeDate(2026, 11, 17, hour: 0)
+        let plan = AppLanguage.withOverride(.zhHans) {
+            PlanTemplate.make(daysPerWeek: 1, sport: .running, today: day, calendar: calendar)
+        }
+        let decoded = try JSONDecoder().decode(WeekPlan.self, from: JSONEncoder().encode(plan))
+        let item = try #require(decoded.item(on: day, calendar: calendar))
+        #expect(item.isDefaultSession == true)
+        #expect(item.title == "节奏跑")
+
+        let changedDuration = decoded.replacing(day, with: .init(
+            title: item.title, minutes: 45, intensity: .moderate, sport: .running, isDefaultSession: true),
+            calendar: calendar)
+        let nextDay = try #require(calendar.date(byAdding: .day, value: 1, to: day))
+        let swapped = changedDuration.swapping(day, with: nextDay, calendar: calendar)
+        let moved = try #require(swapped.item(on: nextDay, calendar: calendar))
+
+        let legacy = PlanItem(date: day, title: "節奏跑", minutes: 40, intensity: .moderate, sport: .running)
+        let ambiguous = PlanItem(date: day, title: "節奏跑", minutes: 41, intensity: .moderate, sport: .running)
+        let ai = try WeekPlan.parse(arguments: ["days": [[
+            "date": "2026-11-17", "title": "节奏跑", "minutes": 40, "intensity": "moderate", "sport": "running",
+        ]]], today: day, calendar: calendar)
+        let aiItem = try #require(ai.item(on: day, calendar: calendar))
+        let custom = swapped.replacing(nextDay, with: .init(
+            title: "節奏跑", minutes: 40, intensity: .moderate, sport: .running), calendar: calendar)
+        AppLanguage.withOverride(.en) {
+            #expect(moved.text == "Tempo Run · 45 min")
+            #expect(legacy.displayTitle == "Tempo Run")
+            #expect(ambiguous.displayTitle == "節奏跑")
+            #expect(aiItem.displayTitle == "节奏跑")
+            #expect(custom.item(on: nextDay, calendar: calendar)?.displayTitle == "節奏跑")
+        }
+        AppLanguage.withOverride(.zhHant) {
+            #expect(moved.displayTitle == "節奏跑")
+            #expect(moved.date == nextDay)
+            #expect(moved.intensity == .moderate)
+        }
+    }
+
+    @Test func supportAndPrivacyLinksFollowAppLanguage() {
+        for (language, prefix) in [(AppLanguage.zhHans, ""), (.zhHant, "/zh-Hant"), (.en, "/en")] {
+            #expect(WebsitePage.privacy.url(for: language).absoluteString == "https://bodytalk.twomoro.com\(prefix)/privacy")
+            #expect(WebsitePage.support.url(for: language).absoluteString == "https://bodytalk.twomoro.com\(prefix)/support")
+        }
+    }
+
     @Test func letterAndHighlightsWorkAcrossLanguages() {
         let sunday = makeDate(2026, 11, 22)
         let week = (0 ..< 7).map { offset in
@@ -191,8 +237,6 @@ struct LocalizationTests {
             #expect(L10n.raw("问问偶人") == "Ask Dollman")
             #expect(L10n.raw("偶人会员") == "Dollman Pro")
             #expect(L10n.raw("不限") == "Unlimited")
-            #expect(L10n.raw("免费") == "Free")
-            #expect(L10n.raw("会员") == "Pro")
             #expect(L10n.raw("训练和记录") == "Training & Log")
         }
         AppLanguage.withOverride(.zhHant) {
@@ -200,7 +244,6 @@ struct LocalizationTests {
             #expect(L10n.raw("偶人") == "偶人")
             #expect(L10n.raw("问问偶人") == "問問偶人")
             #expect(L10n.raw("偶人会员") == "偶人會員")
-            #expect(L10n.raw("免费") == "免費")
             #expect(L10n.raw("训练和记录") == "訓練和記錄")
         }
         AppLanguage.withOverride(.zhHans) {

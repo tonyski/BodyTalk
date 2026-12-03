@@ -59,7 +59,7 @@ targets:
             CFBundleURLSchemes:
               - bodytalk
         # 自建后台的地址（见 backend/README.md），必须是 https。留空 = 还没部署：不显示提问入口，文案全用本地模板。
-        BackendBaseURL: "https://bodytalk.twomoro.com"
+        BackendBaseURL: $(BODYTALK_BACKEND_URL)
         # 只放行本机 / 局域网的 http，用于开发时连本地后台；公网仍然强制 https
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -73,6 +73,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app
+        BODYTALK_BACKEND_URL: "https://bodytalk.twomoro.com"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # App 自己的强调色：和首页建议按钮的字同一种深蓝（Color.ink），不用和天空不搭的系统蓝
@@ -113,6 +114,7 @@ targets:
     sources:
       - BodyTalkWatch
       - Shared
+      # 与 iPhone 共用图标和强调色。iPhone 专用资源在 iOSAssets.xcassets。
       - BodyTalk/Assets.xcassets
     dependencies:
       - target: BodyTalkWatchWidgets

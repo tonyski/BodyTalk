@@ -19,10 +19,6 @@ enum HealthToolbox {
         name: String, arguments: String, now: Date = Date(), cachedRaw: RawHealthData? = nil
     ) async -> Output {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
-        // 存安排 / 读本地身体规律 / 估身体压力：只读本地存储，不查 HealthKit 原始数据
-        if name == "save_week_plan" {
-            return saveWeekPlan(args, now: now)
-        }
         if name == "get_body_patterns" {
             return bodyPatterns(args, now: now)
         }
@@ -268,39 +264,6 @@ enum HealthToolbox {
                 topics: [.stress, .hrv, .restingHR],
                 kind: stress.level.isElevated ? .elevatedStress : .general
             )
-        )
-    }
-
-    // MARK: - 存安排
-
-    private static func saveWeekPlan(_ args: [String: Any], now: Date) -> Output {
-        let demo = TodayPipeline.isDemo
-        let plan: WeekPlan
-        do {
-            plan = try WeekPlan.parse(arguments: args, today: now)
-        } catch {
-            return Output(json: json([
-                "saved": false,
-                "error": "\(error)",
-                "rule": "date must be yyyy-MM-dd within 7 days starting today; intensity must be rest/easy/moderate/hard",
-            ]), evidence: nil)
-        }
-        SharedStore.savePlan(plan, demo: demo)
-        SharedStore.discardCopy(on: Calendar.current.startOfDay(for: now), demo: demo)
-        let sep = L10n.isEnglish ? ": " : "："
-        let lines = plan.items.map { "\(Fmt.date($0.date, "EEE"))\(sep)\($0.text)" }
-        return Output(
-            json: json(["saved": true, "days": plan.items.count]),
-            evidence: Evidence(title: savedPlanTitle, lines: lines, topics: [.activity, .load], kind: .savedPlan)
-        )
-    }
-
-    /// 存好一周安排时依据卡片的标题。
-    static var savedPlanTitle: String {
-        L10n.pick(
-            zhHans: "存进了这周的安排 · 每天按天气调整",
-            zhHant: "存進了這週的安排 · 每天按天氣調整",
-            en: "Saved to this week's plan · Auto-adjusts daily"
         )
     }
 

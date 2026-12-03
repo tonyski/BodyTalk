@@ -3,10 +3,11 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyAssertion, verifyAttestation } from "./attest.ts";
 import type { AttestConfig } from "./attest.ts";
+import { planValidation, usablePlan } from "./plan.ts";
 import { signSession, verifySession } from "./session.ts";
-import { verifySubscription } from "./storekit.ts";
+import { getSubscriptionStatus, verifyNotification, verifySubscription } from "./storekit.ts";
 import type { StoreKitConfig } from "./storekit.ts";
-import type { Store, UsageKind } from "./store.ts";
+import type { Device, Reservation, Store, UsageKind } from "./store.ts";
 
 export interface AppConfig {
   deepSeekApiKey: string;
@@ -21,6 +22,8 @@ export interface AppConfig {
   dailyChatLimit: number;
   /** 会员每天的提问次数 */
   dailyChatLimitPro: number;
+  dailyPlanLimitPro: number;
+  dailyTokensReservedPro: number;
   /** 天气文案和周日来信不计入提问次数，但有一个兜底上限 */
   dailySystemLimit: number;
   /** 每台设备每天的 token 预算（输入 + 输出，按上游返回的实际用量累计） */
@@ -53,13 +56,48 @@ const MAX_BODY_BYTES = 64 * 1024;
 const MAX_MESSAGES = 40;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 86_400_000;
+const TURN_TTL_MS = 5 * 60 * 1000;
 
 export function createApp(deps: AppDeps): (request: Request) => Promise<Response> {
   const { config, store } = deps;
   const fetchImpl = deps.fetch ?? fetch;
   const now = deps.now ?? Date.now;
-  // 「今天」按北京时间算，限额在用户那边的零点重置
-  const today = () => new Date(now() + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
+  const quotaDay = (time: number) => new Date(time + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
+  const today = () => quotaDay(now());
+  const scopeFor = (device: Device, pro: boolean) => pro && device.subscriptionId ? `pro:${device.subscriptionId}` : device.id;
+  const turnSecret = `${config.sessionSecret}:turn`;
+
+  function turnClaims(request: Request, deviceId: string) {
+    const token = request.headers.get("x-bodytalk-turn");
+    if (!token || token.length > 1024) return null;
+    const claims = verifySession(token, turnSecret, now());
+    if (!claims) return null;
+    const [owner, turnId, started] = claims.split("\n");
+    const startedAt = Number(started);
+    if (owner !== deviceId || !turnId || !Number.isFinite(startedAt) || now() - startedAt > TURN_TTL_MS) return null;
+    return { turnId, day: quotaDay(startedAt) };
+  }
+
+  async function quota(device: Device) {
+    const time = now();
+    const day = quotaDay(time);
+    const pro = (device.proUntil ?? 0) > time;
+    const scope = scopeFor(device, pro);
+    const questionsLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
+    const plansLimit = pro ? config.dailyPlanLimitPro : 1;
+    const [questions, plans] = await Promise.all([
+      store.getUsage(day, scope, "chat"),
+      store.getUsage(pro ? day : "trial", scope, "plan"),
+    ]);
+    return {
+      pro, questionsLimit, questionsRemaining: Math.max(0, questionsLimit - questions),
+      plansLimit, plansRemaining: Math.max(0, plansLimit - plans),
+      freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
+      memberPlansLimit: config.dailyPlanLimitPro,
+      resetAt: (Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS) + 1) * DAY_MS - BEIJING_OFFSET_MS,
+    };
+  }
 
   // 一次性挑战，5 分钟内有效，用过即废。格式是「随机数.过期时间.签名」：发出时不用存储，
   // 用的时候先验签名和过期时间，通过了才在 store 里记一笔「已用过」。
@@ -197,23 +235,46 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const body = await readJson(request);
     const transaction = body?.transaction;
     if (typeof transaction !== "string" || transaction.length > 32 * 1024) return json(400, { error: "invalid_body" });
-    let expiresAt: number;
+    let verified: ReturnType<typeof verifySubscription>;
     try {
-      expiresAt = verifySubscription(config.storeKit, transaction).expiresAt;
+      verified = verifySubscription(config.storeKit, transaction);
     } catch (error) {
       console.warn(`订阅凭证验证失败：${errorMessage(error)}`);
       return json(400, { error: "invalid_transaction" });
     }
-    const proUntil = await store.extendPro(deviceId, expiresAt);
-    return json(200, { pro: proUntil > now(), until: proUntil });
+    let entitlement = verified.entitlement;
+    if (config.storeKit.serverAPI && verified.environment !== "Xcode" && !entitlement.revoked) {
+      try {
+        entitlement = await getSubscriptionStatus(config.storeKit, verified, fetchImpl, now());
+      } catch {
+        return json(503, { error: "subscription_status_unavailable" });
+      }
+    }
+    const until = await store.linkSubscription(deviceId, entitlement);
+    const device = await store.getDevice(deviceId);
+    if (!device) return json(401, { error: "unauthorized" });
+    return json(200, { ...(await quota(device)), until });
+  }
+
+  async function subscriptionNotification(request: Request): Promise<Response> {
+    const body = await readJson(request);
+    if (typeof body?.signedPayload !== "string") return json(400, { error: "invalid_body" });
+    let entitlement: Awaited<ReturnType<typeof verifyNotification>>;
+    try {
+      entitlement = verifyNotification(config.storeKit, body.signedPayload);
+    } catch {
+      return json(400, { error: "invalid_notification" });
+    }
+    if (entitlement) await store.updateSubscription(entitlement);
+    return new Response(null, { status: 204 });
   }
 
   async function chat(request: Request): Promise<Response> {
     const deviceId = authenticate(request);
     const device = deviceId ? await store.getDevice(deviceId) : undefined;
     if (!deviceId || !device) return json(401, { error: "unauthorized" });
-    // 会员只看到期时间：退款要到原定的到期时间才失效，最多晚一个周期，换来不用接 Apple 的服务器通知
-    const pro = (device.proUntil ?? 0) > now();
+    const startedAt = now();
+    const pro = (device.proUntil ?? 0) > startedAt;
     const chatLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
     const tokensPerDevice = pro ? config.dailyTokensPerDevicePro : config.dailyTokensPerDevice;
 
@@ -222,33 +283,28 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       return json(400, { error: "invalid_body" });
     }
 
-    const day = today();
-
+    const day = quotaDay(startedAt);
+    const scope = scopeFor(device, pro);
     const purpose = request.headers.get("x-bodytalk-purpose");
-    const kind: UsageKind = purpose === "chat" ? "chat" : purpose === "chat-followup" ? "followup" : "system";
+    const turn = purpose === "tool-followup" ? turnClaims(request, deviceId) : null;
+    if (purpose === "tool-followup" && !turn) return json(400, { error: "invalid_turn" });
+    const kind: UsageKind = purpose === "chat" || purpose === "ask"
+      ? "chat"
+      : purpose === "plan"
+        ? "plan"
+        : purpose === "chat-followup" || purpose === "tool-followup"
+          ? "followup"
+          : purpose === "suggestions" ? "suggestions" : "system";
+    const limits = {
+      chat: chatLimit,
+      plan: pro ? config.dailyPlanLimitPro : 1,
+      followup: turn ? 3 : Math.max(chatLimit, 20) * 3,
+      suggestions: Math.max(chatLimit, 20),
+      system: config.dailySystemLimit,
+    };
 
-    // token 预算：先看用掉了多少，用完就不再转发。
-    // 单设备预算只拦提问和排课：天气文案、周日来信有自己的次数上限，不能因为当天问多了就写不出来。
-    // 用量仍然照常累计，全局预算对所有请求都生效。
-    const spent = await store.getTokens(deviceId, day);
-    if (spent.global >= config.dailyTokensGlobal) return json(503, { error: "global_budget_exhausted" });
-    if (kind !== "system" && spent.device >= tokensPerDevice) {
-      return json(429, { error: "daily_token_budget_reached", pro });
-    }
-
-    // 请求次数
-    // 一次提问最多带 3 轮查数据后的后续请求，问题选项也算在后续轮次里。
-    // 免费的提问次数少，后续轮次至少按 20 次提问留：不然换几批问题选项就把查数据的轮次占光了。
-    // 真正控成本的是上面的 token 预算
-    const limit = { chat: chatLimit, followup: Math.max(chatLimit, 20) * 3, system: config.dailySystemLimit }[kind];
-    if (!(await store.consumeUsage(deviceId, day, kind, limit))) {
-      return json(429, { error: "daily_limit_reached", limit, pro });
-    }
-
-    // 只转发白名单里的字段。模型、token 上限、思考模式由后台决定，客户端传什么都不算：
-    // 否则拿到会话令牌的人可以打开思考模式或换贵的模型来烧钱。
     const maxTokens = Math.min(
-      typeof body.max_tokens === "number" && body.max_tokens > 0 ? body.max_tokens : config.maxTokens,
+      typeof body.max_tokens === "number" && Number.isInteger(body.max_tokens) && body.max_tokens > 0 ? body.max_tokens : config.maxTokens,
       config.maxTokens,
     );
     const isStream = body.stream === true;
@@ -264,7 +320,28 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     if (body.response_format && typeof body.response_format === "object") {
       upstreamBody.response_format = body.response_format;
     }
+    const validation = kind === "plan" ? planValidation(body.plan_validation) : undefined;
+    if (kind === "plan" && body.plan_validation !== undefined && (isStream || !validation)) {
+      return json(400, { error: "invalid_plan_validation" });
+    }
     const payload = JSON.stringify(upstreamBody);
+    const tokens = Buffer.byteLength(payload) + body.messages.length * 16 + 64 + maxTokens;
+    const reservation: Reservation = {
+      day, scope, kind, tokens, limit: limits[kind],
+      countDay: turn?.day ?? (kind === "plan" && !pro ? "trial" : day),
+      countScope: turn ? `turn:${deviceId}:${turn.turnId}` : scope,
+      globalLimit: config.dailyTokensGlobal - (pro ? 0 : config.dailyTokensReservedPro),
+      deviceLimit: kind === "system" ? undefined : tokensPerDevice,
+    };
+    const blocked = await store.reserveRequest(reservation);
+    if (blocked === "global_budget_exhausted") return json(503, { error: blocked });
+    if (blocked) {
+      const error = kind === "plan" && !pro && blocked === "daily_limit_reached" ? "plan_membership_required" : blocked;
+      return Response.json({ error, limit: limits[kind], ...(await quota(device)) }, {
+        status: 429,
+        headers: { "x-bodytalk-error": error, "x-bodytalk-is-pro": String(pro), "cache-control": "no-store" },
+      });
+    }
 
     let upstream: Response;
     try {
@@ -275,58 +352,106 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
         signal: request.signal,
       });
     } catch {
+      // The provider may have started processing. Keep the reserved tokens, refund the user-facing request.
+      await store.settleRequest(reservation, reservation.tokens, true);
       return json(502, { error: "upstream_unreachable" });
     }
     if (!upstream.ok || !upstream.body) {
-      // 不把上游的错误正文透给客户端（里面可能带 Key 相关信息）
+      await upstream.body?.cancel().catch(() => {});
+      await store.settleRequest(reservation, 0, true);
       return json(502, { error: "upstream_error", status: upstream.status });
     }
 
-    // 记账：以上游返回的 usage.total_tokens 为准（流式时在最后一个数据块里）。
-    // 万一拿不到（连接中断、格式变了），按偏保守的估算记，宁可多记也不漏记。
-    const estimate = Math.ceil(payload.length / 2) + maxTokens;
+    if (kind === "plan" && !isStream) {
+      let billed = reservation.tokens;
+      let raw: string;
+      try {
+        raw = await upstream.text();
+        const result = JSON.parse(raw) as {
+          choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
+          usage?: { total_tokens?: number };
+        };
+        const total = result.usage?.total_tokens;
+        if (total !== undefined && Number.isSafeInteger(total) && total >= 0) billed = total;
+        const choice = result.choices?.[0];
+        const contents = JSON.parse(choice?.message?.content ?? "") as { days?: unknown };
+        if (choice?.finish_reason === "length" || !usablePlan(contents?.days, validation)) {
+          throw new Error("Incomplete AI plan");
+        }
+      } catch {
+        await store.settleRequest(reservation, billed, true);
+        return json(502, { error: "upstream_invalid_plan" });
+      }
+      await store.settleRequest(reservation, billed, false);
+      return new Response(raw, {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+
     const decoder = new TextDecoder();
     const reader = upstream.body.getReader();
-    let tail = "";
-    let recorded = false;
-    const record = async () => {
-      if (recorded) return;
-      recorded = true;
-      const matches = [...tail.matchAll(/"total_tokens"\s*:\s*(\d+)/g)];
-      const actual = matches.length > 0 ? Number(matches.at(-1)![1]) : undefined;
-      await store.addTokens(deviceId, day, actual ?? estimate);
-    };
+    let pending = "";
+    let actual: number | undefined;
+    let recording: Promise<void> | undefined;
+    function readUsage(value: string): void {
+      try {
+        const response: { usage?: { total_tokens?: number } } = JSON.parse(value);
+        const total = response?.usage?.total_tokens;
+        if (total !== undefined && Number.isSafeInteger(total) && total >= 0) actual = total;
+      } catch {
+        // Truncated chunks or a terminal [DONE] marker carry no usage.
+      }
+    }
+    function record(refund = false): Promise<void> {
+      if (recording) return recording;
+      if (isStream) {
+        if (pending.startsWith("data:")) readUsage(pending.slice(5).trim());
+      } else {
+        readUsage(pending);
+      }
+      recording = store.settleRequest(reservation, actual ?? reservation.tokens, refund);
+      deps.waitUntil?.(recording);
+      return recording;
+    }
 
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
         try {
           const { done, value } = await reader.read();
           if (done) {
+            pending += decoder.decode();
             await record();
             controller.close();
             return;
           }
-          // usage 在响应的末尾，留最后一小段文本就够了
-          tail = (tail + decoder.decode(value, { stream: true })).slice(-4000);
+          pending += decoder.decode(value, { stream: true });
+          if (isStream) {
+            const lines = pending.split("\n");
+            pending = lines.pop() ?? "";
+            for (const line of lines) if (line.startsWith("data:")) readUsage(line.slice(5).trim());
+          }
+          if (pending.length > MAX_BODY_BYTES) pending = pending.slice(-MAX_BODY_BYTES);
           controller.enqueue(value);
         } catch (error) {
-          await record();
-          controller.error(error);
+          try { await record(true); } finally { controller.error(error); }
         }
       },
       async cancel(reason) {
         await reader.cancel(reason).catch(() => {});
-        const recording = record();
-        deps.waitUntil?.(recording);
-        await recording;
+        await record();
       },
     });
 
+    const nextTurn = (kind === "chat" || kind === "plan") && isStream
+      ? signSession(`${deviceId}\n${randomBytes(16).toString("hex")}\n${startedAt}`, turnSecret, startedAt)
+      : undefined;
     return new Response(stream, {
       status: 200,
       headers: {
         "content-type": upstream.headers.get("content-type") ?? "application/json",
         "cache-control": "no-store",
+        ...(nextTurn ? { "x-bodytalk-turn": nextTurn } : {}),
       },
     });
   }
@@ -347,6 +472,12 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       if (request.method === "POST" && pathname === "/attest/session") return await renew(request);
       if (request.method === "POST" && pathname === "/chat") return await chat(request);
       if (request.method === "POST" && pathname === "/subscription") return await subscription(request);
+      if (request.method === "POST" && pathname === "/subscription/notifications") return await subscriptionNotification(request);
+      if (request.method === "GET" && pathname === "/usage") {
+        const deviceId = authenticate(request);
+        const device = deviceId ? await store.getDevice(deviceId) : undefined;
+        return device ? json(200, await quota(device)) : json(401, { error: "unauthorized" });
+      }
       if (request.method === "DELETE" && pathname === "/device") return await deleteDevice(request);
       if (request.method === "GET" && pathname === "/health") return json(200, { ok: true });
       return json(404, { error: "not_found" });

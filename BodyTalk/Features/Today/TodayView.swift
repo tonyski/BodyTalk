@@ -116,6 +116,19 @@ struct TodayView: View {
                 speakUp()
             }
         }
+        // 换了一天或切了演示，先清掉旧问题和临时气泡，再用新摘要决定偶人要说什么。
+        .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
+            askingWhy = false
+            editingCheckIn = false
+            askingRecovery = false
+            if oldDate != nil { voice.resetTransient() }
+        }
+        .onChange(of: model.demoScenarioRevision) {
+            askingWhy = false
+            editingCheckIn = false
+            askingRecovery = false
+            voice.resetTransient()
+        }
         .onChange(of: model.snapshot?.summary) {
             let snapshot = model.snapshot
             // 问体感气泡还开着时先把结果算好压着（比如先点了「心情不太好」还没答体感），等气泡收起后再说
@@ -131,19 +144,6 @@ struct TodayView: View {
         // 量到的尺寸任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
         .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight, availableWidth]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
-        // 换了一天或切了演示：昨天没答完的追问和旧场景的临时气泡都不带到当前页
-        .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
-            askingWhy = false
-            editingCheckIn = false
-            askingRecovery = false
-            if oldDate != nil { voice.resetTransient() }
-        }
-        .onChange(of: model.demoScenario) {
-            askingWhy = false
-            editingCheckIn = false
-            askingRecovery = false
-            voice.resetTransient()
-        }
         // 从小组件或周日来信通知点进来：按路由打开对应页面
         .onOpenURL { url in
             guard url.scheme == "bodytalk" else { return }
@@ -241,6 +241,7 @@ struct TodayView: View {
                 weather: model.snapshot?.summary.weather,
                 mood: model.snapshot?.summary.mood,
                 isEvening: model.isEvening,
+                planProgress: model.planWithProgress,
                 onViewPlan: {
                     // 提前触发刷新，避免收起对话并切到训练页的瞬间闪一下旧空态
                     Task { await model.load() }
@@ -336,7 +337,7 @@ struct TodayView: View {
                     en: "Please use Dollman on iPhone."
                 ),
                 actions: [
-                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try Demo")) { await model.useDemoData() },
+                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try Demo")) { model.selectDemoScenario(.sunny) },
                 ]
             )
         case .ready:
@@ -350,7 +351,7 @@ struct TodayView: View {
                                 snapshot: snapshot,
                                 isDemo: model.isDemo,
                                 isThinking: model.isAskingAI,
-                                onDemo: { Task { await model.useDemoData() } }
+                                onDemo: { model.selectDemoScenario(.sunny) }
                             ) { feeling in
                                 askingWhy = shouldAskWhy(after: feeling, snapshot: snapshot)
                                 Task { await model.setFeeling(feeling) }
@@ -385,6 +386,16 @@ struct TodayView: View {
     /// 两组都不随偶人大小变，所以不会出现「量到的高度里含着上一次算出来的留白」那种来回追的循环
     private func forecast(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         let topLift = Self.dollTopLift(for: weather, size: dollSize)
+        let showsBreathing = snapshot.summary.mood == .low || model.isEvening || weather == .storm
+        let quietBreathing = model.hasUnreadLetter && snapshot.summary.condition != nil
+        // 雷雨时路牌可能在头上方，呼吸按钮移到睡眠符号与信封之间。
+        let breatheBesideSign = weather == .storm && snapshot.summary.condition != nil
+        let breatheCenterInset = dollSize * 0.035 + 5
+        let letterClearance = DollLetterBubble.buttonSize / 2 + 4
+        let letterOffsetX = max(
+            min(dollSize * 0.44 + 22, max(112, availableWidth * 0.30)),
+            breatheBesideSign ? breatheCenterInset + BreatheShortcut.tapSize + letterClearance : 0
+        )
         return VStack(spacing: Self.forecastSpacing) {
             aboveDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
@@ -399,38 +410,74 @@ struct TodayView: View {
                 .frame(maxWidth: .infinity)
                 // 这几天的近期状态：偶人左脚边插着的一块小路牌（图标 + 养病中），落在地面上，
                 // 不和右上方飘着的信封做镜像；点了偶人问「好点没」。躺着时插在脑袋左边，站着时插在腿边
-                .overlay(alignment: .bottom) {
+                .overlay {
                     if let condition = snapshot.summary.condition {
-                        let lying = weather == .storm
-                        ConditionSign(
-                            condition: condition,
-                            isEnabled: askingRecovery || !showsQuestion(snapshot),
-                            postHeight: lying ? 12 : 20
-                        ) {
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                                askingRecovery.toggle()
+                        GeometryReader { stage in
+                            let lying = weather == .storm
+                            // 站姿给手臂留空，躺姿的头更靠左，侧面太窄时把牌子挪到头的左上方。
+                            let dollClearance = dollSize * (lying ? 0.38 : 0.25) + 8
+                            let sideWidth = stage.size.width / 2 - dollClearance
+                            let aboveHead = lying && sideWidth < 100
+                            ConditionSign(
+                                condition: condition,
+                                isEnabled: askingRecovery || !showsQuestion(snapshot),
+                                postHeight: lying ? 12 : 20
+                            ) {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                    askingRecovery.toggle()
+                                }
                             }
+                            .frame(
+                                width: aboveHead ? stage.size.width / 2 : max(0, sideWidth),
+                                height: stage.size.height,
+                                alignment: aboveHead ? .bottomLeading : .bottomTrailing
+                            )
+                            .offset(y: aboveHead ? -(dollSize * 0.38 + 4) : -dollSize * 0.05)
                         }
-                        // 按路牌的右边缘定位：右边缘停在偶人左侧（躺着是脑袋左边，站着是腿和手的左边）
-                        .alignmentGuide(HorizontalAlignment.center) { $0[.trailing] }
-                        .offset(
-                            x: lying ? -(dollSize * 0.42 + 24) : -(dollSize * 0.36 + (weather.isFair ? 28 : 18)),
-                            y: -dollSize * 0.05
-                        )
                         .transition(.opacity)
                     }
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: snapshot.summary.condition)
+                // 呼吸入口浮在偶人身边，出现时不占首页的垂直空间。
+                .overlay(alignment: .topLeading) {
+                    if showsBreathing {
+                        GeometryReader { stage in
+                            let centerX = stage.size.width / 2
+                            let dollClearance = dollSize * (weather == .showers ? 0.36 : 0.29) + 8
+                            let centerLaneEnd = model.hasUnreadLetter ? letterOffsetX - letterClearance : centerX
+                            let buttonWidth = breatheBesideSign
+                                ? centerLaneEnd - breatheCenterInset : centerX - dollClearance
+                            BreatheShortcut(isQuiet: quietBreathing) { sheet = .breathe }
+                                .frame(
+                                    width: max(BreatheShortcut.tapSize, buttonWidth),
+                                    alignment: .topLeading
+                                )
+                                .offset(
+                                    x: breatheBesideSign ? centerX + breatheCenterInset : 0,
+                                    y: weather == .storm ? 0 : dollSize * 0.12
+                                )
+                        }
+                        .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsBreathing)
                 // 有未读周日来信时浮在偶人右肩旁，拆阅后消失；挂在偶人外层不影响 fitDoll 高度测算
                 .overlay(alignment: .top) {
                     if model.hasUnreadLetter {
-                        DollLetterBubble(isActive: bubbleVisible) {
+                        let letterOffsetY: CGFloat = switch weather {
+                        case .showers: dollSize * 0.30 // 浮到最高时也留在伞沿下方
+                        case .storm: -4
+                        case .sunny, .cloudy: dollSize * 0.08
+                        }
+                        // 打伞时信封下移，让小圆点从新的位置指回偶人的脸（画布上的中心高度是 44/100）。
+                        let tailTarget = weather == .showers ? CGPoint(
+                            x: -letterOffsetX,
+                            y: dollSize * 0.44 - letterOffsetY - DollLetterBubble.buttonSize / 2
+                        ) : nil
+                        DollLetterBubble(isActive: bubbleVisible, tailTarget: tailTarget) {
                             onOpenLatestLetter()
                         }
-                        .offset(
-                            x: min(dollSize * 0.44 + 22, max(112, availableWidth * 0.30)),
-                            y: weather == .storm ? -14 : dollSize * 0.08
-                        )
+                        .offset(x: letterOffsetX, y: letterOffsetY)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
                     }
                 }
@@ -501,18 +548,14 @@ struct TodayView: View {
             } else if let line = voice.line {
                 DollBubble(
                     text: line,
-                    isThinking: false,
-                    onDismiss: { voice.dismiss() },
-                    action: nil
+                    onDismiss: { voice.dismiss() }
                 )
                     .transition(.opacity)
             } else if let headline = model.headline {
                 let isThinkingHeadline = model.isAskingAI && !model.isEvening
                 DollBubble(
                     text: headline,
-                    isThinking: isThinkingHeadline,
-                    onDismiss: nil,
-                    action: bubbleAction(snapshot)
+                    isThinking: isThinkingHeadline
                 )
                     .transition(.opacity)
             }
@@ -582,7 +625,7 @@ struct TodayView: View {
                         .frame(width: 1, height: 18)
 
                     Button {
-                        Task { await model.useDemoData() }
+                        model.selectDemoScenario(.sunny)
                     } label: {
                         HStack(spacing: 4) {
                             Text("先看演示")
@@ -838,20 +881,6 @@ struct TodayView: View {
     private var eggCanSpeak: Bool {
         guard let snapshot = model.snapshot else { return false }
         return !showsQuestion(snapshot) && !voice.isSayingImportant
-    }
-
-    /// 气泡底部的轻操作行：情绪低落、晚间或雷雨天给 1 分钟呼吸（未读周日来信由偶人右肩旁信封气泡承接）
-    private func bubbleAction(_ snapshot: TodaySnapshot) -> DollBubble.Action? {
-        if snapshot.summary.mood == .low {
-            return DollBubble.Action(title: L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "Breathe with me (1 min)")) { sheet = .breathe }
-        }
-        if model.isEvening {
-            return DollBubble.Action(title: L10n.pick(zhHans: "睡前跟我呼吸 1 分钟", zhHant: "睡前跟我呼吸 1 分鐘", en: "Wind-down breathing (1 min)")) { sheet = .breathe }
-        }
-        if snapshot.summary.weather == .storm {
-            return DollBubble.Action(title: L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "Breathe with me (1 min)")) { sheet = .breathe }
-        }
-        return nil
     }
 
     /// 长按建议：标上时偶人蹦一下、夸一句；取消就安安静静地取消。晚间早睡建议和休息日不给长按（晚练补标留在训练页）

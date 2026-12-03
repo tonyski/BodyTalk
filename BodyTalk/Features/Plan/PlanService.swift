@@ -10,10 +10,80 @@ enum PlanService {
         return plan
     }
 
+    static func planQuestion(hasPlan: Bool) -> String {
+        hasPlan
+            ? L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
+            : L10n.pick(zhHans: "帮我排这周的训练", zhHant: "幫我排這週的訓練", en: "Plan my training this week")
+    }
+
+    static func draftTarget(
+        now: Date = Date(), trainingDays: Int? = nil, workoutDayChange: Int? = nil,
+        nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
+    ) -> PlanDraft.Target {
+        let original = SharedStore.loadPlan(demo: demo)
+        let requestedDays = workoutDayChange.flatMap { change in
+            original.map { $0.items.filter { $0.intensity != .rest }.count + change }
+        }
+        let summary = usesWeatherLimits ? SharedStore.loadToday(demo: demo)?.summary : nil
+        let weather = summary.flatMap { Calendar.current.isDate($0.date, inSameDayAs: now) ? $0.weather : nil }
+        return PlanDraft.Target(original: original, now: now, trainingDays: requestedDays ?? trainingDays,
+                                nextWorkoutOnly: nextWorkoutOnly, protectedDates: protectedDates(now: now, demo: demo),
+                                weather: weather)
+    }
+
+    private static func protectedDates(now: Date, demo: Bool) -> Set<Date> {
+        let today = Calendar.current.startOfDay(for: now)
+        let logged = SharedStore.loadRecentTraining(demo: demo)?.workouts?.contains {
+            !$0.isIgnored && $0.isFormal && Calendar.current.isDate($0.date, inSameDayAs: today)
+        } ?? false
+        let marked = SharedStore.loadDays(demo: demo).contains { $0.id == today && $0.markedDone == true }
+        return logged || marked ? [today] : []
+    }
+
+    @MainActor
+    static func apply(_ draft: PlanDraft, demo: Bool, progress: (WeekPlan) -> WeekPlan = { $0 }) -> WeekPlan? {
+        guard draft.canApply(to: SharedStore.loadPlan(demo: demo)) else { return nil }
+        if draft.target.isAdjustment, !draft.changedDates.isDisjoint(with: protectedDates(now: Date(), demo: demo)) {
+            return nil
+        }
+        let plan = progress(draft.plan)
+        SharedStore.savePlan(plan, demo: demo)
+        SharedStore.discardCopy(on: Calendar.current.startOfDay(for: Date()), demo: demo)
+        return plan
+    }
+
+    static func draftScope(_ target: PlanDraft.Target) -> String {
+        func dateList(_ dates: [Date]) -> String {
+            dates.map { Fmt.isoDate($0, timeZone: target.calendar.timeZone) }.joined(separator: ", ")
+        }
+        let coach = target.isAdjustment
+            ? "Keep every date outside this list unchanged. Return only the dates you want to change."
+            : "Return one entry for each listed date, including rest days."
+        let count = target.trainingDays.map {
+            " The resulting full plan must contain \($0) training days. Locked training days: \(target.lockedTrainingDays)."
+        } ?? ""
+        var scope = "\nEditable plan dates (yyyy-MM-dd): \(dateList(target.dates)). \(coach)\(count)"
+        let rest = target.dates.filter { target.intensityLimits[$0] == .rest }
+        let easy = target.dates.filter { target.intensityLimits[$0] == .easy }
+        if !rest.isEmpty { scope += " Required rest dates: \(dateList(rest))." }
+        if !easy.isEmpty { scope += " Easy or rest dates: \(dateList(easy))." }
+        return scope
+    }
+
+    static func draftBlockReason(_ target: PlanDraft.Target) -> String? {
+        if target.dates.isEmpty {
+            return L10n.pick(zhHans: "这份安排没有可调整的日期了。", zhHant: "這份安排沒有可調整的日期了。", en: "There are no remaining days to adjust.")
+        }
+        if !target.canMeetTrainingDays {
+            return L10n.pick(zhHans: "剩余日程排不下这个训练天数。", zhHant: "剩餘日程排不下這個訓練天數。",
+                             en: "The remaining days can't fit that workout count.")
+        }
+        return nil
+    }
+
     /// 刚刚过完（7 天以内）的一周安排：供训练页在空态时自然承接，而不是冷冰冰地回到「还没有安排」。
-    static func lastFinished(now: Date = Date(), calendar: Calendar = .current) -> WeekPlan? {
-        guard let plan = SharedStore.loadPlan(demo: demo),
-              plan.isOver(today: now, calendar: calendar),
+    static func lastFinished(_ plan: WeekPlan, now: Date, calendar: Calendar = .current) -> WeekPlan? {
+        guard plan.isOver(today: now, calendar: calendar),
               let last = plan.items.last?.date,
               let cutoff = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)),
               last >= cutoff

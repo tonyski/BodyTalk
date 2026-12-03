@@ -6,9 +6,14 @@ import WatchConnectivity
 final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
     static let shared = WatchSync()
 
+    private enum Update {
+        case snapshot(WidgetSnapshot)
+        case clear
+    }
+
     private let lock = NSLock()
-    /// 会话还没激活时先记下最新的一份，激活后补发
-    private var pending: Data?
+    /// 会话可用前只保留最新的一份，含清除指令。
+    private var pending: Update?
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -19,28 +24,34 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// 传 nil 表示撤掉手表上的内容（退出演示、删除全部数据）：发一份空数据，手表收到后删掉本地那份。
     func send(_ snapshot: WidgetSnapshot?) {
         guard WCSession.isSupported() else { return }
-        let data: Data
-        if let snapshot {
-            guard let encoded = try? JSONEncoder().encode(snapshot) else { return }
-            data = encoded
-        } else {
-            data = Data()
+        flush(WCSession.default, replacing: snapshot.map(Update.snapshot) ?? .clear)
+    }
+
+    private func flush(_ session: WCSession, replacing update: Update? = nil) {
+        lock.withLock {
+            if let update { pending = update }
+            guard session.activationState == .activated, session.isPaired,
+                  session.isWatchAppInstalled, let pending else { return }
+            do {
+                let data = switch pending {
+                case let .snapshot(snapshot): try JSONEncoder().encode(snapshot)
+                case .clear: Data()
+                }
+                try session.updateApplicationContext(["snapshot": data])
+                self.pending = nil
+            } catch {
+                // 配对状态可能在检查后变化，等下次状态变化或刷新时再试。
+            }
         }
-        let session = WCSession.default
-        guard session.activationState == .activated else {
-            lock.withLock { pending = data }
-            return
-        }
-        // applicationContext 只保留最新的一份，手表下次醒来时收到；没配对或没装手表 App 时会抛错，忽略即可
-        try? session.updateApplicationContext(["snapshot": data])
     }
 
     // MARK: - WCSessionDelegate
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        guard state == .activated, let data = lock.withLock({ pending.take() }) else { return }
-        try? session.updateApplicationContext(["snapshot": data])
+        if state == .activated { flush(session) }
     }
+
+    func sessionWatchStateDidChange(_ session: WCSession) { flush(session) }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
 

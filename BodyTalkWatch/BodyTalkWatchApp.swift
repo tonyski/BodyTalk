@@ -29,13 +29,8 @@ final class WatchModel {
         receiver.activate()
     }
 
-    /// 只有今天且语言一致的才算数：隔夜或切语言前的旧快照不能混排显示。
     func today(at now: Date) -> WidgetSnapshot? {
-        guard let snapshot,
-              Calendar.current.isDate(snapshot.date, inSameDayAs: now),
-              (snapshot.language ?? AppLanguage.zhHans.rawValue) == L10n.code
-        else { return nil }
-        return snapshot
+        snapshot?.forDisplay(on: now)
     }
 
     /// Debug 构建可以用启动参数 `-debug.sample showers` 看各种天气的样子；
@@ -48,7 +43,7 @@ final class WatchModel {
             date: Calendar.current.startOfDay(for: Date()), weather: weather,
             headline: UserDefaults.standard.string(forKey: "debug.headline")
                 ?? (weather == nil
-                    ? L10n.pick(zhHans: "告诉我今天感觉怎么样，我来报天气。", zhHant: "告訴我今天感覺怎麼樣，我來報天氣。", en: "Tell me how you feel today and I'll read your weather.")
+                    ? WidgetSnapshot.checkInHeadline()
                     : L10n.pick(zhHans: "昨晚睡少了，HRV 也掉了，今天别硬上。", zhHant: "昨晚睡少了，HRV 也掉了，今天別硬撐。", en: "Short sleep and HRV dipped — take it easy today.")),
             action: UserDefaults.standard.string(forKey: "debug.action")
                 ?? (weather == nil ? "" : L10n.pick(zhHans: "轻松跑 30 分钟", zhHant: "輕鬆跑 30 分鐘", en: "Easy 30 min run")),
@@ -174,30 +169,31 @@ struct WatchTodayView: View {
 
     private func dollPage(today: WidgetSnapshot, weather: Weather) -> some View {
         let hasAction = !today.action.isEmpty
+        let footerHeight: CGFloat = hasAction ? 44 : (today.showsDone ? 24 : 0)
         return dollPage(
             pose: .init(weather: weather), title: weather.stateText, isDemo: today.showsDemoTag,
-            weather: weather, isDone: today.showsDone, footerHeight: hasAction ? 44 : 0
+            weather: weather, isDone: today.showsDone, footerHeight: footerHeight
         ) {
-            if hasAction {
-                if today.showsDone {
-                    HStack(alignment: .center, spacing: 5) {
-                        DoneBadge(size: 15)
+            if today.showsDone {
+                HStack(alignment: .center, spacing: 5) {
+                    DoneBadge(size: 15)
+                    if hasAction {
                         Text(today.action)
                             .font(.footnote.weight(.semibold))
                             .lineLimit(2)
                             .minimumScaleFactor(0.78)
                             .multilineTextAlignment(.leading)
                     }
-                } else {
-                    let icon = Text(Image(systemName: actionSymbol(for: today, weather: weather)))
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.8))
-                    Text("\(icon) \(today.action)")
-                        .font(.footnote.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
                 }
+            } else if hasAction {
+                let icon = Text(Image(systemName: actionSymbol(for: today, weather: weather)))
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.8))
+                Text("\(icon) \(today.action)")
+                    .font(.footnote.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
             }
         }
     }

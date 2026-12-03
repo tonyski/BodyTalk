@@ -11,11 +11,6 @@ enum Highlights {
     /// 至少有多少天的 HRV 记录，「认识你以来最高」才算数
     static let minDaysForBest = 14
 
-    /// 当前语言下周日来信的标准署名
-    static var letterSignature: String {
-        L10n.pick(zhHans: "—— 偶人", zhHant: "—— 偶人", en: "— Dollman")
-    }
-
     /// 本周之最类别（语言无关的语义枚举，用于相邻两周去重轮换）
     private enum BestOfCategory: Equatable {
         case sleep
@@ -170,10 +165,7 @@ enum Highlights {
     }
 
     /// 匹配信尾独立署名行（兼容模型输出的 `—— 偶人`、`— Dollman`、`– Dollman`、`- Dollman`、`-- Dollman` 等变体）。
-    static func trailingSignatureRange(in letter: String, customSignature: String? = nil) -> Range<String.Index>? {
-        if let customSignature, let r = letter.range(of: customSignature, options: .backwards) {
-            return r
-        }
+    static func trailingSignatureRange(in letter: String) -> Range<String.Index>? {
         return letter.range(
             of: #"(?:^|\n)\s*(?:——|—|–|--|-)\s*(?:偶人|Dollman)\s*$"#,
             options: .regularExpression
@@ -187,9 +179,9 @@ enum Highlights {
     }
 
     /// 把「本周之最」放在信的署名前面；没有署名就接在最后。
-    static func insertBestOf(_ line: String?, into letter: String, signature: String? = nil) -> String {
+    static func insertBestOf(_ line: String?, into letter: String) -> String {
         guard let line else { return letter }
-        guard let range = trailingSignatureRange(in: letter, customSignature: signature) else {
+        guard let range = trailingSignatureRange(in: letter) else {
             return letter + "\n\n" + line
         }
         let body = letter[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)

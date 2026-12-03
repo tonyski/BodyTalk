@@ -29,7 +29,7 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
 struct DemoSource: HealthDataSource {
     let scenario: DemoScenario
 
-    func fetch(now: Date, lookbackDays: Int = 42) async throws -> RawHealthData {
+    func fetch(now: Date, lookbackDays: Int = 42) -> RawHealthData {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }

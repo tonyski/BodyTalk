@@ -11,8 +11,8 @@ struct PlanPage: View {
     var dismissSheetRequest = 0
 
     @State private var plan: WeekPlan?
-    @State private var memory = SharedStore.loadMemory()
-    @State private var profile = SharedStore.loadProfile()
+    @State private var memory = UserMemory()
+    @State private var profile: Profile?
     @State private var sheet: PlanSheet?
     /// 当前面板关掉后接力弹出的下一个面板（如排课/复盘跳对话、补记完直接看简报），避免叠双层弹窗
     @State private var nextSheet: PlanSheet?
@@ -33,8 +33,25 @@ struct PlanPage: View {
         en: "Building your week from recent workouts…"
     )
     @State private var planNote: String?
+    @State private var preview: (draft: PlanDraft, request: PlanRequest)?
+    @State private var blockedRequest: PlanRequest?
+    @State private var waitingForMembership = false
+    @State private var showingPaywall = false
+
+    private struct Adjustment {
+        let title: String
+        let instruction: String
+        var workoutDayChange: Int? = nil
+    }
+
+    private struct PlanRequest {
+        let sports: [Profile.Sport]
+        let customSports: [String]
+        let days: Int
+        var adjustment: Adjustment?
+    }
     /// 点击「让偶人调整」但还没开启联网时，就地弹轻量确认
-    @State private var pendingConsentAdjustment: String?
+    @State private var pendingConsentAdjustment: Adjustment?
     /// 过去的日子不再开放未来排课编辑；可补标时点按弹出轻确认
     @State private var pastMarkTarget: PlanItem?
 
@@ -98,12 +115,18 @@ struct PlanPage: View {
             }
             .onChange(of: model.plan) { _, latest in plan = latest }
             .onChange(of: model.updatedAt) { reloadPreferences() }
-            .onChange(of: model.isDemo) {
+            .onChange(of: model.demoScenarioRevision) {
                 cancelPlanGeneration()
+                preview = nil
+                blockedRequest = nil
                 planNote = nil
                 reloadPreferences()
             }
-            .onChange(of: model.snapshot?.summary.date) { planNote = nil }
+            .onChange(of: model.snapshot?.summary.date) {
+                preview = nil
+                blockedRequest = nil
+                planNote = nil
+            }
             .onChange(of: page) { _, now in if now == .training { reloadPreferences() } }
             .onChange(of: openProfileRequest) {
                 profileBeforeEdit = SharedStore.loadProfile()
@@ -121,12 +144,17 @@ struct PlanPage: View {
             .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
                 sheetContent(activeSheet, weathers: weathers, sport: sport)
             }
+            .sheet(isPresented: $showingPaywall) {
+                PaywallView {
+                    if let blockedRequest { generateAIPlan(blockedRequest) }
+                }
+            }
             .confirmationDialog("清空这周的安排？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("清空", role: .destructive, action: deletePlan)
             }
             .confirmationDialog("想怎么调？", isPresented: $choosingAdjustment, titleVisibility: .visible) {
                 ForEach(Self.adjustments, id: \.title) { item in
-                    Button(item.title) { requestAdjustment(item.instruction) }
+                    Button(item.title) { requestAdjustment(item) }
                 }
             }
             .alert(
@@ -168,7 +196,7 @@ struct PlanPage: View {
     }
 
     private var pastMarkTitle: String {
-        pastMarkTarget.map { "\(Fmt.shortMonthDayWeekday($0.date)) · \($0.title)" } ?? ""
+        pastMarkTarget.map { "\(Fmt.shortMonthDayWeekday($0.date)) · \($0.displayTitle)" } ?? ""
     }
 
     private func scrollContent(
@@ -191,6 +219,14 @@ struct PlanPage: View {
                 if isGeneratingPlan {
                     generatingPlanCard
                         .transition(.opacity)
+                }
+                if let preview {
+                    PlanDraftCard(draft: preview.draft, onApply: { applyDraft(preview.draft, request: preview.request) }, onDiscard: {
+                        self.preview = nil
+                    })
+                }
+                if let blockedRequest {
+                    blockedPlanCard(blockedRequest)
                 }
                 if let plan {
                     scheduleCard(plan, weathers: weathers, moods: moods, conditions: conditions, sport: sport)
@@ -242,11 +278,13 @@ struct PlanPage: View {
                 initialDays: memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3,
                 inferredDays: memory.daysPerWeek == nil ? model.inferredDaysPerWeek : nil
             ) { sports, customSports, days, useAI in
-                saveBuilderSelection(sports: sports, customSports: customSports, days: days)
-                if useAI {
-                    generateAIPlan(sports: sports, customSports: customSports, days: days, adjustment: nil)
-                } else {
-                    makeTemplatePlan(sports: sports, days: days)
+                let request = PlanRequest(sports: sports, customSports: customSports, days: days)
+                if useAI { generateAIPlan(request) }
+                else {
+                    cancelPlanGeneration()
+                    preview = nil
+                    blockedRequest = nil
+                    makeTemplatePlan(request)
                 }
             }
         case .recentWorkouts:
@@ -326,9 +364,11 @@ struct PlanPage: View {
             AskView(
                 suggestions: model.askSuggestions,
                 initialQuestion: question,
+                isWorkoutReview: true,
                 weather: model.snapshot?.summary.weather,
                 mood: model.snapshot?.summary.mood,
-                isEvening: model.isEvening
+                isEvening: model.isEvening,
+                planProgress: model.planWithProgress
             )
         }
     }
@@ -338,9 +378,10 @@ struct PlanPage: View {
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(plan != nil ? "这周的安排" : (lastFinished != nil ? "上一周的安排过完了" : "这周还没有安排"))
                     .font(.system(.title2, design: .rounded).weight(.bold))
+                if model.isDemo { DemoDataLabel() }
                 Spacer(minLength: 8)
                 if plan != nil {
                     Menu {
@@ -372,7 +413,7 @@ struct PlanPage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
 
-            if plan == nil, !isGeneratingPlan {
+            if plan == nil, !isGeneratingPlan, preview == nil, blockedRequest == nil {
                 Button { sheet = .builder } label: {
                     Text(lastFinished != nil ? "继续安排这周" : "安排这周")
                         .font(.subheadline.weight(.semibold))
@@ -680,7 +721,7 @@ struct PlanPage: View {
                                 .opacity(adjusted != nil ? 0.55 : 0.85)
                                 .frame(width: sportIconWidth)
                         }
-                        Text(item.title)
+                        Text(item.displayTitle)
                             .font(.subheadline.weight(.semibold))
                             .strikethrough(adjusted != nil)
                             .opacity(adjusted != nil ? 0.65 : 1)
@@ -782,7 +823,7 @@ struct PlanPage: View {
             L10n.pick(zhHans: "\($0) 分钟", zhHant: "\($0) 分鐘", en: "\($0) min")
         }
         // 标题本身已体现强度（如「轻松跑」「Easy Run」「大重量力量」），有分钟数时省略重复的强度后缀
-        let includeIntensity = minutesText == nil || !Self.titleExpressesIntensity(item.title, intensity: item.intensity)
+        let includeIntensity = minutesText == nil || !Self.titleExpressesIntensity(item.displayTitle, intensity: item.intensity)
         return [minutesText, includeIntensity ? item.intensity.title : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -984,19 +1025,19 @@ struct PlanPage: View {
         showPreferenceChangedBanner = false
     }
 
-    private func requestAdjustment(_ instruction: String) {
+    private func requestAdjustment(_ adjustment: Adjustment) {
         if AIConsent.current == .unknown {
-            pendingConsentAdjustment = instruction
+            pendingConsentAdjustment = adjustment
         } else {
-            runAdjustment(instruction)
+            runAdjustment(adjustment)
         }
     }
 
-    private func runAdjustment(_ instruction: String) {
+    private func runAdjustment(_ adjustment: Adjustment) {
         let sports = builderInitialSports
         let customSports = profile?.custom ?? []
         let days = memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3
-        generateAIPlan(sports: sports, customSports: customSports, days: days, adjustment: instruction)
+        generateAIPlan(PlanRequest(sports: sports, customSports: customSports, days: days, adjustment: adjustment))
     }
 
     private func cancelPlanGeneration() {
@@ -1006,85 +1047,97 @@ struct PlanPage: View {
         }
     }
 
-    /// 在训练页原地生成或调整本周安排；失败时自动退回本地模板（新建）或保留原安排（调整），不打断用户。
-    private func generateAIPlan(sports: [Profile.Sport], customSports: [String], days: Int, adjustment: String?) {
+    private func generateAIPlan(_ request: PlanRequest) {
         planTask?.cancel()
-        generatingLabel = adjustment != nil
+        preview = nil
+        blockedRequest = nil
+        generatingLabel = request.adjustment != nil
             ? L10n.pick(zhHans: "正在帮你调这周的安排…", zhHant: "正在幫你調這週的安排…", en: "Adjusting this week's plan…")
             : L10n.pick(zhHans: "正在按你近 4 周的训练排这周…", zhHant: "正在按你近 4 週的訓練排這週…", en: "Building your week from recent workouts…")
-        let demoAtStart = model.isDemo
-        let task = Task {
-            defer {
-                if !Task.isCancelled {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                        planTask = nil
-                    }
-                }
-            }
+        let scenarioRevision = model.demoScenarioRevision
+        let target = PlanService.draftTarget(
+            trainingDays: request.adjustment == nil ? request.days : nil,
+            workoutDayChange: request.adjustment?.workoutDayChange, usesWeatherLimits: true, demo: model.isDemo
+        )
+        if let reason = PlanService.draftBlockReason(target) {
+            cancelPlanGeneration()
+            planNote = reason
+            return
+        }
+        planNote = nil
+        planTask = Task {
+            defer { if !Task.isCancelled { planTask = nil } }
             guard AIAccess.isReady else {
-                if adjustment == nil { makeTemplatePlan(sports: sports, days: days) }
+                if !target.isAdjustment { makeTemplatePlan(request) }
                 return
             }
             do {
-                let generated = try await AIAccess.provider().generateWeekPlan(
-                    sports: sports, customSports: customSports, daysPerWeek: days, adjustment: adjustment, now: Date()
+                let draft = try await AIAccess.provider().generateWeekPlan(
+                    sports: request.sports, customSports: request.customSports, daysPerWeek: target.trainingDays ?? request.days,
+                    adjustment: request.adjustment?.instruction, target: target
                 )
-                guard !Task.isCancelled, model.isDemo == demoAtStart else { return }
-                planNote = generated.note
-                showPreferenceChangedBanner = false
-                commitPlan(withProgress(generated.plan), discardTodayCopy: true)
+                guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
+                preview = (draft, request)
             } catch {
-                guard !Task.isCancelled, model.isDemo == demoAtStart else { return }
-                // 次数用完和断网分开说：用完了「稍后再试」也没用，要等明天
-                let quotaUsedUp = (error as? AIError) == .rateLimited
-                if adjustment == nil {
-                    makeTemplatePlan(
-                        sports: sports, days: days,
-                        note: quotaUsedUp
-                            ? L10n.pick(
-                                zhHans: "今天能问我的次数用完了，我先按你定的天数排好了这周。",
-                                zhHant: "今天能問我的次數用完了，我先按你定的天數排好了這週。",
-                                en: "You've reached today's question limit, so I built your week locally based on your chosen days."
-                            )
-                            : L10n.pick(
-                                zhHans: "这会儿没连上，我先按你定的天数排好了这周。",
-                                zhHant: "這會兒沒連上，我先按你定的天數排好了這週。",
-                                en: "Offline right now — I built your week locally based on your chosen days."
-                            )
-                    )
+                guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
+                if (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired {
+                    blockedRequest = request
+                    waitingForMembership = !Membership.shared.isActivated
+                } else if !target.isAdjustment {
+                    makeTemplatePlan(request, note: L10n.pick(
+                        zhHans: "偶人暂时排不出来，先按你选的天数排好了。", zhHant: "偶人暫時排不出來，先按你選的天數排好了。",
+                        en: "Dollman couldn't build the plan, so it was created locally."))
                 } else {
-                    planNote = quotaUsedUp
-                        ? L10n.pick(
-                            zhHans: "今天能问我的次数用完了，安排先不动，明天再帮你调。",
-                            zhHant: "今天能問我的次數用完了，安排先不動，明天再幫你調。",
-                            en: "You've reached today's limit — keeping your plan as is until tomorrow."
-                        )
-                        : L10n.pick(
-                            zhHans: "这会儿没连上，安排先不动，等会儿再试试。",
-                            zhHant: "這會兒沒連上，安排先不動，等會兒再試試。",
-                            en: "Offline right now — keeping your plan as is, try again shortly."
-                        )
+                    planNote = L10n.pick(zhHans: "这次没调成，原安排保留。", zhHant: "這次沒調成，原安排保留。", en: "Couldn't make the changes. Your plan is still in place.")
                 }
             }
         }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            planNote = nil
-            planTask = task
-        }
     }
 
-    private func withProgress(_ plan: WeekPlan) -> WeekPlan {
-        let marks = Dictionary(
-            model.days.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
-        return plan.updatingProgress(
-            with: model.activeWorkouts,
-            marks: marks,
-            weathers: weathersByDate,
-            moods: moodsByDate,
-            conditions: conditionsByDate,
-            sport: SharedStore.effectiveSport(demo: model.isDemo),
-            today: Date()
-        )
+    private func applyDraft(_ draft: PlanDraft, request: PlanRequest) {
+        preview = nil
+        guard let applied = PlanService.apply(draft, demo: model.isDemo, progress: model.planWithProgress) else {
+            planNote = L10n.pick(zhHans: "安排有更新，请重新生成预览。", zhHant: "安排有更新，請重新產生預覽。", en: "Your plan changed. Create a new preview.")
+            return
+        }
+        if request.adjustment == nil {
+            saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
+        }
+        plan = applied
+        planNote = draft.note
+        showPreferenceChangedBanner = false
+        Task { await model.load() }
+    }
+
+    private func blockedPlanCard(_ request: PlanRequest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if waitingForMembership, Membership.shared.isActivated {
+                PrimarySheetButton(title: L10n.pick(zhHans: "继续排课", zhHant: "繼續排課", en: "Continue planning")) {
+                    generateAIPlan(request)
+                }
+            } else if waitingForMembership {
+                PrimarySheetButton(title: L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "View membership")) {
+                    showingPaywall = true
+                }
+            } else {
+                Text(L10n.pick(zhHans: "今天的 AI 额度已用完", zhHant: "今天的 AI 額度已用完", en: "Today's AI limit has been reached"))
+                    .font(.subheadline.weight(.semibold))
+            }
+            if plan == nil {
+                SecondarySheetButton(title: L10n.pick(zhHans: "用本地安排", zhHant: "用本機安排", en: "Build a local plan")) {
+                    blockedRequest = nil
+                    makeTemplatePlan(request)
+                }
+            } else {
+                SecondarySheetButton(title: L10n.pick(zhHans: "保留这份安排", zhHant: "保留這份安排", en: "Keep this plan")) {
+                    blockedRequest = nil
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .foregroundStyle(.primary)
     }
 
     private func canMark(_ item: PlanItem, weathers: [Date: Weather]) -> Bool {
@@ -1144,45 +1197,66 @@ struct PlanPage: View {
         commitPlan(current.marking(item.date, done: done), discardTodayCopy: false, animated: false)
     }
 
-    private func makeTemplatePlan(sports: [Profile.Sport], days: Int, note: String? = nil) {
+    private func makeTemplatePlan(_ request: PlanRequest, note: String? = nil) {
         let demo = model.isDemo
+        let target = PlanService.draftTarget(trainingDays: request.days, demo: demo)
+        let weather = model.snapshot?.summary.weather
         planNote = note
-        let effectiveList = sports.isEmpty ? [SharedStore.effectiveSport(demo: demo)] : sports
+        let effectiveList = request.sports.isEmpty ? [SharedStore.effectiveSport(demo: demo)] : request.sports
+        if target.isAdjustment {
+            do {
+                let draft = try PlanTemplate.draft(for: target, sports: effectiveList, daysPerWeek: request.days,
+                                                  todayWeather: weather, note: note)
+                preview = (draft, request)
+            } catch PlanDraft.ValidationError.stormNeedsRest {
+                planNote = L10n.pick(zhHans: "今天雷雨，先休息。可以少排一天训练。",
+                                     zhHant: "今天雷雨，先休息。可以少排一天訓練。",
+                                     en: "Rest today due to stormy Body Weather. Try one fewer workout.")
+            } catch PlanDraft.ValidationError.empty {
+                planNote = L10n.pick(zhHans: "原安排可以继续使用。", zhHant: "原安排可繼續使用。", en: "Your current plan is ready to use.")
+            } catch {
+                planNote = L10n.pick(zhHans: "剩余日程排不下这个训练天数。", zhHant: "剩餘日程排不下這個訓練天數。",
+                                     en: "The remaining days can't fit that workout count.")
+            }
+            return
+        }
         let made = PlanTemplate.make(
-            daysPerWeek: days,
+            daysPerWeek: request.days,
             sports: effectiveList,
-            today: Date(),
-            todayWeather: model.snapshot?.summary.weather,
+            today: target.today,
+            todayWeather: weather,
             todayWorkout: model.todayActualWorkout
         )
-        showPreferenceChangedBanner = false
-        commitPlan(withProgress(made), discardTodayCopy: true)
+        saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
+        commitPlan(model.planWithProgress(made), discardTodayCopy: true)
     }
 
     private func deletePlan() {
+        preview = nil
+        blockedRequest = nil
         cancelPlanGeneration()
         planNote = nil
         showPreferenceChangedBanner = false
         commitPlan(nil, discardTodayCopy: true)
     }
 
-    static var adjustments: [(title: String, instruction: String)] {
+    private static var adjustments: [Adjustment] {
         [
-            (
-                L10n.pick(zhHans: "按今天的状态重排", zhHant: "按今天的狀態重排", en: "Rebuild for today's readiness"),
-                L10n.pick(zhHans: "按我今天的状态，重排这周剩下的日子", zhHant: "按我今天的狀態，重排這週剩下的日子", en: "Rebuild the rest of this week based on how my body feels today")
+            Adjustment(
+                title: L10n.pick(zhHans: "按今天的状态重排", zhHant: "按今天的狀態重排", en: "Rebuild for today's readiness"),
+                instruction: L10n.pick(zhHans: "按我今天的状态，重排这周剩下的日子", zhHant: "按我今天的狀態，重排這週剩下的日子", en: "Rebuild the rest of this week based on how my body feels today")
             ),
-            (
-                L10n.pick(zhHans: "少练一天", zhHant: "少練一天", en: "One fewer workout day"),
-                L10n.pick(zhHans: "这周少练一天，其余训练适当调整", zhHant: "這週少練一天，其餘訓練適當調整", en: "Drop one workout day this week and rebalance the remaining sessions")
+            Adjustment(
+                title: L10n.pick(zhHans: "少练一天", zhHant: "少練一天", en: "One fewer workout day"),
+                instruction: L10n.pick(zhHans: "这周少练一天，其余训练适当调整", zhHant: "這週少練一天，其餘訓練適當調整", en: "Drop one workout day this week and rebalance the remaining sessions"), workoutDayChange: -1
             ),
-            (
-                L10n.pick(zhHans: "多练一天", zhHant: "多練一天", en: "Add one workout day"),
-                L10n.pick(zhHans: "这周多加一天训练，注意隔开高强度日", zhHant: "這週多加一天訓練，注意隔開高強度日", en: "Add one extra workout day this week while keeping hard days separated")
+            Adjustment(
+                title: L10n.pick(zhHans: "多练一天", zhHant: "多練一天", en: "Add one workout day"),
+                instruction: L10n.pick(zhHans: "这周多加一天训练，注意隔开高强度日", zhHant: "這週多加一天訓練，注意隔開高強度日", en: "Add one extra workout day this week while keeping hard days separated"), workoutDayChange: 1
             ),
-            (
-                L10n.pick(zhHans: "强度降一点", zhHant: "強度降一點", en: "Ease down the intensity"),
-                L10n.pick(zhHans: "把这周整体强度降轻一些", zhHant: "把這週整體強度降輕一些", en: "Lower the overall intensity across this week's workouts")
+            Adjustment(
+                title: L10n.pick(zhHans: "强度降一点", zhHant: "強度降一點", en: "Ease down the intensity"),
+                instruction: L10n.pick(zhHans: "把这周整体强度降轻一些", zhHant: "把這週整體強度降輕一些", en: "Lower the overall intensity across this week's workouts")
             ),
         ]
     }

@@ -313,34 +313,34 @@ struct SummaryBuilderTests {
         #expect(mergedCondition[0].summary.condition == .sore)
     }
 
-    @Test func infersMainSportFromRecentWorkouts() {
+    @Test func infersFrequentlyPracticedSportsFromRecentWorkouts() {
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!
         let today = calendar.startOfDay(for: now)
         func workout(_ offset: Int, _ sport: Profile.Sport?) -> WorkoutEntry {
             WorkoutEntry(date: day(offset, from: today), minutes: 40, intensity: 1, sport: sport)
         }
-        func infer(_ workouts: [WorkoutEntry]) -> Profile.Sport {
-            SummaryBuilder.inferSport(from: workouts, now: now, calendar: calendar)
+        func infer(_ workouts: [WorkoutEntry]) -> [Profile.Sport] {
+            SummaryBuilder.inferSports(from: workouts, now: now, calendar: calendar)
         }
 
-        // 跑步占多数
-        #expect(infer([workout(-1, .running), workout(-3, .running), workout(-5, .running), workout(-7, .strength)]) == .running)
-        // 次数太少，不下结论
-        #expect(infer([workout(-1, .running), workout(-3, .running)]) == .mixed)
-        // 没有哪一类过半
+        // 只出现一次的力量不入选
+        #expect(infer([workout(-1, .running), workout(-3, .running), workout(-5, .running), workout(-7, .strength)]) == [.running])
+        #expect(infer([workout(-1, .running)]).isEmpty)
+        // 跑步和力量都达到 25%，两项都入选
         #expect(infer([
             workout(-1, .running), workout(-2, .running), workout(-3, .running),
             workout(-4, .strength), workout(-5, .strength), workout(-6, .cycling), workout(-8, nil),
-        ]) == .mixed)
-        // 两种运动恰好各占一半：结果必须稳定（按 selectableCases 固定顺序，不随字典哈希跳变）
+        ]) == [.running, .strength])
+        // 输入顺序不影响最终结果
         let tied = [
             workout(-1, .strength), workout(-2, .strength), workout(-3, .strength),
             workout(-4, .running), workout(-5, .running), workout(-6, .running),
         ]
-        #expect(Set((0 ..< 20).map { _ in infer(tied) }) == [.running])
+        #expect(infer(tied) == [.running, .strength])
+        #expect(infer(Array(tied.reversed())) == [.running, .strength])
         // 28 天以前的不算
-        #expect(infer([workout(-30, .swimming), workout(-31, .swimming), workout(-32, .swimming)]) == .mixed)
-        #expect(infer([]) == .mixed)
+        #expect(infer([workout(-30, .swimming), workout(-31, .swimming), workout(-32, .swimming)]).isEmpty)
+        #expect(infer([]).isEmpty)
     }
 
     @Test func ignoresAfternoonNapsButKeepsLateMorningWakeUp() {

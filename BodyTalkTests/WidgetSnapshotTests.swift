@@ -12,6 +12,9 @@ struct WidgetSnapshotTests {
         #expect(!snapshot.showsDemoTag)
         #expect(!snapshot.showsDone)
         #expect(!snapshot.showsEvening)
+        #expect(snapshot.forDisplay(on: snapshot.date, language: .zhHans) == snapshot)
+        #expect(snapshot.forDisplay(on: snapshot.date, language: .en)?.weather == .showers)
+        #expect(snapshot.forDisplay(on: snapshot.date, language: .en)?.action == "")
     }
 
     @Test func demoDoneAndEveningFlagsRoundTrip() throws {
@@ -32,5 +35,47 @@ struct WidgetSnapshotTests {
             isDone: true, isEvening: true)
         #expect(evening.showsEvening)
         #expect(!evening.showsDone)
+    }
+
+    @Test func sameDaySnapshotKeepsWeatherAndFlagsAcrossLanguages() throws {
+        let afternoon = Date(timeIntervalSinceReferenceDate: 12 * 60 * 60)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let midnight = calendar.startOfDay(for: afternoon)
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: midnight))
+        for source in AppLanguage.allCases {
+            let snapshot = WidgetSnapshot(
+                date: midnight, weather: .sunny, headline: "Personalized", action: "Workout",
+                updatedAt: afternoon, isDemo: true, isDone: true, language: source.rawValue)
+            for destination in AppLanguage.allCases {
+                let display = try #require(snapshot.forDisplay(on: afternoon, language: destination, calendar: calendar))
+                #expect(display.weather == .sunny)
+                #expect(display.showsDemoTag && display.showsDone)
+                #expect(display.language == destination.rawValue)
+                if source == destination {
+                    #expect(display == snapshot)
+                } else {
+                    #expect(display.headline != snapshot.headline)
+                    #expect(display.action.isEmpty)
+                }
+            }
+            #expect(snapshot.forDisplay(on: tomorrow, language: .en, calendar: calendar) == nil)
+        }
+    }
+
+    @Test func mismatchKeepsEveningAndCheckInStates() {
+        let day = Date(timeIntervalSinceReferenceDate: 0)
+        let evening = WidgetSnapshot(
+            date: day, weather: .cloudy, headline: "早点睡。", action: "早点睡", updatedAt: day,
+            isDone: true, isEvening: true, language: "zh-Hans")
+        let localized = evening.forDisplay(on: day, language: .en)
+        #expect(localized?.showsEvening == true)
+        #expect(localized?.showsDone == false)
+        #expect(localized?.headline == "Open Dollman for tonight's advice.")
+
+        let checkIn = WidgetSnapshot(date: day, weather: nil, headline: "先聊聊", action: "", updatedAt: day)
+        let display = checkIn.forDisplay(on: day, language: .zhHant)
+        #expect(display?.weather == nil)
+        #expect(display?.headline == WidgetSnapshot.checkInHeadline(language: .zhHant))
     }
 }

@@ -116,23 +116,6 @@ enum SummaryBuilder {
         }
     }
 
-    /// 从近 28 天的训练记录推断主要运动：某一类至少 3 次、且占到一半以上才算，否则是「综合」。
-    /// 这样用户不用在第一次打开时回答「你主要练什么」。
-    static func inferSport(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Profile.Sport {
-        let today = calendar.startOfDay(for: now)
-        guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return .mixed }
-        let recent = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 25) }
-        let counts = Dictionary(grouping: recent.compactMap(\.sport), by: { $0 }).mapValues(\.count)
-        guard let top = counts.max(by: { lhs, rhs in
-            if lhs.value != rhs.value { return lhs.value < rhs.value }
-            return (Profile.Sport.selectableCases.firstIndex(of: lhs.key) ?? 99)
-                > (Profile.Sport.selectableCases.firstIndex(of: rhs.key) ?? 99)
-        }),
-              top.key != .mixed, top.value >= 3, top.value * 2 >= recent.count
-        else { return .mixed }
-        return top.key
-    }
-
     /// 从近 28 天的训练记录推断常练类型（支持多选，最多 3 项）：
     /// 排除短时日常散步/放松（<25 分钟）；某类至少 2 次且占已识别训练 ≥25% 即入选。
     /// 解决「跑步 + 力量」双修用户单项不过半被退化成「综合」的问题。

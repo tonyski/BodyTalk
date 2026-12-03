@@ -1,169 +1,209 @@
 import StoreKit
 import SwiftUI
 
-/// 偶人会员的购买页。价格、自动续费说明、条款链接都交给系统的订阅页，审核要的东西不会漏。
-/// 从两处进来：问问偶人里次数用完时，和设置里的「偶人会员」。
 struct PaywallView: View {
-    /// 买成功、或者恢复出有效订阅后调用（这时凭证已经报给后台了）
     var onUnlocked: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @State private var isRestoring = false
-    @State private var restoreFound: Bool?
+    @State private var isSyncing = false
+    @State private var didUnlock = false
+    @State private var feedback: String?
+    @State private var showingManageSubscriptions = false
     private let membership = Membership.shared
 
     private static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    private static let privacy = URL(string: "https://bodytalk.twomoro.com/privacy")!
 
     var body: some View {
         NavigationStack {
-            SubscriptionStoreView(productIDs: Membership.productIDs) {
-                header
+            Group {
+                if membership.isPro {
+                    ScrollView { header.padding(.horizontal, 24) }
+                } else {
+                    SubscriptionStoreView(productIDs: Membership.productIDs) {
+                        header
+                    }
+                    .subscriptionStoreControlStyle(.compactPicker)
+                    .subscriptionStoreButtonLabel(.multiline)
+                    .subscriptionStorePolicyDestination(url: Self.terms, for: .termsOfService)
+                    .subscriptionStorePolicyDestination(url: WebsitePage.privacy.url, for: .privacyPolicy)
+                    .storeButton(.hidden, for: .cancellation)
+                    .storeButton(.hidden, for: .restorePurchases)
+                    .onInAppPurchaseCompletion { _, result in
+                        switch result {
+                        case .success(.success(let verification)):
+                            guard case .verified = verification else {
+                                feedback = unavailableMessage
+                                return
+                            }
+                            isSyncing = true
+                            let activated = await membership.handle(verification)
+                            isSyncing = false
+                            if activated { unlocked() }
+                        case .success(.pending):
+                            feedback = L10n.pick(zhHans: "购买还在等待批准。", zhHant: "購買仍在等待批准。", en: "Your purchase is awaiting approval.")
+                        case .failure:
+                            feedback = unavailableMessage
+                        default:
+                            break
+                        }
+                    }
+                }
             }
-            // 两个方案并排放，一屏就能比；排在前面（默认选中）的是年付，由 App Store Connect 里的订阅等级决定
-            .subscriptionStoreControlStyle(.compactPicker)
-            .subscriptionStoreButtonLabel(.multiline)
-            .subscriptionStorePolicyDestination(url: Self.terms, for: .termsOfService)
-            .subscriptionStorePolicyDestination(url: Self.privacy, for: .privacyPolicy)
-            // 关闭和恢复购买放在顶栏，自己处理：恢复完要刷新状态、报给后台
-            .storeButton(.hidden, for: .cancellation)
-            .storeButton(.hidden, for: .restorePurchases)
-            .onInAppPurchaseCompletion { _, result in
-                guard case .success(.success(let verification)) = result else { return }
-                await membership.handle(verification)
-                if membership.isPro { unlocked() }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let feedback {
+                    Text(feedback)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity)
+                        .padding(10)
+                        .background(.bar)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(isRestoring ? "恢复中…" : "恢复购买") {
-                        Task { await restore() }
+                    if isSyncing {
+                        ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "同步会员", zhHant: "同步會員", en: "Sync membership")))
+                    } else if membership.isPro {
+                        Button {
+                            showingManageSubscriptions = true
+                        } label: {
+                            Text(L10n.pick(zhHans: "管理订阅", zhHant: "管理訂閱", en: "Manage subscription"))
+                        }
+                    } else {
+                        Button("恢复购买") { Task { await restore() } }
                     }
-                    .disabled(isRestoring)
                 }
             }
-            .alert("没有找到订阅", isPresented: Binding(get: { restoreFound == false }, set: { _ in restoreFound = nil })) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text("这个 Apple 账户下没有有效的偶人会员。")
-            }
+        }
+        .manageSubscriptionsSheet(isPresented: $showingManageSubscriptions)
+        .task { await membership.loadUsage() }
+        .onChange(of: membership.isActivated) { _, active in
+            guard active else { return }
+            feedback = nil
+            unlocked()
         }
     }
 
     private var header: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 8) {
-                // 和问问偶人里的头像一样，衬一块圆形天空底
-                DollView(pose: .cheer, size: 74, expression: .happy)
-                    .padding(16)
-                    .background(
-                        LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom),
-                        in: Circle())
-                    .accessibilityHidden(true)
-                Text("偶人会员")
-                    .font(.title2.bold())
-                Text(membership.isPro ? "你已经是会员了，谢谢你" : "想多问几句，偶人都在")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            comparison
-            VStack(spacing: 8) {
-                // 价格在 App 启动时就算好了：系统订阅页只在打开时画一次顶部内容，之后再加载出来的显示不上
-                if let note = membership.yearlySavings {
-                    Text(note)
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color(.tertiarySystemFill), in: Capsule())
+        VStack(spacing: 14) {
+            DollView(pose: .cheer, size: 64, expression: .happy)
+                .padding(12)
+                .background(LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom), in: Circle())
+                .accessibilityHidden(true)
+            Text("偶人会员").font(.title2.bold())
+            if membership.isPro, !AIAccess.isReady || !membership.isActivated {
+                if !AIAccess.isReady {
+                    Text(L10n.pick(zhHans: "开启「让偶人联网」后即可使用会员的 AI 权益。",
+                                   zhHant: "開啟「讓偶人連網」後即可使用會員的 AI 權益。",
+                                   en: "Turn on online features to use your membership AI benefits."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else if isSyncing || membership.isActivating {
+                    ProgressView(L10n.pick(zhHans: "正在同步会员", zhHant: "正在同步會員", en: "Syncing membership"))
+                        .font(.subheadline)
+                } else {
+                    Text(pendingMessage).font(.subheadline).foregroundStyle(.secondary)
+                    PrimarySheetButton(title: L10n.pick(zhHans: "同步会员", zhHant: "同步會員", en: "Sync membership")) {
+                        Task { await sync() }
+                    }
                 }
-                Text("偶人的回答来自联网 AI，会员费主要用来付这部分开销。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+            } else {
+                Text(membership.isPro
+                     ? L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Membership active")
+                     : L10n.pick(zhHans: "跟着你的训练调整安排", zhHant: "跟著你的訓練調整安排", en: "A plan that adapts as you train"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                benefits
+                if !membership.isPro, let savings = membership.yearlySavings {
+                    Text(savings).font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
-        .padding(.top, 4)
-        // 系统默认把这块上下居中，顶栏下会空出一大截；贴着顶部排
+        .multilineTextAlignment(.center)
+        .padding(.top, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// 免费和会员对比：唯一的差别是提问次数，其余照实列出都是免费的
-    private var comparison: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("免费").frame(width: column)
-                Text("会员").frame(width: column).foregroundStyle(.primary)
+    private var benefits: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(L10n.pick(zhHans: "按状态调整剩余计划", zhHant: "按狀態調整剩餘計畫", en: "Adjust the rest of your training plan"), systemImage: "calendar")
+            Label(L10n.pick(zhHans: "复盘后安排下一练", zhHant: "複盤後安排下一練", en: "Plan your next session after a workout review"), systemImage: "arrow.turn.down.right")
+            if let usage = membership.usage {
+                Divider()
+                let planLimit = usage.memberPlansLimit
+                let questions = usage.memberQuestionsLimit
+                Text(L10n.pick(zhHans: "每天最多调整 \(planLimit) 次、提问 \(questions) 次。",
+                               zhHant: "每天最多調整 \(planLimit) 次、提問 \(questions) 次。",
+                               en: "Up to \(planLimit) plan requests and \(questions) questions daily."))
+                if membership.isPro {
+                    Text(L10n.pick(zhHans: "剩余：排课 \(usage.plansRemaining) 次，提问 \(usage.questionsRemaining) 次。",
+                                   zhHant: "剩餘：排課 \(usage.plansRemaining) 次，提問 \(usage.questionsRemaining) 次。",
+                                   en: "Remaining: \(usage.plansRemaining) plan requests and \(usage.questionsRemaining) questions."))
+                }
+                Text(L10n.pick(zhHans: "本地时间 \(usage.resetTime) 重置。", zhHant: "當地時間 \(usage.resetTime) 重設。",
+                               en: "Resets at \(usage.resetTime) local time."))
+                    .foregroundStyle(.secondary)
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.bottom, 8)
-            row("问问偶人", detail: "每天提问次数，含 AI 排课") {
-                Text("\(Membership.freeDailyQuestions) 次").foregroundStyle(.secondary)
-            } pro: {
-                Text("不限").fontWeight(.bold)
+            if !membership.isPro {
+                Text(L10n.pick(zhHans: "免费版可体验一次 AI 排课或调整。身体天气、来信和本地排课可继续使用。",
+                               zhHant: "免費版可體驗一次 AI 排課或調整。身體天氣、來信與本機排課可繼續使用。",
+                               en: "Free includes one AI plan or adjustment. Body Weather, letters, and offline planning remain available."))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            Divider()
-            included("身体天气")
-            Divider()
-            included("周日来信")
-            Divider()
-            included("训练和记录")
         }
         .font(.subheadline)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    @ScaledMetric(relativeTo: .subheadline) private var column: CGFloat = L10n.isEnglish ? 78 : 52
-
-    private func row(
-        _ title: LocalizedStringKey, detail: LocalizedStringKey? = nil,
-        @ViewBuilder free: () -> some View, @ViewBuilder pro: () -> some View
-    ) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).fontWeight(.medium)
-                if let detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-            free().frame(width: column)
-            pro().frame(width: column)
-        }
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
+    private var pendingMessage: String {
+        L10n.pick(zhHans: "购买已确认，会员权益还在同步。", zhHant: "購買已確認，會員權益仍在同步。",
+                  en: "Purchase confirmed. Membership is still syncing.")
     }
 
-    private func included(_ title: LocalizedStringKey) -> some View {
-        row(title) {
-            Image(systemName: "checkmark").foregroundStyle(.secondary)
-        } pro: {
-            Image(systemName: "checkmark")
+    private var unavailableMessage: String {
+        L10n.pick(zhHans: "暂时连不上，请稍后再试。", zhHant: "暫時連不上，請稍後再試。",
+                  en: "Couldn't connect. Try again shortly.")
+    }
+
+    private func sync() async {
+        isSyncing = true
+        let activated = await membership.resync()
+        isSyncing = false
+        if activated {
+            feedback = nil
+            unlocked()
+        } else {
+            feedback = unavailableMessage
         }
-        .font(.subheadline.weight(.semibold))
     }
 
     private func restore() async {
-        isRestoring = true
-        let outcome = await membership.restore()
-        isRestoring = false
-        switch outcome {
+        isSyncing = true
+        let result = await membership.restore()
+        isSyncing = false
+        switch result {
         case .restored:
+            feedback = nil
             unlocked()
+        case .activationPending:
+            feedback = nil
         case .notFound:
-            restoreFound = false
+            feedback = L10n.pick(zhHans: "这个 Apple 账户下没有有效的订阅。", zhHant: "這個 Apple 帳戶下沒有有效的訂閱。",
+                                 en: "There is no active subscription for this Apple Account.")
+        case .unavailable:
+            feedback = unavailableMessage
         case .cancelled:
             break
         }
     }
 
     private func unlocked() {
-        onUnlocked?()
+        guard !didUnlock, let onUnlocked else { return }
+        didUnlock = true
+        onUnlocked()
         dismiss()
     }
 }

@@ -3,6 +3,8 @@ import SwiftUI
 /// 设置页：早安推送、AI 与隐私、反馈与数据管理。只放系统级配置；个人训练档案在训练页顶栏「你的训练」里。
 /// 每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
+    let model: TodayViewModel
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,7 +56,7 @@ struct SettingsView: View {
                         Text("打开后，偶人会把汇总后的数字发给第三方文字生成服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其余在本地完成。")
                     }
                     // 会员只多给提问次数：不联网就用不上，联网打开时才显示
-                    if aiEnabled {
+                    if aiEnabled || membership.isPro {
                         Section {
                             Button {
                                 showingPaywall = true
@@ -82,12 +84,12 @@ struct SettingsView: View {
                     NavigationLink("隐私说明") { PrivacyView() }
                     NavigationLink("依据与参考") { SourcesView() }
                     // 外链和其他行同色，用右侧的箭头说明会跳出 App
-                    Link(destination: URL(string: "https://bodytalk.twomoro.com/support")!) {
+                    Link(destination: WebsitePage.support.url) {
                         ExternalLinkLabel("反馈与支持")
                     }
                     .foregroundStyle(.primary)
                     #if DEBUG
-                    NavigationLink("内部测试") { DebugSettingsView() }
+                    NavigationLink("内部测试") { DebugSettingsView(model: model) }
                     #endif
                 }
 
@@ -129,7 +131,7 @@ struct SettingsView: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("清空这台手机上的历史、信件和设置，并删除服务器上的记录。「健康」里的数据不受影响。")
+                Text("清空这台手机上的历史、信件和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
             }
             .task {
                 await syncNotificationStatus()
@@ -149,7 +151,7 @@ struct SettingsView: View {
             }
             .onChange(of: notifyTime) { _, time in
                 MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
-                Task { await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot()) }
+                Task { await MorningNotifier.reschedule() }
             }
             .onChange(of: scenePhase) { _, phase in
                 // 从系统设置改完通知权限回来后，自动同步提示与开关状态
@@ -191,7 +193,7 @@ struct SettingsView: View {
             }
         }
         MorningNotifier.isEnabled = enabled
-        await MorningNotifier.reschedule(today: SharedStore.loadWidgetSnapshot())
+        await MorningNotifier.reschedule()
     }
 
     private func syncNotificationStatus() async {
@@ -214,6 +216,7 @@ struct SettingsView: View {
 #if DEBUG
 /// 只在 Debug 构建里编译进来，正式版没有这一页。
 private struct DebugSettingsView: View {
+    let model: TodayViewModel
     @State private var scenario = DemoScenario.current
 
     var body: some View {
@@ -233,8 +236,7 @@ private struct DebugSettingsView: View {
         .navigationTitle("内部测试")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: scenario) { _, scenario in
-            SharedStore.eraseDemoData()
-            DemoScenario.current = scenario
+            model.selectDemoScenario(scenario)
         }
     }
 }
@@ -248,13 +250,13 @@ private struct PrivacyView: View {
                 item("发出去的只是汇总后的数字和你选的内容", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方文字生成服务。不发逐条记录、姓名、位置。")
                 item("能看到它查了什么", "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。")
                 item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
-                item("随时可关可删", "关掉「让偶人联网」后，不再发送健康摘要和问题。「删除全部数据」会清除服务器上的记录，并清空这台手机上的数据。")
+                item("随时可关可删", "关掉「让偶人联网」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。")
                 item("不是医疗产品", "偶人不做诊断。")
             }
 
             Section {
                 // 这里是摘要；完整条款放在网页上，从这里进，不在列表里另占一行
-                Link(destination: URL(string: "https://bodytalk.twomoro.com/privacy")!) {
+                Link(destination: WebsitePage.privacy.url) {
                     ExternalLinkLabel("查看完整隐私政策")
                 }
                 .foregroundStyle(.primary)

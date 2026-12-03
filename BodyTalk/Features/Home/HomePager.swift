@@ -177,7 +177,7 @@ struct HomePager: View {
         .sheet(isPresented: $showSettings) {
             Task { await model.load() }
         } content: {
-            SettingsView()
+            SettingsView(model: model)
         }
         .sheet(isPresented: $showLettersArchive) {
             LettersArchiveSheet(
@@ -318,7 +318,6 @@ private struct PagerTopBar: View {
         ZStack {
             HStack(spacing: 0) {
                 if model.isDemo {
-                    // 演示标识在记录、训练页保持可见，避免用户把演示数据误认成自己的真实记录
                     DemoMenuButton(model: model)
                 }
                 Spacer()
@@ -429,26 +428,29 @@ struct DemoMenuButton: View {
 
     var body: some View {
         Menu {
-            ForEach([DemoScenario.sunny, .cloudy, .showers, .storm]) { scenario in
-                Button {
-                    Task { await model.useDemoData(scenario: scenario) }
-                } label: {
-                    if DemoScenario.current == scenario {
-                        Label(scenario.title, systemImage: "checkmark")
-                    } else {
+            Section {
+                ForEach([DemoScenario.sunny, .cloudy, .showers, .storm]) { scenario in
+                    Button {
+                        model.selectDemoScenario(scenario)
+                    } label: {
                         Text(scenario.title)
                     }
                 }
+            } header: {
+                Text(L10n.pick(zhHans: "切换演示场景", zhHant: "切換演示場景", en: "Switch Demo Scenario"))
             }
-            Divider()
             Button(role: .destructive) {
-                Task { await model.exitDemo() }
+                model.selectDemoScenario(.off)
             } label: {
                 Label("退出演示", systemImage: "xmark.circle")
             }
         } label: {
             HStack(spacing: 3) {
-                Text("演示")
+                if model.demoScenario == .accumulating {
+                    Text("演示")
+                } else {
+                    Text(model.demoScenario.title)
+                }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
             }
@@ -461,6 +463,19 @@ struct DemoMenuButton: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("演示模式，切换天气或退出演示")
+        .accessibilityValue(model.demoScenario.title)
+    }
+}
+
+/// 记录和训练标题旁的数据来源标识。
+struct DemoDataLabel: View {
+    var body: some View {
+        Text("演示数据")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white.opacity(0.88))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.white.opacity(0.12), in: Capsule())
     }
 }
 

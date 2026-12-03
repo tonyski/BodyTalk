@@ -4,17 +4,14 @@ import WidgetKit
 
 /// 主屏之外的出口：小组件和推送。每次算出新的天气和文案后调一次 publish。
 enum Outputs {
+    @MainActor
     static func publish(
         snapshot: TodaySnapshot, copy: WeatherCopy?, isDone: Bool = false, isEvening: Bool = false
     ) async {
         let widget = WidgetSnapshot(
             date: snapshot.summary.date,
             weather: snapshot.summary.weather,
-            headline: copy?.headline ?? L10n.pick(
-                zhHans: "告诉我今天感觉怎么样，我来报天气。",
-                zhHant: "告訴我今天感覺怎麼樣，我來報天氣。",
-                en: "Tell me how you feel today and I'll read your weather."
-            ),
+            headline: copy?.headline ?? WidgetSnapshot.checkInHeadline(),
             action: copy?.action ?? "",
             updatedAt: Date(),
             isDemo: TodayPipeline.isDemo,
@@ -25,12 +22,15 @@ enum Outputs {
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
         WatchSync.shared.send(widget)
-        await MorningNotifier.reschedule(today: widget)
+        await MorningNotifier.reschedule()
     }
 
     /// 后台被 HealthKit 唤醒时：重算、刷新小组件和今天的推送内容。不调 AI。
+    @MainActor
     static func refreshInBackground() async {
-        guard case let .ready(snapshot, days, raw) = await TodayPipeline.run() else { return }
+        let scenario = DemoScenario.current
+        guard case let .ready(snapshot, days, raw) = await TodayPipeline.run(),
+              scenario == DemoScenario.current else { return }
         let todayRecord = days.last { $0.id == snapshot.summary.date }
         let planToday = PlanService.today(for: snapshot.summary)
         let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: TodayPipeline.isDemo)
@@ -76,11 +76,12 @@ enum Outputs {
     }
 
     /// 撤掉已经发到小组件、手表和推送里的内容（退出演示时用），不动用户的推送开关。
+    @MainActor
     static func clearPublished() async {
         SharedStore.removeWidgetSnapshot()
         WidgetCenter.shared.reloadAllTimelines()
         WatchSync.shared.send(nil)
-        await MorningNotifier.reschedule(today: nil)
+        await MorningNotifier.reschedule()
     }
 
     /// 删除全部数据时：撤掉所有出口的内容，并关掉早安推送。
@@ -100,6 +101,7 @@ enum MorningNotifier {
     private static let morningIDs = (0 ..< 7).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
     private static let delegate = NotificationRouter()
+    @MainActor private static var schedulingTask: Task<Void, Never>?
     /// 冷启动点周日来信通知时，先记下待跳转；等首页加载并生成完来信后再打开记录页
     @MainActor private static var pendingOpenWeek = false
 
@@ -159,21 +161,38 @@ enum MorningNotifier {
         guard wantedButDenied, await isAuthorized() else { return false }
         wantedButDenied = false
         isEnabled = true
-        await reschedule(today: SharedStore.loadWidgetSnapshot())
+        await reschedule()
         return true
     }
 
     /// 重新排未来 7 天的早安推送。今天这条如果已经算出天气，就直接把结论写进去；
     /// 之后几天先放一条通用的，等那天早上后台算出结果再替换。
-    static func reschedule(today: WidgetSnapshot?, now: Date = Date()) async {
+    @MainActor
+    static func reschedule() async {
+        // 设置、后台刷新和 AI 可能同时更新通知。等旧任务退出再改排程。
+        let previous = schedulingTask
+        previous?.cancel()
+        let task = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await schedule(now: Date())
+        }
+        schedulingTask = task
+        await task.value
+    }
+
+    @MainActor
+    private static func schedule(now: Date) async {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
         guard isEnabled else { return }
 
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
+        let today = SharedStore.loadWidgetSnapshot()?.forDisplay(on: now, calendar: calendar)
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
         for offset in 0 ..< 7 {
+            guard !Task.isCancelled else { return }
             guard let day = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
             var components = calendar.dateComponents([.year, .month, .day], from: day)
             components.hour = time.hour
@@ -181,9 +200,7 @@ enum MorningNotifier {
             guard let fireDate = calendar.date(from: components), fireDate > now else { continue }
 
             let content = UNMutableNotificationContent()
-            if offset == 0, let today, today.date == startOfToday,
-               (today.language ?? AppLanguage.zhHans.rawValue) == L10n.code,
-               let weather = today.weather {
+            if offset == 0, let today, let weather = today.weather {
                 // 状态在前、天气在后：锁屏上只看到「阵雨」两个字，会被当成真的天气预报
                 content.title = "\(weather.stateText) · \(weather.name)"
                 let demoPrefix = today.showsDemoTag
@@ -211,7 +228,7 @@ enum MorningNotifier {
 
         // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
-        guard let sunday = LetterService.upcomingWeekEnd(now: now),
+        guard !Task.isCancelled, let sunday = LetterService.upcomingWeekEnd(now: now),
               let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
               LetterService.hasEnoughDays(
                   endingOn: sunday, in: SharedStore.loadDays(demo: TodayPipeline.isDemo))

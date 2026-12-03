@@ -42,9 +42,11 @@ enum LetterService {
     }
 
     /// 到期且还没写过就生成一封；返回新生成的信。`force` 用于调试时立刻生成。
+    @MainActor
     @discardableResult
     static func generateIfDue(days: [DayRecord], now: Date = Date(), force: Bool = false) async -> Letter? {
-        let demo = TodayPipeline.isDemo
+        let scenario = DemoScenario.current
+        let demo = scenario != .off
         var letters = SharedStore.loadLetters(demo: demo)
         let calendar = Calendar.current
         let weekEnd = force ? calendar.startOfDay(for: now) : dueWeekEnd(now: now)
@@ -74,6 +76,7 @@ enum LetterService {
             text = written
             isAI = true
         }
+        guard !Task.isCancelled, scenario == DemoScenario.current else { return nil }
 
         // 「本周之最」是本地算好的确定事实，接在署名前，不交给 AI 写
         text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries, previousLetter: previousText), into: text)

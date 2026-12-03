@@ -1,0 +1,62 @@
+{
+  "zh-Hans": {
+    "title": "偶人 · 身体天气与训练计划",
+    "description": "偶人把 Apple「健康」里的 HRV、静息心率、睡眠和训练量翻译成一句话，告诉你今天身体适合练，还是该歇一歇。",
+    "name": "偶人",
+    "intro": "看懂 HRV 和睡眠，按今天的状态练。偶人把 Apple「健康」里的数字翻译成一句话：今天身体是晴是雨。",
+    "weather": ["晴 · 可以上强度", "多云 · 照常练", "阵雨 · 练轻松的", "雷雨 · 歇一歇"],
+    "download": "在 App Store 下载",
+    "shots": ["今天身体是晴是雨", "按你的状态，排好这一周", "每天的身体天气，看得见"],
+    "features_title": "偶人能帮你做什么",
+    "features": [
+      ["每天一句身体天气", "把心率变异性（HRV）、静息心率、睡眠和训练量，和你自己平时的水平比，给出一个具体建议；点「为什么」能看清每一项依据。"],
+      ["按状态排好这一周", "选好想练的类型和天数：跑步、力量、骑行、游泳、球类、瑜伽普拉提、徒步、拉伸都能选。每天随状态自动调整，点任意一天都能改。"],
+      ["记录和周日来信", "「记录」月历一眼看清每天的身体天气；每周日寄来一封信，陪你回顾这一周。"],
+      ["抬眼就能看到", "桌面小组件、Apple Watch 和早安推送，不打开 App 也知道今天该怎么练。"]
+    ],
+    "note": "健康数据在 iPhone 本地计算，原始数据不离开手机，无需注册。偶人不是医疗产品，不提供诊断；身体不适请咨询医生。",
+    "privacy": "隐私政策",
+    "support": "技术支持",
+    "contact": "联系我们"
+  },
+  "zh-Hant": {
+    "title": "偶人 · 身體天氣與訓練計畫",
+    "description": "偶人把 Apple「健康」裡的 HRV、靜息心率、睡眠和訓練量整理成一句話，告訴你今天適合訓練，還是該休息。",
+    "name": "偶人",
+    "intro": "看懂 HRV 和睡眠，按今天的狀態訓練。偶人把 Apple「健康」裡的數字整理成一句話：今天的身體是晴是雨？",
+    "weather": ["晴 · 可以提高強度", "多雲 · 照常練", "陣雨 · 輕鬆練", "雷雨 · 休息一下"],
+    "download": "前往 App Store 下載",
+    "shots": ["查看今天的身體天氣", "依照身體狀態安排這一週", "回顧每天的身體天氣"],
+    "features_title": "偶人能幫你做什麼",
+    "features": [
+      ["每天一句身體天氣", "將心率變異性（HRV）、靜息心率、睡眠和訓練量與你平常的數值比較，給出具體建議。點選「為什麼」可查看每項依據。"],
+      ["依照狀態安排這一週", "選擇想練的類型與天數。可安排跑步、肌力訓練、騎車、游泳、球類、瑜珈與皮拉提斯、健行或伸展。安排會隨每天的狀態調整，也能手動編輯。"],
+      ["記錄與週日來信", "從月曆一眼看出每天的身體天氣。每週日收到一封信，陪你回顧這一週。"],
+      ["抬眼就能看到", "透過主畫面小工具、Apple Watch 和早安提醒，隨時查看今天的訓練建議。"]
+    ],
+    "note": "健康資料在 iPhone 本機計算，原始資料留在手機上，無須註冊。偶人不提供醫療診斷。身體不適時請諮詢醫師。",
+    "privacy": "隱私權政策",
+    "support": "技術支援",
+    "contact": "聯絡我們"
+  },
+  "en": {
+    "title": "Dollman · Body Weather & Training Plans",
+    "description": "Dollman turns your HRV, resting heart rate, sleep and workouts from Apple Health into a simple answer: is today a day to train or rest?",
+    "name": "Dollman",
+    "intro": "Make sense of your HRV and sleep. Dollman turns your Apple Health data into a daily Body Weather forecast so you can train for how you feel today.",
+    "weather": ["Sunny · Train harder", "Cloudy · Train as usual", "Showers · Keep it light", "Storm · Take a rest"],
+    "download": "Download on the App Store",
+    "shots": ["Today's Body Weather", "A weekly plan that adapts to your readiness", "Daily Body Weather in the calendar"],
+    "features_title": "What Dollman can do for you",
+    "features": [
+      ["Your Body Weather, every day", "See how your heart rate variability (HRV), resting heart rate, sleep and training compare with your usual levels. Get a practical suggestion and tap Why to see what shaped it."],
+      ["A plan that adapts to you", "Choose your activities and how many days you want to train. Plan running, strength, cycling, swimming, ball sports, yoga, Pilates, walking or mobility. Your plan adapts each day, and you can edit any session."],
+      ["A calendar and Sunday Letters", "Look back at your daily Body Weather in the calendar. Each Sunday, a letter helps you reflect on the week."],
+      ["Check in at a glance", "See today's advice with Home Screen widgets, your Apple Watch or a morning reminder."]
+    ],
+    "note": "Dollman processes health data on your iPhone, and raw data stays on your device. No account is required. Dollman does not provide medical diagnoses. If you feel unwell, consult a healthcare professional.",
+    "privacy": "Privacy Policy",
+    "support": "Support",
+    "contact": "Contact"
+  }
+}

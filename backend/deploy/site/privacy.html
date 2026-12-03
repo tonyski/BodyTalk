@@ -4,22 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>偶人隐私政策</title>
+<link rel="alternate" hreflang="zh-Hans" href="/privacy">
+<link rel="alternate" hreflang="zh-Hant" href="/zh-Hant/privacy">
+<link rel="alternate" hreflang="en" href="/en/privacy">
 <style>
   :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fbfbfd; }
   @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #111113; } }
   body { margin: 0; background: var(--bg); color: var(--fg);
-         font: 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
-  main { max-width: 680px; margin: 0 auto; padding: 48px 20px 80px; }
+         font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  a { color: inherit; }
+  .languages { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 24px; font-size: 14px; }
+  .languages a[aria-current=page] { font-weight: 700; text-decoration: none; }
+  main { max-width: 680px; margin: 0 auto; padding: 40px 20px 80px; }
   h1 { font-size: 28px; line-height: 1.3; margin: 0 0 8px; }
   h2 { font-size: 20px; margin: 36px 0 8px; }
   h3 { font-size: 17px; margin: 24px 0 4px; }
-  p, li { color: var(--fg); }
   h1 + p { color: var(--muted); font-size: 15px; }
   ul { padding-left: 1.3em; }
 </style>
 </head>
 <body>
 <main>
+<nav class="languages" aria-label="语言"><a href="/privacy" lang="zh-Hans" hreflang="zh-Hans" aria-current="page">简体中文</a> <a href="/zh-Hant/privacy" lang="zh-Hant" hreflang="zh-Hant">繁體中文</a> <a href="/en/privacy" lang="en" hreflang="en">English</a></nav>
 <h1>偶人隐私政策</h1>
 <p>最后更新：2026 年 12 月 3 日</p>
 <h2>我们读取什么</h2>
@@ -44,13 +50,15 @@
 <p>我们的服务器保存：</p>
 <ul>
 <li>一个匿名的设备标识和对应的公钥（由 App 在你的设备上生成，重装 App 后会更换）；</li>
-<li>当天的用量（请求次数和 token 数），用于限额。</li>
+<li>每日用量（请求次数和 token 数）以及这台设备是否用过免费的 AI 排课体验，用于执行使用限额。</li>
+<li>如果你购买或恢复会员，App 会向我们的服务器发送 Apple 签名的交易凭证。服务器保存原始交易标识、订阅状态与相关日期，以及设备与订阅的关联，用来验证权益、跨设备共享额度和处理续费、退款等变更。</li>
 </ul>
 <h2>删除</h2>
 <p>在 设置 里可以删除全部数据。删除后：</p>
 <ul>
 <li>服务器上这台设备的记录被删除；</li>
 <li>这台手机上的历史、信件和设置被清空；</li>
+<li>通过原始交易标识保存的订阅记录会保留，用于恢复购买和处理 Apple 的后续订阅变更；</li>
 <li>「健康」App 里的数据不受影响。</li>
 </ul>
 <h2>通知</h2>

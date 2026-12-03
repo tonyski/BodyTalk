@@ -39,7 +39,7 @@ struct RecordsPage: View {
     }
 
     private struct ChartResetKey: Hashable {
-        let scenario: DemoScenario
+        let scenarioRevision: Int
         let windowDays: Int
     }
 
@@ -74,7 +74,7 @@ struct RecordsPage: View {
                             windowDays: effectiveWindow,
                             sleepBaseline: sleepBaseline,
                             today: today,
-                            resetKey: ChartResetKey(scenario: model.demoScenario, windowDays: effectiveWindow),
+                            resetKey: ChartResetKey(scenarioRevision: model.demoScenarioRevision, windowDays: effectiveWindow),
                             onOpenDetail: { sheet = .dayDetail($0) }
                         )
                         patternsCard(patterns: patterns, sampleDays: slice.count)
@@ -136,6 +136,7 @@ struct RecordsPage: View {
                     weather: model.snapshot?.summary.weather,
                     mood: model.snapshot?.summary.mood,
                     isEvening: model.isEvening,
+                    planProgress: model.planWithProgress,
                     onViewPlan: {
                         Task { await model.load() }
                         sheet = nil
@@ -174,6 +175,7 @@ struct RecordsPage: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .contentTransition(.opacity)
+                if model.isDemo { DemoDataLabel() }
                 Spacer(minLength: 8)
                 if showsRangeToggle {
                     HStack(spacing: 2) {
@@ -223,8 +225,11 @@ struct RecordsPage: View {
 
     private var emptyHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("正在认识你的身体")
-                .font(.system(.title2, design: .rounded).weight(.bold))
+            HStack(spacing: 8) {
+                Text("正在认识你的身体")
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                if model.isDemo { DemoDataLabel() }
+            }
             Text("每天出了身体天气，这里会帮你看出长期的恢复规律。")
                 .font(.subheadline)
                 .opacity(0.85)

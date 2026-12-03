@@ -2,7 +2,7 @@
 
 只做四件事：确认请求来自真实设备上的本 App、认订阅、按设备限额、带上 DeepSeek Key 转发并流式返回。DeepSeek Key 只在这里，不进 App。
 
-没有账号，不用登录。后台只存一个匿名的设备标识（App Attest 的密钥标识和公钥）、会员到期时间和当日用量。不存健康摘要，不存对话内容，日志里只有方法、路径和状态码。
+没有账号。后台保存设备证明、订阅原始交易对应的权益、免费体验资格与用量。
 
 ## 接口
 
@@ -11,7 +11,9 @@
 | GET | `/attest/challenge` | 取一个一次性挑战（5 分钟内有效，用过即废） |
 | POST | `/attest/register` | 新设备注册：`{keyId, attestation, challenge}`，验证后返回 `{token}` |
 | POST | `/attest/session` | 已注册的设备换新令牌：`{keyId, assertion, challenge}`，返回 `{token}`；后台不认识这台设备时返回 404 |
-| POST | `/subscription` | 带 `Authorization: Bearer <token>`；`{transaction}` 是 StoreKit 2 的 `jwsRepresentation`，验证通过后记下会员到期时间，返回 `{pro, until}` |
+| POST | `/subscription` | 关联 StoreKit 2 签名交易，返回权益与额度 |
+| POST | `/subscription/notifications` | 接收 Apple App Store Server Notifications V2 |
+| GET | `/usage` | 读取提问、排课的剩余额度和下次重置时间 |
 | POST | `/chat` | 带 `Authorization: Bearer <token>`；请求体为 OpenAI 格式，后台注入模型和 Key、计数后流式转发 |
 | DELETE | `/device` | 删除这台设备的记录 |
 | GET | `/health` | 健康检查 |
@@ -32,35 +34,28 @@ App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台
 
 ## 订阅
 
-只卖一样东西：问问偶人（含 AI 排课）每天能问的次数。没有账号，会员记在设备上：
+同一 `originalTransactionId` 的会员设备共享提问、排课和 token 额度。购买与恢复在后台确认后生效。旧设备记录在下一次成功上报凭证时迁移到共享权益，迁移前仍按原有到期时间计算。
 
-- App 启动时、买完时、续费后，把 `Transaction.currentEntitlements` 里的凭证发到 `/subscription`。
-- 后台验证凭证：证书链追溯到 Apple Root CA - G3（`APPLE_ROOT_CA_G3`）、叶子和中间证书带 App Store 的标记扩展、ES256 签名、Bundle ID（默认取 `APP_ATTEST_APP_ID` 里 TeamID 后面那段，也可以用 `APP_BUNDLE_ID` 单独指定）、是自动续期订阅、没有被撤销。正式环境和沙盒（TestFlight）的凭证都接受；Xcode 本地 StoreKit 测试的凭证只在 `ALLOW_DEV_ATTEST=1` 时接受。
-- 通过后记下到期时间，只往后延。到期时间一过就回到免费额度。
-- 没接 App Store 服务器通知：退款要到原定的到期时间才失效，最多晚一个计费周期。
-- 重装、换机后点「恢复购买」或者正常启动，App 会把凭证重新报给新的设备记录。
+- 在 App Store Connect 把月付和年付设在同一订阅群组、同一等级。
+- 将正式环境的 V2 通知 URL 指向 `https://bodytalk.twomoro.com/subscription/notifications`。退款、撤销、续费、过期和账单宽限期会更新原交易的权益。
+- 配置 `APPLE_IAP_ISSUER_ID`、`APPLE_IAP_KEY_ID` 和 `APPLE_IAP_PRIVATE_KEY` 后，后台在凭证同步时用 App Store Server API 查询当前订阅状态。用 Worker secret 保存私钥。
+- TestFlight 购买使用 Sandbox 交易。为 TestFlight 配置独立 Worker、域名和存储，在该 Worker 设置 `STOREKIT_ENV=Sandbox`，并配置对应的 V2 沙盒通知 URL。构建 TestFlight 时把 Xcode 的 `BODYTALK_BACKEND_URL` 指向它。正式版默认使用 `STOREKIT_ENV=Production`。TestFlight 的 App Attest 环境仍是 production。
+- Xcode 本地 StoreKit 测试在联调 Worker 打开 `ALLOW_DEV_ATTEST=1`，客户端使用 `-debug.backendURL http://localhost:8787`。
 
 ## 限额
 
-每台设备每天（按北京时间零点重置），超限返回 429，响应里的 `pro` 说明这台设备当时是不是会员：
+每日额度在北京时间零点重置。客户端通过 `GET /usage` 获取额度和重置时间，会员在各设备之间共用额度。
 
-| 项 | 免费 | 会员 | 说明 |
-|---|---|---|---|
-| 提问次数 `DAILY_CHAT_LIMIT` / `DAILY_CHAT_LIMIT_PRO` | 5 | 200 | 请求头 `X-BodyTalk-Purpose: chat`（含问问偶人与原地 AI 排课）。会员对外写「不限次」，200 只防脚本刷接口 |
-| 后续轮次 | 60 | 600 | `chat-followup`：查完本地数据后的请求和问题选项，不占提问次数；按「提问次数和 20 取大的 × 3」 |
-| 其他请求 `DAILY_SYSTEM_LIMIT` | 20 | 20 | 天气文案、周日来信 |
-| token 预算 `DAILY_TOKENS_PER_DEVICE` / `DAILY_TOKENS_PER_DEVICE_PRO` | 150000 | 400000 | 输入 + 输出，按 DeepSeek 返回的实际用量累计；超了只拦提问和排课，天气文案和周日来信照常 |
-
-所有设备合计：
-
-| 项 | 默认 | 说明 |
+| 项 | 免费 | 会员 |
 |---|---|---|
-| 全局 token 预算 `DAILY_TOKENS_GLOBAL` | 5000000 | 总闸。用完后当天所有请求返回 503 |
-| 新设备数 `DAILY_NEW_DEVICES` | 500 | 用完后当天新设备注册返回 503，老设备不受影响 |
+| 提问 | 每天 5 次 | 由 `DAILY_CHAT_LIMIT_PRO` 配置 |
+| AI 排课或调课 | 每个设备安装一次体验 | 每天 5 次，可由 `DAILY_PLAN_LIMIT_PRO` 配置 |
+| 问答工具续轮 | 一次提问最多 3 轮 | 一次提问最多 3 轮 |
+| 天气文案和来信 | 每天 20 次 | 每天 20 次 |
 
-token 记账以上游响应里的 `usage.total_tokens` 为准（流式时在最后一个数据块里）。拿不到用量时（连接中断等），按“请求体长度的一半 + 单次回答上限”估算，宁可多记。预算在请求前检查，所以最后一次请求可能略微超出预算。
+排课请求使用 `X-BodyTalk-Purpose: plan`。问答首轮返回短期续轮凭据，之后用 `tool-followup` 和 `X-BodyTalk-Turn` 继续。旧版 App 的问答请求仍可使用原接口。
 
-全局预算怎么定：按 DeepSeek 的单价把你愿意承受的每日最高花费换算成 token 数。默认的 500 万是一个占位值，上线前要按实际价格重新算。
+Durable Object 在转发前将次数和保守 token 估算一起预留。流式响应结束后以实际用量结算，供应商明确拒绝时释放预留。跨日请求按发出日期结算。每日全局预算默认 500 万 token，其中默认 20% 为付费请求保留，可用 `DAILY_TOKENS_RESERVED_PRO` 调整。上线前按 TestFlight 的实际单次用量、峰值用量和模型扣费核定正式预算与额度。
 
 ## 本地运行
 
@@ -103,7 +98,7 @@ npm run mock
 入口是 `src/worker.ts`，配置在 `wrangler.toml`。
 
 - **存储**：设备记录、当日用量和一次性挑战都放在一个 Durable Object（`StoreObject`，自带 SQLite）里。所有请求共用同一个实例，计数强一致，限额不会因为请求落到不同边缘节点而被绕过。实例放在亚太（`locationHint: "apac"`）。
-- **页面**：`deploy/site/` 作为静态资源上传，首页 `/`、`/privacy`、`/support` 直接由 Cloudflare 提供，不经过 Worker。
+- **页面**：`deploy/site/` 作为静态资源上传。首页、隐私和支持页面由 Cloudflare 直接提供，英语和繁体中文路径分别以 `/en/` 和 `/zh-Hant/` 开头。
 - **配置**：不敏感的写在 `wrangler.toml` 的 `[vars]` 里，包括 Apple 根证书的 PEM 文本（公开证书）。两个密钥用 `wrangler secret` 设置。
 
 第一次部署（在 `backend/` 目录下）：
@@ -134,7 +129,7 @@ npm run deploy
 
 更新代码：`npm run deploy`。看日志：`npx wrangler tail`。
 
-隐私政策 `https://bodytalk.twomoro.com/privacy` 和技术支持页面来自 `deploy/site/`。改完仓库根目录的 `PRIVACY.md` 或 `SUPPORT.md` 后，运行 `python3 deploy/build-site.py` 重新生成，再 `npm run deploy`。
+简中隐私与支持文档在仓库根目录的 `PRIVACY.md` 和 `SUPPORT.md`，其他语言的文档与三语首页文案在 `deploy/content/`。修改后运行 `python3 deploy/build-site.py` 重新生成静态页面，再运行 `npm run deploy`。
 
 ## 没有验证过的部分
 

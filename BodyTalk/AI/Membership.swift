@@ -2,22 +2,32 @@ import Foundation
 import Observation
 import StoreKit
 
-/// 偶人会员：只多给一样东西，问问偶人（含 AI 排课）每天能问的次数。
-///
-/// 没有账号。会员以 StoreKit 为准，再把凭证报给后台，后台按设备给额度：
-/// 启动时、买完时、续费后各报一次。后台只信 Apple 签过名的凭证，App 自己说是会员不算数。
+/// StoreKit 确认交易，后台确认 AI 权益。购买和恢复只在两者一致后完成。
 @MainActor @Observable
 final class Membership {
     static let shared = Membership()
 
-    /// App Store Connect 里两个自动续期订阅（同一个订阅群组）。年付等级 1、月付等级 2：年付排在前面
     static let productIDs = ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"]
-    /// 和后台的 DAILY_CHAT_LIMIT 保持一致，只用于文案。
-    /// 会员对外是不限次；后台另有 DAILY_CHAT_LIMIT_PRO（默认 200）防脚本刷接口，正常使用碰不到
     static let freeDailyQuestions = 5
 
-    /// 这台设备现在有没有有效的订阅（StoreKit 说了算）
+    struct Usage: Decodable, Equatable {
+        let questionsRemaining: Int
+        let plansRemaining: Int
+        let memberQuestionsLimit: Int
+        let memberPlansLimit: Int
+        let resetAt: Double
+
+        var resetTime: String {
+            Fmt.date(Date(timeIntervalSince1970: resetAt / 1000), "HH:mm")
+        }
+    }
+
     private(set) var isPro = false
+    private(set) var isActivated = false
+    private(set) var usage: Usage?
+    private var confirmedOriginalID: UInt64?
+    private var activating: [UInt64: Task<Bool, Never>] = [:]
+    var isActivating: Bool { !activating.isEmpty }
     /// 「年付折合每月 ¥7.33，比按月付省 38%」，付费墙上用；价格没拿到时是 nil
     private(set) var yearlySavings: String?
     private var updates: Task<Void, Never>?
@@ -36,47 +46,94 @@ final class Membership {
     }
 
     enum RestoreOutcome {
-        case restored, notFound, cancelled
+        case restored, activationPending, notFound, unavailable, cancelled
     }
 
-    /// 买完、续费、恢复购买后：先刷新并尝试同步后台，再把交易收尾。
-    func handle(_ result: VerificationResult<Transaction>) async {
+    @discardableResult
+    func handle(_ result: VerificationResult<Transaction>) async -> Bool {
         guard case .verified(let transaction) = result,
               Self.productIDs.contains(transaction.productID)
-        else { return }
-        await transaction.finish()
-        await refresh()
+        else { return false }
+        if transaction.revocationDate != nil || transaction.isUpgraded {
+            // Apply a signed revocation even if StoreKit has already removed it from currentEntitlements.
+            if transaction.revocationDate != nil {
+                _ = try? await send(path: "subscription", transaction: result.jwsRepresentation)
+            }
+            await transaction.finish()
+            await refresh()
+            return false
+        }
+        if let expires = transaction.expirationDate, expires > Date() {
+            isPro = true
+            return await activate(result, transaction: transaction)
+        }
+        let latest = await currentEntitlement()
+        if latest?.1.id != transaction.id { await transaction.finish() }
+        guard let (latestResult, latestTransaction) = latest else {
+            isActivated = false
+            confirmedOriginalID = nil
+            return false
+        }
+        return await activate(latestResult, transaction: latestTransaction)
     }
 
-    /// 恢复购买：重装、换机后用。区分用户取消，避免取消后误报「没有找到订阅」。
     func restore() async -> RestoreOutcome {
+        var storeUnavailable = false
         do {
             try await AppStore.sync()
         } catch StoreKitError.userCancelled {
             return .cancelled
         } catch {
-            // 同步异常时仍刷新本地已有凭证；找不到再提示
+            storeUnavailable = true
         }
-        await refresh()
-        return isPro ? .restored : .notFound
+        if await resync() { return .restored }
+        if isPro { return .activationPending }
+        return storeUnavailable ? .unavailable : .notFound
     }
 
-    /// 重新读当前有效的订阅；有的话把凭证报给后台（打开「让偶人联网」后也要调一次）。
     func refresh() async {
-        if let jws = await currentEntitlement() {
-            _ = try? await Self.report(jws)
-        }
+        _ = await resync()
         await loadSavingsIfNeeded()
     }
 
-    /// 提问被后台拦了、可这台设备是会员时调用：重新把凭证报给后台。报上且后台确认会员返回 true，调用方可以再试一次。
     func resync() async -> Bool {
-        guard let jws = await currentEntitlement() else { return false }
-        do {
-            return try await Self.report(jws)
-        } catch {
+        guard let (result, transaction) = await currentEntitlement() else {
+            isActivated = false
+            confirmedOriginalID = nil
             return false
         }
+        return await activate(result, transaction: transaction)
+    }
+
+    private func activate(_ result: VerificationResult<Transaction>, transaction: Transaction) async -> Bool {
+        if let task = activating[transaction.id] { return await task.value }
+        let task = Task { await performActivate(result, transaction: transaction) }
+        activating[transaction.id] = task
+        defer { activating[transaction.id] = nil }
+        return await task.value
+    }
+
+    private func performActivate(_ result: VerificationResult<Transaction>, transaction: Transaction) async -> Bool {
+        do {
+            let data = try await send(path: "subscription", transaction: result.jwsRepresentation)
+            let reply = try JSONDecoder().decode(SubscriptionResponse.self, from: data)
+            usage = try? JSONDecoder().decode(Usage.self, from: data)
+            guard isPro else { return false }
+            isActivated = reply.pro
+            confirmedOriginalID = reply.pro ? transaction.originalID : nil
+            if reply.pro { await transaction.finish() }
+            return reply.pro
+        } catch {
+            if confirmedOriginalID != transaction.originalID { isActivated = false }
+            return false
+        }
+    }
+
+    func loadUsage() async {
+        guard let data = try? await send(path: "usage"),
+              let quotas = try? JSONDecoder().decode(Usage.self, from: data)
+        else { return }
+        usage = quotas
     }
 
     /// 付费墙上「年付折合每月…」那句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
@@ -86,24 +143,19 @@ final class Membership {
         yearlySavings = await Self.loadYearlySavings()
     }
 
-    /// 读当前有效的订阅，顺便更新 isPro；返回它的凭证（没有订阅时是 nil）
-    private func currentEntitlement() async -> String? {
-        let now = Date()
-        var latest: (transaction: Transaction, jws: String)?
+    private func currentEntitlement() async -> (VerificationResult<Transaction>, Transaction)? {
+        var latest: (VerificationResult<Transaction>, Transaction)?
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                   Self.productIDs.contains(transaction.productID),
-                  transaction.revocationDate == nil,
-                  !transaction.isUpgraded
+                  transaction.revocationDate == nil, !transaction.isUpgraded
             else { continue }
-            let expires = transaction.expirationDate ?? .distantPast
-            guard expires > now else { continue }
-            if expires > (latest?.transaction.expirationDate ?? .distantPast) {
-                latest = (transaction, result.jwsRepresentation)
+            if latest == nil || (transaction.expirationDate ?? .distantPast) > (latest?.1.expirationDate ?? .distantPast) {
+                latest = (result, transaction)
             }
         }
         isPro = latest != nil
-        return latest?.jws
+        return latest
     }
 
     /// 年付折合每月多少、比月付省多少，用 StoreKit 拿到的当地价格算，各地区都准。省的比例往下取整，不夸大
@@ -122,30 +174,27 @@ final class Membership {
     }
 
     private struct SubscriptionResponse: Decodable {
-        let pro: Bool?
+        let pro: Bool
     }
 
-    /// 把凭证发给后台。没同意联网时不发：反正也用不了提问。会话过期（401）时重新验证设备再试一次。
-    private static func report(_ jws: String) async throws -> Bool {
-        guard AIAccess.isReady, let baseURL = AIAccess.backendURL else { return false }
-        let body = try JSONEncoder().encode(["transaction": jws])
+    private func send(path: String, transaction: String? = nil) async throws -> Data {
+        guard AIAccess.isReady, let baseURL = AIAccess.backendURL else { throw AIError.notAvailable }
         for attempt in 0 ..< 2 {
             let token = try await DeviceAuth.shared.session(baseURL: baseURL)
-            var request = URLRequest(url: baseURL.appendingPathComponent("subscription"))
-            request.httpMethod = "POST"
+            var request = URLRequest(url: baseURL.appendingPathComponent(path))
             request.timeoutInterval = AIConfig.requestTimeout
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body
+            if let transaction {
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONEncoder().encode(["transaction": transaction])
+            }
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 200 {
-                let decoded = try? JSONDecoder().decode(SubscriptionResponse.self, from: data)
-                return decoded?.pro ?? true
-            }
+            if status == 200 { return data }
             guard status == 401, attempt == 0 else { throw AIError.badResponse(status: status) }
             await DeviceAuth.shared.invalidate()
         }
-        return false
+        throw AIError.unauthorized
     }
 }

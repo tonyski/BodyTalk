@@ -5,6 +5,7 @@ struct AskView: View {
     let suggestions: [String]
     /// 从别处带过来的问题（例如「这一周」里的「让偶人排」）：能提问时打开就发出，否则同意后再发
     var initialQuestion: String? = nil
+    var isWorkoutReview = false
     /// 今天的身体天气：偶人头像的底色跟着它走，和首页的天空接上
     var weather: Weather? = nil
     /// 今天自述的心情与是否晚间：用于呼吸练习结束语
@@ -14,7 +15,7 @@ struct AskView: View {
     var onViewPlan: (() -> Void)? = nil
     private var sky: [Color] { (weather ?? .cloudy).skyColors }
 
-    @State private var model = AskViewModel()
+    @State private var model: AskViewModel
     @State private var gate = Gate.current
     @State private var position = ScrollPosition(edge: .top)
     @State private var editingTraining = false
@@ -27,6 +28,24 @@ struct AskView: View {
     @State private var initialQuestionSent = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let planProgress: (WeekPlan) -> WeekPlan
+
+    init(
+        suggestions: [String], initialQuestion: String? = nil, isWorkoutReview: Bool = false,
+        weather: Weather? = nil, mood: Mood? = nil, isEvening: Bool = false,
+        planProgress: @escaping (WeekPlan) -> WeekPlan, onViewPlan: (() -> Void)? = nil
+    ) {
+        self.suggestions = suggestions
+        self.initialQuestion = initialQuestion
+        self.isWorkoutReview = isWorkoutReview
+        self.weather = weather
+        self.mood = mood
+        self.isEvening = isEvening
+        self.onViewPlan = onViewPlan
+        self.planProgress = planProgress
+        _model = State(initialValue: AskViewModel(persistsSession: !isWorkoutReview))
+    }
 
     /// 提问之前要过的关：有可用的 AI 通道，并且用户同意过。
     private enum Gate {
@@ -91,7 +110,7 @@ struct AskView: View {
                 BreatheView(context: breatheContext)
             }
             .sheet(isPresented: $showingPaywall) {
-                PaywallView { model.quotaRestored() }
+                PaywallView { model.resumeAfterPurchase() }
             }
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
@@ -130,11 +149,7 @@ struct AskView: View {
                 Task { await Membership.shared.refresh() }
             }
         }
-        // 在「设置」或其他设备开通会员后，清掉缓存的限额状态，避免界面卡死
-        .onChange(of: Membership.shared.isPro) { _, isPro in
-            guard isPro else { return }
-            model.quotaRestored()
-        }
+
     }
 
     private var emptyState: some View {
@@ -153,7 +168,7 @@ struct AskView: View {
                  ? "同意下面的联网说明后，会立刻发出这个问题"
                  : gate != .open
                      ? "打开后，按你今天的身体出几个问题"
-                     : model.isSuggesting
+                     : model.isSuggesting && model.options.isEmpty
                          ? "正在按你今天的身体想几个问题…"
                          : "按你今天的身体想了几个问题")
                 .font(.subheadline)
@@ -168,7 +183,7 @@ struct AskView: View {
                     ForEach(suggestions, id: \.self) { optionLabel($0, fullWidth: true, tappable: false) }
                         .opacity(0.45)
                         .accessibilityHidden(true)
-                } else if model.isSuggesting {
+                } else if model.isSuggesting, model.options.isEmpty {
                     ForEach(0 ..< 5, id: \.self) { _ in
                         optionLabel("这里是一个推荐的问题", fullWidth: true)
                             .redacted(reason: .placeholder)
@@ -178,7 +193,7 @@ struct AskView: View {
                     ForEach(model.options, id: \.self) { option in
                         Button {
                             optionTaps += 1
-                            model.submit(option)
+                            submitOption(option)
                         } label: {
                             optionLabel(option, fullWidth: true)
                         }
@@ -198,16 +213,41 @@ struct AskView: View {
 
     /// 答完一轮后接着问的选项：靠右放，和用户自己的问题同一边，点了就是用户说的话。
     @ViewBuilder private var followUps: some View {
+        if let draft = model.turns.last?.draft {
+            PlanDraftCard(draft: draft, onApply: { model.finishDraft(applying: true, progress: planProgress) }, onDiscard: {
+                model.finishDraft(applying: false, progress: planProgress)
+            })
+            .padding(.leading, 38)
+        } else {
+            followUpActions
+        }
+    }
+
+    @ViewBuilder private var followUpActions: some View {
         if let last = model.turns.last, last.savedPlan {
             viewPlanButton
             trainingLink
         } else if shouldOfferBreathe {
             breatheLink
         }
-        if let last = model.turns.last, last.rateLimited, !Membership.shared.isPro {
-            upgradeOffer
+        if model.turns.last?.waitingForMembership == true {
+            if Membership.shared.isActivated {
+                Button {
+                    model.resumeAfterPurchase()
+                } label: {
+                    optionLabel(L10n.pick(zhHans: "继续刚才的问题", zhHant: "繼續剛才的問題", en: "Continue your question"), fullWidth: false)
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                upgradeOffer
+            }
         }
-        if model.isSuggesting {
+        if isWorkoutReview, let last = model.turns.last, !last.failed, !last.savedPlan,
+           model.turns.filter({ $0.role == .user }).count == 1 {
+            workoutPlanAction
+        }
+        if model.isSuggesting, model.options.isEmpty {
             // 占位和出好的选项一样大小、一样靠右：出好时只是内容变了，下面的东西不会跳
             VStack(alignment: .trailing, spacing: 8) {
                 Text("想想你还会问什么…")
@@ -233,7 +273,7 @@ struct AskView: View {
                 ForEach(model.options, id: \.self) { option in
                     Button {
                         optionTaps += 1
-                        model.submit(option)
+                        submitOption(option)
                     } label: {
                         optionLabel(option, fullWidth: false)
                     }
@@ -247,20 +287,35 @@ struct AskView: View {
         }
     }
 
+    @ViewBuilder private var workoutPlanAction: some View {
+        let hasPlan = PlanService.current() != nil
+        let target = PlanService.draftTarget(nextWorkoutOnly: true, demo: TodayPipeline.isDemo)
+        if !target.dates.isEmpty {
+            let title = hasPlan
+                ? L10n.pick(zhHans: "调整下一练", zhHant: "調整下一練", en: "Adjust next workout")
+                : L10n.pick(zhHans: "安排这周", zhHant: "安排這週", en: "Plan this week")
+            followUpLink(icon: "calendar", title: LocalizedStringKey(title), color: .accentColor, topPadding: 0) {
+                let request = hasPlan
+                    ? L10n.pick(zhHans: "根据这次训练复盘，帮我调整下一练。",
+                                zhHant: "根據這次訓練複盤，幫我調整下一練。", en: "Review this workout and adjust my next session.")
+                    : L10n.pick(zhHans: "根据这次训练复盘，帮我安排这周。",
+                                zhHant: "根據這次訓練複盤，幫我安排這週。", en: "Build this week's plan using this workout review.")
+                model.submit(request, planIntent: .nextWorkout)
+            }
+        }
+    }
+
     /// 免费的次数用完了：和问题选项一样靠右放，点了是开通会员，不是又问一个问题
     private var upgradeOffer: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            Text("还想接着问")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Button {
                 showingPaywall = true
             } label: {
                 optionLabel(
                     L10n.pick(
-                        zhHans: "开通会员，不限次数",
-                        zhHant: "開通會員，不限次數",
-                        en: "Upgrade for unlimited questions"
+                        zhHans: "查看会员权益",
+                        zhHant: "查看會員權益",
+                        en: "View membership"
                     ),
                     fullWidth: false
                 )
@@ -435,12 +490,18 @@ struct AskView: View {
 
     /// 打开时（或刚同意时）：有带过来的问题就直接发（哪怕今天已有旧对话也顺着接着问），
     /// 已有缓存对话时滚到底部继续看，没选项时补出选项
+    private func submitOption(_ option: String) {
+        let isPlan = option == PlanService.planQuestion(hasPlan: true)
+            || option == PlanService.planQuestion(hasPlan: false) || option == planAfterEdit
+        model.submit(option, planIntent: isPlan ? .week : nil)
+    }
+
+    private var planAfterEdit: String {
+        L10n.pick(zhHans: "按刚改的偏好重排这周", zhHant: "按剛改的偏好重排這週", en: "Rebuild this week with my updated preferences")
+    }
+
     private func start() {
         guard gate == .open, !model.isAnswering else { return }
-        if Membership.shared.isPro, model.turns.last?.rateLimited == true {
-            model.quotaRestored()
-            return
-        }
         if !model.turns.isEmpty {
             position.scrollTo(edge: .bottom)
         }
@@ -484,11 +545,7 @@ struct AskView: View {
         let changed = SharedStore.loadMemory() != memoryBeforeEdit || SharedStore.loadProfile() != profileBeforeEdit
         guard changed, !model.isAnswering else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            model.pin(L10n.pick(
-                zhHans: "按我刚改的，重排这周的训练",
-                zhHant: "按我剛改的，重排這週的訓練",
-                en: "Rebuild this week's plan with my updates"
-            ))
+            model.pin(planAfterEdit)
         }
     }
 

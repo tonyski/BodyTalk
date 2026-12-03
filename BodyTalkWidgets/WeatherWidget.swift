@@ -8,14 +8,7 @@ struct WeatherEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
 
-    /// 只有今天且语言一致的快照才算数；隔夜或切语言前的旧快照不能混排显示。
-    var today: WidgetSnapshot? {
-        guard let snapshot,
-              Calendar.current.isDate(snapshot.date, inSameDayAs: date),
-              (snapshot.language ?? AppLanguage.zhHans.rawValue) == L10n.code
-        else { return nil }
-        return snapshot
-    }
+    var today: WidgetSnapshot? { snapshot?.forDisplay(on: date) }
 
     static var sample: WeatherEntry {
         WeatherEntry(
@@ -61,24 +54,24 @@ struct WeatherProvider: TimelineProvider {
 }
 
 struct WeatherWidgetView: View {
-    let entry: WeatherEntry
+    let today: WidgetSnapshot?
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
 
-    private var weather: Weather? { entry.today?.weather }
+    private var weather: Weather? { today?.weather }
     private var pose: DollView.Pose { .init(weather: weather) }
-    private var isDone: Bool { entry.today?.showsDone == true }
+    private var isDone: Bool { today?.showsDone == true }
     private var dollExpression: DollView.Expression { isDone && pose != .resting ? .happy : .normal }
     /// 标题只说偶人的状态（「还没缓过来」），不单写「阵雨」：
     /// 桌面、锁屏和表盘上一个云雨图标加「阵雨」，会被当成真的天气预报。
     /// 天气由偶人的样子（打伞、躺平）和天空色带出来
     private var title: String {
-        weather?.stateText ?? (entry.today == nil
+        weather?.stateText ?? (today == nil
             ? L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman")
             : L10n.pick(zhHans: "等你一句话", zhHant: "等你一句話", en: "Check in"))
     }
     private var headline: String {
-        entry.today?.headline ?? L10n.pick(
+        today?.headline ?? L10n.pick(
             zhHans: "点开看看今天适合做什么。",
             zhHant: "點開看看今天適合做什麼。",
             en: "Tap to see what fits your body today."
@@ -131,7 +124,7 @@ struct WeatherWidgetView: View {
                         if isDone {
                             DoneBadge(size: 13, monochrome: renderingMode != .fullColor)
                         }
-                        if entry.today?.showsDemoTag == true { DemoTag() }
+                        if today?.showsDemoTag == true { DemoTag() }
                     }
                     Text(headline)
                         .font(.caption)
@@ -179,7 +172,7 @@ struct WeatherWidgetView: View {
             // 小号：左上角状态和动作，下面是占大半格、站在坡上的偶人
             VStack(alignment: .leading, spacing: 2) {
                 header()
-                if entry.today?.action.isEmpty == false {
+                if today?.action.isEmpty == false {
                     actionLine(compact: true)
                 } else {
                     Text(headline)
@@ -213,7 +206,7 @@ struct WeatherWidgetView: View {
 
     /// 建议动作：保持白字直接落在天空上（不加白底胶囊抢偶人视线）；已练完换成清透翠绿纯白对勾徽章
     @ViewBuilder private func actionLine(compact: Bool) -> some View {
-        if let today = entry.today, !today.action.isEmpty {
+        if let today, !today.action.isEmpty {
             HStack(alignment: .center, spacing: 5) {
                 if today.showsDone {
                     DoneBadge(size: compact ? 13 : 14.5, monochrome: renderingMode != .fullColor)
@@ -240,7 +233,10 @@ struct WeatherWidgetView: View {
                 .font(.system(style, design: .rounded).weight(.bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if entry.today?.showsDemoTag == true {
+            if isDone, today?.action.isEmpty == true {
+                DoneBadge(size: 13, monochrome: renderingMode != .fullColor)
+            }
+            if today?.showsDemoTag == true {
                 DemoTag()
             }
         }
@@ -257,7 +253,7 @@ struct WeatherWidgetView: View {
     }
 
     private var inlineText: String {
-        guard let today = entry.today, let weather else {
+        guard let today, let weather else {
             return L10n.pick(zhHans: "偶人 · 点开看今天", zhHant: "偶人 · 點開看今天", en: "Dollman · Tap for today")
         }
         let text = today.action.isEmpty
@@ -290,7 +286,7 @@ struct WeatherWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "BodyTalkWeather", provider: WeatherProvider()) { entry in
-            WeatherWidgetView(entry: entry)
+            WeatherWidgetView(today: entry.today)
         }
         .configurationDisplayName("偶人")
         .description("你今天的身体天气，和今天该怎么练。")

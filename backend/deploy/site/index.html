@@ -7,13 +7,19 @@
 <meta name="description" content="偶人把 Apple「健康」里的 HRV、静息心率、睡眠和训练量翻译成一句话，告诉你今天身体适合练，还是该歇一歇。">
 <meta name="apple-itunes-app" content="app-id=6833844170">
 <link rel="icon" href="/img/icon.png">
+<link rel="alternate" hreflang="zh-Hans" href="/">
+<link rel="alternate" hreflang="zh-Hant" href="/zh-Hant/">
+<link rel="alternate" hreflang="en" href="/en/">
 <style>
   :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fbfbfd; --card: #ffffff; --line: rgba(0,0,0,.08); }
   @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #111113; --card: #1c1c1e; --line: rgba(255,255,255,.1); } }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
-         font: 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+         font: 17px/1.7 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
   a { color: inherit; }
+  .languages { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 20px;
+               padding: 12px 16px; font-size: 14px; }
+  .languages a[aria-current=page] { font-weight: 700; text-decoration: none; }
   .hero { color: #fff; text-align: center; padding: 72px 16px 56px;
           background: linear-gradient(180deg, #2f7be0 0%, #7f97cf 45%, #c9a18c 80%, #e3925c 100%); }
   .hero img.icon { width: 104px; height: 104px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
@@ -45,8 +51,9 @@
 </style>
 </head>
 <body>
+<nav class="languages" aria-label="语言"><a href="/" lang="zh-Hans" hreflang="zh-Hans" aria-current="page">简体中文</a> <a href="/zh-Hant/" lang="zh-Hant" hreflang="zh-Hant">繁體中文</a> <a href="/en/" lang="en" hreflang="en">English</a></nav>
 <header class="hero">
-  <img class="icon" src="/img/icon.png" alt="偶人图标">
+  <img class="icon" src="/img/icon.png" alt="" width="104" height="104">
   <h1>偶人</h1>
   <p>看懂 HRV 和睡眠，按今天的状态练。偶人把 Apple「健康」里的数字翻译成一句话：今天身体是晴是雨。</p>
   <div class="weather"><span>晴 · 可以上强度</span><span>多云 · 照常练</span><span>阵雨 · 练轻松的</span><span>雷雨 · 歇一歇</span></div>

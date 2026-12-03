@@ -282,11 +282,11 @@ enum Prompts {
 
             用户要训练计划或安排时：
             - 先调 get_workouts 查近 28 天实际练了什么、练了多少。计划的项目和量贴着这个水平，一周总量最多比平时加一成。
-            - 从今天开始排 7 天。今天和明天要服从今天的天气：阵雨只排轻松内容，雷雨排休息。
+            - 结合今天的身体天气给简短建议：阵雨只建议轻松内容，雷雨建议休息。
             - 一周至少留一天完全休息，两个高强度日之间至少隔一天。有伤病限制时避开相关动作。
             - 「偶人记得的事」里已有目标和每周天数就直接用，不要再问。都没有、对话里也没提过时，不要先问：
               一周练几天按近 28 天的实际训练推断，目标按维持现在的水平，直接排；排完用一句话说是这样假设的。
-            - 排好后必须调 save_week_plan 存下来，再用文字按天列出。用户要改某一天时，改完把整周重新存一次。
+            - 给出简短建议，提醒用户可以在「训练」里预览和应用调整。
             - 存下来以后，App 每天会自动调整当天的安排：阵雨把强度降成轻松，雷雨改成休息，用户说心情低落的那天高强度换成轻松的。
               不用为这些另排；计划后的那句话就说这个。
 
@@ -335,11 +335,11 @@ enum Prompts {
 
             使用者要訓練計畫或安排時：
             - 先呼叫 get_workouts 查近 28 天實際練了什麼、練了多少。計畫的項目和量貼著這個水準，一週總量最多比平時加一成。
-            - 從今天開始排 7 天。今天和明天要服從今天的身體天氣：陣雨只排輕鬆內容，雷雨排休息。
+            - 依今天的身體天氣給簡短建議：陣雨只建議輕鬆內容，雷雨建議休息。
             - 一週至少留一天完全休息，兩個高強度日之間至少隔一天。有傷病限制時避開相關動作。
             - 「偶人記得的事」裡已有目標和每週天數就直接用，不要再問。都沒有、對話裡也沒提過時，不要先問：
               一週練幾天按近 28 天的實際訓練推斷，目標按維持現在的水準，直接排；排完用一句話說是這樣假設的。
-            - 排好後必須呼叫 save_week_plan 存下來，再用文字按天列出。使用者要改某一天時，改完把整週重新存一次。
+            - 給出簡短建議，提醒使用者可以在「訓練」裡預覽和套用調整。
             - 存下來以後，App 每天會自動調整當天的安排：陣雨把強度降成輕鬆，雷雨改成休息，使用者說心情低落的那天高強度換成輕鬆的。
 
             使用者問壓力、累不累、狀態怎麼樣時：
@@ -381,10 +381,10 @@ enum Prompts {
 
             When the user asks for a weekly training plan:
             - First call get_workouts (28 days) to see what and how much they actually do. Match their sports and volume (never jump weekly volume by more than 10%).
-            - Plan 7 days starting today. Today and tomorrow must respect today's weather (showers → easy only; storm → rest).
+            - Give brief advice based on today's weather (showers → easy only; storm → rest).
             - Include at least 1 full rest day per week and never place two hard days back to back. Respect user_limits.
             - Use goal and days-per-week from Dollman's memory if available. If missing, infer days/week from 28-day workouts with a maintenance goal, build the plan directly, and mention your assumption in one sentence.
-            - Always call save_week_plan to save the schedule, then list the days in text. When tweaking a day, save the full updated week again.
+            - Offer brief advice and point to Training for previewing and applying changes.
             - Mention in one sentence that the app automatically adapts each day to Body Weather (showers ease it down, storm turns to rest, low mood eases hard sessions).
 
             When asked about stress, fatigue, or readiness:
@@ -473,7 +473,7 @@ enum Prompts {
         case .zhHans:
             return persona + fields + """
 
-            现在请直接替用户排好从今天起的 7 天训练安排，并只输出一个 JSON 对象，不要输出其他内容：
+            请按用户给出的可编辑日期生成训练安排，并只输出一个 JSON 对象，不要输出其他内容：
             {
               "note": "一句不超过 28 个字的排课说明，像朋友当面说，句号结尾",
               "days": [
@@ -481,9 +481,9 @@ enum Prompts {
               ]
             }
             规则：
-            - days 必须包含从今天起连续 7 天，每天一条（休息日也要写，intensity 为 "rest"，title 为 "休息"，省略 minutes 和 sport）。
+            - days 只能包含可编辑日期，每天一条（休息日也要写，intensity 为 "rest"，title 为 "休息"，省略 minutes 和 sport）。
             - 参考用户近 28 天训练摘要（含常练的星期几 by_weekday）、目标、每周天数和用户选的项目（含具体自定义项目名，可直接写进 title）。
-            - 今天和明天服从今天的身体天气：阵雨只排轻松内容，雷雨排休息；如果今天已经记录了有效训练，尽量顺着今天已练的内容记进今天。
+            - 遵守指定的休息日期和只限轻松训练或休息的日期。如果今天已经记录了有效训练，保留已练的内容。
             - 一周至少留一天完全休息，两个高强度日之间至少隔一天；一周总量最多比平时加一成。
             - 如果附了个人身体规律，排课时避开诱发规律，并在 note 里顺口点明。
             - 有 user_limits（伤病限制）时必须避开相关动作。
@@ -494,7 +494,7 @@ enum Prompts {
         case .zhHant:
             return persona + fields + """
 
-            現在請直接替使用者排好從今天起的 7 天訓練安排（全部使用繁體中文），並只輸出一個 JSON 物件，不要輸出其他內容：
+            請按使用者提供的可編輯日期產生訓練安排（全部使用繁體中文），並只輸出一個 JSON 物件，不要輸出其他內容：
             {
               "note": "一句不超過 28 個字的排課說明，像朋友當面說，句號結尾",
               "days": [
@@ -502,9 +502,9 @@ enum Prompts {
               ]
             }
             規則：
-            - days 必須包含從今天起連續 7 天，每天一條（休息日也要寫，intensity 為 "rest"，title 為 "休息"，省略 minutes 和 sport）。
+            - days 只能包含可編輯日期，每天一條（休息日也要寫，intensity 為 "rest"，title 為 "休息"，省略 minutes 和 sport）。
             - 參考使用者近 28 天訓練摘要（含常練的星期幾 by_weekday）、目標、每週天數和選的項目。
-            - 今天和明天服從今天的身體天氣：陣雨只排輕鬆內容，雷雨排休息；如果今天已經記錄了有效訓練，盡量順著今天已練的內容記進今天。
+            - 遵守指定的休息日期與只限輕鬆訓練或休息的日期。如果今天已經記錄了有效訓練，保留已練的內容。
             - 一週至少留一天完全休息，兩個高強度日之間至少隔一天；一週總量最多比平時加一成。
             - 如果附了個人身體規律，排課時避開誘發規律，並在 note 裡順口點明。
             - 有 user_limits（傷病限制）時必須避開相關動作。
@@ -515,7 +515,7 @@ enum Prompts {
         case .en:
             return persona + fields + """
 
-            Build a 7-day training plan starting today in English and output ONLY a single JSON object, nothing else:
+            Build a training plan for the supplied editable dates in English and output ONLY a single JSON object, nothing else:
             {
               "note": "One friendly sentence under 18 words explaining the plan, ending with a period.",
               "days": [
@@ -523,9 +523,9 @@ enum Prompts {
               ]
             }
             Rules:
-            - days must contain 7 consecutive days starting today (include rest days with intensity "rest", title "Rest", omitting minutes and sport).
+            - days may only contain the supplied editable dates (include rest days with intensity "rest", title "Rest", omitting minutes and sport).
             - Match the user's 28-day workout history (including by_weekday habits), goal, target days/week, and chosen sports.
-            - Today and tomorrow must respect today's Body Weather (showers → easy only; storm → rest). If today already has a logged workout, keep it in today's slot.
+            - Follow the supplied rest dates and dates that allow only easy sessions or rest. Keep any workout already logged for today.
             - Include at least 1 full rest day per week and never place two hard days back to back; keep weekly volume within +10% of usual.
             - If personal body patterns are included, schedule around triggers and briefly mention it in note.
             - Respect user_limits (injuries/restrictions).
@@ -626,19 +626,7 @@ enum Prompts {
                 "description": "查询最近 14 或 30 天本地算出的阶段走势、个人身体规律和值得回看的关键日",
                 "parameters": {"type": "object", "properties": {
                   "days": {"type": "integer", "minimum": 7, "maximum": 30}
-                }}}},
-              {"type": "function", "function": {
-                "name": "save_week_plan",
-                "description": "把排好的训练安排存进 App。从今天开始的 7 天，每天一条，休息日也要写。会覆盖原来的安排",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "array", "minItems": 1, "maxItems": 7, "items": {"type": "object", "properties": {
-                    "date": {"type": "string", "description": "yyyy-MM-dd"},
-                    "title": {"type": "string", "description": "8 字以内，例如：间歇跑、上肢力量、休息"},
-                    "minutes": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "intensity": {"type": "string", "enum": ["rest", "easy", "moderate", "hard"]},
-                    "sport": {"type": "string", "enum": ["running", "strength", "cycling", "swimming", "ball", "yoga", "walking", "mobility"], "description": "这天的训练类型，休息日省略"}
-                  }, "required": ["date", "title", "intensity"]}}
-                }, "required": ["days"]}}}
+                }}}}
             ]
             """
 
@@ -673,19 +661,7 @@ enum Prompts {
                 "description": "查詢最近 14 或 30 天本機算出的階段走勢、個人身體規律和值得回看的關鍵日",
                 "parameters": {"type": "object", "properties": {
                   "days": {"type": "integer", "minimum": 7, "maximum": 30}
-                }}}},
-              {"type": "function", "function": {
-                "name": "save_week_plan",
-                "description": "把排好的訓練安排存進 App。從今天開始的 7 天，每天一條，休息日也要寫。會覆蓋原來的安排",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "array", "minItems": 1, "maxItems": 7, "items": {"type": "object", "properties": {
-                    "date": {"type": "string", "description": "yyyy-MM-dd"},
-                    "title": {"type": "string", "description": "8 字以內（使用繁體中文），例如：間歇跑、上肢肌力、休息"},
-                    "minutes": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "intensity": {"type": "string", "enum": ["rest", "easy", "moderate", "hard"]},
-                    "sport": {"type": "string", "enum": ["running", "strength", "cycling", "swimming", "ball", "yoga", "walking", "mobility"], "description": "這天的訓練類型，休息日省略"}
-                  }, "required": ["date", "title", "intensity"]}}
-                }, "required": ["days"]}}}
+                }}}}
             ]
             """
 
@@ -720,19 +696,7 @@ enum Prompts {
                 "description": "Fetch locally computed 14- or 30-day trend verdict, personal recovery patterns, and notable key days",
                 "parameters": {"type": "object", "properties": {
                   "days": {"type": "integer", "minimum": 7, "maximum": 30}
-                }}}},
-              {"type": "function", "function": {
-                "name": "save_week_plan",
-                "description": "Save a 7-day training schedule starting today (including rest days) into the app. Overwrites any existing schedule.",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "array", "minItems": 1, "maxItems": 7, "items": {"type": "object", "properties": {
-                    "date": {"type": "string", "description": "yyyy-MM-dd"},
-                    "title": {"type": "string", "description": "Short English workout name (2-4 words), e.g., Easy Run, Upper Body Strength, Rest"},
-                    "minutes": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "intensity": {"type": "string", "enum": ["rest", "easy", "moderate", "hard"]},
-                    "sport": {"type": "string", "enum": ["running", "strength", "cycling", "swimming", "ball", "yoga", "walking", "mobility"], "description": "Sport category; omit on rest days"}
-                  }, "required": ["date", "title", "intensity"]}}
-                }, "required": ["days"]}}}
+                }}}}
             ]
             """
         }

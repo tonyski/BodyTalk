@@ -203,11 +203,10 @@ struct BodyPatternsTests {
             day(1, weather: .cloudy, sleep: 7.3),
             day(0, weather: .sunny, sleep: 7.5),
         ]
-        let lines = BodyPatterns.promptLines(in: records, today: today, calendar: calendar)
-        #expect(!lines.isEmpty)
-        #expect(lines.first?.contains("报警") == true)
+        let patterns = BodyPatterns.patterns(in: records, calendar: calendar)
+        #expect(patterns.first?.promptLine.contains("报警") == true)
 
-        let caution = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.isCaution }!
+        let caution = patterns.first { $0.isCaution }!
         let patternQuestion = BodyPatterns.askQuestion(for: caution)
         #expect(patternQuestion.hasSuffix("？"))
         #expect(patternQuestion.contains("睡"))

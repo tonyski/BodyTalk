@@ -768,19 +768,7 @@ enum BodyPatterns {
         return Array(picked.sorted { $0.record.id > $1.record.id }.prefix(limit))
     }
 
-    // MARK: - 4. 给 AI 与对话入口的轻摘要
-
-    /// 供排课、周日来信和问题推荐附带的简短规律描述（纯本地事实，无规律时为空）。
-    static func promptLines(
-        in allDays: [DayRecord],
-        windowDays: Int = 30,
-        today: Date = Date(),
-        sleepBaseline: Double? = nil,
-        calendar: Calendar = .current
-    ) -> [String] {
-        let records = slice(allDays, windowDays: windowDays, today: today, calendar: calendar)
-        return patterns(in: records, sleepBaseline: sleepBaseline, calendar: calendar).map(\.promptLine)
-    }
+    // MARK: - 4. 对话入口
 
     /// 这一天是否值得在详情底部给「问偶人聊聊这天」入口（近 30 天内且有异常、下雨、特别状态或心情低落时才出；
     /// 超过 30 天的旧归档日 AI 工具查不到对应数据，常规晴天也保持安静）。
