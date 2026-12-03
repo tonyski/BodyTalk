@@ -13,16 +13,29 @@ enum TodayPipeline {
 
     static var isDemo: Bool { DemoScenario.current != .off }
 
+    /// 真实数据的 30 天回填做过了。「删除全部数据」清空 UserDefaults 后会重新回填一次
+    static let fullBackfillDoneKey = "pipeline.fullBackfillDone"
+
     /// `reusing`：刚读过的原始数据。只改了体感或心情时传进来，直接重算，不再查一遍「健康」
     static func run(now: Date = Date(), reusing cached: RawHealthData? = nil) async -> Result {
         if !isDemo {
             guard HealthKitSource.isAvailable else { return .unavailable }
             if await HealthKitSource().shouldRequestAuthorization() { return .needsAuthorization }
         }
+        // 首次从「健康」回填近 30 天天气与训练记录，让老手表用户安装第一分钟就能看到完整趋势与规律；
+        // 只做一次（读到数据才算做完）：过去的日子记下后不再改写，按「有天气的天数」判断会让没戴表、
+        // 不常答体感的人每次刷新都重查 60 天。日常增量刷新维持近 7 天窗口，轻量快速。
+        // 演示数据每次现算，不记标记，记录不足 14 天时照常回填。
+        let stored = SharedStore.loadDays(demo: isDemo)
+        let backfillPending = isDemo ? stored.count < 14 : !UserDefaults.standard.bool(forKey: fullBackfillDoneKey)
+        let needsFullBackfill = cached == nil && backfillPending
+        let historyDays = needsFullBackfill ? 29 : 6
+        let lookbackDays = needsFullBackfill ? 60 : 42
+
         // 读不到任何数据（没授权，或者没有穿戴设备）也照常往下走：
         // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
-        var raw = if let cached { cached } else { await sourceRawData(now: now) }
-        raw = mergingManualWorkouts(into: raw, now: now)
+        let healthRaw = if let cached { cached } else { await sourceRawData(now: now, lookbackDays: lookbackDays) }
+        var raw = mergingManualWorkouts(into: healthRaw, now: now)
         raw.workouts = SummaryBuilder.deduplicateWorkouts(raw.workouts)
 
         // 过滤用户手动忽略的体能训练（如误记散步），用于天气负荷、打卡、常练类型与历史摘要；
@@ -34,7 +47,6 @@ enum TodayPipeline {
         }
 
         // 用户说过的体感和心情记在每天的摘要里，重算时带回去
-        let stored = SharedStore.loadDays(demo: isDemo)
         let feelings = Dictionary(
             stored.compactMap { day in day.summary.feeling.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
         let moods = Dictionary(
@@ -51,11 +63,11 @@ enum TodayPipeline {
             from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday],
             condition: conditions[startOfToday])
         let past = SummaryBuilder.history(
-            from: effectiveRaw, now: now, days: 6, feelings: feelings, moods: moods, conditions: conditions)
+            from: effectiveRaw, now: now, days: historyDays, feelings: feelings, moods: moods, conditions: conditions)
         var days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
 
-        // 把近 7 天的真实训练摘要轻缓存在 DayRecord 里，历史日历过了一周计划窗口也能看到那天练了什么
-        let syncWindow = Set((0 ..< 7).compactMap { calendar.date(byAdding: .day, value: -$0, to: startOfToday) })
+        // 把回填窗口内的真实训练摘要轻缓存在 DayRecord 里，历史趋势与规律首日即准确
+        let syncWindow = Set((0 ... historyDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: startOfToday) })
         var workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:]
         for day in syncWindow {
             if let summary = SummaryBuilder.dailyWorkoutSummary(from: effectiveRaw.workouts, on: day, calendar: calendar) {
@@ -63,6 +75,10 @@ enum TodayPipeline {
             }
         }
         days = SharedStore.syncWorkoutSummaries(workoutSummaries, in: syncWindow, demo: isDemo)
+        // 回填的日子落盘后才记做完；只看从「健康」读到的数据，避免手动补记提前把 30 天回填标成做完
+        if needsFullBackfill, !isDemo, !healthRaw.isEmpty {
+            UserDefaults.standard.set(true, forKey: fullBackfillDoneKey)
+        }
 
         SharedStore.saveToday(today, demo: isDemo)
         SharedStore.saveInferredSports(SummaryBuilder.inferSports(from: effectiveRaw.workouts, now: now), demo: isDemo)
@@ -93,9 +109,9 @@ enum TodayPipeline {
         return mergingManualWorkouts(into: raw, now: now)
     }
 
-    private static func sourceRawData(now: Date) async -> RawHealthData {
+    private static func sourceRawData(now: Date, lookbackDays: Int = 42) async -> RawHealthData {
         let source: any HealthDataSource = isDemo ? DemoSource(scenario: DemoScenario.current) : HealthKitSource()
-        return (try? await source.fetch(now: now)) ?? RawHealthData()
+        return (try? await source.fetch(now: now, lookbackDays: lookbackDays)) ?? RawHealthData()
     }
 
     /// 把本机手动补记的训练并进 RawHealthData；先清掉旧缓存里可能残留的 manual 条目，保证增删即时生效。

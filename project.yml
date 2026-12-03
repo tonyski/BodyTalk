@@ -38,11 +38,15 @@ targets:
         NSHealthShareUsageDescription: 读取心率变异性、静息心率、睡眠和体能训练，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。
         # 偶人不写入健康数据；有 HealthKit 权限的 App 上传时必须带这一项
         NSHealthUpdateUsageDescription: 偶人只读取健康数据，不会向「健康」App 写入任何内容。
+        # 分享周日来信时选「存储图像」要用；只往相册里存，不读相册
+        NSPhotoLibraryAddUsageDescription: 把周日来信存成图片放进相册。
         # 启动屏用和天空一致的底色，避免先闪一下白屏
         UILaunchScreen:
           UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # 只做浅色：系统开深色模式时 App 仍保持浅色
+        UIUserInterfaceStyle: Light
         # 只用 HTTPS（系统加密），属于出口合规豁免；写上后上传 TestFlight 不再询问
         ITSAppUsesNonExemptEncryption: false
         LSApplicationQueriesSchemes:

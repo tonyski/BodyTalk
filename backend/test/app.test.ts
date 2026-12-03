@@ -433,6 +433,9 @@ test("token 预算：按上游返回的实际用量累计，用完当天不再�
   assert.equal(((await blocked.json()) as { error: string }).error, "daily_token_budget_reached");
   assert.equal(upstreamCalls.length, 3); // 被拦下的请求没有发给上游
 
+  // 天气文案、周日来信不受单设备 token 预算限制，只看自己的次数上限
+  assert.equal((await post("/chat", chatBody, auth)).status, 200);
+
   // 别的设备不受影响
   const another = await signIn();
   assert.equal((await post("/chat", chatBody, another.auth)).status, 200);

@@ -11,11 +11,10 @@ final class TodayViewModel {
         case ready
     }
 
-    /// 偶人在气泡里问的一件事：第一次出天气之后，问一次要不要早安推送（问完体感之后、说今天的话之前）。
-    /// 要不要开 AI 不在这里问：第一次点「问问偶人」时在对话页里问，同一件事只问一个地方。
+    /// 首页底部单行早安推送轻提示：次日起温和提示一次，不挤占偶人气泡。
     enum Nudge: String, Equatable {
         case notify
-        /// 点了打开早安推送，但系统通知被拒：告诉用户去哪里打开，而不是让问题默默消失
+        /// 点了开启早安推送，但系统通知被拒：带用户去系统设置打开
         case notifyDenied
 
         fileprivate var dismissedKey: String { "nudge.\(rawValue).dismissed" }

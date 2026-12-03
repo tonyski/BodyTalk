@@ -26,6 +26,8 @@ struct TodayView: View {
     @State private var editingCheckIn = false
     /// 答了「累」：偶人接着问一句「怎么了？」
     @State private var askingWhy = false
+    /// 点了偶人脚边的近期状态路牌：偶人问一句「好点没」（不等第二天早上）
+    @State private var askingRecovery = false
     /// 偶人临时说的话（正事和彩蛋），见 DollVoice
     @State private var voice = DollVoice()
     /// 标上今天练完了几次：每加一次偶人庆祝一下
@@ -122,10 +124,6 @@ struct TodayView: View {
             }
             speakUp()
         }
-        // 一句说完、换回今天的话：刚答完第一次的问题时，接着说说天气的意思；然后是今天值得说的事
-        .onChange(of: voice.line) { _, line in
-            if line == nil { speakUp() }
-        }
         // 量到的四个高度任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
         .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
@@ -133,16 +131,14 @@ struct TodayView: View {
         .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
             askingWhy = false
             editingCheckIn = false
+            askingRecovery = false
             if oldDate != nil { voice.resetTransient() }
         }
         .onChange(of: model.demoScenario) {
             askingWhy = false
             editingCheckIn = false
+            askingRecovery = false
             voice.resetTransient()
-        }
-        // 推送问完了（好 / 不用）：接着说今天的事
-        .onChange(of: model.nudge) { _, nudge in
-            if nudge == nil { speakUp() }
         }
         // 从小组件或周日来信通知点进来：按路由打开对应页面
         .onOpenURL { url in
@@ -162,11 +158,13 @@ struct TodayView: View {
                 }
             }
         }
+        // 从「记录」「训练」翻回首页：刚才不在时没说的话，这时再说
+        .onChange(of: page) { _, now in
+            if now == .today { speakUp() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            // 回到首页：今天的数据没变时 onChange 不会来，这里也看看有没有下一件事要说
-            // 之前点了要推送、通知被拒，去系统设置打开后回来：直接开上，并说一声
+            // 回到首页：之前点了要推送、通知被拒，去系统设置打开后回来，直接开上并说一声
             if phase == .active {
-                voice.newVisit()
                 Task {
                     let notifyTurnedOn = await MorningNotifier.enableIfNowAuthorized()
                     await model.load()
@@ -316,7 +314,7 @@ struct TodayView: View {
                                 isThinking: model.isAskingAI,
                                 onDemo: { Task { await model.useDemoData() } }
                             ) { feeling in
-                                askingWhy = feeling == .tired
+                                askingWhy = shouldAskWhy(after: feeling, snapshot: snapshot)
                                 Task { await model.setFeeling(feeling) }
                             }
                             // 一屏放得下时放在中间，不全挤在上半屏、下面空着
@@ -350,6 +348,30 @@ struct TodayView: View {
             }
                 .id(weather)
                 .frame(maxWidth: .infinity)
+                // 这几天的近期状态：偶人左脚边插着的一块小路牌（图标 + 养病中），落在地面上，
+                // 不和右上方飘着的信封做镜像；点了偶人问「好点没」。躺着时插在脑袋左边，站着时插在腿边
+                .overlay(alignment: .bottom) {
+                    if let condition = snapshot.summary.condition {
+                        let lying = weather == .storm
+                        ConditionSign(
+                            condition: condition,
+                            isEnabled: askingRecovery || !showsQuestion(snapshot),
+                            postHeight: lying ? 12 : 20
+                        ) {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                askingRecovery.toggle()
+                            }
+                        }
+                        // 按路牌的右边缘定位：右边缘停在偶人左侧（躺着是脑袋左边，站着是腿和手的左边）
+                        .alignmentGuide(HorizontalAlignment.center) { $0[.trailing] }
+                        .offset(
+                            x: lying ? -(dollSize * 0.45 + 30) : -(dollSize * 0.36 + (weather.isFair ? 28 : 18)),
+                            y: -dollSize * 0.05
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: snapshot.summary.condition)
                 // 有未读周日来信时浮在偶人右肩旁，拆阅后消失；挂在偶人外层不影响 fitDoll 高度测算
                 .overlay(alignment: .top) {
                     if model.hasUnreadLetter {
@@ -378,8 +400,8 @@ struct TodayView: View {
     /// 天气和体感，下面是偶人的气泡
     private func aboveDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         VStack(spacing: Self.forecastSpacing) {
-            // 左边是数据给的天气，右边是你自己说的体感：像天气预报里「气温」和「体感温度」并排
-            // 左边上大下小、右边上小下大，按中线对齐
+            // 左边是数据给的天气（日期 + 天气 + 副标题），右边是你自己说的今天的体感（标签 + 体感）：
+            // 右边整块和左边上下居中，两边看起来在同一条水平中线上
             HStack(alignment: .center, spacing: 12) {
                 HStack(spacing: 12) {
                     Image(systemName: weather.symbol)
@@ -420,34 +442,28 @@ struct TodayView: View {
             }
             .padding(.bottom, 4)
 
-            // 偶人一次只说一件事：先问今天的感觉；答完（或先不说）、交代完结果，再问一次要不要早安推送；
-            // 都答过了才说今天的话
+            // 偶人气泡只保留 3 个清晰互斥态：每日一问 / 瞬态轻回应 / 稳态今日正文
+            // 系统推送引导已移至底部轻条，不再挤占偶人的嘴
             if showsQuestion(snapshot) {
                 questionBubble(snapshot)
                     .transition(.opacity)
-            } else if voice.line == nil, let nudge = model.nudge {
-                NudgeBubble(nudge: nudge) {
-                    Task { await model.acceptNudge() }
-                } onDismiss: {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { model.dismissNudge() }
-                }
+            } else if let line = voice.line {
+                DollBubble(
+                    text: line,
+                    isThinking: false,
+                    onDismiss: { voice.dismiss() },
+                    action: nil
+                )
                     .transition(.opacity)
-            } else if let headline = voice.line ?? model.headline {
-                // 只在展示今天的正文且 AI 正在重写时转圈，避免挂在临时话/彩蛋句上造成误解
-                let isThinkingHeadline = model.isAskingAI && !model.isEvening && voice.line == nil
-                let countdownActive = bubbleVisible && !isThinkingHeadline
+            } else if let headline = model.headline {
+                let isThinkingHeadline = model.isAskingAI && !model.isEvening
                 DollBubble(
                     text: headline,
                     isThinking: isThinkingHeadline,
-                    onDismiss: voice.line == nil && !voice.hasMore ? nil : { voice.dismiss() },
+                    onDismiss: nil,
                     action: bubbleAction(snapshot)
                 )
                     .transition(.opacity)
-                    // 后面还有话时读完自己换下一句；等 AI 写完今天的正文、且气泡可见时才走倒计时，看不到气泡时停下
-                    .task(id: CountdownKey(text: headline, hasMore: voice.hasMore, active: countdownActive)) {
-                        if countdownActive { voice.armCountdown(for: headline) } else { voice.pauseCountdown() }
-                    }
-                    .onDisappear { voice.pauseCountdown() }
             }
         }
     }
@@ -536,18 +552,20 @@ struct TodayView: View {
                 .glassCard(cornerRadius: 16)
                 .padding(.top, 6)
             }
+            if let nudge = model.nudge {
+                NotifyBanner(nudge: nudge) {
+                    Task { await model.acceptNudge() }
+                } onDismiss: {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { model.dismissNudge() }
+                }
+                .transition(.opacity)
+            }
         }
     }
 
-    /// 首页气泡这会儿看得见：在「今天」这一页、没弹出别的页面、App 在前台
+    /// 首页当前在前台可见：用于控制偶人与未读信封动效，离屏时暂停省电
     private var bubbleVisible: Bool {
         page == .today && sheet == nil && scenePhase == .active
-    }
-
-    private struct CountdownKey: Equatable {
-        let text: String
-        let hasMore: Bool
-        let active: Bool
     }
 
     // MARK: - 偶人问：今天身体感觉怎么样
@@ -556,7 +574,7 @@ struct TodayView: View {
     /// 没数据的人（简化判定）在出天气之前就答过了，这里只在要改、或接着问「怎么了」时才问。
     /// 说过最近这阵子的，第二天起每天先问一句「好点没」。
     private func showsQuestion(_ snapshot: TodaySnapshot) -> Bool {
-        editingCheckIn || askingWhy || model.needsRecoveryAsk
+        editingCheckIn || askingWhy || askingRecovery || model.needsRecoveryAsk
             || (snapshot.summary.feeling == nil && !model.skippedCheckInToday)
     }
 
@@ -564,7 +582,7 @@ struct TodayView: View {
     /// 先问「好点没」（说过最近这阵子时），再问体感；答「累」再追问一句「怎么了」
     @ViewBuilder private func questionBubble(_ snapshot: TodaySnapshot) -> some View {
         Group {
-            if model.needsRecoveryAsk, let condition = snapshot.summary.condition {
+            if model.needsRecoveryAsk || askingRecovery, let condition = snapshot.summary.condition {
                 recoveryQuestion(condition)
             } else if askingWhy {
                 whyQuestion(snapshot)
@@ -596,15 +614,20 @@ struct TodayView: View {
                     }
                 }
             FeelingPicker(selected: snapshot.summary.feeling) { feeling in
-                // 只有说「累」才追问怎么了；再点一下已选的是取消：问题留着不收，
-                // 不然会先收起、等摘要更新发现没答又弹回来，闪一下
+                let askWhy = shouldAskWhy(after: feeling, snapshot: snapshot)
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     editingCheckIn = feeling == nil
-                    askingWhy = feeling == .tired
+                    askingWhy = askWhy
                 }
                 changeFeeling(feeling)
             }
         }
+    }
+
+    /// 答完体感要不要接着问「怎么了？」：只有「累」才问；今天已有激活的近期状态（如刚答完「还没好」）时不重复问，
+    /// 点右上角主动改体感时仍然问，方便调整或取消。首页气泡和没数据时的答题页共用这一条规则
+    private func shouldAskWhy(after feeling: Feeling?, snapshot: TodaySnapshot) -> Bool {
+        feeling == .tired && (editingCheckIn || snapshot.summary.condition == nil)
     }
 
     /// 「怎么了？」：点一个就算答完。再点已选的那个是取消（好了、心情好了）；点左上角返回重选体感
@@ -664,19 +687,31 @@ struct TodayView: View {
         .accessibilityLabel(label)
     }
 
-    /// 第二天起每天早上先问一句：好了就从今天起不算，还没好就照旧（最后一天再延两天）
+    /// 第二天起每天早上先问一句，或点了偶人脚边的近期状态路牌时问：好了就从今天起不算，还没好就照旧（最后一天再延两天）。
+    /// 自己点路牌问的可以右上角关掉不答；早上那次和以前一样要答
     private func recoveryQuestion(_ condition: Condition) -> some View {
         let question = condition.recoveryQuestion
+        let fromSign = askingRecovery && !model.needsRecoveryAsk
+        let done = { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { askingRecovery = false } }
         return VStack(spacing: 12) {
             Text(question.title)
                 .font(.title3.weight(.medium))
+                .padding(.horizontal, 30)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    if fromSign {
+                        bubbleCornerButton(systemName: "xmark", label: "先不说") { done() }
+                    }
+                }
             AnswerGrid(options: [
                 .init(title: question.better) {
                     voice.expect(.condition(nil), weather: model.snapshot?.summary.weather, action: model.action)
+                    done()
                     Task { await model.answerRecovery(better: true) }
                 },
-                // 还没好：不多说，接着问体感
+                // 还没好：不多说，早上问的接着问体感，点路牌问的直接收起
                 .init(title: question.notYet) {
+                    done()
                     Task { await model.answerRecovery(better: false) }
                 },
             ], columns: 2)
@@ -715,30 +750,27 @@ struct TodayView: View {
         Task { await model.setCondition(condition) }
     }
 
-    /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），只说真正值得说的事：
-    /// 刚练完的庆祝、纪念日或身体数据里的好消息。不再连弹说明书和彩蛋教程。
+    /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），至多轻轻说一句真正值得说的事：
+    /// 刚同步到今天训练的庆祝，或纪念日/身体数据里的好消息；说完回到稳态正文，不再轮播或背教程。
     private func speakUp() {
-        // 偶人在问推送时也不插别的话：问完（onChange(of: model.nudge)）再接着说
-        guard model.phase == .ready, voice.line == nil, model.nudge == nil, let snapshot = model.snapshot,
+        // 只在首页看得见时开口：庆祝和好消息说过就记成「今天说过」，在别的页面播完等于白说
+        guard bubbleVisible, model.phase == .ready, voice.line == nil, let snapshot = model.snapshot,
               snapshot.summary.weather != nil, !showsQuestion(snapshot)
         else { return }
-        // 「健康」里记到了今天的训练（戴表的人练完不会去长按）：每天第一次看到时庆祝一次。
-        // 自己标过的已经庆祝过了；休息日练了不庆祝
         if let minutes = model.doneMinutesToday, model.suggestsTraining, model.markToday == nil,
            voice.cheerRecorded(minutes: minutes, day: snapshot.summary.date, isDemo: model.isDemo) {
             celebrations += 1
+            return
         }
         // 只看今天的记录：不拿前几天的事当今天说
         let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
         voice.tellNews(highlights, isDemo: model.isDemo)
-        // 晚上建议是「今晚……」，说「长按下面的建议」会让人以为要给「早点睡」打勾，白天再提示
-        voice.hintMarkDone(canMark: model.canMarkDone && !model.isDoneToday && !model.isEvening, isDemo: model.isDemo)
     }
 
-    /// 彩蛋能不能开口：偶人在问体感或推送（气泡里是问题，说了会把问题盖掉），或者正事还没说完，都不插嘴
+    /// 彩蛋能不能开口：偶人在问体感或正在说正事时不插嘴
     private var eggCanSpeak: Bool {
         guard let snapshot = model.snapshot else { return false }
-        return !showsQuestion(snapshot) && model.nudge == nil && !voice.isSayingImportant
+        return !showsQuestion(snapshot) && !voice.isSayingImportant
     }
 
     /// 气泡底部的轻操作行：情绪低落、晚间或雷雨天给 1 分钟呼吸（未读周日来信由偶人右肩旁信封气泡承接）
@@ -762,11 +794,10 @@ struct TodayView: View {
     }
 
     private func toggleDone() {
-        voice.markDoneFound(isDemo: model.isDemo)
         if !model.isDoneToday {
             celebrations += 1
-            // 气泡里正在问体感或推送时不夸：话会被问题盖住，偶人蹦一下就够了
-            if let snapshot = model.snapshot, !showsQuestion(snapshot), model.nudge == nil {
+            // 气泡里正在问体感时不夸：话会被问题盖住，偶人蹦一下就够了
+            if let snapshot = model.snapshot, !showsQuestion(snapshot) {
                 voice.cheerDone()
             }
         }

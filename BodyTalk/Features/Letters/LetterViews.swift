@@ -103,6 +103,42 @@ private struct PaperTexture: View {
     }
 }
 
+/// 主信纸的纸面：棉纸纹理 + 中段极淡折痕 + 毛边轮廓与描边 + 落地阴影（屏幕信纸和分享图共用）
+private struct PaperSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        let paper = DecklePaperShape()
+        content
+            .background {
+                GeometryReader { bg in
+                    ZStack {
+                        PaperTexture()
+                        // 纸面中段极淡信封折痕：像刚从信封里取出展开的纸，克制不抢正文视线
+                        VStack(spacing: 0) {
+                            LinearGradient(
+                                colors: [.clear, .black.opacity(0.035)],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                            .frame(height: 4)
+                            LinearGradient(
+                                colors: [.white.opacity(0.16), .clear],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                            .frame(height: 4)
+                        }
+                        .offset(y: -bg.size.height * 0.03)
+                        .allowsHitTesting(false)
+                    }
+                }
+            }
+            .clipShape(paper)
+            .overlay {
+                paper.stroke(.white.opacity(0.55), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.32), radius: 26, y: 14)
+            .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
+    }
+}
+
 /// 居中弹出的完整实体信纸叠层：
 /// - 显式状态驱动入场与退场动画（3D 展开 + 弹簧上浮落位，点纸外或底部胶囊平滑收起）
 /// - 双层棉纸叠放（背后微倾衬纸 + 主信纸毛边轮廓 + 中段轻折痕 + 暖墨宋体 + 朱砂「偶」印）
@@ -115,24 +151,13 @@ struct LetterPaperOverlay: View {
     @State private var dismissing = false
     @State private var bodyHeight: CGFloat = 300
     @State private var showSources = false
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var shareImage: Image?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var inkColor: Color {
-        colorScheme == .dark
-            ? Color(red: 0.91, green: 0.89, blue: 0.85)
-            : Color(red: 0.19, green: 0.16, blue: 0.13)
-    }
-
-    private var mutedInk: Color {
-        inkColor.opacity(colorScheme == .dark ? 0.56 : 0.50)
-    }
-
-    private var sealColor: Color {
-        colorScheme == .dark
-            ? Color(red: 0.86, green: 0.38, blue: 0.30)
-            : Color(red: 0.74, green: 0.24, blue: 0.19)
-    }
+    // App 只做浅色（Info.plist 锁定），墨色和印色只有一套
+    private let inkColor = Color(red: 0.19, green: 0.16, blue: 0.13)
+    private var mutedInk: Color { inkColor.opacity(0.50) }
+    private let sealColor = Color(red: 0.74, green: 0.24, blue: 0.19)
 
     /// 拆出正文段落、署名与「本周之最」附言（让「下周见。」自然衔接到「—— 偶人」）
     private var parsed: (paragraphs: [String], bestOf: String?, signature: String?) {
@@ -194,60 +219,12 @@ struct LetterPaperOverlay: View {
 
                 // 主信纸：独立视觉居中，不被底部操作栏往上顶
                 VStack(alignment: .leading, spacing: 0) {
-                    // 极轻手写感抬头：左日期、右这一周的小墨迹天气印记（无表格、无横线）
-                    HStack(alignment: .center, spacing: 8) {
-                        Text(LetterFormat.weekRange(letter))
-                            .font(.system(.footnote, design: .serif))
-                            .tracking(0.6)
-                            .foregroundStyle(mutedInk)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        HStack(spacing: 5) {
-                            ForEach(Array(recordedWeathers.enumerated()), id: \.offset) { _, weather in
-                                Image(systemName: weather.stampSymbol)
-                                    .font(.system(size: 11.5, weight: .regular))
-                                    .foregroundStyle(mutedInk)
-                            }
-                        }
-                        .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 26)
-                    .padding(.top, 24)
-                    .padding(.bottom, 12)
+                    paperHeader
 
                     // 正文滚动区：文字超出纸高时纸内顺滑滑动
                     ScrollView {
                         VStack(alignment: .leading, spacing: 15) {
-                            ForEach(Array(parts.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                                Text(paragraph)
-                                    .font(.system(.body, design: .serif))
-                                    .lineSpacing(8)
-                                    .foregroundStyle(inkColor.opacity(0.92))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .textSelection(.enabled)
-                            }
-
-                            // 落款 + 朱砂红「偶」字印章
-                            if let signature = parts.signature {
-                                HStack(spacing: 7) {
-                                    Spacer()
-                                    Text(signature)
-                                        .font(.system(.body, design: .serif))
-                                        .foregroundStyle(inkColor.opacity(0.76))
-                                    sealStamp
-                                }
-                                .padding(.top, 10)
-                            }
-
-                            // 「本周之最」作信末手写批注感附言，自然收在印章之下
-                            if let bestOf = parts.bestOf {
-                                Text("附：本周\(bestOf)")
-                                    .font(.system(.footnote, design: .serif))
-                                    .lineSpacing(5)
-                                    .foregroundStyle(mutedInk)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(.top, 6)
-                            }
+                            paperText(parts)
 
                             // 极轻出处入口（审核规则 1.4.1：健康结论依据清晰可点）
                             HStack {
@@ -279,43 +256,13 @@ struct LetterPaperOverlay: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(height: scrollHeight)
                 }
-                .background {
-                    GeometryReader { bg in
-                        ZStack {
-                            PaperTexture()
-                            // 纸面中段极淡信封折痕：像刚从信封里取出展开的纸，克制不抢正文视线
-                            VStack(spacing: 0) {
-                                LinearGradient(
-                                    colors: [.clear, .black.opacity(colorScheme == .dark ? 0.09 : 0.035)],
-                                    startPoint: .top, endPoint: .bottom
-                                )
-                                .frame(height: 4)
-                                LinearGradient(
-                                    colors: [.white.opacity(colorScheme == .dark ? 0.025 : 0.16), .clear],
-                                    startPoint: .top, endPoint: .bottom
-                                )
-                                .frame(height: 4)
-                            }
-                            .offset(y: -bg.size.height * 0.03)
-                            .allowsHitTesting(false)
-                        }
-                    }
-                }
-                .clipShape(paper)
-                .overlay {
-                    paper.stroke(
-                        colorScheme == .dark ? .white.opacity(0.10) : .white.opacity(0.55),
-                        lineWidth: 0.75
-                    )
-                }
-                .shadow(color: .black.opacity(0.32), radius: 26, y: 14)
-                .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
+                .modifier(PaperSheet())
                 .rotationEffect(.degrees(revealed ? -0.55 : -3.2))
                 // 背后微倾一片同尺寸空白衬纸，衬出真实手拿两张棉纸的质感（不撑大主信纸高度）
                 .background {
                     PaperTexture()
                         .clipShape(paper)
-                        .brightness(colorScheme == .dark ? -0.04 : -0.025)
+                        .brightness(-0.025)
                         .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
                         .rotationEffect(.degrees(revealed ? 1.6 : 4.5))
                         .offset(x: revealed ? 3 : 0, y: revealed ? 4 : 12)
@@ -352,6 +299,12 @@ struct LetterPaperOverlay: View {
                 revealed = true
             }
         }
+        .task {
+            // 等信纸入场动画落定再生成分享图，不和弹簧动画抢主线程；生成好之前点分享会先分享文字
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 650))
+            guard !Task.isCancelled else { return }
+            shareImage = renderShareImage()
+        }
         .sheet(isPresented: $showSources) {
             NavigationStack {
                 SourcesView(focus: [.hrv, .sleep, .load])
@@ -368,16 +321,17 @@ struct LetterPaperOverlay: View {
     /// 纸外底部单枚轻磨砂操作胶囊：分享与收起合为一体，克制不抢纸面重心
     private var actionCapsule: some View {
         HStack(spacing: 0) {
-            ShareLink(
-                item: letter.text,
-                subject: Text("偶人 · 周日来信（\(LetterFormat.weekRange(letter))）")
-            ) {
-                Label("分享", systemImage: "square.and.arrow.up")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(.horizontal, 20)
-                    .frame(height: 42)
-                    .contentShape(Rectangle())
+            // 分享出去的是整张信纸图片：拿给别人看的正是这张纸，纯文字会丢掉纸感、天气印和落款印章
+            Group {
+                if let shareImage {
+                    ShareLink(
+                        item: shareImage,
+                        subject: Text(shareTitle),
+                        preview: SharePreview(shareTitle, image: shareImage)
+                    ) { shareLabel }
+                } else {
+                    ShareLink(item: letter.text, subject: Text(shareTitle)) { shareLabel }
+                }
             }
             .accessibilityLabel("分享这封信")
 
@@ -403,6 +357,123 @@ struct LetterPaperOverlay: View {
             Capsule().strokeBorder(.white.opacity(0.20), lineWidth: 0.75)
         }
         .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+    }
+
+    private var shareLabel: some View {
+        Label("分享", systemImage: "square.and.arrow.up")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 20)
+            .frame(height: 42)
+            .contentShape(Rectangle())
+    }
+
+    /// 日期在信纸抬头里已经有，标题不再重复，分享面板里也不会被截断
+    private let shareTitle = "偶人的周日来信"
+
+    /// 抬头：左日期、右这一周的小墨迹天气印记（无表格、无横线）
+    private var paperHeader: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(LetterFormat.weekRange(letter))
+                .font(.system(.footnote, design: .serif))
+                .tracking(0.6)
+                .foregroundStyle(mutedInk)
+                .lineLimit(1)
+                .layoutPriority(1) // 日期不让位给天气印，窄纸上也写全
+            Spacer(minLength: 8)
+            HStack(spacing: 5) {
+                ForEach(Array(recordedWeathers.enumerated()), id: \.offset) { _, weather in
+                    Image(systemName: weather.stampSymbol)
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundStyle(mutedInk)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 26)
+        .padding(.top, 24)
+        .padding(.bottom, 12)
+    }
+
+    /// 正文段落、落款印章与「本周之最」附言（屏幕信纸和分享图共用）
+    @ViewBuilder
+    private func paperText(_ parts: (paragraphs: [String], bestOf: String?, signature: String?)) -> some View {
+        ForEach(Array(parts.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+            Text(paragraph)
+                .font(.system(.body, design: .serif))
+                .lineSpacing(8)
+                .foregroundStyle(inkColor.opacity(0.92))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+
+        // 落款 + 朱砂红「偶」字印章
+        if let signature = parts.signature {
+            HStack(spacing: 7) {
+                Spacer()
+                Text(signature)
+                    .font(.system(.body, design: .serif))
+                    .foregroundStyle(inkColor.opacity(0.76))
+                sealStamp
+            }
+            .padding(.top, 10)
+        }
+
+        // 「本周之最」作信末手写批注感附言，自然收在印章之下
+        if let bestOf = parts.bestOf {
+            Text("附：本周\(bestOf)")
+                .font(.system(.footnote, design: .serif))
+                .lineSpacing(5)
+                .foregroundStyle(mutedInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
+    }
+
+    /// 分享图：整封信不滚动地铺在一张纸上，衬在深色底上，底部小字落款出处。
+    /// 固定宽度和字号，不跟随系统动态字体，保证每次分享出去的图一样好看。
+    private var shareCard: some View {
+        VStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
+                paperHeader
+                VStack(alignment: .leading, spacing: 15) {
+                    paperText(parsed)
+                }
+                .padding(.horizontal, 26)
+                .padding(.top, 10)
+                .padding(.bottom, 30)
+            }
+            .modifier(PaperSheet())
+            .rotationEffect(.degrees(-0.55))
+            .background {
+                PaperTexture()
+                    .clipShape(DecklePaperShape())
+                    .brightness(-0.025)
+                    .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
+                    .rotationEffect(.degrees(1.6))
+                    .offset(x: 3, y: 4)
+                    .opacity(0.92)
+            }
+
+            Text("偶人 · 周日来信")
+                .font(.system(.caption, design: .serif))
+                .tracking(1.2)
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 40)
+        .padding(.bottom, 30)
+        .frame(width: 390)
+        .background(Color(red: 0.17, green: 0.17, blue: 0.21))
+        .environment(\.dynamicTypeSize, .large)
+    }
+
+    @MainActor
+    private func renderShareImage() -> Image? {
+        let renderer = ImageRenderer(content: shareCard)
+        renderer.scale = 3
+        guard let image = renderer.uiImage else { return nil }
+        return Image(uiImage: image)
     }
 
     /// 落款旁的朱砂红「偶」字小方印

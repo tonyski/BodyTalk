@@ -141,7 +141,7 @@ struct WatchTodayView: View {
                 pose: .waving, title: "偶人", isDemo: today?.showsDemoTag == true, weather: nil,
                 isDone: false, footerHeight: 3 * 18 + 8
             ) {
-                Text(today?.headline ?? "在 iPhone 上打开偶人，我就把今天的天气带过来。")
+                Text(today?.headline ?? "在 iPhone 上打开偶人，我把今天带过来。")
                     .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
                     .lineLimit(3)

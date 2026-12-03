@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 
 protocol HealthDataSource: Sendable {
-    func fetch(now: Date) async throws -> RawHealthData
+    func fetch(now: Date, lookbackDays: Int) async throws -> RawHealthData
 }
 
 /// HealthKit 封装：只读 HRV、静息心率、睡眠、体能训练，按天聚合后交给 SummaryBuilder。
@@ -67,10 +67,11 @@ struct HealthKitSource: HealthDataSource {
         return true
     }
 
-    func fetch(now: Date) async throws -> RawHealthData {
+    func fetch(now: Date, lookbackDays: Int = 42) async throws -> RawHealthData {
         let today = calendar.startOfDay(for: now)
-        // 30 天基线 + 回填过去 7 天各自的基线，再多留几天余量
-        guard let start = calendar.date(byAdding: .day, value: -42, to: today) else {
+        // 日常回填 7 天用 42 天窗口；首次建档回填 30 天时扩到 60 天，确保第 -29 天也有完整 30 天基线
+        let span = max(lookbackDays, 42)
+        guard let start = calendar.date(byAdding: .day, value: -span, to: today) else {
             return RawHealthData()
         }
 

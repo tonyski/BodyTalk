@@ -48,7 +48,7 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// 气泡里的胶囊，像跟偶人说话的口吻
+    /// 「怎么了？」气泡里的选项，像跟偶人说话的口吻
     var title: String {
         switch self {
         case .sick: "生病了"
@@ -74,6 +74,16 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
         case .sore: "figure.cooldown"
         case .period: "drop"
         case .lateNights: "moon.zzz"
+        }
+    }
+
+    /// 首页偶人脚边的小路牌：说的是这几天一直在的状态，不会被读成今天的体感
+    var ongoingTitle: String {
+        switch self {
+        case .sick: "养病中"
+        case .sore: "恢复中"
+        case .period: "经期中"
+        case .lateNights: "补觉中"
         }
     }
 

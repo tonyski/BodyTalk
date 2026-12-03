@@ -107,6 +107,38 @@ struct ChatProvider: AIProvider {
         history.isEmpty ? 5 : 3
     }
 
+    func generateWeekPlan(
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, now: Date
+    ) async throws -> GeneratedPlan {
+        let today = try Self.todayContext()
+        let workouts = await HealthToolbox.execute(name: "get_workouts", arguments: #"{"days":28}"#, now: now)
+        var user = today.calendar + today.memory + "\n今天的摘要：\n" + today.summary
+        user += "\n近 28 天训练摘要：\n" + workouts.json
+        var seen = Set<String>()
+        let picks = (sports.filter { $0 != .mixed }.map(\.title) + customSports).filter { seen.insert($0).inserted }
+        if !picks.isEmpty {
+            user += "\n本次想练的项目：" + picks.joined(separator: "、")
+        }
+        user += "\n目标每周训练天数：\(daysPerWeek) 天"
+        if let adjustment, !adjustment.isEmpty {
+            user += "\n本次调整要求：\(adjustment)"
+        }
+
+        let content = try await complete(
+            [
+                Message(role: "system", content: Prompts.weekPlan),
+                Message(role: "user", content: user),
+            ],
+            jsonMode: true, maxTokens: 700, usage: "chat"
+        )
+        guard let data = content.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw AIError.unparsable }
+        let plan = try WeekPlan.parse(arguments: object, today: now)
+        let note = UserMemory.clean(object["note"] as? String ?? "")
+        return GeneratedPlan(plan: plan, note: note)
+    }
+
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {

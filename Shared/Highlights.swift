@@ -78,15 +78,31 @@ enum Highlights {
     }
 
     /// 周日来信末尾的「本周之最」：一条确定的事实，本地算好，不交给 AI 写。
-    static func bestOfWeek(_ week: [DailySummary]) -> String? {
+    /// 几类事实轮着来：和上一封信的「本周之最」不选同一类，免得每周都是「睡得最久的一觉」
+    static func bestOfWeek(_ week: [DailySummary], previousLetter: String? = nil) -> String? {
+        var candidates: [String] = []
         if let best = week.filter({ $0.sleepHours != nil }).max(by: { $0.sleepHours! < $1.sleepHours! }),
            let hours = best.sleepHours, hours >= 6 {
             // 睡眠记在醒来那天，所以说「哪天早上醒来」，不说「哪天晚上」
-            return "本周之最：睡得最久的一觉有 \(Fmt.one(hours)) 小时（\(Fmt.date(best.date, "EEEE"))早上醒来）。"
+            candidates.append("本周之最：睡得最久的一觉有 \(Fmt.one(hours)) 小时（\(Fmt.date(best.date, "EEEE"))早上醒来）。")
+        }
+        // 静息心率是当天的值（不像 HRV 是 3 日均值），能落到具体哪一天；至少 3 天有记录才比
+        let restingDays = week.filter { $0.restingHR != nil }
+        if restingDays.count >= 3, let low = restingDays.min(by: { $0.restingHR! < $1.restingHR! }), let bpm = low.restingHR {
+            candidates.append("本周之最：静息心率最低的一天是 \(Fmt.int(bpm)) bpm（\(Fmt.date(low.date, "EEEE"))）。")
         }
         let sunny = week.filter { $0.weather == .sunny }.count
-        if sunny > 0 { return "本周之最：这周有 \(sunny) 天是晴天。" }
-        return nil
+        if sunny > 0 { candidates.append("本周之最：这周有 \(sunny) 天是晴天。") }
+
+        let previousKind = previousLetter.flatMap(bestOfKind)
+        return candidates.first { bestOfKind($0) != previousKind } ?? candidates.first
+    }
+
+    /// 「本周之最」属于哪一类：取冒号后、第一个数字前的那几个字（如「睡得最久的一觉有」）
+    private static func bestOfKind(_ text: String) -> String? {
+        guard let start = text.range(of: "本周之最：") else { return nil }
+        let rest = text[start.upperBound...]
+        return String(rest.prefix { !$0.isNumber && $0 != "\n" })
     }
 
     /// 把「本周之最」放在信的署名前面；没有署名就接在最后。

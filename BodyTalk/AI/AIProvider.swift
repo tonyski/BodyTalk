@@ -1,6 +1,12 @@
 import Foundation
 import Security
 
+/// AI 原地排好的一周安排和偶人的一句简短说明。
+struct GeneratedPlan: Sendable, Equatable {
+    let plan: WeekPlan
+    let note: String?
+}
+
 protocol AIProvider: Sendable {
     /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
@@ -12,6 +18,10 @@ protocol AIProvider: Sendable {
     /// 问问偶人里给用户点的问题选项。`history` 为空时是刚打开对话页；
     /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String]
+    /// 在训练页原地生成结构化一周安排（不经过对话页）。`adjustment` 非空时表示按指令调整当前安排。
+    func generateWeekPlan(
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, now: Date
+    ) async throws -> GeneratedPlan
 }
 
 enum AIError: Error, Equatable {
@@ -153,6 +163,15 @@ struct FakeAskProvider: AIProvider {
         let asked = history.filter { $0.role == .user }.map(\.content)
         let batch = batches.first { Set($0).isDisjoint(with: avoid + asked) } ?? batches[0]
         return Array(batch.prefix(ChatProvider.suggestionCount(history: history)))
+    }
+
+    func generateWeekPlan(
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, now: Date
+    ) async throws -> GeneratedPlan {
+        try await Task.sleep(for: .milliseconds(700))
+        let plan = PlanTemplate.make(daysPerWeek: daysPerWeek, sports: sports, today: now)
+        let note = adjustment != nil ? "按你的要求把这周的安排调顺了。" : "按你近几周的节奏排了这周，每天我会随天气帮你调。"
+        return GeneratedPlan(plan: plan, note: note)
     }
 
     func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {

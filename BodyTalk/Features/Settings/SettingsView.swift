@@ -35,12 +35,12 @@ struct SettingsView: View {
                                 UIApplication.shared.open(url)
                             }
                         } label: {
-                            ExternalLinkLabel("通知权限没开，去系统设置打开")
+                            ExternalLinkLabel("通知没打开，去系统设置开启")
                         }
                         .foregroundStyle(.primary)
                     }
                 } footer: {
-                    Text("每天早上提醒看身体天气，周日晚有来信也会提醒。")
+                    Text("每天早上提醒你看身体天气，周日晚有来信也会提醒。")
                 }
 
                 // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）

@@ -29,7 +29,7 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
 struct DemoSource: HealthDataSource {
     let scenario: DemoScenario
 
-    func fetch(now: Date) async throws -> RawHealthData {
+    func fetch(now: Date, lookbackDays: Int = 42) async throws -> RawHealthData {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
@@ -43,7 +43,7 @@ struct DemoSource: HealthDataSource {
         }
 
         var raw = RawHealthData()
-        let historyDays = scenario == .accumulating ? 6 : 31
+        let historyDays = scenario == .accumulating ? 6 : max(lookbackDays, 31)
         for offset in -historyDays ... 0 {
             let wobble = sin(Double(offset) * 1.3) * 2
             let isRecent = offset >= -2
@@ -55,7 +55,7 @@ struct DemoSource: HealthDataSource {
         }
 
         // 平时隔天练 45 分钟（跑步与力量交替）。都停在昨天：演示一打开，今天还没练，首页的建议才是今天要做的事
-        for offset in stride(from: -min(historyDays, 27), through: -1, by: 2) {
+        for offset in stride(from: -min(historyDays, 55), through: -1, by: 2) {
             let isStrength = abs(offset) % 4 == 3
             let start = day(offset).addingTimeInterval(3600 * 19)
             raw.workouts.append(WorkoutEntry(

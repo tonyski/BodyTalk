@@ -35,10 +35,10 @@ App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台
 
 | 项 | 默认 | 说明 |
 |---|---|---|
-| 提问次数 `DAILY_CHAT_LIMIT` | 100 | 请求头 `X-BodyTalk-Purpose: chat` |
+| 提问次数 `DAILY_CHAT_LIMIT` | 20 | 请求头 `X-BodyTalk-Purpose: chat`（含问问偶人与原地 AI 排课） |
 | 后续轮次 | 提问次数 × 3 | `chat-followup`：同一次提问里模型查完本地数据后的请求，不占提问次数 |
 | 其他请求 `DAILY_SYSTEM_LIMIT` | 20 | 天气文案、周日来信 |
-| token 预算 `DAILY_TOKENS_PER_DEVICE` | 300000 | 输入 + 输出，按 DeepSeek 返回的实际用量累计 |
+| token 预算 `DAILY_TOKENS_PER_DEVICE` | 150000 | 输入 + 输出，按 DeepSeek 返回的实际用量累计；超了只拦提问和排课，天气文案和周日来信照常 |
 
 所有设备合计：
 

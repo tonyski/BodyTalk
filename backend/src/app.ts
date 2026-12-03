@@ -194,14 +194,19 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
 
     const day = today();
 
-    // token 预算：先看用掉了多少，用完就不再转发
-    const spent = await store.getTokens(deviceId, day);
-    if (spent.global >= config.dailyTokensGlobal) return json(503, { error: "global_budget_exhausted" });
-    if (spent.device >= config.dailyTokensPerDevice) return json(429, { error: "daily_token_budget_reached" });
-
-    // 请求次数
     const purpose = request.headers.get("x-bodytalk-purpose");
     const kind: UsageKind = purpose === "chat" ? "chat" : purpose === "chat-followup" ? "followup" : "system";
+
+    // token 预算：先看用掉了多少，用完就不再转发。
+    // 单设备预算只拦提问和排课：天气文案、周日来信有自己的次数上限，不能因为当天问多了就写不出来。
+    // 用量仍然照常累计，全局预算对所有请求都生效。
+    const spent = await store.getTokens(deviceId, day);
+    if (spent.global >= config.dailyTokensGlobal) return json(503, { error: "global_budget_exhausted" });
+    if (kind !== "system" && spent.device >= config.dailyTokensPerDevice) {
+      return json(429, { error: "daily_token_budget_reached" });
+    }
+
+    // 请求次数
     // 一次提问最多带 3 轮查数据后的后续请求，所以后续轮次的上限是提问上限的 3 倍
     const limit = { chat: config.dailyChatLimit, followup: config.dailyChatLimit * 3, system: config.dailySystemLimit }[kind];
     if ((await store.incrementUsage(deviceId, day, kind)) > limit) {

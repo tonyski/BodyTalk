@@ -54,9 +54,9 @@ enum LetterService {
         guard hasEnoughDays(week) else { return nil }
         let summaries = week.compactMap { $0?.summary }
 
-        var text = LocalTemplates.letter(for: summaries)
-        var isAI = false
         let previousText = letters.first(where: { $0.weekEnd < weekEnd })?.text
+        var text = LetterTemplate.letter(for: summaries, previousLetter: previousText)
+        var isAI = false
         let weathers = Dictionary(summaries.compactMap { s in s.weather.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
         let conditions = Dictionary(
             summaries.compactMap { s in s.condition.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
@@ -76,7 +76,7 @@ enum LetterService {
         }
 
         // 「本周之最」是本地算好的确定事实，接在署名前，不交给 AI 写
-        text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries), into: text)
+        text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries, previousLetter: previousText), into: text)
 
         let letter = Letter(
             id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },

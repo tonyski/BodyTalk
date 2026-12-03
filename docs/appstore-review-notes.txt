@@ -14,9 +14,9 @@ It is not a medical device and provides no medical advice.
 - Without Health data or access, the app offers "去「健康」里检查权限" (check permissions) and "还没有？先看演示" (View demo, built-in sample data).
 - Three pages, swipe or tap the top labels: "记录" (Records), "今天" (Today), "训练" (Training). Settings (gear) top right.
 - "今天" (Today): body weather and suggestion. Tap "为什么是…" (Why) for metric details. Long-press the suggestion to mark today's workout done. "问问偶人" (Ask the doll) is at the bottom: tap a suggested question (no free-text input); needs the optional online feature (consent prompt or Settings > "让偶人联网").
-- "训练" (Training): tap "安排这周" (Plan this week), choose workout types (multi-select) and days per week, then "让偶人排这周" (online) or "不等偶人，直接生成" (offline). Tap any day to change type, intensity or duration, or move it to another day. "你的训练" (Your training) holds preferred types, goal and injuries.
-- "记录" (Records): month calendar of daily body weather and the Sunday letter.
-- Breathing: tap "心情也不太好" (Not in a good mood); a "跟我呼吸 1 分钟" link then appears.
+- "训练" (Training): tap "安排这周" (Plan this week), choose workout types (multi-select, including custom types from "你的训练") and days per week, then generate in-place with "让偶人排这周" (online, with inline consent prompt on first use) or "不等偶人，直接生成" (offline). Tap any day to change type, intensity or duration, or move it to another day. "你的训练" (Your training) holds preferred types, goal and injuries.
+- "记录" (Records): 14/30-day body rhythm trend chart, on-device observed patterns, notable days, full records archive, and the Sunday letter archive.
+- Breathing: on "今天" (Today), select "累" (Tired) -> "心情不好" (Not in a good mood) in the check-in bubble (or view on a stormy day / evening); a "跟我呼吸 1 分钟" link then appears in the doll's bubble.
 - Also: widgets, Apple Watch app, optional morning reminder.
 - Sources: every answer in "问问偶人" has a "依据与参考" (Sources) link listing the studies and guidelines behind it. The same page opens from "为什么是…", the weather rules page, the Sunday letter, and Settings.
 - Settings > "删除全部数据" (Delete all data) removes the anonymous device record from our server and clears all local data.

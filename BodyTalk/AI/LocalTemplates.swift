@@ -193,46 +193,7 @@ enum LocalTemplates {
         }
     }
 
-    /// 没有 AI 时的周日来信。
-    static func letter(for week: [DailySummary]) -> String {
-        let weathers = week.compactMap(\.weather)
-        guard !weathers.isEmpty else {
-            return "这周我还没攒够数据，没法好好给你写信。\n\n下周多告诉我几次感觉怎么样，周日我再来。\n\n—— 偶人"
-        }
-        let good = weathers.filter(\.isFair).count
-        let rough = weathers.count - good
-        // 某一边是 0 天时不念「0 天有雨」：换成一句完整的话
-        let tally = if rough == 0 {
-            "，一天雨都没下。"
-        } else if good == 0 {
-            "，天天都有雨。"
-        } else {
-            "：\(good) 天是好天气，\(rough) 天有雨。"
-        }
-        var lines = ["这周我陪你过了 \(weathers.count) 天\(tally)"]
-
-        let fairSleeps = week.filter { $0.weather?.isFair == true }.compactMap(\.sleepHours)
-        if fairSleeps.count >= 2, let avg = Baseline.mean(fairSleeps), avg >= 6.5 {
-            // 正文说好天气里的平均睡眠，信末「附：本周之最」留给单日最长一觉，避免同一数字重复两遍
-            let label = weathers.allSatisfy({ $0 == .sunny }) ? "晴天那几天" : "好天气那几天"
-            lines.append("值得表扬的是\(label)，你平均睡了 \(Fmt.one(avg)) 小时。睡得稳的日子，状态也跟得上。")
-        } else if good > rough {
-            lines.append("值得表扬的是你这周很稳，大多数日子都在自己的平时水平附近。")
-        } else {
-            lines.append("这周不太轻松，能撑下来本身就不容易。")
-        }
-
-        let sleeps = week.compactMap(\.sleepHours)
-        if let average = Baseline.mean(sleeps), average < 6.5 {
-            lines.append("提醒一句：这周平均只睡了 \(Fmt.one(average)) 小时。下周先别加练，先把觉补上。")
-        } else if rough >= 3 {
-            lines.append("提醒一句：有雨的日子有点多。下周给自己留一天完全不练。")
-        } else {
-            lines.append("提醒一句：状态好的时候最容易练过头，下周加量别超过一成。")
-        }
-        lines.append("下周见。\n\n—— 偶人")
-        return lines.joined(separator: "\n\n")
-    }
+    /// 没有 AI 时的周日来信见 `LetterTemplate`（Shared，便于单测）。
 
     /// 详情页里每项信号的一行说明。信号名在行标题里，这里只写数字。
     static func detail(for signal: Signal, in snapshot: TodaySnapshot) -> String? {

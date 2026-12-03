@@ -2,39 +2,14 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// 偶人临时说的一句话。首页气泡一次只说一句：
-/// - 用户刚做了什么（答体感、标练完），马上回一句，几秒后换回今天的话；
-/// - 偶人自己想说的（今天值得说的事、练完夸一句、长按提示）排在今天那句后面：
-///   等今日正文就绪后按字数读完自动换下一句（轻点气泡可提前切），全说完回到今天那句。每次回到首页最多排两句。
-/// 说什么、能不能插嘴、说过的记在哪里都在这里；首页只管显示 `line`，并在合适的时候叫它开口。
+/// 偶人临时说的一句话。首页气泡只做两件事：稳态展示今天的正文，瞬态回应刚才发生的事（几秒后或轻点回到正文）。
+/// 不再维护无提示的自动轮播队列和倒计时，避免读正文时文字突然跳走。
 @MainActor @Observable
 final class DollVoice {
-    /// 正在说的那句；nil 时气泡里是今天的话
+    /// 正在说的临时一句；nil 时气泡稳稳展示今天的正文
     private(set) var line: String?
     /// 正在说正事：这时点偶人只冒点赞，不插嘴
     private(set) var isSayingImportant = false
-
-    /// 排着队、等自动播出的话
-    private(set) var queued: [String] = []
-    /// 正在说的是排队播出来的那句：到时自动切回今天的话
-    private(set) var lineFromQueue = false
-    /// 排队对话还没播完（后面还有待播句，或当前这句来自队列、读完需自动回落）：驱动自动倒计时
-    var hasMore: Bool { !queued.isEmpty || lineFromQueue }
-    /// 每回到首页一次，最多排这么多句；多出来的留到下次
-    static let queueLimit = 2
-    @ObservationIgnored private var enqueuedThisVisit = 0
-
-    /// 自动换下一句的倒计时（后面还有话时才有）
-    struct Countdown: Equatable {
-        let text: String
-        let start: Date
-        let duration: Double
-    }
-
-    private(set) var countdown: Countdown?
-    @ObservationIgnored private var countdownTask: Task<Void, Never>?
-    /// 看不到气泡时停下的那一句和已经走了多久，回来接着走
-    @ObservationIgnored private var pausedCountdown: (text: String, elapsed: Double)?
 
     /// 一句话停多久：按字数，每字 0.18 秒，最少 3.5 秒
     static func readingTime(_ text: String) -> Double {
@@ -56,13 +31,11 @@ final class DollVoice {
 
     // MARK: - 说一句
 
-    /// 说一句，`seconds` 秒后换回今天的话。
-    /// 彩蛋的话传 `important: false`：正事还没说完时不说
+    /// 说一句，`seconds` 秒后回到今天的正文（轻点气泡可提前回到正文）。
+    /// 彩蛋的话传 `important: false`：正事还没说完时不插嘴
     func say(_ line: String, seconds: Double = 4, important: Bool = true) {
         if !important, isSayingImportant { return }
         isSayingImportant = important
-        lineFromQueue = false
-        cancelCountdown()
         withAnimation(.easeInOut(duration: 0.2)) { self.line = line }
         reset?.cancel()
         reset = Task { [weak self] in
@@ -71,99 +44,29 @@ final class DollVoice {
             isSayingImportant = false
             withAnimation(.easeInOut(duration: 0.2)) {
                 self.line = nil
-                lineFromQueue = false
             }
         }
     }
 
-    /// 排进队里，等用户点。排满了、说过了就不排；返回排没排上
-    @discardableResult
-    func enqueue(_ text: String) -> Bool {
-        guard enqueuedThisVisit < Self.queueLimit, !queued.contains(text), line != text else { return false }
-        enqueuedThisVisit += 1
-        withAnimation(.easeInOut(duration: 0.2)) { queued.append(text) }
-        return true
-    }
-
-    /// 又回到首页（打开 App、从后台回来）：这次还能再排两句
-    func newVisit() {
-        enqueuedThisVisit = queued.count
-    }
-
-    /// 跨天或切换演示/真实模式时清掉未说完的临时话、排队内容与倒计时，避免把旧场景的句子带进来
+    /// 跨天或切换演示/真实模式时清掉未说完的临时话，避免把旧场景的句子带进来
     func resetTransient() {
         reset?.cancel()
         reset = nil
-        cancelCountdown()
         pendingCheckIn = nil
         heldLine = nil
         line = nil
-        queued = []
-        lineFromQueue = false
         isSayingImportant = false
-        enqueuedThisVisit = 0
     }
 
-    /// 用户点了一下气泡，或读完时间到了：有排着的就换下一句，没有就换回今天的话
+    /// 用户轻点气泡，立刻回到今天的正文
     func dismiss() {
         reset?.cancel()
         reset = nil
-        cancelCountdown()
         isSayingImportant = false
-        guard !queued.isEmpty else {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                line = nil
-                lineFromQueue = false
-            }
-            return
-        }
-        let next = queued.removeFirst()
-        // 算正事：点偶人的彩蛋不把它顶掉。不设定时换回：由倒计时接着走（看不到气泡时会停）
-        isSayingImportant = true
         withAnimation(.easeInOut(duration: 0.2)) {
-            line = next
-            lineFromQueue = true
+            line = nil
         }
     }
-
-    // MARK: - 读完自己换下一句
-
-    /// 气泡正在显示 `text`、后面还有话：开始（或接着上次停下的）倒计时，读完自己换下一句
-    func armCountdown(for text: String, now: Date = .now) {
-        guard hasMore else {
-            cancelCountdown()
-            return
-        }
-        if countdown?.text == text { return }
-        let duration = Self.readingTime(text)
-        let elapsed = pausedCountdown.flatMap { $0.text == text ? $0.elapsed : nil } ?? 0
-        pausedCountdown = nil
-        countdown = Countdown(text: text, start: now.addingTimeInterval(-elapsed), duration: duration)
-        countdownTask?.cancel()
-        countdownTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(duration - elapsed, 0.3)))
-            guard !Task.isCancelled, let self else { return }
-            dismiss()
-        }
-    }
-
-    /// 看不到气泡时（翻到别的页、弹出页面、偶人在问问题、App 在后台）：倒计时停下，回来接着走
-    func pauseCountdown(now: Date = .now) {
-        guard let countdown else { return }
-        pausedCountdown = (countdown.text, now.timeIntervalSince(countdown.start))
-        countdownTask?.cancel()
-        countdownTask = nil
-        self.countdown = nil
-    }
-
-    private func cancelCountdown() {
-        countdownTask?.cancel()
-        countdownTask = nil
-        countdown = nil
-        pausedCountdown = nil
-    }
-
-
 
     // MARK: - 今天值得说的事
 
@@ -174,17 +77,18 @@ final class DollVoice {
     }
 
     /// 特别的日子、纪念日、身体数据里的好消息（见 DollEasterEgg.news）。
-    /// 每件事一天只说一遍，一次说一件；下次再叫它时说下一件
-    func tellNews(_ highlights: [Highlights.Moment], isDemo: Bool, today: Date = .now) {
-        guard enqueuedThisVisit < Self.queueLimit else { return }
+    /// 每件事一天只说一遍，且仅在当前没有别的话在说时轻轻冒一句，说完自然回正文。
+    @discardableResult
+    func tellNews(_ highlights: [Highlights.Moment], isDemo: Bool, today: Date = .now) -> Bool {
+        guard line == nil else { return false }
         let firstMet = isDemo ? nil : defaults.object(forKey: Self.firstMetKey) as? Date
         let told = isDemo ? newsToldInDemo : DollEasterEgg.toldToday(today, defaults: defaults)
         guard let news = DollEasterEgg.news(highlights, firstMet: firstMet, today: today)
             .first(where: { !told.contains($0) })
-        else { return }
-        // 真排上了才算说过：排不上（比如正好在说同一句）就留到下次
-        guard enqueue(news) else { return }
+        else { return false }
+        say(news, seconds: Self.readingTime(news))
         if isDemo { newsToldInDemo.insert(news) } else { DollEasterEgg.markTold(news, today, defaults: defaults) }
+        return true
     }
 
     // MARK: - 标上练完：夸一句
@@ -206,34 +110,15 @@ final class DollVoice {
     static let recordedCheeredKey = "doll.recordedCheeredDay"
     @ObservationIgnored private var recordedCheeredInDemo: Date?
 
-    /// 戴表的人练完是「健康」自动记到的，不会去长按：每天第一次在首页看到时夸一句，说出练了多久。
+    /// 戴表的人练完是「健康」自动记到的，不会去长按：每天第一次在首页看到时直接夸一句，说完回到正文。
     /// 一天只说一次（演示里只记在这次打开里）。说了返回 true，首页跟着让按钮和偶人庆祝
     func cheerRecorded(minutes: Int, day: Date, isDemo: Bool) -> Bool {
+        guard line == nil else { return false }
         let cheered = isDemo ? recordedCheeredInDemo : defaults.object(forKey: Self.recordedCheeredKey) as? Date
-        guard cheered != day, enqueue("看到你练了 \(minutes) 分钟，漂亮！") else { return false }
+        guard cheered != day else { return false }
+        say("看到你练了 \(minutes) 分钟，漂亮！", seconds: 4)
         if isDemo { recordedCheeredInDemo = day } else { defaults.set(day, forKey: Self.recordedCheeredKey) }
         return true
-    }
-
-    // MARK: - 提示一下长按能标练完
-
-    static let markDoneHintedKey = "doll.markDoneHinted"
-    /// 手动断成两行：每行在小屏上都放得下
-    static let markDoneHint = "练完了，长按下面的建议，\n我就给你打个勾。"
-    /// 演示里提示过只记在这次打开里，免得换成真实数据后该说的不说了
-    @ObservationIgnored private var markDoneHintedInDemo = false
-
-    /// 长按是藏起来的手势，不说没人知道：由偶人在气泡里说一次（演示里每次打开一次），不在首页多占一行字。
-    /// 只在建议还没打勾、这时能标的时候说；自己长按标过就不再说
-    func hintMarkDone(canMark: Bool, isDemo: Bool) {
-        let hinted = isDemo ? markDoneHintedInDemo : defaults.bool(forKey: Self.markDoneHintedKey)
-        guard canMark, !hinted, enqueue(Self.markDoneHint) else { return }
-        markDoneFound(isDemo: isDemo)
-    }
-
-    /// 自己长按标过了：以后不用再提示
-    func markDoneFound(isDemo: Bool) {
-        if isDemo { markDoneHintedInDemo = true } else { defaults.set(true, forKey: Self.markDoneHintedKey) }
     }
 
     // MARK: - 说了体感 / 心情之后，交代结果
@@ -276,8 +161,8 @@ final class DollVoice {
         say(message, seconds: Self.explainDuration(for: message))
     }
 
-    /// 摘要更新了，但问体感的气泡还开着（比如先点了「心情不太好」还没答体感）：
-    /// 结果按时算好先压着，等气泡收起后的下一次 explain 再说，不被随后点的体感覆盖，也不因为等太久过期
+    /// 摘要更新了，但问体感的气泡还开着（比如先点了「累」接着问「怎么了？」）：
+    /// 结果按时算好先压着，等气泡收起后的下一次 explain 再说，不被随后点的选项覆盖，也不因为等太久过期
     func hold(weather: Weather?, isSimplified: Bool, action: String?, now: Date = .now) {
         guard let resolved = resolvePending(weather: weather, isSimplified: isSimplified, action: action, now: now) else { return }
         heldLine = (resolved.text, resolved.brief, now)

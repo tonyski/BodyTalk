@@ -9,7 +9,6 @@ struct ChoiceChip: View {
     let action: () -> Void
     /// 放在 `ChipGrid` 里时由网格统一撑满列宽，这里只负责居中、放不下就略缩字号
     @Environment(\.chipFillsColumn) private var fillsColumn
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
@@ -22,8 +21,8 @@ struct ChoiceChip: View {
                         .font(.caption.weight(.semibold))
                 }
                 Text(title)
-                    // 网格里默认一行、放不下略缩字号，格子高度保持一致；辅助功能大字号才换行，不截成「力…」
-                    .lineLimit(fillsColumn && typeSize.isAccessibilitySize ? 2 : 1)
+                    // 网格里一行、放不下略缩字号，格子高度保持一致
+                    .lineLimit(1)
                     .minimumScaleFactor(fillsColumn ? 0.75 : 1)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
@@ -50,14 +49,12 @@ struct ChoiceChip: View {
 /// 等宽三列的胶囊网格：选项多时比流式排列整齐，列和行都对得上
 struct ChipGrid<Content: View>: View {
     @ViewBuilder let content: Content
-    /// 辅助功能大字号下三列放不下，改两列
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         LazyVGrid(
             columns: Array(
                 repeating: GridItem(.flexible(), spacing: 8),
-                count: typeSize.isAccessibilitySize ? 2 : 3),
+                count: 3),
             spacing: 8
         ) {
             content
@@ -214,11 +211,10 @@ struct SportTileGrid: View {
     let isSelected: (Profile.Sport) -> Bool
     let onSelect: (Profile.Sport) -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
 
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 2 : 4)
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
     }
 
     var body: some View {
@@ -234,7 +230,7 @@ struct SportTileGrid: View {
                             .accessibilityHidden(true)
                         Text(sport.title)
                             .font(.footnote.weight(selected ? .semibold : .medium))
-                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                            .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     .padding(.horizontal, 6)
@@ -376,7 +372,6 @@ struct TwoLineCardButton: View {
     let subtitle: String
     let action: () -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconCircle: CGFloat = 32
 
     var body: some View {
@@ -389,12 +384,12 @@ struct TwoLineCardButton: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Text(subtitle)
                         .font(.footnote)
                         .opacity(0.75)
-                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 8)

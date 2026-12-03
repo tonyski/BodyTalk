@@ -76,7 +76,7 @@ struct DollBubble: View {
         .optionalAccessibilityAction(defaultAccessibilityAction)
         .accessibilityActions {
             if let onDismiss {
-                Button("换一句") {
+                Button("回到今天的话") {
                     dismissTaps += 1
                     onDismiss()
                 }
@@ -101,7 +101,7 @@ struct DollBubble: View {
     }
 
     private var bubbleAccessibilityHint: String {
-        if onDismiss != nil { return "点按换一句" }
+        if onDismiss != nil { return "点按回到今天的话" }
         if showsAction, let action { return "点按\(action.title)" }
         return ""
     }
@@ -274,10 +274,10 @@ private struct MiniEnvelopeIcon: View {
     }
 }
 
-/// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的状态，字大。
-/// 状态的字号比左边的天气小一档：天气是结论，体感是你补充的。
-/// 心情、最近这阵子不在这里显示：记下就行，偶人说话、当天的建议和第二天早上那句「好点没」会照顾到。
-/// 还没说时下面用淡横杠「—」占位。点一下偶人问（或重新问）。提问气泡展开时保持显示、略淡化，避免右上角空洞。
+/// 标题右边的体感，不加底，像天气预报里的「体感温度」：上面一行小字「体感」，下面是你说的体感，字大。
+/// 体感的字号比左边的天气小一档：天气是结论，体感是你补充的。整块和左边的天气上下居中。
+/// 只说今天：这几天的近期状态在偶人脚边的小路牌（ConditionSign）；心情低落只管今天，不外显，由偶人的语气和呼吸入口接住。
+/// 还没说体感时用淡横杠「—」占位。点一下偶人问（或重新问）。提问气泡展开时保持显示、略淡化，避免右上角空洞。
 struct FeelingTile: View {
     let summary: DailySummary
     var isEditing = false
@@ -286,9 +286,8 @@ struct FeelingTile: View {
 
     var body: some View {
         let isLow = summary.mood == .low
-        let condition = summary.condition
         Button(action: onTap) {
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: .trailing, spacing: 2) {
                 // 标签小、值大：「体感」只是说明这是什么，真正要看的是你说的那个词
                 HStack(spacing: 3) {
                     Text("体感")
@@ -300,7 +299,7 @@ struct FeelingTile: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .opacity(0.78)
-                // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论；未填时用横杠占位
+                // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论；没说体感时用淡横杠占位
                 Text(summary.feeling?.title ?? "—")
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .opacity(summary.feeling == nil ? 0.65 : 1)
@@ -313,7 +312,7 @@ struct FeelingTile: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .disabled(!isInteractive)
-        .accessibilityLabel(accessibilityText(isLow: isLow, condition: condition))
+        .accessibilityLabel(accessibilityText(isLow: isLow))
         .accessibilityHint(accessibilityHintText)
     }
 
@@ -323,11 +322,57 @@ struct FeelingTile: View {
         return summary.feeling == nil ? "点按说说今天感觉怎么样" : "点按修改"
     }
 
-    private func accessibilityText(isLow: Bool, condition: Condition?) -> String {
+    private func accessibilityText(isLow: Bool) -> String {
         var parts = [summary.feeling.map { "体感\($0.title)" } ?? "还没说今天的体感"]
         if isLow { parts.append("心情不太好") }
-        if let condition { parts.append("最近\(condition.summaryText)") }
         return parts.joined(separator: "，")
+    }
+}
+
+/// 偶人脚边插着的一块小路牌：一个图标 + 三个字（养病中、经期中……），一眼就懂。
+/// 牌底和首页卡片同一种深色玻璃，晴天、雷雨都看得清；个头小、插在地上，不抢天气和建议的眼球，
+/// 也和右上方飘着的信封不是一类东西。说的是这几天，不是今天的体感；点了偶人问一句「好点没」
+struct ConditionSign: View {
+    let condition: Condition
+    /// 偶人正在问别的（改体感、追问怎么了、早上的好点没）时先不能点
+    let isEnabled: Bool
+    /// 牌子下面那根小木桩多长：站着的偶人旁边插得高一点，躺着的矮一点
+    var postHeight: CGFloat = 14
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 0) {
+                HStack(spacing: 5) {
+                    Image(systemName: condition.symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(condition.ongoingTitle)
+                        .font(.system(.caption, design: .rounded).weight(.semibold))
+                }
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .glassCard(cornerRadius: 7)
+                // 木桩：和牌子同色
+                Capsule()
+                    .fill(.black.opacity(0.26))
+                    .frame(width: 3, height: postHeight)
+                    .accessibilityHidden(true)
+            }
+            .rotationEffect(.degrees(-4), anchor: .bottom)
+            // 点击区补到 44pt 宽高
+            .padding(.horizontal, 6)
+            .frame(minHeight: 44, alignment: .bottom)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.62)
+        .accessibilityLabel("这几天\(condition.ongoingTitle)")
+        .accessibilityHint(isEnabled ? "点按告诉偶人好点没" : "")
     }
 }
 
@@ -516,60 +561,61 @@ struct ActionPill: View {
     }
 }
 
-/// 偶人问要不要早安推送。第一次出天气后问一次，和问体感一样放在偶人的气泡里：
-/// 首页不多一张卡片，按钮也不会被底部提问栏挡住。
-/// 点了「好」但系统通知被拒时，改说通知没打开，带用户去系统设置。
-struct NudgeBubble: View {
+/// 首页底部单行早安推送轻提示条：移出偶人气泡，不遮挡今日正文，也不与偶人对话抢位置。
+/// 诚实说明「每天早上提醒看身体天气」，不过度承诺 iOS 锁屏限制下不一定能送达的实时天气内容。
+struct NotifyBanner: View {
     let nudge: TodayViewModel.Nudge
     let onAccept: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         let denied = nudge == .notifyDenied
-        VStack(spacing: 12) {
-            VStack(spacing: 6) {
-                Text(denied ? "通知没打开，我送不过去" : "每天早上，把天气送到你的锁屏？")
-                    .font(.title3.weight(.medium))
-                Text(denied ? "在系统设置里允许偶人发通知，回来我就帮你打开早安推送。" : "不用点开就知道今天适合做什么。时间可以在设置里改。")
-                    .font(.footnote)
-                    .opacity(0.85)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                BubbleChoice(title: denied ? "去系统设置" : "好", primary: true) {
-                    if denied {
-                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                        onDismiss()
-                    } else {
-                        onAccept()
+        HStack(spacing: 8) {
+            Text(denied ? "通知没打开，早上的提醒送不到" : "每天早上提醒你看身体天气？")
+                .font(.footnote.weight(.medium))
+                .opacity(0.9)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            Button {
+                if denied {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
                     }
+                    onDismiss()
+                } else {
+                    onAccept()
                 }
-                BubbleChoice(title: denied ? "知道了" : "不用", primary: false, action: onDismiss)
+            } label: {
+                Text(denied ? "去设置" : "开启")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.white, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-        }
-        .askingBubble()
-    }
-}
+            .buttonStyle(PressScaleButtonStyle())
+            // 点击区 44pt，排版仍按 36pt 算，提示条不变高
+            .padding(.vertical, -4)
 
-/// 气泡里的回答按钮：主选项白底深字，另一个半透明深底
-private struct BubbleChoice: View {
-    let title: String
-    let primary: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(primary ? Color.ink : .white)
-                .background(primary ? .white : .black.opacity(0.2),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .opacity(0.6)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // 点击区 44pt，排版只占 24pt
+            .padding(-10)
+            .accessibilityLabel(denied ? "知道了" : "暂不开启")
         }
-        .buttonStyle(PressScaleButtonStyle())
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .glassCard(cornerRadius: 16)
     }
 }
 

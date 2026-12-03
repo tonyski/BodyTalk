@@ -11,7 +11,6 @@ struct WorkoutDetailView: View {
     var onDeleteManual: ((_ id: String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 32
     private let calendar = Calendar.current
 
@@ -157,30 +156,23 @@ struct WorkoutDetailView: View {
         return list
     }
 
-    /// 按实际指标数等宽分栏并以细竖线分隔；辅助功能大字号下改成一项一行，避免「7.5」折行
+    /// 按实际指标数等宽分栏并以细竖线分隔
     @ViewBuilder
     private var metricsRow: some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(metrics) { metricView($0) }
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            let dividerPadding: CGFloat = metrics.count == 2 ? 16 : 10
-            HStack(alignment: .center, spacing: 0) {
-                ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
-                    if index > 0 {
-                        Rectangle()
-                            .fill(Color(.separator))
-                            .frame(width: 0.5, height: 32)
-                            .padding(.horizontal, dividerPadding)
-                    }
-                    metricView(metric)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let dividerPadding: CGFloat = metrics.count == 2 ? 16 : 10
+        HStack(alignment: .center, spacing: 0) {
+            ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color(.separator))
+                        .frame(width: 0.5, height: 32)
+                        .padding(.horizontal, dividerPadding)
                 }
+                metricView(metric)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityElement(children: .combine)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func metricView(_ metric: Metric) -> some View {

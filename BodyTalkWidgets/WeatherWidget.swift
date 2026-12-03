@@ -54,7 +54,7 @@ struct WeatherWidgetView: View {
     /// 桌面、锁屏和表盘上一个云雨图标加「阵雨」，会被当成真的天气预报。
     /// 天气由偶人的样子（打伞、躺平）和天空色带出来
     private var title: String { weather?.stateText ?? (entry.today == nil ? "偶人" : "等你一句话") }
-    private var headline: String { entry.today?.headline ?? "点开看今天的身体天气。" }
+    private var headline: String { entry.today?.headline ?? "点开看看今天适合做什么。" }
 
     var body: some View {
         #if os(iOS)
