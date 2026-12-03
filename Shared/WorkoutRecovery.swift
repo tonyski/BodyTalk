@@ -249,7 +249,7 @@ enum WorkoutRecovery {
         if sleepShort {
             return "先把觉补回来，明天看身体天气再定\(limitSuffix)。"
         }
-        return "照原计划推进，一周总量别猛加超过一成\(limitSuffix)。"
+        return "按平时的节奏练就行，一周总量别猛加超过一成\(limitSuffix)。"
     }
 
     private static func stretchTarget(for sport: Profile.Sport?) -> String {

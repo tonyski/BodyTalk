@@ -455,6 +455,20 @@ struct TrainingDoneTests {
         #expect(TrainingDone.minutes(on: today, workouts: [], calendar: calendar) == nil)
     }
 
+    @Test func mainWorkoutNeedsFifteenMinutesAndPicksLongest() {
+        let short = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 10, intensity: 1, activityName: "瑜伽")]
+        // 合计不到 15 分钟：不算，晚间那句话不带训练名
+        #expect(TrainingDone.mainWorkout(on: today, workouts: short, calendar: calendar) == nil)
+
+        let mixed = short + [
+            WorkoutEntry(date: today.addingTimeInterval(3600 * 19), minutes: 30, intensity: 1.5, activityName: "HIIT"),
+            WorkoutEntry(date: today.addingTimeInterval(-60), minutes: 90, intensity: 1, activityName: "跑步"),
+        ]
+        let main = TrainingDone.mainWorkout(on: today, workouts: mixed, calendar: calendar)
+        #expect(main?.workout.displayName == "HIIT")
+        #expect(main?.totalMinutes == 40)
+    }
+
     @Test func shortWorkoutsDoNotCountAsDone() {
         let walk = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 10, intensity: 0.5)]
         // 计划跑 40 分钟，走了 10 分钟：不算；计划 20 分钟：够一半，算

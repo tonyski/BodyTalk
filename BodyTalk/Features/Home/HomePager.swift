@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 /// 首页的三页：往左是过去（记录），中间是今天，往右是未来（训练）。
@@ -17,8 +18,8 @@ struct HomePager: View {
     /// 点导航、深链接要翻到哪一页。每次点击都是一条新指令（带 id），交给 ScrollViewReader 去滚：
     /// 以前把滚动位置存成状态来驱动，翻过一次后状态和实际位置对不上，下一次点导航会被当成「没变」吞掉
     @State private var jump: Jump?
-    /// 滑到哪儿了：0 = 记录，1 = 今天，2 = 训练，中间的小数是正在滑
-    @State private var progress: CGFloat = 1
+    /// 横向滑动进度独立隔离：只有顶栏和氛围透明度观察每帧 `progress`，三页内容不随滑动逐帧重算。
+    @State private var scroll = PagerScrollState()
     /// 整屏天空的高度，传给各页的 SkyBarFade 截取严丝合缝的渐变段
     @State private var screenHeight: CGFloat = 0
     /// 任一页弹出 sheet 时停下底层天气动画，省电
@@ -59,8 +60,7 @@ struct HomePager: View {
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
     private var page: HomePage {
-        guard canPage else { return .today }
-        return [HomePage.records, .today, .training][min(max(Int(progress.rounded()), 0), 2)]
+        canPage ? scroll.currentPage : .today
     }
 
     /// 页面切换（点导航、深链接）都走这里：带一个和手指滑动差不多的动画
@@ -71,24 +71,14 @@ struct HomePager: View {
         })
     }
 
-    /// 离开今天有多远：0 = 在今天，1 = 在记录或训练
-    private var awayFromToday: CGFloat {
-        canPage ? min(abs(progress - 1), 1) : 0
-    }
-
     var body: some View {
         let weather = isReady ? model.snapshot?.summary.weather : nil
-        let topBarOpacity = Double(1 - min(awayFromToday * 2, 1))
-        let recordsBarOpacity = canPage ? Double(max(0, min(1, (0.5 - progress) * 2))) : 0
-        let trainingBarOpacity = canPage ? Double(max(0, min(1, (progress - 1.5) * 2))) : 0
         ZStack(alignment: .top) {
             SkyBackground(weather: weather)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
             if let weather {
-                // 记录、训练两页字多：天气动画淡一半，不在字后面抢眼；弹出 sheet 时暂停绘制
-                WeatherAmbience(weather: weather, paused: anySheetPresented)
+                PagerAmbience(weather: weather, paused: anySheetPresented, canPage: canPage, scroll: scroll)
                     .id(weather)
-                    .opacity(1 - 0.5 * awayFromToday)
                     .transition(.opacity)
             }
 
@@ -99,6 +89,7 @@ struct HomePager: View {
                         if canPage {
                             RecordsPage(
                                 model: model,
+                                page: pageBinding,
                                 isSheetPresented: $recordsSheet,
                                 dismissSheetRequest: dismissChildSheetsRequest
                             )
@@ -111,7 +102,7 @@ struct HomePager: View {
                             isSheetPresented: $todaySheet,
                             dismissSheetRequest: dismissChildSheetsRequest,
                             showsPagerTabs: canPage,
-                            isPaging: awayFromToday > 0.01,
+                            isPaging: canPage && scroll.isPaging,
                             onOpenSettings: { showSettings = true },
                             onOpenLatestLetter: { openLatestLetter() }
                         )
@@ -143,7 +134,7 @@ struct HomePager: View {
                 } action: { _, offset in
                     // 还没开放三页时只有今天这一页（offset = 0），别把它当成「记录」
                     guard canPage else { return }
-                    progress = offset
+                    scroll.update(offset: offset)
                 }
                 .onChange(of: jump) { _, request in
                     guard let request else { return }
@@ -157,48 +148,20 @@ struct HomePager: View {
             .environment(\.skyScreenHeight, screenHeight)
 
             if canPage {
-                // 顶栏左右按钮放在横向 ScrollView 外层，与三页导航同层且位于其下方，既防翻页吞点击也不遮挡中间 Tab
-                ZStack {
-                    HStack(spacing: 0) {
-                        if model.isDemo {
-                            // 演示标识在记录、训练页保持可见，避免用户把演示数据误认成自己的真实记录
-                            DemoMenuButton(model: model)
-                        }
-                        Spacer()
-                        ZStack(alignment: .trailing) {
-                            if model.hasLetters {
-                                RecordsLettersButton(unread: model.hasUnreadLetter) {
-                                    if model.letters.count > 1 {
-                                        showLettersArchive = true
-                                    } else {
-                                        openLatestLetter()
-                                    }
-                                }
-                                .opacity(recordsBarOpacity)
-                                .allowsHitTesting(recordsBarOpacity > 0.5)
-                                .accessibilityHidden(recordsBarOpacity <= 0.5)
-                            }
-
-                            SettingsGearButton { showSettings = true }
-                                .opacity(topBarOpacity)
-                                .allowsHitTesting(topBarOpacity > 0.5)
-                                .accessibilityHidden(topBarOpacity <= 0.5)
-
-                            TrainingPreferencesButton { trainingProfileRequest += 1 }
-                                .opacity(trainingBarOpacity)
-                                .allowsHitTesting(trainingBarOpacity > 0.5)
-                                .accessibilityHidden(trainingBarOpacity <= 0.5)
+                PagerTopBar(
+                    model: model,
+                    scroll: scroll,
+                    onSelectPage: { pageBinding.wrappedValue = $0 },
+                    onOpenSettings: { showSettings = true },
+                    onOpenTrainingProfile: { trainingProfileRequest += 1 },
+                    onOpenLetters: {
+                        if model.letters.count > 1 {
+                            showLettersArchive = true
+                        } else {
+                            openLatestLetter()
                         }
                     }
-                    .padding(.leading, 20)
-                    .padding(.trailing, 6)
-
-                    TimeTabs(progress: progress) { target in
-                        pageBinding.wrappedValue = target
-                    }
-                }
-                .frame(height: 44)
-                .foregroundStyle(.white)
+                )
                 .transition(.opacity)
             }
 
@@ -242,11 +205,11 @@ struct HomePager: View {
             if ready {
                 if jump == nil {
                     jump = Jump(page: .today, animated: false)
-                    progress = 1
+                    scroll.reset()
                 }
             } else {
                 jump = nil
-                progress = 1
+                scroll.reset()
             }
         }
         .task(id: canPage) {
@@ -300,6 +263,99 @@ struct HomePager: View {
     }
 }
 
+/// 横向滚动状态：把每帧更新的 `progress` 隔离到顶栏和氛围层，避免翻页时带动三页内容全量重算。
+@MainActor @Observable
+private final class PagerScrollState {
+    var progress: CGFloat = 1
+    var isPaging = false
+    var currentPage: HomePage = .today
+
+    func update(offset: CGFloat) {
+        progress = offset
+        let paging = abs(offset - 1) > 0.01
+        if isPaging != paging { isPaging = paging }
+        let nextPage = [HomePage.records, .today, .training][min(max(Int(offset.rounded()), 0), 2)]
+        if currentPage != nextPage { currentPage = nextPage }
+    }
+
+    func reset() {
+        progress = 1
+        isPaging = false
+        currentPage = .today
+    }
+}
+
+/// 天空天气动画容器：记录、训练两页字多，滑动时按 `progress` 淡一半，不影响主视图重绘。
+private struct PagerAmbience: View {
+    let weather: Weather
+    let paused: Bool
+    let canPage: Bool
+    let scroll: PagerScrollState
+
+    var body: some View {
+        let away = canPage ? min(abs(scroll.progress - 1), 1) : 0
+        WeatherAmbience(weather: weather, paused: paused)
+            .opacity(1 - 0.5 * away)
+    }
+}
+
+/// 顶栏左右按钮与三页导航：只由 `scroll.progress` 驱动淡入淡出，与底层三页内容解耦。
+private struct PagerTopBar: View {
+    let model: TodayViewModel
+    let scroll: PagerScrollState
+    let onSelectPage: (HomePage) -> Void
+    let onOpenSettings: () -> Void
+    let onOpenTrainingProfile: () -> Void
+    let onOpenLetters: () -> Void
+
+    var body: some View {
+        let progress = scroll.progress
+        let away = min(abs(progress - 1), 1)
+        let topBarOpacity = Double(1 - min(away * 2, 1))
+        let recordsBarOpacity = Double(max(0, min(1, (0.5 - progress) * 2)))
+        let trainingBarOpacity = Double(max(0, min(1, (progress - 1.5) * 2)))
+
+        ZStack {
+            HStack(spacing: 0) {
+                if model.isDemo {
+                    // 演示标识在记录、训练页保持可见，避免用户把演示数据误认成自己的真实记录
+                    DemoMenuButton(model: model)
+                }
+                Spacer()
+                ZStack(alignment: .trailing) {
+                    if model.hasLetters {
+                        TopBarPillButton(
+                            icon: "envelope.fill",
+                            title: "来信",
+                            unread: model.hasUnreadLetter,
+                            accessibilityLabel: model.hasUnreadLetter ? "周日来信，有新信" : "周日来信",
+                            action: onOpenLetters
+                        )
+                        .pagedVisibility(recordsBarOpacity)
+                    }
+
+                    SettingsGearButton(action: onOpenSettings)
+                        .pagedVisibility(topBarOpacity)
+
+                    TopBarPillButton(
+                        icon: "slider.horizontal.3",
+                        title: "偏好",
+                        accessibilityLabel: "你的训练偏好",
+                        action: onOpenTrainingProfile
+                    )
+                    .pagedVisibility(trainingBarOpacity)
+                }
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 6)
+
+            TimeTabs(progress: progress, select: onSelectPage)
+        }
+        .frame(height: 44)
+        .foregroundStyle(.white)
+    }
+}
+
 /// 首页右上角设置图标：完整 44×44 热区（.contentShape(Rectangle())），避免只命中齿轮矢量像素导致偶尔点不动。
 struct SettingsGearButton: View {
     let action: () -> Void
@@ -316,17 +372,20 @@ struct SettingsGearButton: View {
     }
 }
 
-/// 记录页右上角「周日来信」归档入口：与训练页「偏好」胶囊视觉对称，未读时右上角亮起小橙点。
-struct RecordsLettersButton: View {
-    let unread: Bool
+/// 记录页「来信」与训练页「偏好」共用的顶栏胶囊入口：样式对称，可选右上角未读小橙点。
+private struct TopBarPillButton: View {
+    let icon: String
+    let title: String
+    var unread = false
+    let accessibilityLabel: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "envelope.fill")
+                Image(systemName: icon)
                     .font(.caption.weight(.semibold))
-                Text("来信")
+                Text(title)
                     .font(.footnote.weight(.semibold))
             }
             .lineLimit(1)
@@ -335,7 +394,6 @@ struct RecordsLettersButton: View {
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(.black.opacity(0.22), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
             .overlay(alignment: .topTrailing) {
                 if unread {
                     Circle()
@@ -350,36 +408,16 @@ struct RecordsLettersButton: View {
         .buttonStyle(PressScaleButtonStyle())
         // 补足到 20pt 右边距，与下方卡片右缘及左侧演示胶囊对称对齐
         .padding(.trailing, 14)
-        .accessibilityLabel(unread ? "周日来信，有新信" : "周日来信")
+        .accessibilityLabel(accessibilityLabel)
     }
 }
 
-/// 训练页右上角「你的训练」偏好入口：带文字的半透明胶囊，比纯图标更醒目且与顶栏演示胶囊视觉一致。
-struct TrainingPreferencesButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.caption.weight(.semibold))
-                Text("偏好")
-                    .font(.footnote.weight(.semibold))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .opacity(0.92)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(.black.opacity(0.22), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1) }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
-        // 补足到 20pt 右边距，与下方训练卡片右缘及左侧演示胶囊对称对齐
-        .padding(.trailing, 14)
-        .accessibilityLabel("你的训练偏好")
+private extension View {
+    /// 顶栏按钮随翻页进度淡入淡出，不可见时一并关掉点击与旁白焦点
+    func pagedVisibility(_ opacity: Double) -> some View {
+        self.opacity(opacity)
+            .allowsHitTesting(opacity > 0.5)
+            .accessibilityHidden(opacity <= 0.5)
     }
 }
 
@@ -417,7 +455,6 @@ struct DemoMenuButton: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.black.opacity(0.18), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1) }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

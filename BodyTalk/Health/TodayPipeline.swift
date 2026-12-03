@@ -64,9 +64,7 @@ enum TodayPipeline {
             condition: conditions[startOfToday])
         let past = SummaryBuilder.history(
             from: effectiveRaw, now: now, days: historyDays, feelings: feelings, moods: moods, conditions: conditions)
-        var days = SharedStore.merge(past + [today], today: today.summary.date, demo: isDemo)
-
-        // 把回填窗口内的真实训练摘要轻缓存在 DayRecord 里，历史趋势与规律首日即准确
+        // 把回填窗口内的真实训练摘要与每日摘要在同一次加锁读写里落盘，减少重复序列化与 I/O
         let syncWindow = Set((0 ... historyDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: startOfToday) })
         var workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:]
         for day in syncWindow {
@@ -74,7 +72,9 @@ enum TodayPipeline {
                 workoutSummaries[day] = summary
             }
         }
-        days = SharedStore.syncWorkoutSummaries(workoutSummaries, in: syncWindow, demo: isDemo)
+        let days = SharedStore.merge(
+            past + [today], today: today.summary.date,
+            workoutSummaries: workoutSummaries, in: syncWindow, demo: isDemo)
         // 回填的日子落盘后才记做完；只看从「健康」读到的数据，避免手动补记提前把 30 天回填标成做完
         if needsFullBackfill, !isDemo, !healthRaw.isEmpty {
             UserDefaults.standard.set(true, forKey: fullBackfillDoneKey)

@@ -22,6 +22,7 @@ enum BodyPatterns {
         let isCaution: Bool
 
         var id: String { "\(kind.rawValue)-\(title)" }
+        var promptLine: String { "\(title)（\(detail)）" }
     }
 
     /// 一条值得回看的日子（下雨归因、状态高光、或记过体感/事件）
@@ -535,6 +536,88 @@ enum BodyPatterns {
         return Array(picked.sorted { $0.record.id > $1.record.id }.prefix(limit))
     }
 
+    // MARK: - 4. 给 AI 与对话入口的轻摘要
+
+    /// 供排课、周日来信和问题推荐附带的简短规律描述（纯本地事实，无规律时为空）。
+    static func promptLines(
+        in allDays: [DayRecord],
+        windowDays: Int = 30,
+        today: Date = Date(),
+        sleepBaseline: Double? = nil,
+        calendar: Calendar = .current
+    ) -> [String] {
+        let records = slice(allDays, windowDays: windowDays, today: today, calendar: calendar)
+        return patterns(in: records, sleepBaseline: sleepBaseline, calendar: calendar).map(\.promptLine)
+    }
+
+    /// 这一天是否值得在详情底部给「问偶人聊聊这天」入口（近 30 天内且有异常、下雨、特别状态或心情低落时才出；
+    /// 超过 30 天的旧归档日 AI 工具查不到对应数据，常规晴天也保持安静）。
+    static func isNotableForAsk(
+        _ record: DayRecord,
+        sleepBaseline: Double? = nil,
+        today: Date = Date(),
+        maxAgeDays: Int = 30,
+        calendar: Calendar = .current,
+        config: WeatherConfig = .standard
+    ) -> Bool {
+        let end = calendar.startOfDay(for: today)
+        if let cutoff = calendar.date(byAdding: .day, value: -(maxAgeDays - 1), to: end),
+           record.id < cutoff || record.id > end {
+            return false
+        }
+        if let weather = record.summary.weather, !weather.isFair { return true }
+        if record.summary.condition != nil || record.summary.mood == .low { return true }
+        return !flags(for: record, sleepBaseline: sleepBaseline, config: config).causeLabels.isEmpty
+    }
+
+    /// 记录页点击一条需要留意的规律后，带进「问问偶人」的用户口吻提问。
+    static func askQuestion(for pattern: Pattern) -> String {
+        switch pattern.kind {
+        case .sleep:
+            pattern.title.contains("报警")
+                ? "我一睡少就容易掉状态，平时怎么调更稳？"
+                : "我最近睡眠偏少，怎么调恢复更快？"
+        case .training:
+            pattern.title.contains("连练")
+                ? "我连练 3 天容易掉状态，以后怎么排更稳？"
+                : "我练完第二天常缓不过来，训练怎么调？"
+        case .baseline:
+            pattern.title.contains("HRV")
+                ? "我最近 HRV 比之前低了一截，怎么缓回来？"
+                : "我最近静息心率偏高，需要怎么调整？"
+        case .condition:
+            "结合我最近的身体规律，接下来怎么安排更好？"
+        }
+    }
+
+    /// 单日详情里点「问偶人聊聊这天」带进「问问偶人」的用户口吻提问。
+    static func askQuestion(
+        for record: DayRecord,
+        sleepBaseline: Double? = nil,
+        config: WeatherConfig = .standard
+    ) -> String {
+        let dateText = Fmt.date(record.id, "M月d日")
+        let causes = flags(for: record, sleepBaseline: sleepBaseline, config: config).causeLabels
+        if let weather = record.summary.weather, !weather.isFair {
+            if !causes.isEmpty {
+                let reason = causes.prefix(2).joined(separator: "、")
+                return "为什么\(dateText)状态掉了（\(reason)）？以后怎么避开？"
+            }
+            return "为什么\(dateText)那天是\(weather.name)？以后怎么避开？"
+        }
+        if let condition = record.summary.condition {
+            return "\(dateText)在\(condition.summaryText)，之后恢复得怎么样？"
+        }
+        if record.summary.mood == .low {
+            return "\(dateText)心情不太好，那几天身体受影响大吗？"
+        }
+        if !causes.isEmpty {
+            let reason = causes.prefix(2).joined(separator: "、")
+            return "\(dateText)那天\(reason)，对后面恢复影响大吗？"
+        }
+        return "帮我看看\(dateText)那天的身体状态？"
+    }
+
     // MARK: - 内部计算
 
     /// 整点小时不写 `.0`（如「6 小时」「7.5 小时」）
@@ -566,6 +649,10 @@ enum BodyPatterns {
                 counts[cause, default: 0] += 1
             }
         }
-        return counts.max { a, b in a.value < b.value }?.key
+        // 按固定优先级遍历（与 causeLabels 同序）：次数相同时结果恒定，不会因字典哈希随机顺序导致界面重绘时闪烁切换
+        let order = ["睡得偏少", "HRV 偏低", "心率偏高", "训练量偏多", "体感累"]
+        return order
+            .compactMap { label in counts[label].map { (label, $0) } }
+            .max { a, b in a.1 < b.1 }?.0
     }
 }

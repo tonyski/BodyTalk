@@ -46,16 +46,23 @@ enum Outputs {
         let trainedHard = WorkoutRecovery.trainedHard(
             on: snapshot.summary.date, markedDone: todayRecord?.markedDone, in: activeWorkouts)
 
+        let highlights = Highlights.moments(days)
+        let dominantWorkoutName = TrainingDone.mainWorkout(
+            on: snapshot.summary.date, workouts: activeWorkouts, plannedSport: planToday?.planned.resolvedSport)?
+            .workout.displayName
+
         let published: WeatherCopy?
         if isEvening, let weather = snapshot.summary.weather {
             published = WeatherCopy(
                 headline: LocalTemplates.tonightHeadline(
                     for: weather, mood: snapshot.summary.mood, condition: snapshot.summary.condition,
-                    trained: isDone, trainedHard: trainedHard),
+                    trained: isDone, trainedHard: trainedHard,
+                    workoutName: dominantWorkoutName, highlight: highlights.first),
                 action: LocalTemplates.tonightAction(for: snapshot, trainedHard: trainedHard))
         } else {
             published = PlanService.applied(
-                todayRecord?.copy ?? LocalTemplates.copy(for: snapshot, plan: planToday), for: snapshot.summary)
+                todayRecord?.copy ?? LocalTemplates.copy(for: snapshot, plan: planToday, highlights: highlights),
+                for: snapshot.summary)
         }
         await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)
     }

@@ -7,15 +7,31 @@ enum HealthToolbox {
         let evidence: Evidence?
     }
 
-    static func execute(name: String, arguments: String, now: Date = Date()) async -> Output {
+    /// 该工具是否需要读取 HealthKit 原始数据；用于单轮对话复用同一份原始数据，避免重复查 HealthKit。
+    static func needsRawData(_ name: String) -> Bool {
+        switch name {
+        case "get_metric", "get_sleep", "get_workouts": true
+        default: false
+        }
+    }
+
+    static func execute(
+        name: String, arguments: String, now: Date = Date(), cachedRaw: RawHealthData? = nil
+    ) async -> Output {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
-        // 存安排：不用读健康数据
+        // 存安排 / 读本地身体规律 / 估身体压力：只读本地存储，不查 HealthKit 原始数据
         if name == "save_week_plan" {
             return saveWeekPlan(args, now: now)
         }
+        if name == "get_body_patterns" {
+            return bodyPatterns(args, now: now)
+        }
+        if name == "get_body_stress" {
+            return bodyStress()
+        }
 
         let days = min(max((args["days"] as? Int) ?? 7, 1), 30)
-        let raw = await TodayPipeline.rawData(now: now)
+        let raw = if let cachedRaw { cachedRaw } else { await TodayPipeline.rawData(now: now) }
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
 
@@ -52,9 +68,20 @@ enum HealthToolbox {
             let deepRatios = raw.sleepNights
                 .filter { night in nights.contains { $0.date == night.key } }
                 .compactMap(\.value.deepRatio)
+            let bedtimeDaily: [Date: Double] = raw.sleepNights.compactMapValues { $0.bedtimeOffsetMinutes.map(Double.init) }
+            let recentBedtimes = recentValues(bedtimeDaily, days: days, today: today, calendar: calendar)
+            let baselineBedtimeValues = Baseline.window(bedtimeDaily, before: today, days: 30, calendar: calendar)
+            let baselineBedtime = baselineBedtimeValues.count >= WeatherConfig.standard.minSleepBaselineNights
+                ? Baseline.mean(baselineBedtimeValues) : nil
             var object: [String: Any] = [
                 "days": days, "nights_with_data": nights.count,
-                "nightly_hours": nights.map { ["date": $0.label, "hours": round1($0.value)] },
+                "nightly_hours": nights.map { night -> [String: Any] in
+                    var entry: [String: Any] = ["date": night.label, "hours": round1(night.value)]
+                    if let bedtime = raw.sleepNights[night.date]?.bedtimeText {
+                        entry["bedtime"] = bedtime
+                    }
+                    return entry
+                },
             ]
             var lines: [String] = []
             if let stats = stats(nights.map(\.value)) {
@@ -69,6 +96,18 @@ enum HealthToolbox {
                 object["average_deep_sleep_ratio"] = NSDecimalNumber(string: String(format: "%.2f", deep))
                 lines.append("深睡平均占 \(Int((deep * 100).rounded()))%")
             }
+            if let avgBed = Baseline.mean(recentBedtimes.map(\.value)) {
+                let avgText = SleepNight.formatBedtime(offsetMinutes: Int(avgBed.rounded()))
+                let prefix = recentBedtimes.count == 1 ? "入睡" : "平均入睡"
+                object["average_bedtime"] = avgText
+                if let baseBed = baselineBedtime {
+                    let baseText = SleepNight.formatBedtime(offsetMinutes: Int(baseBed.rounded()))
+                    object["baseline_bedtime_30d"] = baseText
+                    lines.append("\(prefix) \(avgText)，平时 \(baseText)")
+                } else {
+                    lines.append("\(prefix) \(avgText)")
+                }
+            }
             return Output(json: json(object), evidence: Evidence(title: "睡眠 · 近 \(days) 晚", lines: lines, topics: [.sleep]))
 
         case "get_workouts":
@@ -80,14 +119,22 @@ enum HealthToolbox {
             let load = workouts.reduce(0) { $0 + $1.load }
             // 各项目练了几次：排计划要知道用户平时练什么，而不只是练了多少
             let bySport = Dictionary(grouping: workouts, by: { $0.displayName }).mapValues(\.count)
+            // 按星期几统计正式训练天数（排除短时日常散步，避免通勤散步污染周内习惯；若平时只练散步则回退全量）
+            let trainingDates = Set(workouts.map { calendar.startOfDay(for: $0.date) })
+            let formalWorkouts = workouts.filter { !($0.isCasualActivity && $0.minutes < 25) }
+            let habitDates = Set((formalWorkouts.isEmpty ? workouts : formalWorkouts).map { calendar.startOfDay(for: $0.date) })
+            let byWeekday = Dictionary(grouping: habitDates, by: { Fmt.date($0, "EEE") }).mapValues(\.count)
             let object: [String: Any] = [
                 "days": days, "count": workouts.count,
-                "training_days": Set(workouts.map { calendar.startOfDay(for: $0.date) }).count,
+                "training_days": trainingDates.count,
                 "total_minutes": minutes.rounded(), "training_load": load.rounded(),
                 "by_sport": bySport,
+                "by_weekday": byWeekday,
                 "sessions": workouts.suffix(20).map { workout -> [String: Any] in
                     var entry: [String: Any] = [
-                        "date": dayLabel(workout.date), "time": Fmt.date(workout.date, "HH:mm"),
+                        "date": dayLabel(workout.date),
+                        "weekday": Fmt.date(workout.date, "EEE"),
+                        "time": Fmt.date(workout.date, "HH:mm"),
                         "sport": workout.displayName,
                         "minutes": workout.minutes.rounded(), "intensity": round1(workout.intensity),
                     ]
@@ -110,29 +157,37 @@ enum HealthToolbox {
                 ? ["这段时间没有训练记录"]
                 : ["练了 \(workouts.count) 次，共 \(Fmt.int(minutes)) 分钟", "训练负荷 \(Fmt.int(load))"]
             if !bySport.isEmpty {
-                lines.append(bySport.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) 次" }.joined(separator: "，"))
+                lines.append(
+                    bySport
+                        .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+                        .map { "\($0.key) \($0.value) 次" }
+                        .joined(separator: "，")
+                )
             }
             return Output(json: json(object), evidence: Evidence(title: "训练 · 近 \(days) 天", lines: lines, topics: [.load, .activity, .recovery]))
-
-        case "get_body_stress":
-            let demo = TodayPipeline.isDemo
-            guard let snapshot = SharedStore.loadToday(demo: demo) else {
-                return Output(json: #"{"estimate":"无法估计","reason":"今天还没有摘要"}"#, evidence: nil)
-            }
-            let stress = BodyStress.estimate(snapshot)
-            // 最近 7 天的天气不在这里给：系统提示词里的日期背景已经带了
-            let object: [String: Any] = [
-                "estimate": stress.level,
-                "note": "由恢复指标在本地推算的身体压力。工作和情绪压力也会影响这些指标，但分不出来源",
-                "factors": stress.factors.map { ["name": $0.name, "status": $0.status, "detail": $0.detail] },
-            ]
-            let lines = ["估计：\(stress.level)"]
-                + stress.factors.filter { $0.status != "无数据" }.map { "\($0.name)（\($0.status)）：\($0.detail)" }
-            return Output(json: json(object), evidence: Evidence(title: "身体压力 · 估计", lines: lines, topics: [.stress, .hrv, .restingHR]))
 
         default:
             return Output(json: #"{"error":"unknown tool"}"#, evidence: nil)
         }
+    }
+
+    // MARK: - 身体压力
+
+    private static func bodyStress() -> Output {
+        let demo = TodayPipeline.isDemo
+        guard let snapshot = SharedStore.loadToday(demo: demo) else {
+            return Output(json: #"{"estimate":"无法估计","reason":"今天还没有摘要"}"#, evidence: nil)
+        }
+        let stress = BodyStress.estimate(snapshot)
+        // 最近 7 天的天气不在这里给：系统提示词里的日期背景已经带了
+        let object: [String: Any] = [
+            "estimate": stress.level,
+            "note": "由恢复指标在本地推算的身体压力。工作和情绪压力也会影响这些指标，但分不出来源",
+            "factors": stress.factors.map { ["name": $0.name, "status": $0.status, "detail": $0.detail] },
+        ]
+        let lines = ["估计：\(stress.level)"]
+            + stress.factors.filter { $0.status != "无数据" }.map { "\($0.name)（\($0.status)）：\($0.detail)" }
+        return Output(json: json(object), evidence: Evidence(title: "身体压力 · 估计", lines: lines, topics: [.stress, .hrv, .restingHR]))
     }
 
     // MARK: - 存安排
@@ -160,6 +215,67 @@ enum HealthToolbox {
 
     /// 存好一周安排时依据卡片的标题。对话页看到它，就在回答下面放「去改你的训练」
     static let savedPlanTitle = "存进了这周的安排 · 每天按天气调整"
+
+    // MARK: - 身体规律
+
+    private static func bodyPatterns(_ args: [String: Any], now: Date) -> Output {
+        let demo = TodayPipeline.isDemo
+        let windowDays = min(max((args["days"] as? Int) ?? 30, 7), 30)
+        let allDays = SharedStore.loadDays(demo: demo)
+        let sleepBaseline = SharedStore.loadToday(demo: demo)?.sleepBaselineHours
+        let slice = BodyPatterns.slice(allDays, windowDays: windowDays, today: now)
+        let verdict = BodyPatterns.verdict(for: slice, windowDays: windowDays, sleepBaseline: sleepBaseline)
+        let patterns = BodyPatterns.patterns(in: slice, sleepBaseline: sleepBaseline)
+        let keyDays = BodyPatterns.keyDays(in: slice, sleepBaseline: sleepBaseline)
+
+        let object: [String: Any] = [
+            "window_days": windowDays,
+            "days_with_data": slice.count,
+            "verdict_title": verdict.title,
+            "verdict_summary": verdict.summary,
+            "patterns": patterns.map {
+                [
+                    "kind": $0.kind.rawValue,
+                    "title": $0.title,
+                    "detail": $0.detail,
+                    "is_caution": $0.isCaution,
+                ]
+            },
+            "key_days": keyDays.map { item -> [String: Any] in
+                var entry: [String: Any] = [
+                    "date": dayLabel(item.record.id),
+                    "weekday": Fmt.date(item.record.id, "EEE"),
+                    "badge": item.badge,
+                    "subtitle": item.subtitle,
+                ]
+                if let weather = item.record.summary.weather { entry["weather"] = weather.name }
+                if let feeling = item.record.summary.feeling { entry["feeling"] = feeling.title }
+                if let condition = item.record.summary.condition { entry["condition"] = condition.summaryText }
+                return entry
+            },
+        ]
+
+        var lines: [String] = ["阶段走向：\(verdict.title)"]
+        if patterns.isEmpty {
+            lines.append(verdict.summary)
+        } else {
+            lines += patterns.prefix(2).map(\.title)
+        }
+        let mapped: [SourceTopic] = patterns.flatMap { pattern -> [SourceTopic] in
+            switch pattern.kind {
+            case .sleep: [.sleep]
+            case .training: [.load]
+            case .baseline: [.hrv, .restingHR]
+            case .condition: [.recovery]
+            }
+        }
+        var topics: [SourceTopic] = []
+        for topic in mapped where !topics.contains(topic) { topics.append(topic) }
+        if topics.isEmpty { topics = [.hrv, .sleep, .load] }
+        return Output(
+            json: json(object),
+            evidence: Evidence(title: "身体规律 · 近 \(windowDays) 天", lines: lines, topics: topics))
+    }
 
     // MARK: - 辅助
 

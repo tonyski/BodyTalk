@@ -189,6 +189,7 @@ function setup(overrides: Partial<AppConfig> = {}) {
 
 const chatBody = { model: "some-other-model", stream: true, max_tokens: 99999, messages: [{ role: "user", content: "hi" }] };
 const asChat = { "x-bodytalk-purpose": "chat" };
+const beijingToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 
 // ———— 会话令牌 ————
 
@@ -335,6 +336,11 @@ test("/chat：需要会话；注入模型和 Key；流式原样返回", async ()
   assert.equal(call.body.model, "deepseek-flash"); // 客户端传的模型被覆盖
   assert.equal(call.body.max_tokens, 1000); // 单次上限被夹住
   assert.equal(call.body.stream, true);
+  assert.deepEqual(call.body.stream_options, { include_usage: true });
+
+  // 非流式不带 stream_options
+  assert.equal((await post("/chat", { ...chatBody, stream: false }, auth)).status, 200);
+  assert.equal("stream_options" in upstreamCalls[1]!.body, false);
 });
 
 test("/chat：只转发白名单字段，思考模式强制关闭", async () => {
@@ -410,7 +416,7 @@ test("请求次数：按北京时间零点重置", async () => {
 test("token 预算：按上游返回的实际用量累计，用完当天不再转发", async () => {
   const { post, signIn, store, upstream, upstreamCalls } = setup({ dailyTokensPerDevice: 250, dailyChatLimit: 100 });
   const { device, auth } = await signIn();
-  const day = new Date().toISOString().slice(0, 10);
+  const day = beijingToday();
   const chat = { ...auth, ...asChat };
 
   // 流式：用量在最后一个数据块里
@@ -446,7 +452,7 @@ test("token 预算：上游没给用量时按保守估算记账", async () => {
   const { device, auth } = await signIn();
   upstream.totalTokens = undefined;
   await (await post("/chat", chatBody, auth)).text();
-  const day = new Date().toISOString().slice(0, 10);
+  const day = beijingToday();
   // 估算 = 请求体长度的一半 + 单次回答上限，一定不小于单次回答上限
   assert.ok((await store.getTokens(device.keyId, day)).device >= 1000);
 });
@@ -456,7 +462,7 @@ test("token 预算：客户端中途断开也会记账", async () => {
   const { device, auth } = await signIn();
   const response = await post("/chat", chatBody, auth);
   await response.body!.cancel();
-  const day = new Date().toISOString().slice(0, 10);
+  const day = beijingToday();
   assert.ok((await store.getTokens(device.keyId, day)).device > 0);
 });
 

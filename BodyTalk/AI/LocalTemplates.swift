@@ -5,10 +5,11 @@ enum LocalTemplates {
     static func copy(
         for snapshot: TodaySnapshot,
         sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo),
-        plan: PlanAdjuster.Today? = nil
+        plan: PlanAdjuster.Today? = nil,
+        highlights: [Highlights.Moment] = []
     ) -> WeatherCopy? {
         guard let weather = snapshot.summary.weather else { return nil }
-        var headline = headline(for: weather, in: snapshot, plan: plan)
+        var headline = headline(for: weather, in: snapshot, plan: plan, highlights: highlights)
         // 最近这阵子：先顺着用户说的那件事说，不夸、不催练
         if let condition = snapshot.summary.condition {
             headline = conditionHeadline(condition, weather: weather, plan: plan, moodLow: snapshot.summary.mood == .low)
@@ -53,7 +54,12 @@ enum LocalTemplates {
 
     /// 一句话按当天具体偏离了什么来写，而不是每种天气固定一句：
     /// 这样不开 AI 的人每天看到的话也跟着自己的数据变。
-    static func headline(for weather: Weather, in snapshot: TodaySnapshot, plan: PlanAdjuster.Today? = nil) -> String {
+    static func headline(
+        for weather: Weather,
+        in snapshot: TodaySnapshot,
+        plan: PlanAdjuster.Today? = nil,
+        highlights: [Highlights.Moment] = []
+    ) -> String {
         let s = snapshot.summary
         let abnormal = snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind)
         // 偏离项的短说法，按「最容易感受到」的顺序排
@@ -71,8 +77,21 @@ enum LocalTemplates {
         switch weather {
         case .sunny:
             if snapshot.isSimplified { return "你说精神不错，睡眠和训练也没拖后腿，放开练。" }
+            if highlights.contains(.clearedUp) {
+                return "昨天还有雨，今天缓过来了，放开练。"
+            }
             if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0, hrv >= base * 1.05 {
                 return "HRV 比平时还高 \(Fmt.int(hrv - base)) ms，恢复得很足，可以上强度。"
+            }
+            if let moment = highlights.first {
+                switch moment {
+                case .hrvBack:
+                    return "HRV 回到平时了，身体缓过来，今天可以放开练。"
+                case let .sleepStreak(n):
+                    return "连着 \(n) 晚睡够了，底子很稳，今天放开练。"
+                case .steady, .hrvBest, .clearedUp:
+                    break
+                }
             }
             if let sleep = s.sleepHours, let usual = snapshot.sleepBaselineHours, sleep >= usual + 0.5 {
                 return "昨晚睡了 \(Fmt.one(sleep)) 小时，比平时多，今天放开练。"
@@ -83,6 +102,14 @@ enum LocalTemplates {
             guard let kind = order.first(where: abnormal.contains) else {
                 if snapshot.isSimplified {
                     return s.feeling == .good ? "你说精神不错，照常来。" : "你说一般，那就按平时的来。"
+                }
+                if let moment = highlights.first {
+                    switch moment {
+                    case .hrvBack: return "HRV 回到平时了，身体缓过来，照常来。"
+                    case let .sleepStreak(n): return "连着 \(n) 晚睡得挺稳，今天照常来。"
+                    case let .steady(n): return "连着 \(n) 天状态在线，今天照常来。"
+                    case .hrvBest, .clearedUp: break
+                    }
                 }
                 return "和平时差不多，照常来。"
             }
@@ -171,7 +198,8 @@ enum LocalTemplates {
     /// `trained`：今天的训练练完了。首页晚上不另起一行写「今天练过了」，由这句话带上
     static func tonightHeadline(
         for weather: Weather, mood: Mood? = nil, condition: Condition? = nil,
-        trained: Bool = false, trainedHard: Bool = false
+        trained: Bool = false, trainedHard: Bool = false,
+        workoutName: String? = nil, highlight: Highlights.Moment? = nil
     ) -> String {
         switch condition {
         case .sick: return trained ? "养病还动了一下，今晚早点睡。" : "养病要紧，今晚早点睡。"
@@ -180,16 +208,48 @@ enum LocalTemplates {
         }
         if trained {
             if mood == .low { return "练完了，辛苦了，今晚早点歇着。" }
+            if let shortName = shortTonightWorkoutName(workoutName) {
+                // 英文名（HIIT）和中文之间留空格，与全站「HRV 比平时……」的写法一致；挨着全角标点的一侧不留
+                let lead = shortName.first?.isASCII == true ? " " : ""
+                return trainedHard
+                    ? "今天的\(lead)\(shortName)\(lead)练得不轻，早点睡缓一缓。"
+                    : "今天练了\(lead)\(shortName)，早点睡，好好恢复。"
+            }
             return trainedHard
                 ? "今天练得不轻，早点睡，明天会缓得更快。"
                 : "今天练过了，早点睡，让身体缓一缓。"
         }
         if mood == .low { return "今天辛苦了，早点歇着，明天慢慢来。" }
+        if weather.isFair, let highlight {
+            switch highlight {
+            case .clearedUp where weather == .sunny:
+                return "今天缓过来了，早点睡接着稳住。"
+            case let .sleepStreak(n):
+                return "连睡 \(n) 晚好觉了，今晚接着早点睡。"
+            case .hrvBack:
+                return "状态回到平时了，按时睡，明早见。"
+            case .steady, .hrvBest, .clearedUp:
+                break
+            }
+        }
         return switch weather {
         case .sunny: "状态不错，早点睡，明天接着保持。"
         case .cloudy: "今天就到这儿，按时睡，明早再看。"
         case .showers: "今晚睡好最要紧，明早我再看你。"
         case .storm: "辛苦了，早点睡，明早我再看你。"
+        }
+    }
+
+    /// 晚间文案只嵌入读起来自然的短项目名；泛称（体能训练、步行、混合有氧等）回落到「今天练过了」。
+    private static func shortTonightWorkoutName(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        switch name {
+        case "传统力量", "功能力量", "力量训练", "核心训练":
+            return "力量"
+        case "跑步", "骑行", "游泳", "瑜伽", "普拉提", "徒步", "HIIT", "跳绳", "攀岩", "划船机", "椭圆机", "搏击":
+            return name
+        default:
+            return nil
         }
     }
 

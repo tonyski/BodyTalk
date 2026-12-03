@@ -17,7 +17,7 @@ struct WeatherAmbience: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: Self.frameInterval, paused: paused || reduceMotion || scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: Self.frameInterval(for: weather), paused: paused || reduceMotion || scenePhase != .active)) { timeline in
             // 减弱动态效果：固定在 t = 0 这一帧
             let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
@@ -29,12 +29,14 @@ struct WeatherAmbience: View {
         .accessibilityHidden(true)
     }
 
-    /// 手表上每秒 20 帧就够顺，省电
-    #if os(watchOS)
-    private static let frameInterval = 1.0 / 20
-    #else
-    private static let frameInterval = 1.0 / 30
-    #endif
+    /// 雨丝下落快维持 30fps（手表 20fps）；晴天光晕和多云飘动极慢（每秒几 pt），降到 15fps 显著降低 GPU 与模糊开销
+    private static func frameInterval(for weather: Weather) -> Double {
+        #if os(watchOS)
+        weather.isFair ? 1.0 / 12 : 1.0 / 20
+        #else
+        weather.isFair ? 1.0 / 15 : 1.0 / 30
+        #endif
+    }
 
     /// 画一帧。小组件不会动，直接拿 t = 0 这一帧当背景（见 `Still`）。
     /// 粒子多少、光晕大小按宽度缩放：首页按 iPhone 宽（390）调的，手表和小组件窄得多，原样画会糊成一片。

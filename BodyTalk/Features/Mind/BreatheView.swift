@@ -7,9 +7,9 @@ struct BreatheView: View {
     private static let exhale = 6.0
     private static let rounds = 6
 
-    /// 呼吸练习进入场景：心情低落 / 睡前放松 / 雷雨歇一歇，决定结束时的收尾文案
+    /// 呼吸练习进入场景：心情低落 / 睡前放松 / 雷雨歇一歇 / 压力偏大，决定结束时的收尾文案
     enum Context {
-        case lowMood, evening, storm
+        case lowMood, evening, storm, stress
     }
 
     var context: Context = .lowMood
@@ -143,6 +143,8 @@ struct BreatheView: View {
                 "呼吸慢下来了，身体也松一些了。\n早点休息，晚安。"
             case .storm:
                 "呼吸慢下来了，身体也松一些了。\n今天就安心歇着。"
+            case .stress:
+                "呼吸慢下来了，身体也松一些了。\n不用急，一步一步来。"
             }
         }
     }

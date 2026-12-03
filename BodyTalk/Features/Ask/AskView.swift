@@ -7,6 +7,9 @@ struct AskView: View {
     var initialQuestion: String? = nil
     /// 今天的身体天气：偶人头像的底色跟着它走，和首页的天空接上
     var weather: Weather? = nil
+    /// 今天自述的心情与是否晚间：用于呼吸练习结束语
+    var mood: Mood? = nil
+    var isEvening: Bool = false
     /// 存好一周安排后，点「查看这周安排」的出口（从首页进来时可顺滑翻到训练页；未传则直接关掉当前页）
     var onViewPlan: (() -> Void)? = nil
     private var sky: [Color] { (weather ?? .cloudy).skyColors }
@@ -15,6 +18,7 @@ struct AskView: View {
     @State private var gate = Gate.current
     @State private var position = ScrollPosition(edge: .top)
     @State private var editingTraining = false
+    @State private var showingBreathe = false
     @State private var memoryBeforeEdit = UserMemory()
     @State private var profileBeforeEdit: Profile?
     @State private var optionTaps = 0
@@ -42,8 +46,13 @@ struct AskView: View {
                 } else {
                     // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(model.turns) { turn in
-                            TurnView(turn: turn, isStreaming: isStreaming(turn), sky: sky)
+                        ForEach(Array(model.turns.enumerated()), id: \.element.id) { index, turn in
+                            TurnView(
+                                turn: turn,
+                                isStreaming: isStreaming(turn),
+                                sky: sky,
+                                offersBreathing: offersBreathing(at: index)
+                            )
                         }
                         if gate == .open, !model.isAnswering {
                             followUps
@@ -76,6 +85,9 @@ struct AskView: View {
             // 对话当天保留，放心允许自然下拉关闭
             .sheet(isPresented: $editingTraining, onDismiss: trainingEdited) {
                 TrainingView()
+            }
+            .sheet(isPresented: $showingBreathe) {
+                BreatheView(context: breatheContext)
             }
             .navigationTitle("问问偶人")
             .navigationBarTitleDisplayMode(.inline)
@@ -171,6 +183,8 @@ struct AskView: View {
         if let last = model.turns.last, last.savedPlan {
             viewPlanButton
             trainingLink
+        } else if shouldOfferBreathe {
+            breatheLink
         }
         if model.isSuggesting {
             // 占位和出好的选项一样大小、一样靠右：出好时只是内容变了，下面的东西不会跳
@@ -272,28 +286,79 @@ struct AskView: View {
 
     /// 存好一周安排后：收轻为一行次级入口，避免再堆一张大描边卡和「查看这周安排」抢主焦点
     private var trainingLink: some View {
-        Button {
+        followUpLink(
+            icon: "slider.horizontal.3",
+            title: "调整训练类型、目标或伤病",
+            color: .secondary,
+            topPadding: -6
+        ) {
             memoryBeforeEdit = SharedStore.loadMemory()
             profileBeforeEdit = SharedStore.loadProfile()
             editingTraining = true
-        } label: {
+        }
+    }
+
+    /// 聊到高压、情绪或失眠时：递出已有的 1 分钟呼吸练习，零弹窗打扰
+    private var breatheLink: some View {
+        followUpLink(
+            icon: "wind",
+            title: "跟我呼吸 1 分钟",
+            color: Color.accentColor,
+            topPadding: -4
+        ) {
+            showingBreathe = true
+        }
+    }
+
+    private func followUpLink(
+        icon: String, title: String, color: Color, topPadding: CGFloat, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: icon)
                     .font(.caption.weight(.semibold))
-                Text("调整训练类型、目标或伤病")
+                Text(title)
                     .font(.footnote.weight(.medium))
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .opacity(0.65)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(color)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        // 和偶人的回答左边对齐（让开小头像），收紧与上方主按钮的距离形成一组
+        // 和偶人的回答左边对齐（让开小头像）
         .padding(.leading, 40)
-        .padding(.top, -6)
+        .padding(.top, topPadding)
+    }
+
+    private var breatheContext: BreatheView.Context {
+        if mood == .low { return .lowMood }
+        if isEvening { return .evening }
+        if weather == .storm { return .storm }
+        return .stress
+    }
+
+    private var shouldOfferBreathe: Bool {
+        offersBreathing(at: model.turns.count - 1)
+    }
+
+    /// 问到情绪、睡不着这类事时递呼吸练习。不含「压力」：默认就有「我最近身体压力大吗？」这道题，
+    /// 压力类问题改看本地估计（中、高才递），估计是「低」时不打扰
+    private static let breathingKeywords = ["心情", "低落", "焦虑", "失眠", "睡不着", "紧张", "情绪"]
+
+    private func offersBreathing(at index: Int) -> Bool {
+        guard model.turns.indices.contains(index) else { return false }
+        let turn = model.turns[index]
+        guard turn.role == .assistant, !turn.failed, !turn.text.isEmpty, !turn.savedPlan else { return false }
+        let highStress = turn.evidence.contains {
+            $0.topics.contains(.stress) && $0.lines.contains { $0 == "估计：中" || $0 == "估计：高" }
+        }
+        if highStress { return true }
+        guard index > 0, model.turns[index - 1].role == .user else { return false }
+        let question = model.turns[index - 1].text
+        return Self.breathingKeywords.contains { question.contains($0) }
     }
 
     /// 问题选项的样子：描边、右边一个小箭头，一看就是能点的，不会当成已经发出去的消息。
@@ -343,7 +408,7 @@ struct AskView: View {
             case .consent:
                 Text("联网后，我才能回答你")
                     .font(.subheadline.weight(.semibold))
-                Text("打开后，我能回答提问，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
+                Text("打开后，我能回答提问、帮你排这周的训练，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 PrimarySheetButton(title: "同意并打开") {
@@ -381,6 +446,7 @@ private struct TurnView: View {
     let isStreaming: Bool
     /// 偶人小头像的天空渐变底色（和空态及首页天空一致）
     let sky: [Color]
+    var offersBreathing: Bool = false
 
     private var isWaiting: Bool { isStreaming && turn.text.isEmpty }
 
@@ -388,6 +454,7 @@ private struct TurnView: View {
     private var focusTopics: [SourceTopic] {
         var seen: [SourceTopic] = []
         for topic in turn.evidence.flatMap(\.topics) where !seen.contains(topic) { seen.append(topic) }
+        if offersBreathing, !seen.contains(.breathing) { seen.append(.breathing) }
         return seen
     }
 

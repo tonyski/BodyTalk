@@ -36,11 +36,12 @@ struct TodayView: View {
     @State private var dollSize: CGFloat = Self.maxDollSize
     /// 偶人长到最大后还剩的高度，都放在偶人下面
     @State private var dollPadding: CGFloat = 0
-    /// 顶栏下沿、提问栏上沿在屏幕上的位置，和偶人上下两组内容的高度，见 fitDoll
+    /// 顶栏下沿、提问栏上沿在屏幕上的位置，和偶人上下两组内容的高度、可用宽度，见 fitDoll
     @State private var visibleTop: CGFloat = 0
     @State private var visibleBottom: CGFloat = 0
     @State private var aboveDollHeight: CGFloat = 0
     @State private var belowDollHeight: CGFloat = 0
+    @State private var availableWidth: CGFloat = 0
     /// 量两条栏位置用的坐标空间名。nonisolated：量位置的回调不在主线程上跑，也要读它
     nonisolated private static let homeSpace = "home"
     /// 比顶栏往下淡出的那一截（SkyBarFade 顶部 12pt）多一点：日期和天气不被顶栏淡出底盖住
@@ -52,8 +53,10 @@ struct TodayView: View {
     /// 第一次量完直接到位，不播缩放动画；之后内容变化（选了低落、话变长）才动画过渡
     @State private var dollFitted = false
     private static let maxDollSize: CGFloat = 170
+    private static let maxLargeDollSize: CGFloat = 220
     private static let minDollSize: CGFloat = 96
     private static let maxLyingDollWidth: CGFloat = 240
+    private static let maxLargeLyingDollWidth: CGFloat = 260
     private enum Sheet: Identifiable {
         case detail, breathe
         /// 带着问题打开时一进去就发出
@@ -74,6 +77,7 @@ struct TodayView: View {
             // 天空和天气动画由 HomePager 画在最底层，三页共用，滑到别的页时天空不跟着走
             content
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .foregroundStyle(.white)
         .safeAreaInset(edge: .top) {
             topBar.background { SkyBarFade(edge: .top, weather: skyWeather) }
@@ -124,8 +128,8 @@ struct TodayView: View {
             }
             speakUp()
         }
-        // 量到的四个高度任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
-        .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight]) { fitDoll() }
+        // 量到的尺寸任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
+        .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight, availableWidth]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
         // 换了一天或切了演示：昨天没答完的追问和旧场景的临时气泡都不带到当前页
         .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
@@ -189,8 +193,8 @@ struct TodayView: View {
         // 不用 ScrollGeometry.containerSize 或安全区：它们扣不扣这两条栏，各系统版本不一样，
         // 算多了留白会把数字卡片推到提问栏底下，算少了偶人白白缩到最小
         let visibleHeight = visibleBottom - visibleTop
-        // 四个都量到了才算：拿 0 去算，第一次会按错的高度直接到位，等另一组量到再动画挪回来，每次打开都跳一下
-        guard visibleHeight > 0, aboveDollHeight > 0, belowDollHeight > 0,
+        // 宽高都量到了才算：拿 0 去算，第一次会按错的尺寸直接到位，等另一项量到再动画挪回来，每次打开都跳一下
+        guard visibleHeight > 0, availableWidth > 0, aboveDollHeight > 0, belowDollHeight > 0,
               let weather = model.snapshot?.summary.weather
         else { return }
         // 偶人画布的高 ÷ 宽：躺着的偶人画布更矮，见 DollView.heightRatio
@@ -199,9 +203,17 @@ struct TodayView: View {
         // 一碰就先被当成拖动吃掉
         let room = visibleHeight - Self.contentTopPadding - Self.contentBottomPadding
             - aboveDollHeight - belowDollHeight - Self.forecastSpacing * 2 - 1
+        // 按可用屏宽放开上限（屏宽一半，170–220pt），避免偶人锁在 170pt 底下空出一大截：
+        // iPhone 17 约 200pt，Pro Max 到 220pt；实际大小仍受 room 约束，小屏放不下就不长
+        let standingMax = availableWidth > 0
+            ? min(max(availableWidth * 0.50, Self.maxDollSize), Self.maxLargeDollSize)
+            : Self.maxDollSize
+        let lyingMax = availableWidth > 0
+            ? min(max(availableWidth * 0.58, Self.maxLyingDollWidth), Self.maxLargeLyingDollWidth)
+            : Self.maxLyingDollWidth
         // 偶人最高不超过站着时的最大高度：躺着的画布更矮，按宽算会小一圈，雷雨天偶人底下空出一大块，
         // 所以按高度封顶，躺着时可以更宽（再限一个宽度，免得小屏上撑满）
-        let maxSize = min(Self.maxDollSize * DollView.heightRatio(.waving) / ratio, Self.maxLyingDollWidth)
+        let maxSize = min(standingMax * DollView.heightRatio(.waving) / ratio, lyingMax)
         let size = min(max(room / ratio, Self.minDollSize), maxSize)
         let padding = max(room - size * ratio, 0)
         guard abs(size - dollSize) > 0.5 || abs(padding - dollPadding) > 0.5 else {
@@ -223,6 +235,8 @@ struct TodayView: View {
                 suggestions: model.askSuggestions,
                 initialQuestion: question,
                 weather: model.snapshot?.summary.weather,
+                mood: model.snapshot?.summary.mood,
+                isEvening: model.isEvening,
                 onViewPlan: {
                     // 提前触发刷新，避免收起对话并切到训练页的瞬间闪一下旧空态
                     Task { await model.load() }
@@ -333,10 +347,21 @@ struct TodayView: View {
         }
     }
 
+    /// 站姿画布顶部为雨伞预留了 12 单位空白（晴/多云没有伞），偶人放大后显得离气泡远、离底下按钮近。
+    /// 把这段视觉空隙往上收掉并等量补到偶人下方，总占位高度不变，且上限不超过间距+气泡尖角（24pt），不挡气泡底部点击。
+    private static func dollTopLift(for weather: Weather, size: CGFloat) -> CGFloat {
+        switch weather {
+        case .sunny, .cloudy: min(size * 0.11, 22)
+        case .storm: min(size * 0.04, 10)
+        case .showers: 0
+        }
+    }
+
     /// 偶人上面的一组（天气、气泡）和下面的一组（建议动作、数字）各量各的高度，偶人用剩下的，见 fitDoll。
     /// 两组都不随偶人大小变，所以不会出现「量到的高度里含着上一次算出来的留白」那种来回追的循环
     private func forecast(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
-        VStack(spacing: Self.forecastSpacing) {
+        let topLift = Self.dollTopLift(for: weather, size: dollSize)
+        return VStack(spacing: Self.forecastSpacing) {
             aboveDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
             // DollStage 内已按 canSpeak 把关，这里再兜一道底，问体感或说正事时不插嘴
@@ -365,7 +390,7 @@ struct TodayView: View {
                         // 按路牌的右边缘定位：右边缘停在偶人左侧（躺着是脑袋左边，站着是腿和手的左边）
                         .alignmentGuide(HorizontalAlignment.center) { $0[.trailing] }
                         .offset(
-                            x: lying ? -(dollSize * 0.45 + 30) : -(dollSize * 0.36 + (weather.isFair ? 28 : 18)),
+                            x: lying ? -(dollSize * 0.42 + 24) : -(dollSize * 0.36 + (weather.isFair ? 28 : 18)),
                             y: -dollSize * 0.05
                         )
                         .transition(.opacity)
@@ -379,15 +404,17 @@ struct TodayView: View {
                             onOpenLatestLetter()
                         }
                         .offset(
-                            x: min(dollSize * 0.44 + 22, 112),
+                            x: min(dollSize * 0.44 + 22, max(112, availableWidth * 0.30)),
                             y: weather == .storm ? -14 : dollSize * 0.08
                         )
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
                     }
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.hasUnreadLetter)
-                // 偶人长到最大还有空：多出来的高度放在偶人下面，偶人贴着气泡，不和它隔开
-                .padding(.bottom, dollPadding)
+                // 偶人长到最大还有空：多出来的高度放在偶人下面，偶人贴着气泡，不和它隔开；
+                // 同时收掉画布顶部给雨伞留的视觉空隙并等量补到底部，避免偶人往下坠。
+                .padding(.top, -topLift)
+                .padding(.bottom, dollPadding + topLift)
             belowDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowDollHeight = $0 }
         }

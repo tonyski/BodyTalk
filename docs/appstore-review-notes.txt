@@ -1,8 +1,8 @@
 BodyTalk (偶人) - review notes.
 
 1. SCREEN RECORDING
-Attached (physical iPhone, build 1.0 (8)). It starts from a fresh install and shows the Health explanation screen with its single "继续" (Continue) button, the system permission sheet, the home screen, "问问偶人" (Ask the doll) with the "依据与参考" (Sources) link under an answer, and the same Sources page opened from "为什么是…" (Why). Onboarding and permissions are unchanged in 1.1 (11); the home screen is now three swipeable pages (see below).
-No account/login, no shared user-generated content, and no paid content or in-app purchases.
+Provided with the 1.0 submission (physical iPhone, build 1.0 (8)). It shows a fresh install, the Health explanation screen with its single "继续" (Continue) button, the system permission sheet, the home screen, "问问偶人" (Ask the doll) and the "依据与参考" (Sources) page. Onboarding and permissions are unchanged in 1.3.
+No account/login, no shared user-generated content, no paid content or in-app purchases.
 
 2. PURPOSE AND TARGET AUDIENCE
 A wellness and fitness app for people who exercise and wear an Apple Watch (or similar). It compares today's metrics against the user's own recent baseline on-device and translates them into a simple "body weather" (sunny / cloudy / showers / storm) plus one actionable suggestion. It also adapts a weekly plan and sends a Sunday recap letter.
@@ -10,15 +10,14 @@ It is not a medical device and provides no medical advice.
 
 3. HOW TO ACCESS THE MAIN FEATURES
 - No account, login, or demo credentials required.
-- On first launch, a short screen explains why Health data is read; its only button, "继续" (Continue), opens the system permission sheet.
 - Without Health data or access, the app offers "去「健康」里检查权限" (check permissions) and "还没有？先看演示" (View demo, built-in sample data).
 - Three pages, swipe or tap the top labels: "记录" (Records), "今天" (Today), "训练" (Training). Settings (gear) top right.
 - "今天" (Today): body weather and suggestion. Tap "为什么是…" (Why) for metric details. Long-press the suggestion to mark today's workout done. "问问偶人" (Ask the doll) is at the bottom: tap a suggested question (no free-text input); needs the optional online feature (consent prompt or Settings > "让偶人联网").
-- "训练" (Training): tap "安排这周" (Plan this week), choose workout types (multi-select, including custom types from "你的训练") and days per week, then generate in-place with "让偶人排这周" (online, with inline consent prompt on first use) or "不等偶人，直接生成" (offline). Tap any day to change type, intensity or duration, or move it to another day. "你的训练" (Your training) holds preferred types, goal and injuries.
+- "训练" (Training): tap "安排这周" (Plan this week), choose types and days per week, then generate in-place with "让偶人排这周" (online, with inline consent prompt on first use) or "不等偶人，直接生成" (offline). Tap any day to edit or move it. "偏好" (Preferences, top right on Training) opens "你的训练" (Your training): types, goal, injuries. Tap a completed workout for its review; the plan's "..." menu has "补记一次训练" (log a workout).
 - "记录" (Records): 14/30-day body rhythm trend chart, on-device observed patterns, notable days, full records archive, and the Sunday letter archive.
-- Breathing: on "今天" (Today), select "累" (Tired) -> "心情不好" (Not in a good mood) in the check-in bubble (or view on a stormy day / evening); a "跟我呼吸 1 分钟" link then appears in the doll's bubble.
+- Check-in: after "累" (Tired) the doll asks "怎么了？" (late nights, sore, sick, period, low mood) and follows up the next day. Choosing "心情不好" (low mood) shows a "跟我呼吸 1 分钟" (1-min breathing) link in the doll's bubble.
 - Also: widgets, Apple Watch app, optional morning reminder.
-- Sources: every answer in "问问偶人" has a "依据与参考" (Sources) link listing the studies and guidelines behind it. The same page opens from "为什么是…", the weather rules page, the Sunday letter, and Settings.
+- Sources: every answer in "问问偶人" has a "依据与参考" (Sources) link listing the studies and guidelines behind it. Also reachable from "为什么是…", the Sunday letter and Settings.
 - Settings > "删除全部数据" (Delete all data) removes the anonymous device record from our server and clears all local data.
 
 4. EXTERNAL SERVICES

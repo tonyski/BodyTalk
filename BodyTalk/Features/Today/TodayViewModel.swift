@@ -121,7 +121,8 @@ final class TodayViewModel {
         isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
         refreshPlan()
         if cached.summary.weather != nil {
-            baseCopy = todayRecord?.copy ?? LocalTemplates.copy(for: cached, plan: planToday)
+            baseCopy = todayRecord?.copy ?? LocalTemplates.copy(
+                for: cached, plan: planToday, highlights: Highlights.moments(days))
             copyIsAI = todayRecord?.copy != nil && todayRecord?.copyIsAI == true
         }
         refreshLetters()
@@ -174,14 +175,28 @@ final class TodayViewModel {
         return today.trend(since: yesterday)
     }
 
-    /// 主屏上偶人说的那句话：白天是今天的话，晚间换成晚安收尾，和下面「今晚……」的建议对上
-    var headline: String? {
-        guard let weather = snapshot?.summary.weather else { return nil }
-        return isEvening
-            ? LocalTemplates.tonightHeadline(
-                for: weather, mood: snapshot?.summary.mood, condition: snapshot?.summary.condition,
-                trained: showsDoneOutside, trainedHard: todayTrainedHard)
-            : copy?.headline
+    /// 主屏上偶人说的那句话：白天是今天的话，晚间换成晚安收尾，和下面「今晚……」的建议对上。
+    /// 不带「好消息」开场：这些好消息偶人打开首页时会单独说（见 DollVoice.tellNews），正文再说一遍就重复了
+    var headline: String? { headline(includeHighlights: false) }
+
+    /// `includeHighlights`：小组件、手表听不到偶人单独说的好消息，发布给它们时把好消息带进这句话
+    private func headline(includeHighlights: Bool) -> String? {
+        guard let snapshot, let weather = snapshot.summary.weather else { return nil }
+        if isEvening {
+            return LocalTemplates.tonightHeadline(
+                for: weather, mood: snapshot.summary.mood, condition: snapshot.summary.condition,
+                trained: showsDoneOutside, trainedHard: todayTrainedHard,
+                workoutName: todayActualWorkout?.label,
+                highlight: includeHighlights ? Highlights.moments(days).first : nil)
+        }
+        // AI 写的话、或不需要去掉好消息时，原样用
+        guard !includeHighlights, !copyIsAI,
+              let plain = LocalTemplates.copy(for: snapshot, sport: sport, plan: planToday)
+        else { return copy?.headline }
+        let summary = snapshot.summary
+        return PlanAdjuster.finalCopy(
+            plain, plan: planToday, weather: summary.weather, mood: summary.mood,
+            condition: summary.condition, sport: sport).headline
     }
 
     /// 主屏上的建议动作：白天是今天能做的事，晚间换成今晚能做的事。
@@ -329,17 +344,14 @@ final class TodayViewModel {
 
     /// 今天从「健康」里读到的有效训练（用于排课时感知「今天已经练过了」）
     var todayActualWorkout: PlanTemplate.TodayWorkout? {
-        guard let day = snapshot?.summary.date, markToday != false else { return nil }
-        let calendar = Calendar.current
-        let todayWorkouts = activeWorkouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
-        let eligible = TrainingDone.eligibleWorkouts(todayWorkouts, for: planToday?.planned.resolvedSport)
-        let total = eligible.reduce(0) { $0 + $1.minutes }
-        guard total >= 15 else { return nil }
-        let dominant = eligible.max { $0.minutes < $1.minutes }
+        guard let day = snapshot?.summary.date, markToday != false,
+              let main = TrainingDone.mainWorkout(
+                on: day, workouts: activeWorkouts, plannedSport: planToday?.planned.resolvedSport)
+        else { return nil }
         return PlanTemplate.TodayWorkout(
-            sport: dominant?.sport,
-            minutes: Int(total.rounded()),
-            label: dominant?.displayName
+            sport: main.workout.sport,
+            minutes: main.totalMinutes,
+            label: main.workout.displayName
         )
     }
 
@@ -710,7 +722,7 @@ final class TodayViewModel {
             baseCopy = stored
             copyIsAI = true
         } else {
-            baseCopy = LocalTemplates.copy(for: snapshot, plan: planToday)
+            baseCopy = LocalTemplates.copy(for: snapshot, plan: planToday, highlights: Highlights.moments(days))
             copyIsAI = false
             // 正在等用户答每日体感（气泡被问题占着看不到正文），或已是晚间模式（不展示白天 AI 文案）时，
             // 先用本地模板发布到小组件/手表，暂不发 AI 请求，避免答完体感作废重算导致一天发两次请求
@@ -750,7 +762,7 @@ final class TodayViewModel {
             $0.copy = finalCopy
             $0.copyIsAI = isAI
         }
-        let published: WeatherCopy? = if isEvening, let h = headline, let a = action {
+        let published: WeatherCopy? = if isEvening, let h = headline(includeHighlights: true), let a = action {
             WeatherCopy(headline: h, action: a)
         } else {
             copy

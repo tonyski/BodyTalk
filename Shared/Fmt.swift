@@ -14,12 +14,37 @@ enum Fmt {
     /// 按公历、中文格式化日期。`format` 例如 "M/d EEE"（11/17 周二）、"EEEE"（星期二）、"yyyy-MM-dd"
     /// `timeZone` 默认跟系统走；传入的日历带自己时区时（如测试固定东八区）要一并传进来，否则几点几分会对不上
     static func date(_ date: Date, _ format: String, timeZone: TimeZone = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = format
-        return formatter.string(from: date)
+        formatterCache.string(from: date, format: format, timeZone: timeZone)
+    }
+
+    private static let formatterCache = DateFormatterCache()
+
+    /// 线程安全的 DateFormatter 缓存：避免在列表滚动与翻页重绘里反复初始化 ICU 格式器。
+    private final class DateFormatterCache: @unchecked Sendable {
+        private struct Key: Hashable {
+            let format: String
+            let timeZone: TimeZone
+        }
+
+        private let lock = NSLock()
+        private var cache: [Key: DateFormatter] = [:]
+
+        func string(from date: Date, format: String, timeZone: TimeZone) -> String {
+            let key = Key(format: format, timeZone: timeZone)
+            return lock.withLock {
+                if let cached = cache[key] {
+                    return cached.string(from: date)
+                }
+                if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+                let formatter = DateFormatter()
+                formatter.calendar = Calendar(identifier: .gregorian)
+                formatter.timeZone = timeZone
+                formatter.locale = Locale(identifier: "zh_CN")
+                formatter.dateFormat = format
+                cache[key] = formatter
+                return formatter.string(from: date)
+            }
+        }
     }
 
     /// 训练记录的相对时间：「今天 07:30」「昨天 19:00」「11/17 周二 08:15」

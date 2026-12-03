@@ -66,12 +66,36 @@ enum SharedStore {
         }
     }
 
-    /// 用新算出的摘要更新历史并存盘。
+    /// 用新算出的摘要更新历史并存盘；同时可选同步回填窗口内的训练摘要（一次加锁、一次读盘、有变更才写盘）。
     @discardableResult
-    static func merge(_ snapshots: [TodaySnapshot], today: Date, demo: Bool = false) -> [DayRecord] {
+    static func merge(
+        _ snapshots: [TodaySnapshot],
+        today: Date,
+        workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:],
+        in window: Set<Date> = [],
+        demo: Bool = false
+    ) -> [DayRecord] {
         daysLock.withLock {
-            let days = merged(loadDays(demo: demo), with: snapshots, today: today)
-            saveDays(days, demo: demo)
+            let existing = loadDays(demo: demo)
+            var days = merged(existing, with: snapshots, today: today)
+            if !window.isEmpty {
+                for index in days.indices {
+                    let day = days[index].id
+                    guard window.contains(day) else { continue }
+                    let summary = workoutSummaries[day]
+                    let minutes = summary?.minutes
+                    let sports: [Profile.Sport]? = (summary?.sports.isEmpty == false) ? summary?.sports : nil
+                    let label = sports == nil ? summary?.label : nil
+                    if days[index].workoutMinutes != minutes
+                        || days[index].workoutSports != sports
+                        || days[index].workoutLabel != label {
+                        days[index].workoutMinutes = minutes
+                        days[index].workoutSports = sports
+                        days[index].workoutLabel = label
+                    }
+                }
+            }
+            if days != existing { saveDays(days, demo: demo) }
             return days
         }
     }
@@ -86,10 +110,11 @@ enum SharedStore {
                 byDate[date] = DayRecord(summary: snapshot.summary)
                 continue
             }
-            // 体感、心情只有用户点按会改，重算只是把它们带回去。和本地记的对不上，说明这次重算读完之后用户又点了：
+            // 体感、心情、近期状态只有用户点按会改，重算只是把它们带回去。和本地记的对不上，说明这次重算读完之后用户又点了：
             // 这份摘要已经过时，不拿它覆盖（点按那边会再刷新一次），免得把刚点的又改回去
             if date == today, record.summary.feeling != snapshot.summary.feeling
-                || record.summary.mood != snapshot.summary.mood {
+                || record.summary.mood != snapshot.summary.mood
+                || record.summary.condition != snapshot.summary.condition {
                 continue
             }
             if date == today, record.summary != snapshot.summary {
@@ -117,38 +142,6 @@ enum SharedStore {
             saveDays(days, demo: demo)
             return days
         }
-    }
-
-    /// 同步聚合后的每日训练摘要到历史记录，不动那天的天气与文案；
-    /// `window` 内的日子若已无有效训练（如用户忽略了误记散步），同步清空其训练摘要。
-    @discardableResult
-    static func syncWorkoutSummaries(
-        _ summaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)],
-        in window: Set<Date>,
-        demo: Bool = false
-    ) -> [DayRecord] {
-        daysLock.lock()
-        defer { daysLock.unlock() }
-        var days = loadDays(demo: demo)
-        var changed = false
-        for index in days.indices {
-            let day = days[index].id
-            guard window.contains(day) else { continue }
-            let summary = summaries[day]
-            let minutes = summary?.minutes
-            let sports: [Profile.Sport]? = (summary?.sports.isEmpty == false) ? summary?.sports : nil
-            let label = sports == nil ? summary?.label : nil
-            if days[index].workoutMinutes != minutes
-                || days[index].workoutSports != sports
-                || days[index].workoutLabel != label {
-                days[index].workoutMinutes = minutes
-                days[index].workoutSports = sports
-                days[index].workoutLabel = label
-                changed = true
-            }
-        }
-        if changed { saveDays(days, demo: demo) }
-        return days
     }
 
     // MARK: - 忽略的体能训练（如误记的日常散步），只保留近 60 天防止无限增长

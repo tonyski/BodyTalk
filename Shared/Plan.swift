@@ -517,6 +517,21 @@ enum TrainingDone {
         return workouts.filter { !$0.isCasualActivity || $0.minutes >= 25 }
     }
 
+    /// 这一天「健康」里记到的主要那场训练（时长最长）和当天总分钟数；合计不到 15 分钟不算。
+    /// 首页、小组件和手表的晚间那句话都用它，带不带训练名两边说法一致
+    static func mainWorkout(
+        on day: Date,
+        workouts: [WorkoutEntry],
+        plannedSport: Profile.Sport? = nil,
+        calendar: Calendar = .current
+    ) -> (workout: WorkoutEntry, totalMinutes: Int)? {
+        let sameDay = workouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
+        let eligible = eligibleWorkouts(sameDay, for: plannedSport)
+        let total = eligible.reduce(0) { $0 + $1.minutes }
+        guard total >= 15, let main = eligible.max(by: { $0.minutes < $1.minutes }) else { return nil }
+        return (main, Int(total.rounded()))
+    }
+
     /// 「健康」里记到的这一天、够算练完的训练分钟数；没记到或不够是 nil。有没有本周安排都一样
     static func minutes(
         on day: Date,

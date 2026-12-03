@@ -123,7 +123,11 @@ enum SummaryBuilder {
         guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return .mixed }
         let recent = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 25) }
         let counts = Dictionary(grouping: recent.compactMap(\.sport), by: { $0 }).mapValues(\.count)
-        guard let top = counts.max(by: { $0.value < $1.value }),
+        guard let top = counts.max(by: { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value < rhs.value }
+            return (Profile.Sport.selectableCases.firstIndex(of: lhs.key) ?? 99)
+                > (Profile.Sport.selectableCases.firstIndex(of: rhs.key) ?? 99)
+        }),
               top.key != .mixed, top.value >= 3, top.value * 2 >= recent.count
         else { return .mixed }
         return top.key
@@ -307,11 +311,33 @@ enum SummaryBuilder {
             }
         }
         return asleepByNight.reduce(into: [:]) { result, entry in
+            let bedtimeOffset = mainSleepStart(entry.value).map { start in
+                Int((start.timeIntervalSince(entry.key) / 60).rounded())
+            }
             result[entry.key] = SleepNight(
                 asleepHours: mergedDuration(entry.value) / 3600,
-                deepHours: mergedDuration(deepByNight[entry.key] ?? []) / 3600
+                deepHours: mergedDuration(deepByNight[entry.key] ?? []) / 3600,
+                bedtimeOffsetMinutes: bedtimeOffset
             )
         }
+    }
+
+    /// 当晚主觉的入睡时刻：把相隔不到 1 小时的睡眠片段连成一段，取最长那段的开始。
+    /// 傍晚在沙发上眯一会儿、半夜醒来又睡，都不会把入睡时间带偏
+    static func mainSleepStart(_ intervals: [DateInterval], maxGap: TimeInterval = 3600) -> Date? {
+        var blocks: [(start: Date, end: Date, asleep: TimeInterval)] = []
+        for interval in intervals.sorted(by: { $0.start < $1.start }) {
+            if var last = blocks.last, interval.start.timeIntervalSince(last.end) < maxGap {
+                // 重叠部分（多设备同时记）不重复算时长
+                let added = max(0, interval.end.timeIntervalSince(max(interval.start, last.end)))
+                last.end = max(last.end, interval.end)
+                last.asleep += added
+                blocks[blocks.count - 1] = last
+            } else {
+                blocks.append((interval.start, interval.end, interval.duration))
+            }
+        }
+        return blocks.max { $0.asleep < $1.asleep }?.start
     }
 
     /// 合并重叠区间后的总时长（iPhone 和 Watch 同时记录睡眠时避免重复计算）。

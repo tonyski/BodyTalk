@@ -179,4 +179,52 @@ struct BodyPatternsTests {
         #expect(recent14.first?.id == day(5).id)
         #expect(recent14.last?.id == day(0).id)
     }
+
+    @Test func promptLinesAndAskQuestionsMatchNotableRecordsAndCautionPatterns() {
+        let normalSunny = day(0, weather: .sunny, hrv: 55, hrvBase: 52, rhr: 55, rhrBase: 56, sleep: 7.6)
+        #expect(!BodyPatterns.isNotableForAsk(normalSunny, today: today, calendar: calendar))
+
+        let oldRainy = day(45, weather: .storm, hrv: 42, hrvBase: 52, sleep: 5.0)
+        #expect(!BodyPatterns.isNotableForAsk(oldRainy, today: today, calendar: calendar))
+
+        let rainy = day(1, weather: .showers, hrv: 44, hrvBase: 52, sleep: 5.1)
+        #expect(BodyPatterns.isNotableForAsk(rainy, today: today, calendar: calendar))
+        let dayQuestion = BodyPatterns.askQuestion(for: rainy)
+        #expect(dayQuestion.contains("睡得偏少"))
+        #expect(dayQuestion.contains("避开"))
+
+        let records = [
+            day(7, weather: .sunny, sleep: 7.6),
+            day(6, weather: .sunny, sleep: 7.5),
+            day(5, weather: .showers, sleep: 5.2),
+            day(4, weather: .sunny, sleep: 7.8),
+            day(3, weather: .storm, sleep: 5.0),
+            day(2, weather: .sunny, sleep: 7.4),
+            day(1, weather: .cloudy, sleep: 7.3),
+            day(0, weather: .sunny, sleep: 7.5),
+        ]
+        let lines = BodyPatterns.promptLines(in: records, today: today, calendar: calendar)
+        #expect(!lines.isEmpty)
+        #expect(lines.first?.contains("报警") == true)
+
+        let caution = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.isCaution }!
+        let patternQuestion = BodyPatterns.askQuestion(for: caution)
+        #expect(patternQuestion.hasSuffix("？"))
+        #expect(patternQuestion.contains("睡"))
+    }
+
+    @Test func dominantRainyCauseIsDeterministicOnTie() {
+        // HRV 偏低与心率偏高出现次数完全相同，反复计算必须始终返回同一主因，不随字典哈希顺序抖动
+        let records = [
+            day(5, weather: .sunny, hrv: 54, hrvBase: 52, rhr: 56, rhrBase: 56),
+            day(4, weather: .sunny, hrv: 54, hrvBase: 52, rhr: 56, rhrBase: 56),
+            day(3, weather: .sunny, hrv: 54, hrvBase: 52, rhr: 56, rhrBase: 56),
+            day(2, weather: .showers, hrv: 42, hrvBase: 52, rhr: 64, rhrBase: 56),
+            day(1, weather: .showers, hrv: 42, hrvBase: 52, rhr: 64, rhrBase: 56),
+            day(0, weather: .sunny, hrv: 54, hrvBase: 52, rhr: 56, rhrBase: 56),
+        ]
+        let summaries = (0 ..< 20).map { _ in BodyPatterns.verdict(for: records, windowDays: 14).summary }
+        #expect(Set(summaries).count == 1)
+        #expect(summaries[0].contains("HRV 偏低"))
+    }
 }

@@ -180,9 +180,21 @@ struct ChatMessage: Codable, Sendable, Equatable {
 struct SleepNight: Sendable, Equatable {
     let asleepHours: Double
     let deepHours: Double
+    /// 主觉入睡时刻相对醒来当日 0 点的分钟偏移（如前晚 23:30 为 -30，凌晨 01:15 为 +75）；无法确定时为 nil
+    var bedtimeOffsetMinutes: Int? = nil
 
     var deepRatio: Double? {
         asleepHours > 0 ? deepHours / asleepHours : nil
+    }
+
+    /// 把相对醒来日 0 点的分钟偏移格式化为「HH:mm」（如 -30 → "23:30"，75 → "01:15"）
+    static func formatBedtime(offsetMinutes: Int) -> String {
+        let mod = ((offsetMinutes % 1440) + 1440) % 1440
+        return String(format: "%02d:%02d", mod / 60, mod % 60)
+    }
+
+    var bedtimeText: String? {
+        bedtimeOffsetMinutes.map(Self.formatBedtime(offsetMinutes:))
     }
 }
 

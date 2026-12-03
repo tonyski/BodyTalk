@@ -42,12 +42,20 @@ struct DayRecordDetailSheet: View {
     let record: DayRecord
     let sleepBaseline: Double?
     let plan: WeekPlan?
+    var allowsAI: Bool = false
+    var onAskDay: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            DayRecordDetailContent(record: record, sleepBaseline: sleepBaseline, plan: plan)
+            DayRecordDetailContent(
+                record: record,
+                sleepBaseline: sleepBaseline,
+                plan: plan,
+                allowsAI: allowsAI,
+                onAskDay: onAskDay
+            )
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("完成") { dismiss() }
@@ -62,6 +70,8 @@ private struct DayRecordDetailContent: View {
     let record: DayRecord
     let sleepBaseline: Double?
     let plan: WeekPlan?
+    var allowsAI: Bool = false
+    var onAskDay: ((String) -> Void)? = nil
 
     var body: some View {
         let summary = record.summary
@@ -119,6 +129,12 @@ private struct DayRecordDetailContent: View {
                     }
                 }
             }
+
+            if allowsAI, let onAskDay, BodyPatterns.isNotableForAsk(record, sleepBaseline: sleepBaseline) {
+                AskDollListSection(title: "问偶人聊聊这天") {
+                    onAskDay(BodyPatterns.askQuestion(for: record, sleepBaseline: sleepBaseline))
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(Fmt.date(record.id, "M月d日 EEEE"))
@@ -170,6 +186,8 @@ struct AllRecordsArchiveSheet: View {
     let records: [DayRecord]
     let sleepBaseline: Double?
     let plan: WeekPlan?
+    var allowsAI: Bool = false
+    var onAskDay: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     private let calendar = Calendar.current
@@ -189,7 +207,13 @@ struct AllRecordsArchiveSheet: View {
                     Section(monthHeading(group.month)) {
                         ForEach(group.days) { record in
                             NavigationLink {
-                                DayRecordDetailContent(record: record, sleepBaseline: sleepBaseline, plan: plan)
+                                DayRecordDetailContent(
+                                    record: record,
+                                    sleepBaseline: sleepBaseline,
+                                    plan: plan,
+                                    allowsAI: allowsAI,
+                                    onAskDay: onAskDay
+                                )
                             } label: {
                                 archiveRow(record, today: today)
                             }

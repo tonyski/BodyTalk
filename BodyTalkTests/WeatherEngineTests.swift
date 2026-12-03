@@ -297,12 +297,20 @@ struct SummaryBuilderTests {
         // 重算开始时读到的：没说心情
         let stale = SummaryBuilder.build(from: raw, now: today.addingTimeInterval(3600), calendar: calendar)
         var stored = SharedStore.merged([], with: [stale], today: today)
-        // 重算途中用户点了「心情不好」「累」，已经写进本地
+        // 重算途中用户点了「心情不好」「累」或「生病了」，已经写进本地
         stored[0].summary.mood = .low
         stored[0].summary.feeling = .tired
+        stored[0].summary.condition = .sick
         let merged = SharedStore.merged(stored, with: [stale], today: today)
         #expect(merged[0].summary.mood == .low)
         #expect(merged[0].summary.feeling == .tired)
+        #expect(merged[0].summary.condition == .sick)
+
+        // 只改了 condition 时同样不能被旧快照覆盖
+        var onlyCondition = SharedStore.merged([], with: [stale], today: today)
+        onlyCondition[0].summary.condition = .sore
+        let mergedCondition = SharedStore.merged(onlyCondition, with: [stale], today: today)
+        #expect(mergedCondition[0].summary.condition == .sore)
     }
 
     @Test func infersMainSportFromRecentWorkouts() {
@@ -324,6 +332,12 @@ struct SummaryBuilderTests {
             workout(-1, .running), workout(-2, .running), workout(-3, .running),
             workout(-4, .strength), workout(-5, .strength), workout(-6, .cycling), workout(-8, nil),
         ]) == .mixed)
+        // 两种运动恰好各占一半：结果必须稳定（按 selectableCases 固定顺序，不随字典哈希跳变）
+        let tied = [
+            workout(-1, .strength), workout(-2, .strength), workout(-3, .strength),
+            workout(-4, .running), workout(-5, .running), workout(-6, .running),
+        ]
+        #expect(Set((0 ..< 20).map { _ in infer(tied) }) == [.running])
         // 28 天以前的不算
         #expect(infer([workout(-30, .swimming), workout(-31, .swimming), workout(-32, .swimming)]) == .mixed)
         #expect(infer([]) == .mixed)
@@ -354,6 +368,39 @@ struct SummaryBuilderTests {
             (DateInterval(start: at(0, 13), end: at(0, 20)), false),
         ], calendar: calendar)
         #expect(abs((dayShift[wakeDay]?.asleepHours ?? 0) - 7.0) < 0.001)
+    }
+
+    @Test func sleepBedtimeOffsetHandlesMidnightWrapCleanly() {
+        let wakeDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 0))!
+        func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(bySettingHour: hour, minute: minute, second: 0,
+                          of: calendar.date(byAdding: .day, value: dayOffset, to: wakeDay)!)!
+        }
+
+        let beforeMidnight = SummaryBuilder.aggregateSleepNights(asleep: [
+            (DateInterval(start: at(-1, 23, 30), end: at(0, 6, 30)), false),
+            (DateInterval(start: at(0, 13, 30), end: at(0, 14, 15)), false), // 午睡不改变入睡时刻
+        ], calendar: calendar)
+        #expect(beforeMidnight[wakeDay]?.bedtimeOffsetMinutes == -30)
+        #expect(beforeMidnight[wakeDay]?.bedtimeText == "23:30")
+
+        let afterMidnight = SummaryBuilder.aggregateSleepNights(asleep: [
+            (DateInterval(start: at(0, 1, 15), end: at(0, 7, 45)), false),
+        ], calendar: calendar)
+        #expect(afterMidnight[wakeDay]?.bedtimeOffsetMinutes == 75)
+        #expect(afterMidnight[wakeDay]?.bedtimeText == "01:15")
+
+        // 傍晚在沙发上眯 20 分钟，不算入睡时间；半夜醒 20 分钟再睡，也还是同一觉
+        let eveningNap = SummaryBuilder.aggregateSleepNights(asleep: [
+            (DateInterval(start: at(-1, 20, 0), end: at(-1, 20, 20)), false),
+            (DateInterval(start: at(-1, 23, 30), end: at(0, 3, 0)), false),
+            (DateInterval(start: at(0, 3, 20), end: at(0, 7, 0)), false),
+        ], calendar: calendar)
+        #expect(eveningNap[wakeDay]?.bedtimeText == "23:30")
+
+        // 23:30 (-30) 与 00:30 (+30) 平均应正好为 00:00，不会误算成正午 12:00
+        let avg = Baseline.mean([-30, 30])!
+        #expect(SleepNight.formatBedtime(offsetMinutes: Int(avg.rounded())) == "00:00")
     }
 
     @Test func detectsEveningTrainingRhythm() {

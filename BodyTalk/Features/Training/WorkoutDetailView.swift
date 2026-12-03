@@ -73,32 +73,8 @@ struct WorkoutDetailView: View {
                 }
 
                 if allowsAI, let onAskReview {
-                    Section {
-                        Button {
-                            onAskReview(WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar))
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                Text("问偶人细聊这次")
-                                    .font(.body.weight(.semibold))
-                                Spacer(minLength: 4)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.bold))
-                                    .opacity(0.75)
-                            }
-                            .foregroundStyle(Color.onAccent)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 50)
-                            .background(Color.accentColor, in: Capsule())
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(PressScaleButtonStyle())
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                    AskDollListSection(title: "问偶人细聊这次") {
+                        onAskReview(WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar))
                     }
                 }
             }

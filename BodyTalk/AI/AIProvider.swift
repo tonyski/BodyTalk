@@ -37,11 +37,11 @@ enum AIError: Error, Equatable {
 enum AIConsent: String, Sendable {
     case unknown, granted, denied
 
-    private static let key = "ai.consent"
+    static let storageKey = "ai.consent"
 
     static var current: AIConsent {
-        get { UserDefaults.standard.string(forKey: key).flatMap(AIConsent.init) ?? .unknown }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+        get { UserDefaults.standard.string(forKey: storageKey).flatMap(AIConsent.init) ?? .unknown }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: storageKey) }
     }
 }
 

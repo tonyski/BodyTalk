@@ -352,6 +352,39 @@ struct PrimarySheetButton: View {
     }
 }
 
+/// 列表详情页里的「问偶人…」入口分组（单次训练简报、单日记录详情共用）：
+/// 复用系统 insetGrouped 卡片外观，左对齐圆底图标 + 文案、右侧轻箭头，与上方建议卡视觉同源。
+struct AskDollListSection: View {
+    let title: String
+    let action: () -> Void
+
+    @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 32
+
+    var body: some View {
+        Section {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: badgeSize, height: badgeSize)
+                        .background(Color.accentColor.opacity(0.10), in: Circle())
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(.primary)
+        }
+    }
+}
+
 extension View {
     /// 弹窗通用的浅底细描边容器：在浅/深色与半透明玻璃底上都保持清晰边界。
     func sheetSurface<S: InsettableShape>(

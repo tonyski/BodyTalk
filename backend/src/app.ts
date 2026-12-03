@@ -219,13 +219,15 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       typeof body.max_tokens === "number" && body.max_tokens > 0 ? body.max_tokens : config.maxTokens,
       config.maxTokens,
     );
+    const isStream = body.stream === true;
     const upstreamBody: Record<string, unknown> = {
       model: config.deepSeekModel,
       messages: body.messages,
-      stream: body.stream === true,
+      stream: isStream,
       max_tokens: maxTokens,
       thinking: { type: "disabled" },
     };
+    if (isStream) upstreamBody.stream_options = { include_usage: true };
     if (Array.isArray(body.tools)) upstreamBody.tools = body.tools;
     if (body.response_format && typeof body.response_format === "object") {
       upstreamBody.response_format = body.response_format;

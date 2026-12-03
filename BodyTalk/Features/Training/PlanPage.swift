@@ -63,8 +63,9 @@ struct PlanPage: View {
         }
     }
 
+    @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
-    private var allowsAI: Bool { AIAccess.isAvailable && AIConsent.current != .denied }
+    private var allowsAI: Bool { AIAccess.isAvailable && aiConsentRaw != AIConsent.denied.rawValue }
     private var today: Date { calendar.startOfDay(for: Date()) }
 
     private var weathersByDate: [Date: Weather] {
@@ -317,7 +318,9 @@ struct PlanPage: View {
             AskView(
                 suggestions: model.askSuggestions,
                 initialQuestion: question,
-                weather: model.snapshot?.summary.weather
+                weather: model.snapshot?.summary.weather,
+                mood: model.snapshot?.summary.mood,
+                isEvening: model.isEvening
             )
         }
     }

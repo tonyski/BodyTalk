@@ -7,6 +7,7 @@ import SwiftUI
 /// - 底部：值得回看的日子（自动拎出雨天归因与高光日，并保留「全部记录」完整档案入口）
 struct RecordsPage: View {
     @Bindable var model: TodayViewModel
+    @Binding var page: HomePage
     /// 弹出全量记录或单日详情时通知 HomePager 暂停底层天气动画省电
     @Binding var isSheetPresented: Bool
     /// HomePager 打开周日来信前递增，单向收起本页弹窗
@@ -14,18 +15,25 @@ struct RecordsPage: View {
 
     @State private var windowDays = 30
     @State private var sheet: Sheet?
+    /// 当前面板关掉后接力弹出的下一个面板（如从单日详情转去「问问偶人」），避免叠双层弹窗
+    @State private var nextSheet: Sheet?
+    @State private var lastSheet: Sheet?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
+    private var allowsAI: Bool { AIAccess.isAvailable && aiConsentRaw != AIConsent.denied.rawValue }
 
     private enum Sheet: Identifiable {
         case dayDetail(DayRecord)
         case allRecords
+        case ask(String)
 
         var id: String {
             switch self {
             case let .dayDetail(record): "day-\(record.id.timeIntervalSince1970)"
             case .allRecords: "allRecords"
+            case .ask: "ask"
             }
         }
     }
@@ -98,22 +106,61 @@ struct RecordsPage: View {
             windowDays = 30
         }
         .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
-        .onChange(of: dismissSheetRequest) { sheet = nil }
-        .sheet(item: $sheet) { activeSheet in
+        .onChange(of: dismissSheetRequest) {
+            nextSheet = nil
+            sheet = nil
+        }
+        .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
+        .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
             switch activeSheet {
             case let .dayDetail(record):
                 DayRecordDetailSheet(
                     record: record,
                     sleepBaseline: sleepBaseline,
-                    plan: model.plan
+                    plan: model.plan,
+                    allowsAI: allowsAI,
+                    onAskDay: relayAsk
                 )
             case .allRecords:
                 AllRecordsArchiveSheet(
                     records: allDays.reversed(),
                     sleepBaseline: sleepBaseline,
-                    plan: model.plan
+                    plan: model.plan,
+                    allowsAI: allowsAI,
+                    onAskDay: relayAsk
+                )
+            case let .ask(question):
+                AskView(
+                    suggestions: model.askSuggestions,
+                    initialQuestion: question,
+                    weather: model.snapshot?.summary.weather,
+                    mood: model.snapshot?.summary.mood,
+                    isEvening: model.isEvening,
+                    onViewPlan: {
+                        Task { await model.load() }
+                        sheet = nil
+                        page = .training
+                    }
                 )
             }
+        }
+    }
+
+    private func relayAsk(_ question: String) {
+        nextSheet = .ask(question)
+        sheet = nil
+    }
+
+    private func sheetDismissed() {
+        let dismissed = lastSheet
+        lastSheet = nil
+        if let next = nextSheet {
+            nextSheet = nil
+            sheet = next
+            return
+        }
+        if case .ask = dismissed {
+            Task { await model.load() }
         }
     }
 
@@ -137,7 +184,6 @@ struct RecordsPage: View {
                     .background {
                         Capsule()
                             .fill(.black.opacity(0.22))
-                            .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1) }
                             .frame(height: 32)
                     }
                     .padding(.vertical, -6)
@@ -224,29 +270,17 @@ struct RecordsPage: View {
                                 .frame(height: 0.5)
                                 .padding(.vertical, 11)
                         }
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: pattern.icon)
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(pattern.isCaution ? Color.alertOnSky : .white.opacity(0.9))
-                                .frame(width: 30, height: 30)
-                                .background(
-                                    pattern.isCaution ? Color.alertOnSky.opacity(0.16) : .white.opacity(0.11),
-                                    in: Circle()
-                                )
-                                .accessibilityHidden(true)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(pattern.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(pattern.detail)
-                                    .font(.caption)
-                                    .lineSpacing(2.5)
-                                    .opacity(0.75)
-                                    .fixedSize(horizontal: false, vertical: true)
+                        if allowsAI, pattern.isCaution {
+                            Button {
+                                sheet = .ask(BodyPatterns.askQuestion(for: pattern))
+                            } label: {
+                                patternRow(pattern, tappable: true)
                             }
+                            .buttonStyle(PressScaleButtonStyle())
+                            .accessibilityHint("点按问偶人怎么调整")
+                        } else {
+                            patternRow(pattern, tappable: false)
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -255,6 +289,42 @@ struct RecordsPage: View {
         .padding(.vertical, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 22)
+    }
+
+    private func patternRow(_ pattern: BodyPatterns.Pattern, tappable: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: pattern.icon)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(pattern.isCaution ? Color.alertOnSky : .white.opacity(0.9))
+                .frame(width: 30, height: 30)
+                .background(
+                    pattern.isCaution ? Color.alertOnSky.opacity(0.16) : .white.opacity(0.11),
+                    in: Circle()
+                )
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pattern.title)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(pattern.detail)
+                    .font(.caption)
+                    .lineSpacing(2.5)
+                    .opacity(0.75)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if tappable {
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .opacity(0.32)
+                    .padding(.top, 9)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - 底部：值得回看的日子 + 全部记录入口

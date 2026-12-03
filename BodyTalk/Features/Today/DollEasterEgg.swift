@@ -101,11 +101,11 @@ enum DollEasterEgg {
 
     static func line(for moment: Highlights.Moment) -> String {
         switch moment {
-        case let .hrvBack(ms): "HRV 回到 \(ms) ms 了。前几天没白歇。"
+        case let .hrvBack(ms): "HRV 回到 \(ms) ms 了，状态回来了。"
         case let .sleepStreak(n): "连续 \(n) 晚睡够 \(Int(Highlights.enoughSleepHours)) 小时。我都看在眼里。"
         case let .steady(n): "连续 \(n) 天状态在线。稳，像个老送货员。"
         case let .hrvBest(ms): "今天 HRV \(ms) ms，是我认识你以来最高的一次。"
-        case .clearedUp: "昨天还在安全屋里歇着，今天就放晴了。歇对了。"
+        case .clearedUp: "昨天还阴着，今天就放晴了，缓过来了。"
         }
     }
 

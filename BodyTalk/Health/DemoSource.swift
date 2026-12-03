@@ -34,12 +34,12 @@ struct DemoSource: HealthDataSource {
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
 
-        // 最近 3 天的状态：(HRV, 静息心率, 昨晚睡眠, 深睡)
-        let recent: (hrv: Double, rhr: Double, sleep: Double, deep: Double) = switch scenario {
-        case .sunny, .off, .accumulating: (57, 55, 7.8, 1.6)
-        case .cloudy: (50, 57, 7.0, 1.2)
-        case .showers: (44, 58, 5.4, 0.7)
-        case .storm: (42, 63, 5.0, 0.5)
+        // 最近 3 天的状态：(HRV, 静息心率, 昨晚睡眠, 深睡, 昨晚入睡相对 0 点分钟偏移)
+        let recent: (hrv: Double, rhr: Double, sleep: Double, deep: Double, bedtime: Int) = switch scenario {
+        case .sunny, .off, .accumulating: (57, 55, 7.8, 1.6, -50)
+        case .cloudy: (50, 57, 7.0, 1.2, -25)
+        case .showers: (44, 58, 5.4, 0.7, 65)
+        case .storm: (42, 63, 5.0, 0.5, 95)
         }
 
         var raw = RawHealthData()
@@ -50,8 +50,8 @@ struct DemoSource: HealthDataSource {
             raw.hrvDaily[day(offset)] = isRecent ? recent.hrv : 52 + wobble
             raw.restingHRDaily[day(offset)] = isRecent ? recent.rhr : 56 - wobble / 2
             raw.sleepNights[day(offset)] = offset == 0
-                ? SleepNight(asleepHours: recent.sleep, deepHours: recent.deep)
-                : SleepNight(asleepHours: 7.2 + wobble / 5, deepHours: 1.3)
+                ? SleepNight(asleepHours: recent.sleep, deepHours: recent.deep, bedtimeOffsetMinutes: recent.bedtime)
+                : SleepNight(asleepHours: 7.2 + wobble / 5, deepHours: 1.3, bedtimeOffsetMinutes: -40 + Int((wobble * 8).rounded()))
         }
 
         // 平时隔天练 45 分钟（跑步与力量交替）。都停在昨天：演示一打开，今天还没练，首页的建议才是今天要做的事

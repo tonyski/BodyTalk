@@ -54,6 +54,10 @@ struct ChatProvider: AIProvider {
         if let planProgress, planProgress.due > 0 {
             user += "\n本周训练安排：该练 \(planProgress.due) 天，实际练了 \(planProgress.done) 天"
         }
+        let patterns = Self.recentPatterns(today: week.last?.date ?? Date()).map(\.promptLine)
+        if !patterns.isEmpty {
+            user += "\n近 30 天观察到的个人身体规律：" + patterns.joined(separator: "；")
+        }
         if let previousLetter, !previousLetter.isEmpty {
             user += "\n\n上一封周日来信（供承接，不要重复写）：\n" + String(previousLetter.prefix(400))
         }
@@ -73,6 +77,12 @@ struct ChatProvider: AIProvider {
         let count = Self.suggestionCount(history: history)
         let today = try Self.todayContext()
         var user = today.calendar + today.memory + "\n今天的摘要：\n" + today.summary
+        if history.isEmpty {
+            let cautions = Self.recentPatterns(days: today.days).filter(\.isCaution).map(\.title)
+            if !cautions.isEmpty {
+                user += "\n近期需要留意的个人规律：" + cautions.joined(separator: "；")
+            }
+        }
         if !history.isEmpty {
             // 回答可能很长（一周计划），只带最近两轮，够顺着往下问
             user += "\n\n刚才的对话：\n" + history.suffix(4)
@@ -114,6 +124,10 @@ struct ChatProvider: AIProvider {
         let workouts = await HealthToolbox.execute(name: "get_workouts", arguments: #"{"days":28}"#, now: now)
         var user = today.calendar + today.memory + "\n今天的摘要：\n" + today.summary
         user += "\n近 28 天训练摘要：\n" + workouts.json
+        let patterns = Self.recentPatterns(today: now, days: today.days).map(\.promptLine)
+        if !patterns.isEmpty {
+            user += "\n近 30 天观察到的个人身体规律：\n" + patterns.joined(separator: "\n")
+        }
         var seen = Set<String>()
         let picks = (sports.filter { $0 != .mixed }.map(\.title) + customSports).filter { seen.insert($0).inserted }
         if !picks.isEmpty {
@@ -150,14 +164,18 @@ struct ChatProvider: AIProvider {
                     messages += history.suffix(8).map { Message(role: $0.role.rawValue, content: $0.content) }
                     messages.append(Message(role: "user", content: question))
 
-                    // 模型可能连续几轮调工具；最多 4 轮，防止绕圈
+                    // 模型可能连续几轮调工具；最多 4 轮，防止绕圈。单次问答内复用同一份原始健康数据，避免重复查 HealthKit
+                    var cachedRaw: RawHealthData?
                     for round in 0 ..< 4 {
                         let calls = try await stream(messages, allowTools: round < 3, isFollowUp: round > 0) { continuation.yield($0) }
                         guard !calls.isEmpty else { break }
                         messages.append(Message(role: "assistant", content: "", tool_calls: calls))
                         for call in calls {
+                            if cachedRaw == nil, HealthToolbox.needsRawData(call.function.name) {
+                                cachedRaw = await TodayPipeline.rawData()
+                            }
                             let output = await HealthToolbox.execute(
-                                name: call.function.name, arguments: call.function.arguments)
+                                name: call.function.name, arguments: call.function.arguments, cachedRaw: cachedRaw)
                             if let evidence = output.evidence { onEvidence?(evidence) }
                             messages.append(Message(role: "tool", content: output.json, tool_call_id: call.id))
                         }
@@ -172,10 +190,21 @@ struct ChatProvider: AIProvider {
     }
 
     /// 回答问题和出问题选项共用的背景：日期和最近几天的天气、偶人记得的事和本周安排、今天的摘要 JSON。
-    private static func todayContext() throws -> (calendar: String, memory: String, summary: String) {
+    private static func todayContext() throws -> (calendar: String, memory: String, summary: String, days: [DayRecord]) {
         let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
         let summary = try days.last.map { try Prompts.summaryJSON(for: $0.summary) } ?? "（今天还没有摘要）"
-        return (calendarLine(days: days), PlanService.askContext(), summary)
+        return (calendarLine(days: days), PlanService.askContext(), summary, days)
+    }
+
+    /// 近 30 天本地身体规律；调用方已读过 `days` 时直接复用，避免重复读盘。
+    private static func recentPatterns(today: Date = Date(), days: [DayRecord]? = nil) -> [BodyPatterns.Pattern] {
+        let demo = TodayPipeline.isDemo
+        let allDays = days ?? SharedStore.loadDays(demo: demo)
+        let sleepBaseline = SharedStore.loadToday(demo: demo)?.sleepBaselineHours
+        return BodyPatterns.patterns(
+            in: BodyPatterns.slice(allDays, windowDays: 30, today: today),
+            sleepBaseline: sleepBaseline
+        )
     }
 
     /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
@@ -315,11 +344,12 @@ struct ChatProvider: AIProvider {
         }
 
         var calls: [Int: ToolCall] = [:]
+        let decoder = JSONDecoder()
         for try await line in bytes.lines {
             guard line.hasPrefix("data:") else { continue }
             let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
             if payload == "[DONE]" { break }
-            guard let chunk = try? JSONDecoder().decode(Chunk.self, from: Data(payload.utf8)),
+            guard let chunk = try? decoder.decode(Chunk.self, from: Data(payload.utf8)),
                   let delta = chunk.choices.first?.delta
             else { continue }
 
