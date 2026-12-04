@@ -14,7 +14,7 @@ Daily summaries, history, letters, and settings are saved on your phone. Any rec
 
 ## What we send to a third-party service
 
-Only after you explicitly agree, Dollman sends the following to DeepSeek, a third-party text generation service. This is used to write your daily message, answer your questions, and write Sunday Letters:
+Only after you explicitly agree, Dollman sends the following to DeepSeek, a third-party AI service. This is used to write your daily message, answer your questions, and write Sunday Letters:
 
 - Aggregated health summaries and patterns calculated on your phone, such as “3-day average HRV: 48 ms, baseline: 52 ms,” “6.5 hours of sleep last night, average bedtime: 23:40,” or a summary of sleep or workout patterns observed over the last 30 days.
 - How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights while traveling). A selected condition is shared only during the time period you chose.
@@ -23,7 +23,7 @@ Only after you explicitly agree, Dollman sends the following to DeepSeek, a thir
 
 Dollman does not send individual health samples, names, email addresses, or locations.
 
-You can switch off online access in Settings at any time. Once it is off, Dollman stops sending health summaries and questions. Each Ask Dollman answer lists the data it consulted. The kinds of information it can share are listed above.
+You can switch off Dollman AI in Settings at any time. Once it is off, Dollman stops sending health summaries and questions. Each Ask Dollman answer lists the data it consulted. The kinds of information it can share are listed above.
 
 Our servers forward this information to DeepSeek. They do not store the content of requests or replies, including in logs. DeepSeek handles the information it receives under its own privacy policy.
 

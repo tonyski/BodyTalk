@@ -160,15 +160,15 @@ struct AskView: View {
                 .background(
                     LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom),
                     in: Circle())
-            Text(pendingQuestion != nil ? "开启联网后，马上帮你回答" : "想问什么？")
+            Text(pendingQuestion != nil ? "开启偶人 AI 后，马上帮你回答" : "想问什么？")
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
             // 保持单行简短，让 5 个问题和「换一批」一屏稳稳放下
             Text(pendingQuestion != nil
-                 ? "同意下面的联网说明后，会立刻发出这个问题"
+                 ? "同意下面的说明后，会立刻发出这个问题"
                  : gate != .open
                      ? "打开后，按你今天的身体出几个问题"
-                     : model.isSuggesting && model.options.isEmpty
+                     : model.isSuggesting && !model.isRefreshing
                          ? "正在按你今天的身体想几个问题…"
                          : "按你今天的身体想了几个问题")
                 .font(.subheadline)
@@ -183,12 +183,6 @@ struct AskView: View {
                     ForEach(suggestions, id: \.self) { optionLabel($0, fullWidth: true, tappable: false) }
                         .opacity(0.45)
                         .accessibilityHidden(true)
-                } else if model.isSuggesting, model.options.isEmpty {
-                    ForEach(0 ..< 5, id: \.self) { _ in
-                        optionLabel("这里是一个推荐的问题", fullWidth: true)
-                            .redacted(reason: .placeholder)
-                    }
-                    .accessibilityHidden(true)
                 } else {
                     ForEach(model.options, id: \.self) { option in
                         Button {
@@ -199,6 +193,12 @@ struct AskView: View {
                         }
                         .buttonStyle(PressScaleButtonStyle())
                     }
+                    // 还在出：出好后留着的先能点，剩下的位置用骨架占满 5 行，出好时高度不变
+                    ForEach(0 ..< placeholderCount(total: 5), id: \.self) { _ in
+                        optionLabel("这里是一个推荐的问题", fullWidth: true)
+                            .redacted(reason: .placeholder)
+                    }
+                    .accessibilityHidden(true)
                 }
                 if gate == .open {
                     actionRow(alignment: .center)
@@ -247,25 +247,15 @@ struct AskView: View {
            model.turns.filter({ $0.role == .user }).count == 1 {
             workoutPlanAction
         }
-        if model.isSuggesting, model.options.isEmpty {
-            // 占位和出好的选项一样大小、一样靠右：出好时只是内容变了，下面的东西不会跳
+        let loading = model.isSuggesting && !model.isRefreshing
+        // 用 isSuggesting 而不是 loading：选项为空时点「换一批」，转着的箭头也要留在原处
+        if model.isSuggesting || !model.options.isEmpty || model.note != nil {
             VStack(alignment: .trailing, spacing: 8) {
-                Text("想想你还会问什么…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ForEach(["这里是一个问题", "这里是一个稍长的问题", "这是问题"], id: \.self) {
-                    optionLabel($0, fullWidth: false)
-                }
-                .redacted(reason: .placeholder)
-                .accessibilityHidden(true)
-                // 下面那行也先占着：出好时整块高度不变，不会有一行掉到屏幕外
-                actionRow(alignment: .trailing)
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.top, 4)
-        } else if !model.options.isEmpty || model.note != nil {
-            VStack(alignment: .trailing, spacing: 8) {
-                if !model.options.isEmpty {
+                if loading {
+                    Text("想想你还会问什么…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if !model.options.isEmpty {
                     Text(model.turns.last?.failed == true ? "再问一次" : "接着问")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -279,6 +269,12 @@ struct AskView: View {
                     }
                     .buttonStyle(PressScaleButtonStyle())
                 }
+                // 占位和出好的选项一样大小、一样靠右：出好时只是内容变了，下面的东西不会跳
+                ForEach(0 ..< placeholderCount(total: 3), id: \.self) { index in
+                    optionLabel(["这里是一个问题", "这里是一个稍长的问题", "这是问题"][index % 3], fullWidth: false)
+                }
+                .redacted(reason: .placeholder)
+                .accessibilityHidden(true)
                 actionRow(alignment: .trailing)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -329,6 +325,12 @@ struct AskView: View {
         .task { await Membership.shared.loadSavingsIfNeeded() }
     }
 
+    /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
+    private func placeholderCount(total: Int) -> Int {
+        guard model.isSuggesting, !model.isRefreshing else { return 0 }
+        return max(0, total - model.options.count)
+    }
+
     /// 选项下面：提示和「换一批」。淡的文字按钮，不和选项抢眼。
     @ViewBuilder private func actionRow(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 0) {
@@ -344,7 +346,13 @@ struct AskView: View {
                     optionTaps += 1
                     model.loadOptions(refresh: true)
                 } label: {
-                    Label("换一批", systemImage: "arrow.clockwise")
+                    Label {
+                        Text("换一批")
+                    } icon: {
+                        // 换的时候箭头一直转：点了就知道在换
+                        Image(systemName: "arrow.clockwise")
+                            .symbolEffect(.rotate, options: .repeat(.continuous), isActive: model.isRefreshing)
+                    }
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
                         // 不加左右留白：靠右时和上面选项的右边对齐
@@ -518,7 +526,7 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch gate {
             case .consent:
-                Text("联网后，我才能回答你")
+                Text("开启偶人 AI 后，我才能回答你")
                     .font(.subheadline.weight(.semibold))
                 Text("打开后，我能回答提问、帮你排这周的训练，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
                     .font(.footnote)

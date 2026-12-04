@@ -154,7 +154,7 @@ private struct SignalRow: View {
             return switch signal.kind {
             case .load: L10n.pick(zhHans: "记录太少", zhHant: "記錄太少", en: "Too few")
             case .feeling: L10n.pick(zhHans: "没说", zhHant: "沒說", en: "Not set")
-            default: L10n.pick(zhHans: "无数据", zhHant: "無資料", en: "No data")
+            default: L10n.pick(zhHans: "暂无数据", zhHant: "暫無資料", en: "No data")
             }
         }
         if signal.kind == .feeling, let feeling = snapshot.summary.feeling { return feeling.title }

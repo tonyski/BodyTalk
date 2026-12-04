@@ -744,6 +744,40 @@ test("订阅：本地联调时接受 Xcode 的 StoreKit 测试凭证", async () 
   assert.equal((await post("/subscription", { transaction: unsigned }, auth)).status, 200);
 });
 
+test("订阅：正式后台同时接受沙盒交易（TestFlight、App 审核），沙盒会员和正式会员分开记账", async () => {
+  const both = { bundleId: BUNDLE_ID, rootCA: appStore.root, allowXcode: false, environments: ["Production", "Sandbox"] as const };
+  const { app, post, signIn } = setup({ storeKit: both });
+  const sandboxUser = await signIn();
+  const productionUser = await signIn();
+  const sandbox = transaction({ environment: "Sandbox" });
+  const usage = async (auth: Record<string, string>) =>
+    (await (await app(new Request("http://localhost/usage", { headers: auth }))).json()) as { pro: boolean };
+
+  const reply = await post("/subscription", { transaction: sandbox }, sandboxUser.auth);
+  assert.equal(reply.status, 200);
+  assert.equal(((await reply.json()) as { pro: boolean }).pro, true);
+  assert.equal((await post("/subscription", { transaction: transaction() }, productionUser.auth)).status, 200);
+  // Xcode 本地凭证照样不收
+  assert.equal((await post("/subscription", { transaction: transaction({ environment: "Xcode" }) }, sandboxUser.auth)).status, 400);
+
+  // 沙盒退款只撤销沙盒会员：同一个 originalTransactionId 的正式会员不受影响
+  const signedPayload = signApplePayload({
+    notificationType: "REFUND", signedDate: Date.now() + 1000,
+    data: { bundleId: BUNDLE_ID, environment: "Sandbox", status: 5,
+      signedTransactionInfo: transaction({ environment: "Sandbox", revocationDate: Date.now() }) },
+  });
+  assert.equal((await post("/subscription/notifications", { signedPayload })).status, 204);
+  assert.equal((await usage(sandboxUser.auth)).pro, false);
+  assert.equal((await usage(productionUser.auth)).pro, true);
+});
+
+test("订阅：只接受沙盒时不收正式交易", async () => {
+  const { post, signIn } = setup({ storeKit: { bundleId: BUNDLE_ID, rootCA: appStore.root, allowXcode: false, environments: ["Sandbox"] } });
+  const { auth } = await signIn();
+  assert.equal((await post("/subscription", { transaction: transaction() }, auth)).status, 400);
+  assert.equal((await post("/subscription", { transaction: transaction({ environment: "Sandbox" }) }, auth)).status, 200);
+});
+
 test("订阅：设备重新注册不会丢掉会员", async () => {
   const { post, signIn, store } = setup();
   const { device, auth } = await signIn();

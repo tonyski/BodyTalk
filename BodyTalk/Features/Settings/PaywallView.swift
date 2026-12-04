@@ -64,7 +64,7 @@ struct PaywallView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if isSyncing {
-                        ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "同步会员", zhHant: "同步會員", en: "Sync membership")))
+                        ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm membership")))
                     } else if membership.isPro {
                         Button {
                             showingManageSubscriptions = true
@@ -95,16 +95,16 @@ struct PaywallView: View {
             Text("偶人会员").font(.title2.bold())
             if membership.isPro, !AIAccess.isReady || !membership.isActivated {
                 if !AIAccess.isReady {
-                    Text(L10n.pick(zhHans: "开启「让偶人联网」后即可使用会员的 AI 权益。",
-                                   zhHant: "開啟「讓偶人連網」後即可使用會員的 AI 權益。",
-                                   en: "Turn on online features to use your membership AI benefits."))
+                    Text(L10n.pick(zhHans: "开启「偶人 AI」后即可使用会员权益。",
+                                   zhHant: "開啟「偶人 AI」後即可使用會員權益。",
+                                   en: "Turn on Dollman AI to use your membership benefits."))
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if isSyncing || membership.isActivating {
-                    ProgressView(L10n.pick(zhHans: "正在同步会员", zhHant: "正在同步會員", en: "Syncing membership"))
+                    ProgressView(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming membership"))
                         .font(.subheadline)
                 } else {
                     Text(pendingMessage).font(.subheadline).foregroundStyle(.secondary)
-                    PrimarySheetButton(title: L10n.pick(zhHans: "同步会员", zhHant: "同步會員", en: "Sync membership")) {
+                    PrimarySheetButton(title: L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm membership")) {
                         Task { await sync() }
                     }
                 }
@@ -126,28 +126,28 @@ struct PaywallView: View {
 
     private var benefits: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(L10n.pick(zhHans: "按状态调整剩余计划", zhHant: "按狀態調整剩餘計畫", en: "Adjust the rest of your training plan"), systemImage: "calendar")
+            Label(L10n.pick(zhHans: "按状态调整剩下的安排", zhHant: "按狀態調整剩下的安排", en: "Adjust the rest of your week"), systemImage: "calendar")
             Label(L10n.pick(zhHans: "复盘后安排下一练", zhHant: "複盤後安排下一練", en: "Plan your next session after a workout review"), systemImage: "arrow.turn.down.right")
             if let usage = membership.usage {
                 Divider()
                 let planLimit = usage.memberPlansLimit
                 let questions = usage.memberQuestionsLimit
-                Text(L10n.pick(zhHans: "每天最多调整 \(planLimit) 次、提问 \(questions) 次。",
-                               zhHant: "每天最多調整 \(planLimit) 次、提問 \(questions) 次。",
+                Text(L10n.pick(zhHans: "每天可以排课或调整 \(planLimit) 次、提问 \(questions) 次。",
+                               zhHant: "每天可以排課或調整 \(planLimit) 次、提問 \(questions) 次。",
                                en: "Up to \(planLimit) plan requests and \(questions) questions daily."))
                 if membership.isPro {
-                    Text(L10n.pick(zhHans: "剩余：排课 \(usage.plansRemaining) 次，提问 \(usage.questionsRemaining) 次。",
-                                   zhHant: "剩餘：排課 \(usage.plansRemaining) 次，提問 \(usage.questionsRemaining) 次。",
+                    Text(L10n.pick(zhHans: "剩余：排课或调整 \(usage.plansRemaining) 次，提问 \(usage.questionsRemaining) 次。",
+                                   zhHant: "剩餘：排課或調整 \(usage.plansRemaining) 次，提問 \(usage.questionsRemaining) 次。",
                                    en: "Remaining: \(usage.plansRemaining) plan requests and \(usage.questionsRemaining) questions."))
                 }
-                Text(L10n.pick(zhHans: "本地时间 \(usage.resetTime) 重置。", zhHant: "當地時間 \(usage.resetTime) 重設。",
-                               en: "Resets at \(usage.resetTime) local time."))
+                Text(L10n.pick(zhHans: "每天 \(usage.resetTime) 重置。", zhHant: "每天 \(usage.resetTime) 重設。",
+                               en: "Resets daily at \(usage.resetTime)."))
                     .foregroundStyle(.secondary)
             }
             if !membership.isPro {
-                Text(L10n.pick(zhHans: "免费版可体验一次 AI 排课或调整。身体天气、来信和本地排课可继续使用。",
-                               zhHant: "免費版可體驗一次 AI 排課或調整。身體天氣、來信與本機排課可繼續使用。",
-                               en: "Free includes one AI plan or adjustment. Body Weather, letters, and offline planning remain available."))
+                Text(L10n.pick(zhHans: "免费版可体验一次 AI 排课或调整。身体天气、来信和普通排课都能一直用。",
+                               zhHant: "免費版可體驗一次 AI 排課或調整。身體天氣、來信與普通排課都能一直用。",
+                               en: "Free includes one AI plan or adjustment. Body Weather, letters, and regular planning stay free."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -159,8 +159,8 @@ struct PaywallView: View {
     }
 
     private var pendingMessage: String {
-        L10n.pick(zhHans: "购买已确认，会员权益还在同步。", zhHant: "購買已確認，會員權益仍在同步。",
-                  en: "Purchase confirmed. Membership is still syncing.")
+        L10n.pick(zhHans: "购买已确认，会员权益还在开通中。", zhHant: "購買已確認，會員權益還在開通中。",
+                  en: "Purchase confirmed. Membership is still activating.")
     }
 
     private var unavailableMessage: String {

@@ -12,7 +12,7 @@ You can use Dollman without a wearable or with less than 14 days of wearable dat
 
 ### What information does Dollman send?
 
-With your permission, Dollman sends aggregated health summaries and the questions you select in Ask Dollman to a third-party text generation service so it can write replies. Raw health data stays on your iPhone. Each answer in Ask Dollman lists the data it consulted. You can turn off online access at any time in Settings.
+With your permission, Dollman sends aggregated health summaries and the questions you select in Ask Dollman to a third-party AI service so it can write replies. Raw health data stays on your iPhone. Each answer in Ask Dollman lists the data it consulted. You can turn off Dollman AI at any time in Settings.
 
 ### How do I delete my data?
 

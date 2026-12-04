@@ -75,7 +75,7 @@ enum PlanService {
             return L10n.pick(zhHans: "这份安排没有可调整的日期了。", zhHant: "這份安排沒有可調整的日期了。", en: "There are no remaining days to adjust.")
         }
         if !target.canMeetTrainingDays {
-            return L10n.pick(zhHans: "剩余日程排不下这个训练天数。", zhHant: "剩餘日程排不下這個訓練天數。",
+            return L10n.pick(zhHans: "剩下的日子排不下这么多天训练了，少选一天试试。", zhHant: "剩下的日子排不下這麼多天訓練了，少選一天試試。",
                              en: "The remaining days can't fit that workout count.")
         }
         return nil
@@ -137,8 +137,8 @@ enum PlanService {
             )
         case nil:
             L10n.pick(
-                zhHans: "今天的安排：「\(action)」，照原计划",
-                zhHant: "今天的安排：「\(action)」，照原計畫",
+                zhHans: "今天的安排：「\(action)」，照原安排",
+                zhHant: "今天的安排：「\(action)」，照原安排",
                 en: "Today's plan: \"\(action)\" (unchanged)"
             )
         }

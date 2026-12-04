@@ -145,7 +145,7 @@ struct TrainingView: View {
                     if selectedSports.isEmpty && customSports.isEmpty {
                         Text("不选时按近期训练记录判断，现在是：\(inferredSportsText)。")
                     } else {
-                        Text("可多选。排课、首页建议和周日来信都会贴合这些类型。")
+                        Text("可多选。排训练、每天的话和周日来信都会贴合这些类型。")
                     }
                 }
 
@@ -194,7 +194,7 @@ struct TrainingView: View {
                 } header: {
                     Text("伤病和限制")
                 } footer: {
-                    Text("可多选。偶人说话、排训练和写周信都会避开这里选的限制。")
+                    Text("可多选。排训练、每天的话和周日来信都会避开这里选的限制。")
                 }
             }
             .sensoryFeedback(.selection, trigger: chipTaps)

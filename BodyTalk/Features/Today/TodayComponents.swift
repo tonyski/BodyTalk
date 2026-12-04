@@ -729,7 +729,7 @@ struct CheckInView: View {
                         .buttonStyle(PressScaleButtonStyle())
                         if let onDemo {
                             Button(action: onDemo) {
-                                Text("还没有？先看演示")
+                                Text("还没有设备？先看演示")
                                     .underline()
                                     .frame(minHeight: 44)
                                     .contentShape(Rectangle())

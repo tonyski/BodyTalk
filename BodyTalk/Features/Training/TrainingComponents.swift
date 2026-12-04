@@ -484,7 +484,7 @@ struct QuickLogPromptCard: View {
     var body: some View {
         TwoLineCardButton(
             icon: "plus",
-            title: L10n.pick(zhHans: "补一条训练", zhHant: "補一條訓練", en: "Log a Workout"),
+            title: L10n.pick(zhHans: "补记一次训练", zhHant: "補記一次訓練", en: "Log a Workout"),
             subtitle: L10n.pick(zhHans: "没戴表也能记，马上看怎么恢复", zhHant: "沒戴錶也能記，馬上獲得恢復建議", en: "No watch needed — get instant recovery tips"),
             action: onTap
         )
@@ -731,7 +731,7 @@ struct RecentWorkoutsSheet: View {
             .toolbar {
                 if let onQuickLog {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("补一条", action: onQuickLog)
+                        Button("补记", action: onQuickLog)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {

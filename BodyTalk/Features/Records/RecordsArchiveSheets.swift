@@ -261,7 +261,7 @@ struct AllRecordsArchiveSheet: View {
         var meta: [String] = []
         if let hrv = summary.hrv3d { meta.append("HRV \(Fmt.int(hrv))") }
         if let sleep = summary.sleepHours {
-            meta.append(L10n.pick(zhHans: "睡 \(Fmt.one(sleep))h", zhHant: "睡 \(Fmt.one(sleep))h", en: "Sleep \(Fmt.one(sleep))h"))
+            meta.append(L10n.pick(zhHans: "睡 \(Fmt.one(sleep)) 小时", zhHant: "睡 \(Fmt.one(sleep)) 小時", en: "Sleep \(Fmt.one(sleep))h"))
         }
         if meta.isEmpty, let hr = summary.restingHR {
             meta.append(L10n.pick(zhHans: "心率 \(Fmt.int(hr))", zhHant: "心率 \(Fmt.int(hr))", en: "RHR \(Fmt.int(hr))"))

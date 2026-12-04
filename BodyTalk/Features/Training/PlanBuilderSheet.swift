@@ -23,6 +23,7 @@ struct PlanBuilderSheet: View {
     @State private var days: Int
     @State private var confirmingConsent = false
     @State private var taps = 0
+    @State private var showingPaywall = false
 
     init(
         hasExistingPlan: Bool,
@@ -58,21 +59,64 @@ struct PlanBuilderSheet: View {
         orderedSports.count + selectedCustomSports.count
     }
 
+    /// 联网与否都是偶人来排，只是排法不同：一个按钮，下方一行说明这次怎么排
     private var primaryButtonTitle: String {
-        if allowsAI {
-            return hasExistingPlan
-                ? L10n.pick(zhHans: "让偶人重新排", zhHant: "讓偶人重新排", en: "Have Dollman Rebuild")
-                : L10n.pick(zhHans: "让偶人排这周", zhHant: "讓偶人排這週", en: "Have Dollman Plan")
-        }
-        return hasExistingPlan
-            ? L10n.pick(zhHans: "重新生成安排", zhHant: "重新產生安排", en: "Regenerate Plan")
-            : L10n.pick(zhHans: "生成这周安排", zhHant: "產生這週安排", en: "Generate Plan")
+        hasExistingPlan
+            ? L10n.pick(zhHans: "让偶人重新排", zhHant: "讓偶人重新排", en: "Have Dollman Rebuild")
+            : L10n.pick(zhHans: "让偶人排这周", zhHant: "讓偶人排這週", en: "Have Dollman Plan")
     }
 
-    private var primaryButtonSubtitle: String? {
-        allowsAI && AIConsent.current == .unknown
-            ? L10n.pick(zhHans: "首次需同意联网", zhHant: "首次需同意連網", en: "Requires online permission first time")
-            : nil
+    /// AI 排课次数已用完（打开时向后台取一次）：直接在本机排，不再关弹窗转一圈才撞上额度卡。
+    /// 免费用户是终身一次的体验，会员才是每天重置
+    private var planQuotaUsedUp: Bool {
+        guard allowsAI, AIConsent.current == .granted, let usage = Membership.shared.usage,
+              usage.plansRemaining <= 0 else { return false }
+        // 免费的体验次数不会重置；会员的每日次数过了重置时间就当作已恢复，等后台确认
+        return !Membership.shared.isActivated || usage.resetAt / 1000 > Date().timeIntervalSince1970
+    }
+
+    private var usesAI: Bool { allowsAI && !planQuotaUsedUp }
+
+    private var planModeHint: String {
+        guard allowsAI else {
+            if AIAccess.isAvailable, AIConsent.current == .denied {
+                return L10n.pick(
+                    zhHans: "偶人 AI 已关闭，按你选的直接排",
+                    zhHant: "偶人 AI 已關閉，按你選的直接排",
+                    en: "Dollman AI is off · Plans from your picks"
+                )
+            }
+            return L10n.pick(
+                zhHans: "按你选的直接排",
+                zhHant: "按你選的直接排",
+                en: "Plans from your picks"
+            )
+        }
+        if planQuotaUsedUp {
+            return Membership.shared.isActivated
+                ? L10n.pick(
+                    zhHans: "今天的 AI 排课用完了，这次按你选的直接排",
+                    zhHant: "今天的 AI 排課用完了，這次按你選的直接排",
+                    en: "Today's AI plans are used up · Plans from your picks"
+                )
+                : L10n.pick(
+                    zhHans: "免费 AI 排课已体验过，这次按你选的直接排",
+                    zhHant: "免費 AI 排課已體驗過，這次按你選的直接排",
+                    en: "Free AI plan already used · Plans from your picks"
+                )
+        }
+        if AIConsent.current == .unknown {
+            return L10n.pick(
+                zhHans: "首次使用 AI 需要你同意",
+                zhHant: "首次使用 AI 需要你同意",
+                en: "AI needs your OK the first time"
+            )
+        }
+        return L10n.pick(
+            zhHans: "用 AI 结合近 4 周训练来排",
+            zhHant: "用 AI 結合近 4 週訓練來排",
+            en: "AI plans from your last 4 weeks"
+        )
     }
 
     private var sportsHint: String {
@@ -164,18 +208,20 @@ struct PlanBuilderSheet: View {
 
             if confirmingConsent {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("开启联网，让偶人结合近 4 周记录帮你排")
+                    Text("开启偶人 AI，结合近 4 周记录帮你排")
                         .font(.subheadline.weight(.semibold))
                     Text("发出去的只有汇总后的数字和你填的训练信息，原始健康数据不离开手机。打开后每天的话和周日来信也会按你的数据来写，随时能在设置里关。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    PrimarySheetButton(title: L10n.pick(zhHans: "同意并排这周", zhHant: "同意並排這週", en: "Agree & Build Plan")) {
+                    PrimarySheetButton(title: hasExistingPlan
+                        ? L10n.pick(zhHans: "同意并重新排", zhHant: "同意並重新排", en: "Agree & Rebuild")
+                        : L10n.pick(zhHans: "同意并排这周", zhHant: "同意並排這週", en: "Agree & Build Plan")) {
                         AIConsent.current = .granted
                         dismiss()
                         onConfirm(orderedSports, selectedCustomSports, days, true)
                     }
-                    SecondarySheetButton(title: L10n.pick(zhHans: "先不联网，直接排", zhHant: "先不連網，直接排", en: "Stay Offline & Generate")) {
+                    SecondarySheetButton(title: L10n.pick(zhHans: "先不用 AI，直接排", zhHant: "先不用 AI，直接排", en: "Plan Without AI")) {
                         dismiss()
                         onConfirm(orderedSports, selectedCustomSports, days, false)
                     }
@@ -185,33 +231,46 @@ struct PlanBuilderSheet: View {
                 .transition(.opacity)
             } else {
                 VStack(spacing: 10) {
-                    PrimarySheetButton(title: primaryButtonTitle, subtitle: primaryButtonSubtitle) {
+                    PrimarySheetButton(title: primaryButtonTitle) {
                         if allowsAI, AIConsent.current == .unknown {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                 confirmingConsent = true
                             }
                         } else {
                             dismiss()
-                            onConfirm(orderedSports, selectedCustomSports, days, allowsAI)
+                            onConfirm(orderedSports, selectedCustomSports, days, usesAI)
                         }
                     }
-                    if allowsAI {
-                        // 断网、次数用完时偶人排不了：留一条不用等的路，不至于这周排不上
-                        SecondarySheetButton(title: L10n.pick(zhHans: "不等偶人，直接生成", zhHant: "不等偶人，直接產生", en: "Generate Offline Instead")) {
-                            dismiss()
-                            onConfirm(orderedSports, selectedCustomSports, days, false)
+                    // 一个按钮：断网/出错时 PlanPage 自动退回本机排，等久了生成卡上能「先在本机排」；次数用完在这里提前改为本机排
+                    Text(planModeHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                    // 免费次数用完：本机照样排，只轻轻留一个会员入口，开通后回到这里就能联网排
+                    if planQuotaUsedUp, !Membership.shared.isActivated {
+                        Button(L10n.pick(zhHans: "开通会员，继续用 AI 排", zhHant: "開通會員，繼續用 AI 排", en: "Keep planning with AI as a member")) {
+                            showingPaywall = true
                         }
-                    } else {
-                        Text("每天按身体天气自动调整，点任意一天也能随时改")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
                 .padding(.top, 4)
             }
         }
         .sensoryFeedback(.selection, trigger: taps)
+        .task {
+            if AIAccess.isReady { await Membership.shared.loadUsage() }
+            // 会员入口可能出现：先备好付费页上的年付折算价
+            await Membership.shared.loadSavingsIfNeeded()
+        }
+        .sheet(isPresented: $showingPaywall) {
+            PaywallView {
+                Task { await Membership.shared.loadUsage() }
+            }
+        }
     }
 }
 

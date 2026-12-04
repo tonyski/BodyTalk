@@ -10,10 +10,10 @@ It is not a medical device and provides no medical advice.
 
 3. HOW TO ACCESS THE MAIN FEATURES
 - No account, login, or demo credentials required.
-- Without Health data or access, the app offers "去「健康」里检查权限" (check permissions) and "还没有？先看演示" (View demo, built-in sample data).
+- Without Health data or access, the app offers "去「健康」里检查权限" (check permissions) and "还没有设备？先看演示" (View demo, built-in sample data).
 - Three pages, swipe or tap the top labels: "记录" (Records), "今天" (Today), "训练" (Training). Settings (gear) top right.
-- "今天" (Today): body weather and suggestion. Tap "为什么是…" (Why) for metric details. Long-press the suggestion to mark today's workout done. "问问偶人" (Ask the doll) is at the bottom: tap a suggested question (no free-text input); needs the optional online feature (consent prompt or Settings > "让偶人联网").
-- "训练" (Training): tap "安排这周" (Plan this week), choose types and days per week, then generate in-place with "让偶人排这周" (online, with inline consent prompt on first use) or "不等偶人，直接生成" (offline). Tap any day to edit or move it. "偏好" (Preferences, top right on Training) opens "你的训练" (Your training): types, goal, injuries. Tap a completed workout for its review; the plan's "..." menu has "补记一次训练" (log a workout).
+- "今天" (Today): body weather and suggestion. Tap "为什么是…" (Why) for metric details. Long-press the suggestion to mark today's workout done. "问问偶人" (Ask the doll) is at the bottom: tap a suggested question (no free-text input); needs the optional "偶人 AI" (Dollman AI) feature (consent prompt on first use, or the Settings toggle "偶人 AI").
+- "训练" (Training): tap "安排这周" (Plan this week), choose types and days per week, then tap "让偶人排这周" (Have Dollman plan). With Dollman AI on it plans via AI (inline consent prompt on first use, falls back to an on-device plan if unreachable); with it off the plan is generated on-device. Tap any day to edit or move it. "偏好" (Preferences, top right on Training) opens "你的训练" (Your training): types, goal, injuries. Tap a completed workout for its review; the plan's "..." menu has "补记一次训练" (log a workout).
 - "记录" (Records): 14/30-day body rhythm trend chart, on-device observed patterns, notable days, full records archive, and the Sunday letter archive.
 - Check-in: after "累" (Tired) the doll asks "怎么了？" (late nights, sore, sick, period, low mood) and follows up the next day. Choosing "心情不好" (low mood) shows a "跟我呼吸 1 分钟" (1-min breathing) link in the doll's bubble.
 - Also: widgets, Apple Watch app, optional morning reminder.
@@ -23,8 +23,8 @@ It is not a medical device and provides no medical advice.
 4. EXTERNAL SERVICES
 - Apple HealthKit: read-only. All weather calculations run on-device; raw Health data never leaves the phone.
 - Apple App Attest: anonymously verifies requests come from a genuine copy of the app.
-- Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional online text requests and enforces per-device daily limits. Stores only an anonymous device ID and daily count; never stores health summaries or messages.
-- DeepSeek API (third-party cloud text service): composes daily messages, replies in "问问偶人", weekly plans and the Sunday letter, only after the user opts in. Only a brief non-identifying summary (e.g., "HRV slightly below usual, slept 6.5 hours"), the user's chosen workout types/goal/limits and the tapped question are sent, never raw Health records. With the online feature off, the app works fully using built-in local text.
+- Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional Dollman AI requests and enforces per-device daily limits. Stores only an anonymous device ID and daily count; never stores health summaries or messages.
+- DeepSeek API (third-party cloud text service): composes daily messages, replies in "问问偶人", weekly plans and the Sunday letter, only after the user opts in. Only a brief non-identifying summary (e.g., "HRV slightly below usual, slept 6.5 hours"), the user's chosen workout types/goal/limits and the tapped question are sent, never raw Health records. With Dollman AI off, the app works fully using built-in local text.
 - Local notifications for the optional morning reminder.
 No payment processors, analytics SDKs, ad SDKs, or third-party logins.
 

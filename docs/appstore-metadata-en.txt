@@ -31,7 +31,7 @@ More than a forecast:
 · Everywhere - Home Screen widgets, Apple Watch and a morning reminder
 
 Privacy & simplicity:
-Dollman only reads Apple Health and never writes to it. All Body Weather calculations happen on your iPhone; raw health data never leaves it. No account needed. The optional online text feature can be turned off and the app still works fully.
+Dollman only reads Apple Health and never writes to it. All Body Weather calculations happen on your iPhone; raw health data never leaves it. No account needed. The optional Dollman AI feature can be turned off and the app still works fully.
 
 Disclaimer:
 Dollman is not a medical device and does not provide medical diagnosis or advice. If you feel unwell, consult a doctor.

@@ -40,9 +40,10 @@ export function configFromEnv(env: Env): AppConfig {
   const storeKitRootCA = env.APPLE_ROOT_CA_G3 ?? "";
   if (!storeKitRootCA && !allowDevAttestation) fail("缺少 Apple Root CA - G3，见 README 的「订阅」一节");
 
-  const storeKitEnvironment = env.STOREKIT_ENV ?? "Production";
-  if (storeKitEnvironment !== "Production" && storeKitEnvironment !== "Sandbox") {
-    return fail("STOREKIT_ENV 必须是 Production 或 Sandbox");
+  // 逗号分隔，如 "Production,Sandbox"
+  const storeKitEnvironments = (env.STOREKIT_ENV || "Production").split(",").map((item) => item.trim());
+  if (!storeKitEnvironments.every((item) => item === "Production" || item === "Sandbox")) {
+    return fail("STOREKIT_ENV 只能是 Production、Sandbox，或用逗号同时写两个");
   }
   const serverAPI = env.APPLE_IAP_ISSUER_ID || env.APPLE_IAP_KEY_ID || env.APPLE_IAP_PRIVATE_KEY
     ? {
@@ -69,7 +70,7 @@ export function configFromEnv(env: Env): AppConfig {
     storeKit: {
       bundleId,
       rootCA: storeKitRootCA,
-      environment: storeKitEnvironment,
+      environments: storeKitEnvironments as ("Production" | "Sandbox")[],
       appAppleId: env.APPLE_APP_ID ? number("APPLE_APP_ID", 0) : undefined,
       serverAPI,
       allowXcode: allowDevAttestation,

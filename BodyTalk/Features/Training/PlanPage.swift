@@ -35,6 +35,10 @@ struct PlanPage: View {
     @State private var planNote: String?
     @State private var preview: (draft: PlanDraft, request: PlanRequest)?
     @State private var blockedRequest: PlanRequest?
+    /// 正在联网排的新一周请求：等太久时生成卡上给「不等了，直接排」，不用取消再重来
+    @State private var generatingRequest: PlanRequest?
+    @State private var offersLocalFallback = false
+    @State private var generationID = UUID()
     @State private var waitingForMembership = false
     @State private var showingPaywall = false
 
@@ -158,7 +162,7 @@ struct PlanPage: View {
                 }
             }
             .alert(
-                "开启联网，让偶人帮你调整？",
+                "开启偶人 AI，帮你调整？",
                 isPresented: Binding(get: { pendingConsentAdjustment != nil }, set: { if !$0 { pendingConsentAdjustment = nil } })
             ) {
                 Button("同意并调整") {
@@ -178,7 +182,7 @@ struct PlanPage: View {
                 titleVisibility: .visible
             ) {
                 if let target = pastMarkTarget {
-                    Button(target.isDone ? "取消练完标记" : "补标这天练完了") {
+                    Button(target.isDone ? "取消练完" : "补标这天练完了") {
                         toggleMarked(target)
                         pastMarkTarget = nil
                     }
@@ -568,24 +572,52 @@ struct PlanPage: View {
     }
 
     private var generatingPlanCard: some View {
-        HStack(spacing: 12) {
+        // 「不等了，直接排」等久了才出现，单独放第二行、和文字左对齐：
+        // 第一行始终只有转圈、文字和「取消」，不会被挤窄，「取消」也不挪位置
+        HStack(alignment: .top, spacing: 12) {
             ProgressView()
                 .tint(.white)
-            Text(generatingLabel)
-                .font(.subheadline.weight(.medium))
-                .opacity(0.92)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 20)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(generatingLabel)
+                    .font(.subheadline.weight(.medium))
+                    .opacity(0.92)
+                    .fixedSize(horizontal: false, vertical: true)
+                if offersLocalFallback, let request = generatingRequest {
+                    Button(L10n.pick(zhHans: "不等了，直接排", zhHant: "不等了，直接排", en: "Skip the Wait")) {
+                        cancelPlanGeneration()
+                        makeTemplatePlan(request)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -12)
+                    .transition(.opacity)
+                }
+            }
             Spacer(minLength: 4)
             Button("取消") {
                 cancelPlanGeneration()
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.white.opacity(0.75))
-            .frame(minHeight: 36)
+            .frame(height: 20)
+            // 和第一行文字对齐，点按区域仍向上下各扩 12pt
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+            .padding(.vertical, -12)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .glassCard(cornerRadius: 18)
+        .task(id: generationID) {
+            offersLocalFallback = false
+            guard generatingRequest != nil else { return }
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { offersLocalFallback = true }
+        }
     }
 
     @ViewBuilder
@@ -931,7 +963,7 @@ struct PlanPage: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text("没有查到体能训练数据")
+                    Text("还没读到训练记录")
                         .font(.footnote.weight(.medium))
                         .opacity(0.85)
                         .lineLimit(1)
@@ -1042,6 +1074,8 @@ struct PlanPage: View {
 
     private func cancelPlanGeneration() {
         planTask?.cancel()
+        generatingRequest = nil
+        offersLocalFallback = false
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
             planTask = nil
         }
@@ -1051,6 +1085,9 @@ struct PlanPage: View {
         planTask?.cancel()
         preview = nil
         blockedRequest = nil
+        generatingRequest = request.adjustment == nil ? request : nil
+        offersLocalFallback = false
+        generationID = UUID()
         generatingLabel = request.adjustment != nil
             ? L10n.pick(zhHans: "正在帮你调这周的安排…", zhHant: "正在幫你調這週的安排…", en: "Adjusting this week's plan…")
             : L10n.pick(zhHans: "正在按你近 4 周的训练排这周…", zhHant: "正在按你近 4 週的訓練排這週…", en: "Building your week from recent workouts…")
@@ -1071,13 +1108,17 @@ struct PlanPage: View {
                 if !target.isAdjustment { makeTemplatePlan(request) }
                 return
             }
+            // 用掉了一次或撞上额度：刷新剩余次数，下次打开排课弹窗就是准的
+            defer { Task { await Membership.shared.loadUsage() } }
             do {
                 let draft = try await AIAccess.provider().generateWeekPlan(
                     sports: request.sports, customSports: request.customSports, daysPerWeek: target.trainingDays ?? request.days,
                     adjustment: request.adjustment?.instruction, target: target
                 )
                 guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
-                preview = (draft, request)
+                // 和本机排一致：第一份安排直接生效（随时能重排或点某天改），重新排才先看预览再应用
+                if draft.target.isAdjustment { preview = (draft, request) }
+                else { applyDraft(draft, request: request) }
             } catch {
                 guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
                 if (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired {
@@ -1097,7 +1138,7 @@ struct PlanPage: View {
     private func applyDraft(_ draft: PlanDraft, request: PlanRequest) {
         preview = nil
         guard let applied = PlanService.apply(draft, demo: model.isDemo, progress: model.planWithProgress) else {
-            planNote = L10n.pick(zhHans: "安排有更新，请重新生成预览。", zhHant: "安排有更新，請重新產生預覽。", en: "Your plan changed. Create a new preview.")
+            planNote = L10n.pick(zhHans: "安排有更新，请重新排一次。", zhHant: "安排有更新，請重新排一次。", en: "Your plan changed. Please plan again.")
             return
         }
         if request.adjustment == nil {
@@ -1120,11 +1161,11 @@ struct PlanPage: View {
                     showingPaywall = true
                 }
             } else {
-                Text(L10n.pick(zhHans: "今天的 AI 额度已用完", zhHant: "今天的 AI 額度已用完", en: "Today's AI limit has been reached"))
+                Text(L10n.pick(zhHans: "今天的 AI 排课用完了", zhHant: "今天的 AI 排課用完了", en: "Today's AI plans are used up"))
                     .font(.subheadline.weight(.semibold))
             }
             if plan == nil {
-                SecondarySheetButton(title: L10n.pick(zhHans: "用本地安排", zhHant: "用本機安排", en: "Build a local plan")) {
+                SecondarySheetButton(title: L10n.pick(zhHans: "不用 AI，直接排", zhHant: "不用 AI，直接排", en: "Plan Without AI")) {
                     blockedRequest = nil
                     makeTemplatePlan(request)
                 }
@@ -1213,9 +1254,9 @@ struct PlanPage: View {
                                      zhHant: "今天雷雨，先休息。可以少排一天訓練。",
                                      en: "Rest today due to stormy Body Weather. Try one fewer workout.")
             } catch PlanDraft.ValidationError.empty {
-                planNote = L10n.pick(zhHans: "原安排可以继续使用。", zhHant: "原安排可繼續使用。", en: "Your current plan is ready to use.")
+                planNote = L10n.pick(zhHans: "原来的安排不用动。", zhHant: "原來的安排不用動。", en: "Your current plan can stay as is.")
             } catch {
-                planNote = L10n.pick(zhHans: "剩余日程排不下这个训练天数。", zhHant: "剩餘日程排不下這個訓練天數。",
+                planNote = L10n.pick(zhHans: "剩下的日子排不下这么多天训练了，少选一天试试。", zhHant: "剩下的日子排不下這麼多天訓練了，少選一天試試。",
                                      en: "The remaining days can't fit that workout count.")
             }
             return

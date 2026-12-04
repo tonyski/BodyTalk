@@ -25,8 +25,10 @@ final class AskViewModel {
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
     private(set) var options: [String] = []
-    /// 正在请 AI 出选项：这时显示占位，不显示旧选项
+    /// 正在请 AI 出选项。刚打开或答完一轮时空位放骨架；「换一批」时旧选项留着（见 isRefreshing）
     private(set) var isSuggesting = false
+    /// 正在出的是「换一批」：旧的那批留着照样能点，只让「换一批」的箭头转起来
+    private(set) var isRefreshing = false
     private var suggesting: Task<Void, Never>?
     /// 这一组选项是 AI 出的，可以「换一批」。本地兜底的、「再问一次」的不能换
     private(set) var canRefresh = false
@@ -197,9 +199,13 @@ final class AskViewModel {
         suggesting?.cancel()
         suggesting = nil
         isSuggesting = false
+        isRefreshing = false
         canRefresh = false
         note = nil
     }
+
+    /// 骨架和转圈至少留这么久：出得很快时不会一闪而过
+    private static let minimumLoading: Duration = .milliseconds(300)
 
     /// 出下一组问题选项：刚打开时按今天的身体出，答完一轮后顺着回答往下问。
     /// `refresh`：用户点了「换一批」，避开这一轮出过的问题；换不出来就留着原来那批。
@@ -234,9 +240,13 @@ final class AskViewModel {
         let isOpening = turns.isEmpty
         // 只带最近几个，提示词不会越换越长
         let avoid = refresh ? Array(shownThisRound.suffix(15)) : []
-        options = withPinned(refresh ? previous : Array(localLeft.prefix(3)))
+        // 出的时候只放出好后还会留着的：开场的头两个本地问题、钉住的那个；其余位置由页面放骨架，
+        // 不先放一会儿就被换掉的问题，免得正要点时被换走
+        options = withPinned(refresh ? previous : isOpening ? Array(localLeft.prefix(2)) : [])
         isSuggesting = true
+        isRefreshing = refresh
         suggesting = Task { [weak self] in
+            let started = ContinuousClock.now
             var generated: [String] = []
             var limited = false
             do {
@@ -244,6 +254,10 @@ final class AskViewModel {
             } catch AIError.rateLimited {
                 limited = true
             } catch {}
+            let elapsed = ContinuousClock.now - started
+            if elapsed < Self.minimumLoading {
+                try? await Task.sleep(for: Self.minimumLoading - elapsed)
+            }
             guard !Task.isCancelled, let self else { return }
             let fresh = generated.filter { !asked.contains($0) && !avoid.contains($0) }
             // 换一批出了新的，下次打开对话页就显示这批
@@ -275,6 +289,7 @@ final class AskViewModel {
                     }
                 }
                 self.isSuggesting = false
+                self.isRefreshing = false
                 self.saveSession()
             }
             self.suggesting = nil
@@ -313,7 +328,7 @@ final class AskViewModel {
         saveSession()
         loadOptions()
         if applying && !saved {
-            note = L10n.pick(zhHans: "安排有更新，请重新生成预览。", zhHant: "安排有更新，請重新產生預覽。", en: "Your plan changed. Create a new preview.")
+            note = L10n.pick(zhHans: "安排刚变过，请重新排一次。", zhHant: "安排剛變過，請重新排一次。", en: "Your plan just changed. Please plan again.")
         }
     }
 
@@ -401,6 +416,8 @@ final class AskViewModel {
         let preferredDays = daysPerWeek ?? 3
         let context = nextWorkout ? history.suffix(2).map(\.content).joined(separator: "\n") : ""
         let request = context.isEmpty ? question : question + "\n" + String(context.prefix(1500))
+        // 用掉了一次或撞上额度：刷新剩余次数，训练页的排课弹窗就是准的
+        defer { Task { await Membership.shared.loadUsage() } }
         do {
             let draft = try await AIAccess.provider().generateWeekPlan(
                 sports: profile?.sports ?? [], customSports: profile?.custom ?? [],
@@ -432,9 +449,9 @@ final class AskViewModel {
     private func message(for error: Error) -> String {
         switch error as? AIError {
         case .planMembershipRequired:
-            return L10n.pick(zhHans: "免费 AI 排课体验已用过，会员可以继续调整安排。",
-                             zhHant: "免費 AI 排課體驗已用過，會員可以繼續調整安排。",
-                             en: "You've used your free AI plan. Membership includes ongoing plan adjustments.")
+            return L10n.pick(zhHans: "免费 AI 排课已体验过，开通会员可以继续用 AI 排。",
+                             zhHant: "免費 AI 排課已體驗過，開通會員可以繼續用 AI 排。",
+                             en: "You've used your free AI plan. Become a member to keep planning with AI.")
         case .rateLimited:
             if Membership.shared.isActivated {
                 return L10n.pick(

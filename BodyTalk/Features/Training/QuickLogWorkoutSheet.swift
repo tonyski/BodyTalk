@@ -32,7 +32,7 @@ struct QuickLogWorkoutSheet: View {
 
     var body: some View {
         FittedSheet(
-            title: L10n.pick(zhHans: "补一条训练", zhHant: "補一條訓練", en: "Log a Workout"),
+            title: L10n.pick(zhHans: "补记一次训练", zhHant: "補記一次訓練", en: "Log a Workout"),
             closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
             initialHeight: 480
         ) {

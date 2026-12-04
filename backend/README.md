@@ -39,7 +39,7 @@ App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台
 - 在 App Store Connect 把月付和年付设在同一订阅群组、同一等级。
 - 将正式环境的 V2 通知 URL 指向 `https://bodytalk.twomoro.com/subscription/notifications`。退款、撤销、续费、过期和账单宽限期会更新原交易的权益。
 - 配置 `APPLE_IAP_ISSUER_ID`、`APPLE_IAP_KEY_ID` 和 `APPLE_IAP_PRIVATE_KEY` 后，后台在凭证同步时用 App Store Server API 查询当前订阅状态。用 Worker secret 保存私钥。
-- TestFlight 购买使用 Sandbox 交易。为 TestFlight 配置独立 Worker、域名和存储，在该 Worker 设置 `STOREKIT_ENV=Sandbox`，并配置对应的 V2 沙盒通知 URL。构建 TestFlight 时把 Xcode 的 `BODYTALK_BACKEND_URL` 指向它。正式版默认使用 `STOREKIT_ENV=Production`。TestFlight 的 App Attest 环境仍是 production。
+- TestFlight 和 App 审核的购买是 Sandbox 交易。正式后台设 `STOREKIT_ENV=Production,Sandbox`，两种都接受；普通用户发不出沙盒交易，沙盒会员也和正式会员分开记账（权益 ID 带环境前缀）。在 App Store Connect 把沙盒的 V2 通知 URL 也指向同一地址。只设 `Production` 时不接受沙盒购买。TestFlight 的 App Attest 环境仍是 production。
 - Xcode 本地 StoreKit 测试在联调 Worker 打开 `ALLOW_DEV_ATTEST=1`，客户端使用 `-debug.backendURL http://localhost:8787`。
 
 ## 限额

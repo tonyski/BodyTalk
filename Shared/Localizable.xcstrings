@@ -578,7 +578,7 @@
         }
       }
     },
-    "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方文字生成服务。不发逐条记录、姓名、位置。" : {
+    "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方 AI 服务。不发逐条记录、姓名、位置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -590,13 +590,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方文字生成服务。不发逐条记录、姓名、位置。"
+            "value" : "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方 AI 服务。不发逐条记录、姓名、位置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你同意後，彙總後的數字（如「HRV 3 日均值 48 ms」），你自己選的體感和心情，你填的訓練資訊和這週的安排，以及你點的問題，會傳給第三方文字生成服務。不傳逐條記錄、姓名、位置。"
+            "value" : "你同意後，彙總後的數字（如「HRV 3 日均值 48 ms」），你自己選的體感和心情，你填的訓練資訊和這週的安排，以及你點的問題，會傳給第三方 AI 服務。不傳逐條記錄、姓名、位置。"
           }
         }
       }
@@ -1221,25 +1221,25 @@
         }
       }
     },
-    "关掉「让偶人联网」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。" : {
+    "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turning off \"Connect Dollman\" stops the app from sending health summaries and questions. \"Delete All Data\" clears local data and removes the device record from our servers. Subscription records are kept to restore purchases."
+            "value" : "Turning off \"Dollman AI\" stops the app from sending health summaries and questions. \"Delete All Data\" clears local data and removes the device record from our servers. Subscription records are kept to restore purchases."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关掉「让偶人联网」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
+            "value" : "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關掉「讓偶人連網」後，不再傳送健康摘要和問題。「刪除全部資料」會清除本機資料及伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。"
+            "value" : "關掉「偶人 AI」後，不再傳送健康摘要和問題。「刪除全部資料」會清除本機資料及伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。"
           }
         }
       }
@@ -1727,76 +1727,53 @@
         }
       }
     },
-    "取消练完标记" : {
+    "可多选。排训练、每天的话和周日来信都会避开这里选的限制。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unmark Completed"
+            "value" : "Multi-select. Plans, daily messages, and Sunday Letters avoid these."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消练完标记"
+            "value" : "可多选。排训练、每天的话和周日来信都会避开这里选的限制。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消練完標記"
+            "value" : "可多選。排訓練、每天的話和週日來信都會避開這裡選的限制。"
           }
         }
       }
     },
-    "可多选。偶人说话、排训练和写周信都会避开这里选的限制。" : {
+    "可多选。排训练、每天的话和周日来信都会贴合这些类型。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Multi-select. Dollman avoids these in advice, plans, and Sunday Letters."
+            "value" : "Multi-select. Plans, daily messages, and Sunday Letters will match your picks."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可多选。偶人说话、排训练和写周信都会避开这里选的限制。"
+            "value" : "可多选。排训练、每天的话和周日来信都会贴合这些类型。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可多選。偶人說話、排訓練和寫週信都會避開這裡選的限制。"
+            "value" : "可多選。排訓練、每天的話和週日來信都會貼合這些類型。"
           }
         }
       }
     },
-    "可多选。排课、首页建议和周日来信都会贴合这些类型。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multi-select. Plans, daily advice, and Sunday Letters will match your picks."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多选。排课、首页建议和周日来信都会贴合这些类型。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多選。排課、首頁建議和週日來信都會貼合這些類型。"
-          }
-        }
-      }
-    },
-    "同意下面的联网说明后，会立刻发出这个问题" : {
+    "同意下面的说明后，会立刻发出这个问题" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1808,13 +1785,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同意下面的联网说明后，会立刻发出这个问题"
+            "value" : "同意下面的说明后，会立刻发出这个问题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同意下面的連網說明後，會立刻發出這個問題"
+            "value" : "同意下面的說明後，會立刻發出這個問題"
           }
         }
       }
@@ -2405,71 +2382,71 @@
         }
       }
     },
-    "开启联网，让偶人帮你调整？" : {
+    "开启偶人 AI，帮你调整？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect Dollman to adjust your plan?"
+            "value" : "Turn on Dollman AI to adjust your plan?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启联网，让偶人帮你调整？"
+            "value" : "开启偶人 AI，帮你调整？"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟連網，讓偶人幫你調整？"
+            "value" : "開啟偶人 AI，幫你調整？"
           }
         }
       }
     },
-    "开启联网，让偶人结合近 4 周记录帮你排" : {
+    "开启偶人 AI，结合近 4 周记录帮你排" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable online access so Dollman can plan from your last 4 weeks"
+            "value" : "Turn on Dollman AI to plan from your last 4 weeks"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启联网，让偶人结合近 4 周记录帮你排"
+            "value" : "开启偶人 AI，结合近 4 周记录帮你排"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟連網，讓偶人結合近 4 週記錄幫你排"
+            "value" : "開啟偶人 AI，結合近 4 週記錄幫你排"
           }
         }
       }
     },
-    "开启联网后，马上帮你回答" : {
+    "开启偶人 AI 后，马上帮你回答" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable online access to answer right away"
+            "value" : "Turn on Dollman AI to answer right away"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启联网后，马上帮你回答"
+            "value" : "开启偶人 AI 后，马上帮你回答"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟連網後，馬上幫你回答"
+            "value" : "開啟偶人 AI 後，馬上幫你回答"
           }
         }
       }
@@ -2796,25 +2773,25 @@
         }
       }
     },
-    "打开后，偶人会把汇总后的数字发给第三方文字生成服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其余在本地完成。" : {
+    "打开后，偶人会把汇总后的数字发给第三方 AI 服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其他功能照常用。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When enabled, Dollman sends aggregated numbers to a third-party text generation service to answer questions, build weekly plans, and write daily notes and Sunday Letters. When off, Q&A is disabled and everything else runs on-device."
+            "value" : "When enabled, Dollman sends aggregated numbers to a third-party AI service to answer questions, build weekly plans, and write daily notes and Sunday Letters. When off, you can't ask questions; everything else works as usual."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开后，偶人会把汇总后的数字发给第三方文字生成服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其余在本地完成。"
+            "value" : "打开后，偶人会把汇总后的数字发给第三方 AI 服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其他功能照常用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開後，偶人會把彙總後的數字傳給第三方文字生成服務，用來回答提問、排週訓練，以及寫每天的話和週日來信。關掉後不能提問，其餘在本機完成。"
+            "value" : "打開後，偶人會把彙總後的數字傳給第三方 AI 服務，用來回答提問、排週訓練，以及寫每天的話和週日來信。關掉後不能提問，其他功能照常用。"
           }
         }
       }
@@ -3543,29 +3520,6 @@
         }
       }
     },
-    "每天按身体天气自动调整，点任意一天也能随时改" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto-adjusts daily for Body Weather; tap any day to edit"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天按身体天气自动调整，点任意一天也能随时改"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天按身體天氣自動調整，點任意一天也能隨時改"
-          }
-        }
-      }
-    },
     "每天早上提醒你看身体天气，周日晚有来信也会提醒。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3670,25 +3624,25 @@
         }
       }
     },
-    "没有查到体能训练数据" : {
+    "还没读到训练记录" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No workouts found"
+            "value" : "No workouts yet"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有查到体能训练数据"
+            "value" : "还没读到训练记录"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有查到體能訓練資料"
+            "value" : "還沒讀到訓練記錄"
           }
         }
       }
@@ -3785,7 +3739,7 @@
         }
       }
     },
-    "清空这台手机上的历史、信件和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。" : {
+    "清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3797,13 +3751,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空这台手机上的历史、信件和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。"
+            "value" : "清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空這台手機上的歷史、信件和設定，並刪除伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。「健康」裡的資料會保留。"
+            "value" : "清空這台手機上的歷史、來信和設定，並刪除伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。「健康」裡的資料會保留。"
           }
         }
       }
@@ -4268,25 +4222,25 @@
         }
       }
     },
-    "联网后，我才能回答你" : {
+    "开启偶人 AI 后，我才能回答你" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect Dollman to ask questions"
+            "value" : "Turn on Dollman AI to ask questions"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "联网后，我才能回答你"
+            "value" : "开启偶人 AI 后，我才能回答你"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連網後，我才能回答你"
+            "value" : "開啟偶人 AI 後，我才能回答你"
           }
         }
       }
@@ -4314,7 +4268,7 @@
         }
       }
     },
-    "补一条" : {
+    "补记" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4326,13 +4280,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "补一条"
+            "value" : "补记"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "補一條"
+            "value" : "補記"
           }
         }
       }
@@ -4383,25 +4337,25 @@
         }
       }
     },
-    "让偶人联网" : {
+    "偶人 AI" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect Dollman"
+            "value" : "Dollman AI"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让偶人联网"
+            "value" : "偶人 AI"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "讓偶人連網"
+            "value" : "偶人 AI"
           }
         }
       }
@@ -4770,29 +4724,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "近 7 天還沒有訓練記錄。"
-          }
-        }
-      }
-    },
-    "还没有？先看演示" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No wearable yet? Try Demo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还没有？先看演示"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒有？先看演示"
           }
         }
       }
