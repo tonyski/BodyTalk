@@ -36,6 +36,8 @@ struct DollView: View {
     var drawsShadow = true
     /// 雷雨躺平时是否由画布绘制静态 Zzz；动态偶人会改用轻柔起伏的独立 Zzz
     var drawsZzz = true
+    /// 桌面插画裁到上半身时可以省略挂绳，避免顶边留下半截线。
+    var drawsHangingLoop = true
 
     /// 锁屏、表盘、着色主屏上系统会把颜色换掉，只留透明度（或亮度）：
     /// 直接画的话五官和身体同色，偶人成了一块没脸的剪影。这时按亮度转成白色的透明度，五官就是镂空的
@@ -163,7 +165,7 @@ struct DollView: View {
 
     private func drawStanding(_ ctx: inout GraphicsContext) {
         // 头顶的挂绳
-        if pose != .umbrella {
+        if drawsHangingLoop, pose != .umbrella {
             limb(&ctx, from: CGPoint(x: 50, y: 15), to: CGPoint(x: 50, y: 6), width: 1.6, color: lineInk.opacity(0.7))
             ctx.stroke(
                 Path(ellipseIn: CGRect(x: 47, y: 0, width: 6, height: 6)),

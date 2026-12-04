@@ -11,10 +11,13 @@ struct WeatherEntry: TimelineEntry {
     var today: WidgetSnapshot? { snapshot?.forDisplay(on: date) }
 
     static var sample: WeatherEntry {
-        WeatherEntry(
-            date: Date(),
+        let now = Date()
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        return WeatherEntry(
+            date: now,
             snapshot: WidgetSnapshot(
-                date: Calendar.current.startOfDay(for: Date()),
+                date: today,
                 weather: .sunny,
                 headline: L10n.pick(
                     zhHans: "恢复得很足，今天我不拦你。",
@@ -26,7 +29,7 @@ struct WeatherEntry: TimelineEntry {
                     zhHant: "適合高強度，可以衝一衝",
                     en: "Good day for intensity"
                 ),
-                updatedAt: Date(),
+                updatedAt: now,
                 language: L10n.code
             )
         )
@@ -83,7 +86,7 @@ struct WeatherWidgetView: View {
         // 点哪种尺寸都回到首页（关掉上次留着没关的设置、对话这类页面）
         // 桌面小组件固定浅色，和 App 一致（App 不适配深色）。锁屏小组件不设：
         // 系统按亮度把它们染成单色，强制浅色会让字变成深色，落在锁屏上看不清
-        if renderingMode == .fullColor, family == .systemSmall || family == .systemMedium {
+        if renderingMode == .fullColor, family == .systemSmall {
             content
                 .environment(\.colorScheme, .light)
                 .widgetURL(URL(string: "bodytalk://today"))
@@ -141,104 +144,12 @@ struct WeatherWidgetView: View {
                 .containerBackground(.clear, for: .widget)
         #endif
         #if os(iOS)
-        case .systemMedium:
-            // 左边是站在坡上的大偶人；右边一列左对齐：状态、它说的话、建议动作。不用气泡和胶囊
-            HStack(spacing: 12) {
-                GeometryReader { proxy in
-                    let ratio = DollView.heightRatio(pose)
-                    let size = max(0, min((proxy.size.height + 4) / ratio, proxy.size.width))
-                    groundedDoll(size: size, groundWidth: 700)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .offset(y: 4)
-                }
-                .frame(width: 112)
-                VStack(alignment: .leading, spacing: 5) {
-                    header(.title3)
-                    Text(headline)
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.85)
-                        .opacity(0.92)
-                        .privacySensitive()
-                    actionLine(compact: false)
-                        .padding(.top, 2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .foregroundStyle(.white)
-            .containerBackground(for: .widget) { sky(dollAt: UnitPoint(x: 0.2, y: 0.65), radius: 220) }
+        case .systemSmall:
+            DesktopWeatherView(today: today, title: title, headline: headline)
         #endif
         default:
-            // 小号：左上角状态和动作，下面是占大半格、站在坡上的偶人
-            VStack(alignment: .leading, spacing: 2) {
-                header()
-                if today?.action.isEmpty == false {
-                    actionLine(compact: true)
-                } else {
-                    Text(headline)
-                        .font(.caption2.weight(.medium))
-                        .lineLimit(2)
-                        .opacity(0.92)
-                        .privacySensitive()
-                }
-                GeometryReader { proxy in
-                    let ratio = DollView.heightRatio(pose)
-                    let size = max(0, min((proxy.size.height + 4) / ratio, proxy.size.width * 0.95))
-                    groundedDoll(size: size, groundWidth: 400)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .offset(y: 4)
-                }
-            }
-            .foregroundStyle(.white)
-            .containerBackground(for: .widget) { sky(dollAt: UnitPoint(x: 0.5, y: 0.7), radius: 150) }
-        }
-    }
-
-    /// 偶人站在坡上。着色、单色时不画坡：一片浅色会被染成一大块
-    @ViewBuilder private func groundedDoll(size: CGFloat, groundWidth: CGFloat) -> some View {
-        let doll = DollView(pose: pose, size: size, expression: dollExpression)
-        if renderingMode == .fullColor {
-            doll.standingOnGround(width: groundWidth, dollHeight: size * DollView.heightRatio(pose))
-        } else {
-            doll
-        }
-    }
-
-    /// 建议动作：保持白字直接落在天空上（不加白底胶囊抢偶人视线）；已练完换成清透翠绿纯白对勾徽章
-    @ViewBuilder private func actionLine(compact: Bool) -> some View {
-        if let today, !today.action.isEmpty {
-            HStack(alignment: .center, spacing: 5) {
-                if today.showsDone {
-                    DoneBadge(size: compact ? 13 : 14.5, monochrome: renderingMode != .fullColor)
-                } else {
-                    let symbol = today.showsEvening ? "moon.zzz.fill" : (weather?.actionSymbol ?? "figure.run")
-                    Image(systemName: symbol)
-                        .imageScale(.small)
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-                Text(today.action)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .opacity(today.showsDone ? 1 : 0.92)
-            }
-            .font((compact ? Font.caption2 : Font.caption).weight(.semibold))
-            .privacySensitive()
-        }
-    }
-
-    /// 状态是唯一的大字
-    private func header(_ style: Font.TextStyle = .headline) -> some View {
-        HStack(spacing: 5) {
-            Text(title)
-                .font(.system(style, design: .rounded).weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if isDone, today?.action.isEmpty == true {
-                DoneBadge(size: 13, monochrome: renderingMode != .fullColor)
-            }
-            if today?.showsDemoTag == true {
-                DemoTag()
-            }
+            fittedDoll(scale: 0.8)
+                .containerBackground(.clear, for: .widget)
         }
     }
 
@@ -263,16 +174,6 @@ struct WeatherWidgetView: View {
             ? L10n.pick(zhHans: "演示 · \(text)", zhHant: "演示 · \(text)", en: "Demo · \(text)")
             : text
     }
-
-    /// 天空色，加上只在偶人身后的一帧天气（雨丝、阳光、云）：压在字上的地方几乎没有
-    private func sky(dollAt center: UnitPoint, radius: CGFloat) -> some View {
-        ZStack {
-            SkyBackground.gradient(weather)
-            if let weather {
-                WeatherAmbience.behindDoll(weather, at: center, radius: radius, animated: false)
-            }
-        }
-    }
 }
 
 struct WeatherWidget: Widget {
@@ -280,7 +181,7 @@ struct WeatherWidget: Widget {
         #if os(watchOS)
         [.accessoryInline, .accessoryCircular, .accessoryRectangular, .accessoryCorner]
         #else
-        [.systemSmall, .systemMedium, .accessoryInline, .accessoryCircular, .accessoryRectangular]
+        [.systemSmall, .accessoryInline, .accessoryCircular, .accessoryRectangular]
         #endif
     }
 
