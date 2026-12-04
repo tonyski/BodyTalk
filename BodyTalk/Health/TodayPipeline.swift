@@ -45,6 +45,18 @@ enum TodayPipeline {
             await readHealthKit(now: now, lookbackDays: lookbackDays)
         }
         var raw = mergingManualWorkouts(into: healthRaw, now: now, demo: isDemo)
+        if !isDemo {
+            let feelings = SharedStore.watchWorkoutFeelings()
+            for index in raw.workouts.indices {
+                guard let id = raw.workouts[index].workoutID?.uppercased(),
+                      let feeling = feelings[id] else { continue }
+                raw.workouts[index].effortScore = feeling.effortScore
+                raw.workouts[index].intensity = SummaryBuilder.calibratedIntensity(
+                    kcal: raw.workouts[index].kcal, minutes: raw.workouts[index].minutes,
+                    sport: raw.workouts[index].sport, effortScore: feeling.effortScore
+                )
+            }
+        }
         raw.workouts = SummaryBuilder.deduplicateWorkouts(raw.workouts)
 
         // 过滤用户手动忽略的体能训练（如误记散步），用于天气负荷、打卡、常练类型与历史摘要；

@@ -432,6 +432,7 @@ final class TodayViewModel {
         }
         SharedStore.update(date, demo: isDemo) {
             $0.summary.feeling = feeling
+            $0.feelingUpdatedAt = Date()
             if feeling != .tired {
                 $0.summary.mood = nil
                 if clearSameDayCondition {

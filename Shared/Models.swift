@@ -224,7 +224,7 @@ struct WorkoutEntry: Sendable, Equatable {
     let date: Date
     let minutes: Double
     /// 强度系数，1 为中等强度
-    let intensity: Double
+    var intensity: Double
     /// 训练类型归到哪一类；认不出来的是 nil
     var sport: Profile.Sport? = nil
     /// HealthKit 原始 UUID（演示/单元测试可为 nil）；用于忽略单条误判记录
@@ -330,7 +330,10 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     /// 用户自己长按标的练没练：true 是练完了，false 是没练（「健康」把散步算成了训练时改回来），
     /// nil 是没标、跟着「健康」。自己标的优先
     var markedDone: Bool?
-    /// 当天从「健康」聚合的训练分钟数（已去重、已排除忽略项）；历史日历回看时不用依赖 7 天计划窗口
+    /// 协调手机与手表的体感，延迟送达的旧编辑不覆盖新选择。
+    var feelingUpdatedAt: Date? = nil
+    var awaitingHealthSummary: Bool? = nil
+    /// 当天的训练分钟数（已去重、已排除忽略项）；0 表示有记录但不足 1 分钟，nil 表示没有记录。
     var workoutMinutes: Int? = nil
     /// 当天从「健康」聚合的主要训练类型（按时长降序）
     var workoutSports: [Profile.Sport]? = nil
@@ -373,6 +376,8 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var isEvening: Bool? = nil
     /// 生成这份快照时的语言（可选：兼容旧快照）
     var language: String? = nil
+    var watchAction: WatchAction? = nil
+    var watchRest: Bool? = nil
 
     static func checkInHeadline(language: AppLanguage = L10n.language) -> String {
         language.pick(
@@ -644,6 +649,19 @@ struct RecentTraining: Codable, Sendable, Equatable {
         var isCasualActivity: Bool? = nil
         /// 是否为用户在偶人里手动补记（只存本地，不写入 Apple 健康）
         var isManual: Bool? = nil
+        var shortDurationSeconds: Int? = nil
+
+        var durationParts: (value: String, unit: String) {
+            if let shortDurationSeconds {
+                return ("\(shortDurationSeconds)", L10n.pick(zhHans: "秒", zhHant: "秒", en: "s"))
+            }
+            return ("\(minutes)", L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min"))
+        }
+
+        var durationText: String {
+            let parts = durationParts
+            return "\(parts.value) \(parts.unit)"
+        }
 
         /// 距离（公里）；不足 100 米不展示
         var distanceKm: Double? { WorkoutMetrics.distanceKm(distanceMeters) }
@@ -741,7 +759,9 @@ extension RecentTraining.RecordedWorkout {
             kcal: entry.kcal,
             intensity: entry.intensity,
             isCasualActivity: entry.isCasualActivity,
-            isManual: ManualWorkout.isManualID(entry.stableID)
+            isManual: ManualWorkout.isManualID(entry.stableID),
+            shortDurationSeconds: (0..<1).contains(entry.minutes) && entry.minutes > 0
+                ? max(1, Int((entry.minutes * 60).rounded(.down))) : nil
         )
     }
 }
@@ -811,27 +831,34 @@ struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
     let date: Date
     let sport: Profile.Sport
     let minutes: Int
-    let feel: Feel
+    let feel: Feel?
+    var durationSeconds: TimeInterval? = nil
+    var endedAt: Date? = nil
 
-    init(id: String = ManualWorkout.idPrefix + UUID().uuidString, date: Date = Date(), sport: Profile.Sport, minutes: Int, feel: Feel) {
+    init(
+        id: String = ManualWorkout.idPrefix + UUID().uuidString, date: Date = Date(), sport: Profile.Sport,
+        minutes: Int, feel: Feel?, durationSeconds: TimeInterval? = nil, endedAt: Date? = nil
+    ) {
         self.id = id
         self.date = date
         self.sport = sport
         self.minutes = max(minutes, 1)
         self.feel = feel
+        self.durationSeconds = durationSeconds
+        self.endedAt = endedAt
     }
 
     var asWorkoutEntry: WorkoutEntry {
         WorkoutEntry(
             date: date,
-            minutes: Double(minutes),
-            intensity: feel.intensity,
+            minutes: durationSeconds.map { $0 / 60 } ?? Double(minutes),
+            intensity: feel?.intensity ?? 1,
             sport: sport,
             workoutID: id,
-            endDate: date.addingTimeInterval(Double(minutes) * 60),
+            endDate: endedAt ?? date.addingTimeInterval(Double(minutes) * 60),
             activityName: sport.title,
             sourceName: L10n.pick(zhHans: "手动记录", zhHant: "手動記錄", en: "Manual"),
-            effortScore: feel.effortScore,
+            effortScore: feel?.effortScore,
             isAppleWatch: false,
             isCasualActivity: false
         )

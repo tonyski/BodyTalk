@@ -4,15 +4,19 @@ import SwiftUI
 enum RecordsFormat {
     static func workoutText(_ record: DayRecord, maxSports: Int = 1, plan: WeekPlan? = nil) -> String? {
         guard record.markedDone != false else { return nil }
-        if let mins = record.workoutMinutes, mins > 0 {
+        if let mins = record.workoutMinutes {
+            let duration = mins == 0
+                ? L10n.pick(zhHans: "不足 1 分钟", zhHant: "不足 1 分鐘", en: "Under 1 min")
+                : L10n.pick(zhHans: "\(mins) 分钟", zhHant: "\(mins) 分鐘", en: "\(mins) min")
+            let title: String
             if let sports = record.workoutSports, !sports.isEmpty {
-                let names = L10n.list(sports.prefix(maxSports).map(\.title))
-                return L10n.pick(zhHans: "\(names) \(mins) 分钟", zhHant: "\(names) \(mins) 分鐘", en: "\(names) · \(mins) min")
+                title = L10n.list(sports.prefix(maxSports).map(\.title))
+            } else if let label = record.workoutLabel, !label.isEmpty {
+                title = label
+            } else {
+                title = L10n.pick(zhHans: "训练", zhHant: "訓練", en: "Workout")
             }
-            if let label = record.workoutLabel, !label.isEmpty {
-                return L10n.pick(zhHans: "\(label) \(mins) 分钟", zhHant: "\(label) \(mins) 分鐘", en: "\(label) · \(mins) min")
-            }
-            return L10n.pick(zhHans: "训练 \(mins) 分钟", zhHant: "訓練 \(mins) 分鐘", en: "Workout · \(mins) min")
+            return "\(title) · \(duration)"
         }
         if record.markedDone == true, let planned = plan?.item(on: record.id), planned.intensity != .rest {
             return planned.title

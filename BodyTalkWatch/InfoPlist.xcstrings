@@ -36,6 +36,52 @@
         }
       },
       "shouldTranslate": false
+    },
+    "NSHealthShareUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read heart rate and distance during a workout you start on your watch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你主动开始训练时读取心率和距离。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你主動開始訓練時讀取心率與距離。"
+          }
+        }
+      }
+    },
+    "NSHealthUpdateUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save workouts that you choose to record with Apple Health on your watch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把你选择用「健康」记录的手表训练存入 Apple 健康。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把你選擇用「健康」記錄的手錶訓練儲存到 Apple 健康。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

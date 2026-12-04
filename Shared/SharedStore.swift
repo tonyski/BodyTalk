@@ -21,18 +21,20 @@ enum SharedStore {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    private static func save<T: Encodable>(_ value: T, to name: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
+    @discardableResult
+    private static func save<T: Encodable>(_ value: T, to name: String) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
         let url = directory.appendingPathComponent(name)
         do {
             try data.write(to: url, options: .atomic)
         } catch {
             let error = error as NSError
-            guard error.domain == NSCocoaErrorDomain, error.code == CocoaError.fileNoSuchFile.rawValue else { return }
+            guard error.domain == NSCocoaErrorDomain, error.code == CocoaError.fileNoSuchFile.rawValue else { return false }
             // 首次写入或清空数据后才需要建目录。
-            guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else { return }
-            try? data.write(to: url, options: .atomic)
+            guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil,
+                  (try? data.write(to: url, options: .atomic)) != nil else { return false }
         }
+        return true
     }
 
     /// 传 nil 就删掉这个文件。
@@ -70,7 +72,8 @@ enum SharedStore {
         }
     }
 
-    static func saveDays(_ days: [DayRecord], demo: Bool = false) {
+    @discardableResult
+    static func saveDays(_ days: [DayRecord], demo: Bool = false) -> Bool {
         daysLock.withLock {
             // 留一年，够回看也够调阈值
             save(Array(days.sorted { $0.id < $1.id }.suffix(366)), to: daysFile(demo: demo))
@@ -123,14 +126,16 @@ enum SharedStore {
             }
             // 体感、心情、近期状态只有用户点按会改，重算只是把它们带回去。和本地记的对不上，说明这次重算读完之后用户又点了：
             // 这份摘要已经过时，不拿它覆盖（点按那边会再刷新一次），免得把刚点的又改回去
-            if date == today, record.summary.feeling != snapshot.summary.feeling
+            let canRefresh = date == today || record.awaitingHealthSummary == true
+            if canRefresh, record.summary.feeling != snapshot.summary.feeling
                 || record.summary.mood != snapshot.summary.mood
                 || record.summary.condition != snapshot.summary.condition {
                 continue
             }
-            if date == today, record.summary != snapshot.summary {
+            if canRefresh, record.summary != snapshot.summary || record.awaitingHealthSummary == true {
                 // 摘要变了，原来的文案作废
                 record.summary = snapshot.summary
+                record.awaitingHealthSummary = nil
                 record.discardCopy()
                 byDate[date] = record
             } else if date == today, record.copy != nil,
@@ -339,6 +344,73 @@ enum SharedStore {
         let list = loadManualWorkouts(demo: demo).filter { $0.id != id }
         save(list.isEmpty ? nil : list, orRemove: DemoFile.manual.name(demo: demo))
         return list
+    }
+
+    // MARK: - 手表回传
+
+    static func loadWatchReceipts() -> WatchReceipts {
+        load(WatchReceipts.self, from: "watch-receipts.json") ?? WatchReceipts()
+    }
+
+    @discardableResult
+    static func saveWatchReceipts(_ receipts: WatchReceipts) -> Bool {
+        save(receipts, to: "watch-receipts.json")
+    }
+
+    /// 仅在 iPhone 主线程接收。先落盘，再确认，重发也只更新同一条记录。
+    @MainActor
+    static func importWatchRecord(_ record: WatchRecord, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        switch record.payload {
+        case let .workout(workout):
+            guard workout.id == ManualWorkout.idPrefix + record.id.uuidString,
+                  Profile.Sport.selectableCases.contains(workout.sport),
+                  workout.date <= record.capturedAt, (1...1440).contains(workout.minutes),
+                  workout.durationSeconds.map({ $0.isFinite && $0 > 0 && $0 <= 86_400 }) ?? true
+            else { return true }
+            let cutoff = calendar.date(byAdding: .day, value: -(ManualWorkout.keepDays + 3), to: now) ?? now
+            guard workout.date >= cutoff else { return true }
+            var list = loadManualWorkouts().filter { $0.date >= cutoff }
+            if list.contains(where: { $0.id == workout.id }) { return true }
+            list.append(workout)
+            return save(list.sorted { $0.date < $1.date }, to: DemoFile.manual.name(demo: false))
+        case let .feeling(feeling):
+            return daysLock.withLock {
+                let day = calendar.startOfDay(for: record.capturedAt)
+                var days = loadDays()
+                let index: Int
+                if let existing = days.firstIndex(where: { $0.id == day }) {
+                    index = existing
+                } else {
+                    index = days.count
+                    days.append(DayRecord(summary: DailySummary(
+                        date: day, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+                        sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: nil
+                    )))
+                    days[index].awaitingHealthSummary = true
+                }
+                guard days[index].feelingUpdatedAt.map({ $0 < record.capturedAt }) ?? true else { return true }
+                days[index].summary.feeling = feeling
+                days[index].feelingUpdatedAt = record.capturedAt
+                if feeling != .tired { days[index].summary.mood = nil }
+                days[index].discardCopy()
+                return saveDays(days)
+            }
+        case let .reflection(reflection):
+            guard let id = UUID(uuidString: reflection.workoutID)?.uuidString else { return true }
+            var reflections = load([String: WatchRecord].self, from: "watch-reflections.json") ?? [:]
+            if let last = reflections[id], last.capturedAt >= record.capturedAt { return true }
+            reflections = reflections.filter { now.timeIntervalSince($0.value.capturedAt) <= 45 * 86_400 }
+            reflections[id] = record
+            return save(reflections, to: "watch-reflections.json")
+        }
+    }
+
+    static func watchWorkoutFeelings() -> [String: ManualWorkout.Feel] {
+        let records = load([String: WatchRecord].self, from: "watch-reflections.json") ?? [:]
+        return records.compactMapValues { record in
+            guard case let .reflection(reflection) = record.payload else { return nil }
+            return reflection.feel
+        }
     }
 
     /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。

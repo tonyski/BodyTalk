@@ -29,7 +29,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | `BodyTalk/AI/` | `AIProvider` 协议、`ChatProvider`（经自建后台转发）、提示词、本地模板、工具执行 |
 | `BodyTalk/Features/` | 今天、问问偶人、记录（本周安排、周日来信、天气月历）、你的训练、呼吸、设置、引导页 |
 | `BodyTalkWidgets/` | 锁屏和桌面小组件；同一份代码也编译成 Apple Watch 的表盘复杂功能 |
-| `BodyTalkWatch/` | Apple Watch App，只做展示：今天的天气、偶人的一句话、建议动作。数据由 iPhone 算好后同步过来 |
+| `BodyTalkWatch/` | Apple Watch App：执行今天的建议、离线计时、触觉呼吸；可选择并授权在「健康」中记录正式训练 |
 | `backend/` | 转发后台（TypeScript，零运行时依赖），见 `backend/README.md` |
 | `Tools/` | App 图标生成脚本 |
 
@@ -72,7 +72,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 - 经后台转发的真实 DeepSeek 调用（早期直连验证过：模型 ID、关闭思考、JSON 输出、流式工具调用的格式都对得上）
 - 真机上的 App Attest（模拟器不支持，只走过后台的免验证通道）
 - 早安推送的实际送达、小组件在锁屏上的显示
-- iPhone 到 Apple Watch 的同步、表盘复杂功能（手表界面只用 `-debug.sample showers` 的示例数据在模拟器里看过）
+- Apple Watch 离线保存后回传、表盘复杂功能、放下手腕后的呼吸触感、HealthKit 正式训练及后台恢复需要配对真机验证
 
 ## 图标
 

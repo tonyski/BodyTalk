@@ -574,12 +574,7 @@ struct LatestWorkoutReviewCard: View {
         let day = isToday
             ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
             : L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "Yesterday")
-        let session = L10n.pick(
-            zhHans: "\(workout.name) \(workout.minutes) 分钟",
-            zhHant: "\(workout.name) \(workout.minutes) 分鐘",
-            en: "\(workout.name) · \(workout.minutes) min"
-        )
-        var parts = ["\(day) · \(session)"]
+        var parts = [day, workout.name, workout.durationText]
         if let distance = workout.distanceText { parts.append(distance) }
         return parts.joined(separator: " · ")
     }
@@ -787,7 +782,7 @@ struct RecentWorkoutsSheet: View {
                                             .strikethrough(workout.isIgnored)
                                             .foregroundStyle(workout.isIgnored ? .secondary : .primary)
                                             .lineLimit(1)
-                                        Text("\(workout.minutes) 分钟")
+                                        Text(workout.durationText)
                                             .font(.subheadline)
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)

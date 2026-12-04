@@ -8,6 +8,10 @@ enum Outputs {
     static func publish(
         snapshot: TodaySnapshot, copy: WeatherCopy?, isDone: Bool = false, isEvening: Bool = false
     ) async {
+        let plan = PlanService.today(for: snapshot.summary)
+        let rests = snapshot.summary.weather == .storm
+            || PlanAdjuster.effectiveIntensity(plan: plan, condition: snapshot.summary.condition) == .rest
+            || plan?.restsInstead == true
         let widget = WidgetSnapshot(
             date: snapshot.summary.date,
             weather: snapshot.summary.weather,
@@ -17,12 +21,29 @@ enum Outputs {
             isDemo: TodayPipeline.isDemo,
             isDone: isDone,
             isEvening: isEvening,
-            language: L10n.code
+            language: L10n.code,
+            watchAction: rests || isDone || isEvening ? nil : watchAction(for: plan),
+            watchRest: rests
         )
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
         WatchSync.shared.send(widget)
         await MorningNotifier.reschedule()
+    }
+
+    private static func watchAction(for plan: PlanAdjuster.Today?) -> WatchAction? {
+        guard let plan, plan.planned.intensity != .rest, !plan.restsInstead else { return nil }
+        let sport: Profile.Sport?
+        switch plan.reason {
+        case .condition(.sick): sport = .walking
+        case .condition(.sore): sport = .mobility
+        default:
+            sport = plan.planned.resolvedSport
+            // 降级后的力量 / 球类建议是技术、伸展或有氧，不能冒充原计划项目。
+            if plan.changed, sport == .strength || sport == .ball || sport == .mixed { return nil }
+        }
+        guard let sport, Profile.Sport.selectableCases.contains(sport) else { return nil }
+        return WatchAction(sport: sport, minutes: plan.adjustedMinutes)
     }
 
     /// 后台被 HealthKit 唤醒时：重算、刷新小组件和今天的推送内容。不调 AI。
@@ -85,6 +106,7 @@ enum Outputs {
     }
 
     /// 删除全部数据时：撤掉所有出口的内容，并关掉早安推送。
+    @MainActor
     static func clear() async {
         MorningNotifier.isEnabled = false
         await clearPublished()

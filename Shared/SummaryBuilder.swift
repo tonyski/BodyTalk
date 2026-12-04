@@ -155,15 +155,18 @@ enum SummaryBuilder {
 
     /// 多源体能训练去重（如 Apple Watch + Keep / Strava 同时写入同一场训练）：
     /// 两段训练时间重叠达到较短那一段的 50% 以上，或开始时间相差 3 分钟内且时长相近（差 ≤20%），视为同一场训练，
-    /// 优先保留带努力分 > Apple Watch 来源 > 有明确类型 > 强度非默认 > 时长更长的记录。
+    /// 本地记录仅按 ID 合并；与「健康」记录合并时需要时间重叠，并保留明确不同的运动项目。
+    /// 优先保留「健康」来源 > 带努力分 > Apple Watch 来源 > 有明确类型 > 强度非默认 > 时长更长的记录。
     static func deduplicateWorkouts(_ workouts: [WorkoutEntry]) -> [WorkoutEntry] {
         guard workouts.count > 1 else { return workouts }
         let sorted = workouts.sorted { $0.date < $1.date }
         var kept: [WorkoutEntry] = []
         for entry in sorted {
             if let idx = kept.lastIndex(where: { isDuplicateWorkout($0, entry) }) {
-                var winner = workoutPriority(entry) > workoutPriority(kept[idx]) ? entry : kept[idx]
-                let loser = workoutPriority(entry) > workoutPriority(kept[idx]) ? kept[idx] : entry
+                let existing = kept[idx]
+                let prefersIncoming = workoutPriority(entry) > workoutPriority(existing)
+                var winner = prefersIncoming ? entry : existing
+                let loser = prefersIncoming ? existing : entry
                 // 多源重叠时顺手补齐缺失的距离和消耗（例如手表室内跑无距离、第三方 App 有距离）
                 if winner.distanceMeters == nil { winner.distanceMeters = loser.distanceMeters }
                 if winner.kcal == nil { winner.kcal = loser.kcal }
@@ -176,12 +179,21 @@ enum SummaryBuilder {
     }
 
     private static func isDuplicateWorkout(_ a: WorkoutEntry, _ b: WorkoutEntry) -> Bool {
+        let aIsManual = ManualWorkout.isManualID(a.stableID)
+        let bIsManual = ManualWorkout.isManualID(b.stableID)
+        if aIsManual && bIsManual { return a.stableID == b.stableID }
+        let includesManual = aIsManual || bIsManual
+        if includesManual,
+           let aSport = a.sport, let bSport = b.sport,
+           aSport != .mixed, bSport != .mixed, aSport != bSport { return false }
+
         let durA = max(a.minutes * 60, 1)
         let durB = max(b.minutes * 60, 1)
         let overlapStart = max(a.date, b.date)
         let overlapEnd = min(a.effectiveEndDate, b.effectiveEndDate)
         let overlap = overlapEnd.timeIntervalSince(overlapStart)
         if overlap >= 0.5 * min(durA, durB) { return true }
+        if includesManual, overlap <= 0 { return false }
         let startDiff = abs(a.date.timeIntervalSince(b.date))
         let ratio = min(durA, durB) / max(durA, durB)
         return startDiff <= 180 && ratio >= 0.8
@@ -225,8 +237,10 @@ enum SummaryBuilder {
     ) -> (minutes: Int, sports: [Profile.Sport], label: String?)? {
         let dayWorkouts = workouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
         guard !dayWorkouts.isEmpty else { return nil }
-        let total = Int(dayWorkouts.reduce(0) { $0 + $1.minutes }.rounded())
-        guard total > 0 else { return nil }
+        let duration = dayWorkouts.reduce(0) { $0 + $1.minutes }
+        guard duration > 0 else { return nil }
+        // 0 表示有记录但合计不足一分钟；nil 表示没有训练记录。
+        let total = duration < 1 ? 0 : Int(duration.rounded())
         var minutesBySport: [Profile.Sport: Double] = [:]
         for w in dayWorkouts {
             guard let sport = w.sport, sport != .mixed else { continue }

@@ -66,19 +66,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dollman only reads health data and never writes anything to Apple Health."
+            "value": "Dollman on iPhone reads Apple Health. Apple Watch can save a workout when you choose to record with Apple Health."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "偶人只读取健康数据，不会向「健康」App 写入任何内容。"
+            "value": "偶人 iPhone 版读取健康数据。你在手表选择用「健康」记录的训练可以存入 Apple 健康。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "偶人只讀取健康資料，不會向「健康」App 寫入任何內容。"
+            "value": "偶人 iPhone 版讀取健康資料。你在手錶選擇用「健康」記錄的訓練可以儲存到 Apple 健康。"
           }
         }
       }

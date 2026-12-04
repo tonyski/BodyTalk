@@ -22,6 +22,10 @@ struct BodyTalkApp: App {
         WindowGroup {
             // 三页左右滑：记录（过去）· 今天 · 训练（未来）；设置、对话、详情从今天这一页进入
             HomePager(model: today)
+                .onReceive(NotificationCenter.default.publisher(for: WatchSync.didImportRecord)) { _ in
+                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
+                    Task { await today.load() }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     Task { await Membership.shared.refresh() }

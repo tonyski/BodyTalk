@@ -1,10 +1,11 @@
 import Foundation
+import UIKit
 import WatchConnectivity
 
-/// 把今天的天气和偶人的一句话同步给 Apple Watch。
-/// 手表端只做展示：不读 HealthKit、不联网，iPhone 算好什么它就显示什么。
+/// 快照采用最新值。记录单独排队回传，以持久化确认作为送达依据。
 final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
     static let shared = WatchSync()
+    static let didImportRecord = Notification.Name("BodyTalk.didImportWatchRecord")
 
     private enum Update {
         case snapshot(WidgetSnapshot)
@@ -37,7 +38,8 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
                 case let .snapshot(snapshot): try JSONEncoder().encode(snapshot)
                 case .clear: Data()
                 }
-                try session.updateApplicationContext(["snapshot": data])
+                let receipts = try JSONEncoder().encode(SharedStore.loadWatchReceipts())
+                try session.updateApplicationContext([WatchChannel.snapshot: data, WatchChannel.receipts: receipts])
                 self.pending = nil
             } catch {
                 // 配对状态可能在检查后变化，等下次状态变化或刷新时再试。
@@ -48,7 +50,39 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
     // MARK: - WCSessionDelegate
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        if state == .activated { flush(session) }
+        if state == .activated { send(SharedStore.loadWidgetSnapshot()) }
+    }
+
+    @MainActor
+    func resetReceipts() {
+        SharedStore.saveWatchReceipts(WatchReceipts(resetAt: Date()))
+    }
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let data = userInfo[WatchChannel.record] as? Data,
+              let record = try? JSONDecoder().decode(WatchRecord.self, from: data) else { return }
+        Task { @MainActor in await self.receive(record) }
+    }
+
+    @MainActor
+    private func receive(_ record: WatchRecord) async {
+        var receipts = SharedStore.loadWatchReceipts()
+        if receipts.alreadyHandled(record) {
+            send(SharedStore.loadWidgetSnapshot())
+            return
+        }
+        let now = Date()
+        if now.timeIntervalSince(record.capturedAt) <= 45 * 86_400,
+           record.capturedAt <= now.addingTimeInterval(300) {
+            guard SharedStore.importWatchRecord(record, now: now) else { return }
+        }
+        receipts.acknowledge(record, at: now)
+        guard SharedStore.saveWatchReceipts(receipts) else { return }
+        send(SharedStore.loadWidgetSnapshot())
+        NotificationCenter.default.post(name: Self.didImportRecord, object: nil)
+        if !TodayPipeline.isDemo, UIApplication.shared.applicationState != .active {
+            await Outputs.refreshInBackground()
+        }
     }
 
     func sessionWatchStateDidChange(_ session: WCSession) { flush(session) }

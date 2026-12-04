@@ -104,11 +104,12 @@ struct WorkoutDetailView: View {
     }
 
     private var metrics: [Metric] {
+        let duration = workout.durationParts
         var list = [Metric(
             kind: .duration,
             label: L10n.pick(zhHans: "时长", zhHant: "時長", en: "Duration"),
-            value: "\(workout.minutes)",
-            unit: L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min")
+            value: duration.value,
+            unit: duration.unit
         )]
         if let distance = workout.distanceParts {
             list.append(Metric(

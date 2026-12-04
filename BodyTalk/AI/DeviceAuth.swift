@@ -173,12 +173,15 @@ actor DeviceAuth {
 enum AppData {
     static func eraseAll() async throws {
         try await DeviceAuth.shared.deleteDevice(baseURL: AIConfig.backendURL)
-        SharedStore.eraseAll()
-        // 同意状态、推送设置、运动偏好是否问过等，全部回到初始状态
-        if let domain = Bundle.main.bundleIdentifier {
-            UserDefaults.standard.removePersistentDomain(forName: domain)
+        await MainActor.run {
+            SharedStore.eraseAll()
+            WatchSync.shared.resetReceipts()
+            // 同意状态、推送设置、运动偏好是否问过等，全部回到初始状态
+            if let domain = Bundle.main.bundleIdentifier {
+                UserDefaults.standard.removePersistentDomain(forName: domain)
+            }
+            AskViewModel.clearMemoryCaches()
         }
-        await MainActor.run { AskViewModel.clearMemoryCaches() }
         await Outputs.clear()
     }
 }

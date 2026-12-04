@@ -38,8 +38,7 @@ targets:
           - zh-Hans
           - zh-Hant
         NSHealthShareUsageDescription: Reads HRV, resting heart rate, sleep, and workouts on your iPhone to calculate today's Body Weather. Raw health data never leaves your device.
-        # 偶人不写入健康数据；有 HealthKit 权限的 App 上传时必须带这一项
-        NSHealthUpdateUsageDescription: Dollman only reads health data and never writes anything to Apple Health.
+        NSHealthUpdateUsageDescription: Dollman on iPhone reads Apple Health. Apple Watch can save a workout when you choose to record with Apple Health.
         # 分享周日来信时选「存储图像」要用；只往相册里存，不读相册
         NSPhotoLibraryAddUsageDescription: Saves Sunday Letters as images to your Photos library.
         # 启动屏用和天空一致的底色，避免先闪一下白屏
@@ -131,9 +130,15 @@ targets:
           - zh-Hant
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.bodytalk.app
+        NSHealthShareUsageDescription: Read heart rate and distance during a workout you start on your watch.
+        NSHealthUpdateUsageDescription: Save workouts that you choose to record with Apple Health on your watch.
+        WKBackgroundModes:
+          - workout-processing
+          - self-care
     entitlements:
       path: BodyTalkWatch/BodyTalkWatch.entitlements
       properties:
+        com.apple.developer.healthkit: true
         com.apple.security.application-groups:
           - group.com.bodytalk.app
     settings:
