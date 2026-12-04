@@ -571,7 +571,7 @@ extension View {
 
     /// 天空上的半透明深色卡片：和首页的数字卡片同一种，字多的地方垫上它就看得清
     func glassCard(cornerRadius: CGFloat = 20) -> some View {
-        background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(.white.opacity(0.1), lineWidth: 1)

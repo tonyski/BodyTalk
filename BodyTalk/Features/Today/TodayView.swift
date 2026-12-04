@@ -45,12 +45,15 @@ struct TodayView: View {
     @State private var availableWidth: CGFloat = 0
     /// 量两条栏位置用的坐标空间名。nonisolated：量位置的回调不在主线程上跑，也要读它
     nonisolated private static let homeSpace = "home"
-    /// 比顶栏下沿的内容淡出带（skyEdgeFade 顶部 12pt）多一点：日期和天气静止时不被淡掉
-    private static let contentTopPadding: CGFloat = 14
+    /// 比顶栏下沿的内容淡出带（skyEdgeFade 顶部 12pt）多一点：日期和天气静止时不被淡掉。
+    /// 两条栏的 safeAreaInset 不留系统默认间距（spacing: 0），留白全由这里和 contentBottomPadding 决定，fitDoll 才算得准
+    private static let contentTopPadding: CGFloat = 22
     /// 比提问栏上沿的内容淡出带（skyEdgeFade 底部 20pt）多一点：卡片下沿静止时不被淡掉
     private static let contentBottomPadding: CGFloat = 24
     /// 首页各块之间的间距：三段（上面一组、偶人、下面一组）之间，和两组里面都用它
     private static let forecastSpacing: CGFloat = 14
+    /// 头部（天气）和气泡之间在 forecastSpacing 之外多留的高度
+    private static let headerGap: CGFloat = 6
     /// 建议和挂在它右边的呼吸按钮之间的间距
     private static let breatheGap: CGFloat = 10
     /// 第一次量完直接到位，不播缩放动画；之后内容变化（选了低落、话变长）才动画过渡
@@ -86,12 +89,12 @@ struct TodayView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .foregroundStyle(.white)
         .skyEdgeFade(bottom: showsAskBar)
-        .safeAreaInset(edge: .top) {
+        .safeAreaInset(edge: .top, spacing: 0) {
             topBar
                 // 顶栏的下沿：首页内容从这里开始，见 fitDoll
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.homeSpace)).maxY } action: { visibleTop = $0 }
         }
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」。
             // 还没同意过也放：第一次点进去时在对话页里问
             Group {
@@ -403,6 +406,8 @@ struct TodayView: View {
         let thinking = !asking && voice.line == nil && model.isAskingAI && !model.isEvening
         return VStack(spacing: Self.forecastSpacing) {
             header(weather, snapshot: snapshot)
+                // 天气结论和偶人说的话之间多留一点，不粘成一块；算进 headerHeight，fitDoll 照样一次算准
+                .padding(.bottom, Self.headerGap)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             dollSpeech(snapshot, asking: asking, thinking: thinking)
                 .environment(\.bubbleTailX, scene.tailX)
@@ -468,39 +473,39 @@ struct TodayView: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             let asking = showsQuestion(snapshot)
-            FeelingTile(
-                summary: snapshot.summary,
-                isEditing: asking,
-                isInteractive: !asking || editingCheckIn
-            ) {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    editingCheckIn.toggle()
+            // 还没说过体感、偶人正在气泡里问时，右上角的空体感位先不放：同一件事一屏只出现一次。
+            // 体感位比左边的天气矮，拿掉不改头部高度，偶人不跟着重排
+            if !(asking && snapshot.summary.feeling == nil) {
+                FeelingTile(
+                    summary: snapshot.summary,
+                    isEditing: asking,
+                    isInteractive: !asking || editingCheckIn
+                ) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        editingCheckIn.toggle()
+                    }
                 }
             }
         }
     }
 
     /// 偶人的话：只有 3 个清晰互斥态，每日一问 / 瞬态轻回应 / 稳态今日正文。
-    /// 说话时气泡宽度跟着字走（最宽到内容宽的 88%），问问题时铺满
+    /// 说话和问问题的气泡都最宽到内容宽的 88%：说话时跟着字走，问问题也不铺满，问一句话不压成全页最大的一块
     /// 轻回应和今日正文分成两个气泡：两者互换时是一个淡出、一个淡入，不是同一个气泡换字
     private func dollSpeech(_ snapshot: TodaySnapshot, asking: Bool, thinking: Bool) -> some View {
+        // Group 上的修饰符分别作用到每个分支，三种气泡共用同一个最大宽度和淡入淡出
         Group {
             if asking {
                 questionBubble(snapshot)
-                    .transition(.opacity)
             } else if let line = voice.line {
-                speaking(DollBubble(text: line, onDismiss: { voice.dismiss() }))
+                DollBubble(text: line, onDismiss: { voice.dismiss() })
             } else if let headline = model.headline {
-                speaking(DollBubble(text: headline, isThinking: thinking))
+                DollBubble(text: headline, isThinking: thinking)
             }
         }
+        .frame(maxWidth: contentWidth * 0.88)
         .frame(maxWidth: .infinity)
-    }
-
-    private func speaking(_ bubble: DollBubble) -> some View {
-        bubble
-            .frame(maxWidth: contentWidth * 0.88)
-            .transition(.opacity)
+        .transition(.opacity)
     }
 
     /// 建议动作、连续雷雨的提醒、三个数字。
@@ -547,7 +552,6 @@ struct TodayView: View {
             // 「健康」不告诉 App 读权限是不是被拒了，分不清「没授权」和「没设备」，所以措辞和问体感那页一样留条件
             if !snapshot.lacksHealthData {
                 MetricsCard(snapshot: snapshot) { sheet = .detail }
-                    .padding(.top, 10)
             } else if !model.isDemo {
                 // 两条出路并排放在一张紧凑轻条里：新装无数据时保持直接可见（满足 5.1.1(iv)），同时给偶人留出垂直空间
                 HStack(spacing: 0) {
