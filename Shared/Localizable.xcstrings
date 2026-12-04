@@ -3992,7 +3992,7 @@
         }
       }
     },
-    "点按曲线任意位置可查看当天数据" : {
+    "点按图表任意位置可查看当天数据" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4004,13 +4004,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按曲线任意位置可查看当天数据"
+            "value" : "点按图表任意位置可查看当天数据"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "點按曲線任意位置可查看當天資料"
+            "value" : "點按圖表任意位置可查看當天資料"
           }
         }
       }
@@ -4636,7 +4636,7 @@
         }
       }
     },
-    "轻点曲线查单日" : {
+    "轻点图表查单日" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4648,13 +4648,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点曲线查单日"
+            "value" : "轻点图表查单日"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "輕點曲線查單日"
+            "value" : "輕點圖表查單日"
           }
         }
       }

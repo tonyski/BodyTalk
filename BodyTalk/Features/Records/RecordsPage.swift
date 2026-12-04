@@ -334,7 +334,8 @@ struct RecordsPage: View {
     // MARK: - 底部：值得回看的日子 + 全部记录入口
 
     private func keyDaysCard(keyDays: [BodyPatterns.KeyDay], allCount: Int, today: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // 行自带上下 10pt 内边距，标题和卡片底边相应收紧，视觉间距与「规律」卡对齐（标题下 12、底边 15）
+        VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text("值得回看的日子")
                     .font(.caption.weight(.semibold))
@@ -354,7 +355,11 @@ struct RecordsPage: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
+                // 点按区保留 32pt，但不把标题行撑高
+                .padding(.vertical, -8)
             }
+            // 按钮下沿会伸进第一行的上内边距约 6pt，标题行放上层，保证「全部 N 天」整块 32pt 都点得到
+            .zIndex(1)
 
             VStack(spacing: 0) {
                 ForEach(Array(keyDays.enumerated()), id: \.element.id) { idx, item in
@@ -402,7 +407,8 @@ struct RecordsPage: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.top, 15)
+        .padding(.bottom, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 22)
     }

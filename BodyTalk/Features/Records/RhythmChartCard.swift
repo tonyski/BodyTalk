@@ -127,6 +127,8 @@ struct RhythmChartCard: View {
             )
         }
 
+        let hasAlert = entries.contains { $0.isAlert && $0.value != nil }
+
         return VStack(alignment: .leading, spacing: 14) {
             if available.count > 1 {
                 HStack(spacing: 6) {
@@ -173,17 +175,24 @@ struct RhythmChartCard: View {
                 }
                 Spacer()
                 HStack(spacing: 10) {
+                    // 天色用一蓝一橙两颗点，读起来就是下面那排彩点，不和单颗的「偏离」橙点混淆
                     HStack(spacing: 4) {
-                        Circle().fill(Weather.sunny.barColor).frame(width: 5, height: 5)
+                        HStack(spacing: 2) {
+                            Circle().fill(Weather.cloudy.barColor).frame(width: 5, height: 5)
+                            Circle().fill(Weather.sunny.barColor).frame(width: 5, height: 5)
+                        }
                         Text("天色")
                     }
                     HStack(spacing: 4) {
                         Capsule().fill(.white.opacity(0.8)).frame(width: 5, height: 2.5)
                         Text("训练")
                     }
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.alertOnSky).frame(width: 5, height: 5)
-                        Text("偏离")
+                    // 这段时间没有偏离日时不放图例，免得解释一个图上不存在的东西
+                    if hasAlert {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.alertOnSky).frame(width: 5, height: 5)
+                            Text("偏离")
+                        }
                     }
                 }
                 .font(.caption2)
@@ -302,14 +311,18 @@ struct RhythmChartCard: View {
                             .opacity(0.65)
                         Spacer()
                         if let baseline {
-                            Text(L10n.pick(
-                                zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
-                                zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
-                                en: "Usual \(metric.format(baseline)) \(metric.unit)"
-                            ))
-                                .font(.caption.weight(.medium))
-                                .monospacedDigit()
-                                .opacity(0.58)
+                            // 虚线小样就是图里那条「平时」参考线的图例，图内不再重复标数字
+                            HStack(spacing: 5) {
+                                dashSwatch
+                                Text(L10n.pick(
+                                    zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
+                                    zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
+                                    en: "Usual \(metric.format(baseline)) \(metric.unit)"
+                                ))
+                                    .monospacedDigit()
+                            }
+                            .font(.caption.weight(.medium))
+                            .opacity(0.58)
                         }
                     }
 
@@ -323,7 +336,7 @@ struct RhythmChartCard: View {
                                 .opacity(0.7)
                         }
                         Spacer()
-                        Text("轻点曲线查单日")
+                        Text("轻点图表查单日")
                             .font(.caption2)
                             .opacity(0.45)
                     }
@@ -346,7 +359,7 @@ struct RhythmChartCard: View {
     ) -> some View {
         let nonNil = entries.compactMap(\.value)
         let bounds = chartBounds(for: metric, values: nonNil, baseline: baseline)
-        let plotHeight: CGFloat = 124
+        let plotHeight: CGFloat = 100
         let contextHeight: CGFloat = 24
         let horizontalInset: CGFloat = 8
 
@@ -365,7 +378,8 @@ struct RhythmChartCard: View {
             let yAt: (Double) -> CGFloat = { val in
                 let ratio = (val - bounds.min) / max(bounds.max - bounds.min, 0.001)
                 let clamped = min(max(ratio, 0), 1)
-                return plotHeight - 10 - CGFloat(clamped) * (plotHeight - 24)
+                // 顶部留 8pt：放得下点选时的高亮圆点和外圈（半径约 7pt）
+                return plotHeight - 10 - CGFloat(clamped) * (plotHeight - 18)
             }
 
             VStack(spacing: 0) {
@@ -378,16 +392,6 @@ struct RhythmChartCard: View {
                         }
                         .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .foregroundStyle(.white.opacity(0.24))
-
-                        Text(metric == .sleep ? "\(metric.format(baseline))h" : metric.format(baseline))
-                            .font(.system(size: 9, weight: .medium).monospacedDigit())
-                            .opacity(0.5)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(.black.opacity(0.25), in: Capsule())
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .offset(y: max(y - 16, 0))
-                            .allowsHitTesting(false)
                     }
 
                     if let inspectedDate, let target = entries.first(where: { $0.id == inspectedDate }) {
@@ -514,7 +518,7 @@ struct RhythmChartCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(metric.title)走势图，共 \(entries.count) 天")
         .accessibilityValue(chartAccessibilityValue(metric: metric, average: average, baseline: baseline))
-        .accessibilityHint("点按曲线任意位置可查看当天数据")
+        .accessibilityHint("点按图表任意位置可查看当天数据")
     }
 
     // MARK: - 无穿戴且无睡眠数据时的兜底丝带卡
@@ -566,6 +570,17 @@ struct RhythmChartCard: View {
     }
 
     // MARK: - 绘图辅助
+
+    /// 与图内「平时」虚线同款的小样
+    private var dashSwatch: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: 1))
+            path.addLine(to: CGPoint(x: 12, y: 1))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        .frame(width: 12, height: 2)
+        .accessibilityHidden(true)
+    }
 
     private func chartAccessibilityValue(metric: RhythmMetric, average: Double?, baseline: Double?) -> String {
         var parts: [String] = []
@@ -632,9 +647,16 @@ struct RhythmChartCard: View {
             return metric == .sleep ? (4, 9) : (40, 70)
         }
         if metric == .sleep {
-            return (max(0, min(low - 0.8, 4.5)), max(high + 0.6, 8.5))
+            // 顶部只留一小截余量，平均睡 7 小时时柱子不会只占下半截
+            return (max(0, min(low - 0.8, 4.5)), high + 0.6)
         }
-        let span = max(high - low, 8)
-        return (low - span * 0.22, high + span * 0.22)
+        // HRV 的最小跨度对齐「偏低」判定：平时 ±偏离阈值这条正常带撑满大半个图，
+        // 正常起伏看得出形状又不会画成断崖，阈值一调图也跟着变。
+        // 静息心率的偏离阈值是 +5 bpm，8 bpm 的最小跨度已经合适
+        let center = (low + high) / 2
+        let minSpan = metric == .hrv ? max(8, center * 2 * WeatherConfig.standard.hrvDropRatio) : 8
+        let span = max(high - low, minSpan)
+        let pad = (span - (high - low)) / 2 + span * 0.12
+        return (low - pad, high + pad)
     }
 }

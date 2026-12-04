@@ -489,11 +489,18 @@ enum BodyPatterns {
                     zhHant: "現在的訓練節奏，身體接得住",
                     en: "Your body is handling this training rhythm well"
                 ),
-                detail: L10n.pick(
-                    zhHans: "练完的 \(nextDayTotal) 次里，有 \(nextDayFair) 次第二天依然保持晴或多云，恢复和负荷很合拍。",
-                    zhHant: "練完的 \(nextDayTotal) 次裡，有 \(nextDayFair) 次隔天依然保持晴或多雲，恢復和負荷很合拍。",
-                    en: "After \(nextDayTotal) sessions, you stayed fair on \(nextDayFair) next mornings — load and recovery are well matched."
-                ),
+                // 全中时不说「15 次里有 15 次」这种绕口的话
+                detail: nextDayFair == nextDayTotal
+                    ? L10n.pick(
+                        zhHans: "练完的 \(nextDayTotal) 次，第二天都还是晴或多云，恢复和负荷很合拍。",
+                        zhHant: "練完的 \(nextDayTotal) 次，隔天都還是晴或多雲，恢復和負荷很合拍。",
+                        en: "After all \(nextDayTotal) sessions, the next day stayed fair — load and recovery are well matched."
+                    )
+                    : L10n.pick(
+                        zhHans: "练完的 \(nextDayTotal) 次里，有 \(nextDayFair) 次第二天依然保持晴或多云，恢复和负荷很合拍。",
+                        zhHant: "練完的 \(nextDayTotal) 次裡，有 \(nextDayFair) 次隔天依然保持晴或多雲，恢復和負荷很合拍。",
+                        en: "After \(nextDayTotal) sessions, you stayed fair on \(nextDayFair) next mornings — load and recovery are well matched."
+                    ),
                 isCaution: false
             )
         } else if fairRatio <= 0.5 {
