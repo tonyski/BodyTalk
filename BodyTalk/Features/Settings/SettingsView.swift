@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 设置页：偶人 AI 与会员、早安推送、关于、数据管理。
+/// 设置页：偶人身份卡（含会员状态）、偶人 AI、早安推送、关于（带免责）、数据管理。
 /// 工具页不和首页抢戏：浅色底、白卡、等高的行，说明放卡片外，一眼扫完。每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     let model: TodayViewModel
@@ -25,10 +25,6 @@ struct SettingsView: View {
     private let membership = Membership.shared
     private let aiAvailable = AIAccess.isAvailable
 
-    private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-    }
-
     /// 会员只多给提问次数：不联网就用不上，联网打开或已是会员时才显示
     private var showsMembership: Bool {
         aiAvailable && (aiEnabled || membership.isPro)
@@ -40,11 +36,11 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(spacing: 22) {
+                    identityCard
                     if aiAvailable { aiSection }
                     notifySection
                     aboutSection
                     dataSection
-                    signature
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -91,7 +87,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 偶人 AI（会员只多给提问次数，所以跟着 AI 开关走，放在同一组）
+    // MARK: - 偶人 AI
 
     private var aiSection: some View {
         SettingsSection(
@@ -103,38 +99,58 @@ struct SettingsView: View {
             .tint(Color.done)
             .settingsRowFrame()
 
-            if showsMembership {
-                SettingsHairline().padding(.leading, 46)
-                Button { showingPaywall = true } label: {
-                    HStack(spacing: 10) {
-                        HStack(spacing: 10) {
-                            // 比 20pt 的图标列宽一圈，左右各溢出 3pt，文字仍和别的行对齐
-                            DollAvatar(expression: membership.isPro ? .happy : .normal)
-                            .frame(width: 20)
-                            Text("偶人会员")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        Spacer(minLength: 8)
-                        // 只报状态；有什么权益交给付费页讲，设置里不推销
-                        Text(membership.isPro
-                             ? L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
-                             : L10n.pick(zhHans: "免费版", zhHant: "免費版", en: "Free"))
-                            .font(.subheadline)
-                            .opacity(0.5)
-                        SettingsAccessory(kind: .chevron)
-                    }
-                    .settingsRowFrame()
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .transition(.opacity)
-                // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
-                .task { await membership.loadSavingsIfNeeded() }
-            }
-
             SettingsHairline().padding(.leading, 46)
             privacyRow
         }
+    }
+
+    // MARK: - 身份卡：页首放偶人，告诉人这是偶人的设置；会员状态也住在这里
+
+    private var identityCard: some View {
+        Button { showingPaywall = true } label: {
+            HStack(spacing: 14) {
+                DollAvatar(
+                    pose: .waving,
+                    expression: membership.isPro ? .happy : .normal,
+                    framing: .full,
+                    size: 56
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text("偶人")
+                            .font(.title3.weight(.semibold))
+                        // 档位挂在名字旁：会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
+                        if showsMembership {
+                            PlanTag(isMember: membership.isPro)
+                                .transition(.opacity)
+                        }
+                    }
+                    // 副标题只讲偶人是谁，档位交给小签
+                    Text(L10n.pick(zhHans: "陪你看身体天气", zhHant: "陪你看身體天氣", en: "Your body weather"))
+                        .font(.subheadline)
+                        .opacity(0.55)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                // 档位已在小签上，右侧只留箭头说明能点进去
+                if showsMembership {
+                    SettingsAccessory(kind: .chevron)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .settingsCard()
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        // 不联网时没有会员可看，卡片只做名片，不能点
+        .disabled(!showsMembership)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsMembership)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: membership.isPro)
+        // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
+        .task(id: showsMembership) {
+            if showsMembership { await membership.loadSavingsIfNeeded() }
+        }
     }
 
     // MARK: - 早安推送
@@ -204,8 +220,9 @@ struct SettingsView: View {
         .sheet(isPresented: $showingPrivacy) { PrivacyView() }
     }
 
+    // 免责跟着「依据与参考」走：说清建议从哪来，也说清它不是什么
     private var aboutSection: some View {
-        SettingsSection {
+        SettingsSection(footer: "偶人不是医疗产品，身体不舒服请去看医生。") {
             if !aiAvailable {
                 privacyRow
                 SettingsHairline().padding(.leading, 46)
@@ -265,7 +282,7 @@ struct SettingsView: View {
                                 .font(.subheadline.weight(.medium))
                         }
                     }
-                    .frame(width: 26)
+                    .frame(width: 20)
                     .accessibilityHidden(true)
                     Text(isDeleting ? "正在删除…" : "删除全部数据")
                         .font(.subheadline.weight(.semibold))
@@ -277,21 +294,6 @@ struct SettingsView: View {
             .buttonStyle(PressScaleButtonStyle())
             .disabled(isDeleting)
         }
-    }
-
-    // MARK: - 落款：偶人 + 版本 + 免责
-
-    private var signature: some View {
-        VStack(spacing: 10) {
-            DollAvatar(pose: .waving, framing: .full, size: 48)
-            Text("偶人 \(appVersion) · 不是医疗产品，身体不舒服请去看医生。")
-                .font(.caption)
-                .opacity(0.6)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 6)
     }
 
     // MARK: - 动作
@@ -372,6 +374,23 @@ private struct SettingsLabel: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
         }
+    }
+}
+
+/// 身份卡上的档位小签：扁平实底，不加描边
+private struct PlanTag: View {
+    let isMember: Bool
+
+    var body: some View {
+        Text(isMember
+             ? L10n.pick(zhHans: "会员", zhHant: "會員", en: "Member")
+             : L10n.pick(zhHans: "免费", zhHant: "免費", en: "Free"))
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(isMember ? Color.white : Color.settingsInk.opacity(0.6))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(isMember ? Color.settingsInk : Color.settingsPaper, in: Capsule())
+            .contentTransition(.opacity)
     }
 }
 

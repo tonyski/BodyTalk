@@ -23,8 +23,8 @@ struct DollAvatar: View {
     var size: CGFloat = 26
 
     var body: some View {
-        // 偶人画布按 100 宽算，头在上半截正中：放大后往下挪，让头落在圆心
-        let (scale, drop): (CGFloat, CGFloat) = framing == .head ? (1.7, 0.3) : (0.7, 0.04)
+        // 偶人画布按 100 宽算，头在上半截正中：头像放大后往下挪，让头落在圆心；全身略往上提，脚下影子留在圆里
+        let (scale, drop): (CGFloat, CGFloat) = framing == .head ? (1.7, 0.3) : (0.8, -0.01)
         Circle()
             .fill(LinearGradient(colors: Color.settingsSkyWash, startPoint: .top, endPoint: .bottom))
             .overlay {
