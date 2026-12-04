@@ -104,7 +104,7 @@ struct PaywallView: View {
             } else {
                 Text(membership.isPro
                      ? L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Membership active")
-                     : L10n.pick(zhHans: "跟着你的训练调整安排", zhHant: "跟著你的訓練調整安排", en: "A plan that adapts as you train"))
+                     : L10n.pick(zhHans: "偶人按你每天的身体状态，帮你改安排", zhHant: "偶人按你每天的身體狀態，幫你改安排", en: "Dollman reshapes your plan around how your body feels each day"))
                     .font(.subheadline).foregroundStyle(.secondary)
                 benefits
                 if !membership.isPro, let savings = membership.yearlySavings {
@@ -119,28 +119,28 @@ struct PaywallView: View {
 
     private var benefits: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(L10n.pick(zhHans: "按状态调整剩下的安排", zhHant: "按狀態調整剩下的安排", en: "Adjust the rest of your week"), systemImage: "calendar")
-            Label(L10n.pick(zhHans: "复盘后安排下一练", zhHant: "複盤後安排下一練", en: "Plan your next session after a workout review"), systemImage: "arrow.turn.down.right")
+            Label(L10n.pick(zhHans: "身体天气变了，这周剩下几天跟着调", zhHant: "身體天氣變了，這週剩下幾天跟著調", en: "When your body weather shifts, the rest of your week adapts"), systemImage: "calendar")
+            Label(L10n.pick(zhHans: "练完复盘，接着帮你排好下一练", zhHant: "練完複盤，接著幫你排好下一練", en: "After each workout review, your next session is planned for you"), systemImage: "arrow.turn.down.right")
             if let usage = membership.usage {
                 Divider()
                 let planLimit = usage.memberPlansLimit
                 let questions = usage.memberQuestionsLimit
-                Text(L10n.pick(zhHans: "每天可以排课或调整 \(planLimit) 次、提问 \(questions) 次。",
-                               zhHant: "每天可以排課或調整 \(planLimit) 次、提問 \(questions) 次。",
-                               en: "Up to \(planLimit) plan requests and \(questions) questions daily."))
+                Text(L10n.pick(zhHans: "每天可以让偶人排课或调整 \(planLimit) 次，问问偶人 \(questions) 次。",
+                               zhHant: "每天可以讓偶人排課或調整 \(planLimit) 次，問問偶人 \(questions) 次。",
+                               en: "Up to \(planLimit) AI plans or adjustments and \(questions) Ask Dollman questions a day."))
                 if membership.isPro {
-                    Text(L10n.pick(zhHans: "剩余：排课或调整 \(usage.plansRemaining) 次，提问 \(usage.questionsRemaining) 次。",
-                                   zhHant: "剩餘：排課或調整 \(usage.plansRemaining) 次，提問 \(usage.questionsRemaining) 次。",
-                                   en: "Remaining: \(usage.plansRemaining) plan requests and \(usage.questionsRemaining) questions."))
+                    Text(L10n.pick(zhHans: "今天还能排课或调整 \(usage.plansRemaining) 次，问问偶人 \(usage.questionsRemaining) 次。",
+                                   zhHant: "今天還能排課或調整 \(usage.plansRemaining) 次，問問偶人 \(usage.questionsRemaining) 次。",
+                                   en: "Left today: \(usage.plansRemaining) AI plans or adjustments, \(usage.questionsRemaining) Ask Dollman questions."))
                 }
                 Text(L10n.pick(zhHans: "每天 \(usage.resetTime) 重置。", zhHant: "每天 \(usage.resetTime) 重設。",
                                en: "Resets daily at \(usage.resetTime)."))
                     .foregroundStyle(.secondary)
             }
             if !membership.isPro {
-                Text(L10n.pick(zhHans: "免费版可体验一次 AI 排课或调整。身体天气、来信和普通排课都能一直用。",
-                               zhHant: "免費版可體驗一次 AI 排課或調整。身體天氣、來信與普通排課都能一直用。",
-                               en: "Free includes one AI plan or adjustment. Body Weather, letters, and regular planning stay free."))
+                Text(L10n.pick(zhHans: "身体天气、周日来信和不用 AI 的排课，不开会员也一直能用；AI 排课或调整可以先免费试一次。",
+                               zhHant: "身體天氣、週日來信和不用 AI 的排課，不開會員也一直能用；AI 排課或調整可以先免費試一次。",
+                               en: "Body Weather, Sunday Letters, and planning without AI are always free — and your first AI plan or adjustment is on us."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

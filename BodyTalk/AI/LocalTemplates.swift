@@ -588,13 +588,9 @@ enum LocalTemplates {
                 en: "Last 7 days are \(p)% \(percent > 0 ? "above" : "below") your usual week"
             )
         case .feeling:
-            return s.feeling.map { feeling in
-                L10n.pick(
-                    zhHans: "你说今天「\(feeling.title)」",
-                    zhHant: "你說今天「\(feeling.title)」",
-                    en: "You checked in as \"\(feeling.title)\""
-                )
-            }
+            // 选了什么已经写在右边的胶囊里，这里只说来源，和上面几行「小字是依据、胶囊是结论」一致
+            guard s.feeling != nil else { return nil }
+            return L10n.pick(zhHans: "今天自己选的", zhHant: "今天自己選的", en: "Your own check-in today")
         }
     }
 

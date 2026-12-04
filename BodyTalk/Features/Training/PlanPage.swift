@@ -536,12 +536,9 @@ struct PlanPage: View {
                 zhHant: "今天\(why)，\(todayPlan.planned.text)換成了\(todayPlan.action)。",
                 en: "Adjusted today (\(why)): swapped \(todayPlan.planned.text) for \(todayPlan.action)."
             ))
-        } else if let item = plan.item(on: today) {
-            lines.append(
-                item.intensity == .rest
-                    ? L10n.pick(zhHans: "今天休息。", zhHant: "今天休息。", en: "Rest day today.")
-                    : L10n.pick(zhHans: "今天：\(item.text)。", zhHant: "今天：\(item.text)。", en: "Today: \(item.text).")
-            )
+        } else if let item = plan.item(on: today), item.intensity == .rest {
+            // 今天照常练时不再写「今天：节奏跑 40 分钟」：紧挨着的列表第一行就是今天，同一句话不说两遍
+            lines.append(L10n.pick(zhHans: "今天休息。", zhHant: "今天休息。", en: "Rest day today."))
         }
         let done = plan.items.filter { $0.intensity != .rest && $0.isDone }.count
         let left = plan.items.filter { item in
