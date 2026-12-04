@@ -365,7 +365,7 @@ struct ChatProvider: AIProvider {
             "stream": stream,
         ]
         if jsonMode { object["response_format"] = ["type": "json_object"] }
-        if tools { object["tools"] = try JSONSerialization.jsonObject(with: Data(Prompts.tools.utf8)) }
+        if tools { object["tools"] = Prompts.tools }
         if let planValidation {
             object["plan_validation"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(planValidation))
         }

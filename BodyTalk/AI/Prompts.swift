@@ -592,114 +592,62 @@ enum Prompts {
         }
     }
 
-    /// 问问偶人的工具（查数据 5 个，存安排 1 个），OpenAI function calling 格式。
-    static var tools: String {
-        switch L10n.language {
-        case .zhHans:
-            return """
-            [
-              {"type": "function", "function": {
-                "name": "get_metric",
-                "description": "查询某项指标最近若干天的每日数值和 30 天基线",
-                "parameters": {"type": "object", "properties": {
-                  "metric": {"type": "string", "enum": ["hrv", "resting_hr"], "description": "hrv=心率变异性(ms)，resting_hr=静息心率(bpm)"},
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["metric", "days"]}}},
-              {"type": "function", "function": {
-                "name": "get_workouts",
-                "description": "查询最近若干天的体能训练：次数、总时长、训练负荷、各项目和各星期几的分布，以及每次训练的日期、星期几、时间、项目、时长、距离、配速、消耗、强度和努力程度",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["days"]}}},
-              {"type": "function", "function": {
-                "name": "get_sleep",
-                "description": "查询最近若干晚的睡眠时长、深睡占比和入睡时间（含近 30 天平时入睡时间）",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["days"]}}},
-              {"type": "function", "function": {
-                "name": "get_body_stress",
-                "description": "估计用户当前的身体压力（低/中/高）：由 HRV、静息心率、睡眠、训练负荷相对个人基线的偏离程度和用户自述体感在本地算出。问压力、疲劳、状态时用它",
-                "parameters": {"type": "object", "properties": {}}}},
-              {"type": "function", "function": {
-                "name": "get_body_patterns",
-                "description": "查询最近 14 或 30 天本地算出的阶段走势、个人身体规律和值得回看的关键日",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 7, "maximum": 30}
-                }}}}
-            ]
-            """
-
-        case .zhHant:
-            return """
-            [
-              {"type": "function", "function": {
-                "name": "get_metric",
-                "description": "查詢某項指標最近若干天的每日數值和 30 天基準值",
-                "parameters": {"type": "object", "properties": {
-                  "metric": {"type": "string", "enum": ["hrv", "resting_hr"], "description": "hrv=心率變異性(ms)，resting_hr=靜息心率(bpm)"},
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["metric", "days"]}}},
-              {"type": "function", "function": {
-                "name": "get_workouts",
-                "description": "查詢最近若干天的體能訓練：次數、總時長、訓練負荷、各項目和各星期幾的分佈，以及每次訓練的日期、星期幾、時間、項目、時長、距離、配速、消耗、強度和努力程度",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["days"]}}},
-              {"type": "function", "function": {
-                "name": "get_sleep",
-                "description": "查詢最近若干晚的睡眠時長、深睡佔比和入睡時間（含近 30 天平時入睡時間）",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["days"]}}},
-              {"type": "function", "function": {
-                "name": "get_body_stress",
-                "description": "估計使用者目前的身體壓力（低/中/高）：由 HRV、靜息心率、睡眠、訓練負荷相對個人基準值的偏離程度和使用者自述體感在本機算出。問壓力、疲勞、狀態時用它",
-                "parameters": {"type": "object", "properties": {}}}},
-              {"type": "function", "function": {
-                "name": "get_body_patterns",
-                "description": "查詢最近 14 或 30 天本機算出的階段走勢、個人身體規律和值得回看的關鍵日",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 7, "maximum": 30}
-                }}}}
-            ]
-            """
-
-        case .en:
-            return """
-            [
-              {"type": "function", "function": {
-                "name": "get_metric",
-                "description": "Fetch daily values and 30-day usual average for HRV or resting heart rate over the last N days",
-                "parameters": {"type": "object", "properties": {
-                  "metric": {"type": "string", "enum": ["hrv", "resting_hr"], "description": "hrv (ms) or resting_hr (bpm)"},
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["metric", "days"]}}},
-              {"type": "function", "function": {
-                "name": "get_workouts",
-                "description": "Fetch recent workouts: count, total minutes, load, breakdown by sport and weekday, plus per-session details",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["days"]}}},
-              {"type": "function", "function": {
-                "name": "get_sleep",
-                "description": "Fetch recent nightly sleep duration, deep sleep ratio, and bedtime (plus 30-day usual bedtime)",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 1, "maximum": 30}
-                }, "required": ["days"]}}},
-              {"type": "function", "function": {
-                "name": "get_body_stress",
-                "description": "Estimate current physical stress (Low/Moderate/High) locally from HRV, resting HR, sleep, load, and self-reported feeling",
-                "parameters": {"type": "object", "properties": {}}}},
-              {"type": "function", "function": {
-                "name": "get_body_patterns",
-                "description": "Fetch locally computed 14- or 30-day trend verdict, personal recovery patterns, and notable key days",
-                "parameters": {"type": "object", "properties": {
-                  "days": {"type": "integer", "minimum": 7, "maximum": 30}
-                }}}}
-            ]
-            """
+    /// 问问偶人查数据的 5 个工具，OpenAI function calling 格式。结构只有一份，描述跟着语言走。
+    static var tools: [[String: Any]] {
+        func tool(_ name: String, _ description: String, properties: [String: Any] = [:], required: [String]? = nil) -> [String: Any] {
+            var parameters: [String: Any] = ["type": "object", "properties": properties]
+            if let required { parameters["required"] = required }
+            return ["type": "function", "function": ["name": name, "description": description, "parameters": parameters]]
         }
+        let days: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 30]
+        return [
+            tool(
+                "get_metric",
+                L10n.pick(
+                    zhHans: "查询某项指标最近若干天的每日数值和 30 天基线",
+                    zhHant: "查詢某項指標最近若干天的每日數值和 30 天基準值",
+                    en: "Fetch daily values and 30-day usual average for HRV or resting heart rate over the last N days"),
+                properties: [
+                    "metric": [
+                        "type": "string", "enum": ["hrv", "resting_hr"],
+                        "description": L10n.pick(
+                            zhHans: "hrv=心率变异性(ms)，resting_hr=静息心率(bpm)",
+                            zhHant: "hrv=心率變異性(ms)，resting_hr=靜息心率(bpm)",
+                            en: "hrv (ms) or resting_hr (bpm)"),
+                    ],
+                    "days": days,
+                ],
+                required: ["metric", "days"]),
+            tool(
+                "get_workouts",
+                L10n.pick(
+                    zhHans: "查询最近若干天的体能训练：次数、总时长、训练负荷、各项目和各星期几的分布，以及每次训练的日期、星期几、时间、项目、时长、距离、配速、消耗、强度和努力程度",
+                    zhHant: "查詢最近若干天的體能訓練：次數、總時長、訓練負荷、各項目和各星期幾的分佈，以及每次訓練的日期、星期幾、時間、項目、時長、距離、配速、消耗、強度和努力程度",
+                    en: "Fetch recent workouts: count, total minutes, load, breakdown by sport and weekday, plus per-session details"),
+                properties: ["days": days],
+                required: ["days"]),
+            tool(
+                "get_sleep",
+                L10n.pick(
+                    zhHans: "查询最近若干晚的睡眠时长、深睡占比和入睡时间（含近 30 天平时入睡时间）",
+                    zhHant: "查詢最近若干晚的睡眠時長、深睡佔比和入睡時間（含近 30 天平時入睡時間）",
+                    en: "Fetch recent nightly sleep duration, deep sleep ratio, and bedtime (plus 30-day usual bedtime)"),
+                properties: ["days": days],
+                required: ["days"]),
+            tool(
+                "get_body_stress",
+                L10n.pick(
+                    zhHans: "估计用户当前的身体压力（低/中/高）：由 HRV、静息心率、睡眠、训练负荷相对个人基线的偏离程度和用户自述体感在本地算出。问压力、疲劳、状态时用它",
+                    zhHant: "估計使用者目前的身體壓力（低/中/高）：由 HRV、靜息心率、睡眠、訓練負荷相對個人基準值的偏離程度和使用者自述體感在本機算出。問壓力、疲勞、狀態時用它",
+                    en: "Estimate current physical stress (Low/Moderate/High) locally from HRV, resting HR, sleep, load, and self-reported feeling")),
+            tool(
+                "get_body_patterns",
+                L10n.pick(
+                    zhHans: "查询最近 14 或 30 天本地算出的阶段走势、个人身体规律和值得回看的关键日",
+                    zhHant: "查詢最近 14 或 30 天本機算出的階段走勢、個人身體規律和值得回看的關鍵日",
+                    en: "Fetch locally computed 14- or 30-day trend verdict, personal recovery patterns, and notable key days"),
+                properties: ["days": ["type": "integer", "minimum": 7, "maximum": 30]]),
+        ]
     }
 
     private struct Payload: Encodable {

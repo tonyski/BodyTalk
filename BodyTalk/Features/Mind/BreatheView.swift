@@ -3,10 +3,6 @@ import SwiftUI
 /// 跟偶人呼吸 1 分钟：吸 4 秒、呼 6 秒，共 6 轮。呼气比吸气长，帮人慢下来。
 /// 全在本地，不调 AI、不存数据。这是放松练习，不是治疗。
 struct BreatheView: View {
-    private static let inhale = 4.0
-    private static let exhale = 6.0
-    private static let rounds = 6
-
     /// 呼吸练习进入场景：心情低落 / 睡前放松 / 雷雨歇一歇 / 压力偏大，决定结束时的收尾文案
     enum Context {
         case lowMood, evening, storm, stress
@@ -143,9 +139,9 @@ struct BreatheView: View {
                 )
         case .inhale, .exhale:
             L10n.pick(
-                zhHans: "第 \(round) / \(Self.rounds) 轮 · \(secondsLeft) 秒",
-                zhHant: "第 \(round) / \(Self.rounds) 輪 · \(secondsLeft) 秒",
-                en: "Round \(round) of \(Self.rounds) · \(secondsLeft)s"
+                zhHans: "第 \(round) / \(BreathRhythm.rounds) 轮 · \(secondsLeft) 秒",
+                zhHant: "第 \(round) / \(BreathRhythm.rounds) 輪 · \(secondsLeft) 秒",
+                en: "Round \(round) of \(BreathRhythm.rounds) · \(secondsLeft)s"
             )
         case .done:
             switch context {
@@ -192,10 +188,10 @@ struct BreatheView: View {
         UIApplication.shared.isIdleTimerDisabled = true
         session = Task { @MainActor in
             defer { UIApplication.shared.isIdleTimerDisabled = false }
-            for current in 1 ... Self.rounds {
+            for current in 1 ... BreathRhythm.rounds {
                 round = current
-                guard await run(.inhale, seconds: Int(Self.inhale), expanded: true),
-                      await run(.exhale, seconds: Int(Self.exhale), expanded: false)
+                guard await run(.inhale, seconds: BreathRhythm.inhaleSeconds, expanded: true),
+                      await run(.exhale, seconds: BreathRhythm.exhaleSeconds, expanded: false)
                 else { return }
             }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { phase = .done }

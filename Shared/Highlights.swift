@@ -153,10 +153,16 @@ enum Highlights {
         return candidates.first { $0.0 != previousKind }?.1 ?? candidates.first?.1
     }
 
+    /// 信里「本周之最」一行的三语开头，以及信纸上改写成附言时要去掉的「这周」和换上的开头
+    private static let bestOfFormats: [(prefix: String, week: String?, postscript: String)] = [
+        ("本周之最：", "这周", "附：本周"),
+        ("本週之最：", "這週", "附：本週"),
+        ("Highlight of the week:", nil, "P.S. "),
+    ]
+
     /// 兼容简/繁/英三语历史信件中的「本周之最」识别
     private static func bestOfCategory(_ text: String) -> BestOfCategory? {
-        let prefixes = ["本周之最：", "本週之最：", "Highlight of the week:"]
-        guard let matchedRange = prefixes.compactMap({ text.range(of: $0) }).first else { return nil }
+        guard let matchedRange = bestOfFormats.lazy.compactMap({ text.range(of: $0.prefix) }).first else { return nil }
         let line = text[matchedRange.upperBound...].prefix { $0 != "\n" }.lowercased()
         if line.contains("睡") || line.contains("sleep") { return .sleep }
         if line.contains("心率") || line.contains("heart rate") || line.contains("bpm") { return .restingHR }
@@ -176,6 +182,45 @@ enum Highlights {
             }
             return start ..< match.upperBound
         }
+    }
+
+    /// 信纸上显示的三部分：正文段落、「本周之最」附言、署名
+    struct LetterParts: Equatable {
+        var paragraphs: [String]
+        var bestOf: String?
+        var signature: String?
+    }
+
+    /// 拆出正文段落、署名与「本周之最」附言（让「下周见。」自然衔接到「—— 偶人」）
+    static func letterParts(_ text: String) -> LetterParts {
+        func trimmed<S: StringProtocol>(_ text: S) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var remaining = trimmed(text)
+        var signature: String?
+        if let range = trailingSignatureRange(in: remaining) {
+            signature = trimmed(remaining[range])
+            remaining = trimmed(remaining[..<range.lowerBound])
+        } else if let range = remaining.range(of: "\n", options: .backwards) {
+            let last = remaining[range.upperBound...].trimmingCharacters(in: .whitespaces)
+            if ["——", "—", "–", "--", "- "].contains(where: last.hasPrefix) {
+                signature = last
+                remaining = trimmed(remaining[..<range.lowerBound])
+            }
+        }
+        var bestOf: String?
+        if let range = remaining.range(of: "\n\n", options: .backwards) {
+            let tail = trimmed(remaining[range.upperBound...])
+            if let format = bestOfFormats.first(where: { tail.hasPrefix($0.prefix) }) {
+                var line = tail.dropFirst(format.prefix.count)
+                if let week = format.week, line.hasPrefix(week) { line = line.dropFirst(week.count) }
+                bestOf = format.postscript + line.trimmingCharacters(in: .whitespaces)
+                remaining = trimmed(remaining[..<range.lowerBound])
+            }
+        }
+        let paragraphs = remaining
+            .components(separatedBy: "\n\n")
+            .map { trimmed($0) }
+            .filter { !$0.isEmpty }
+        return LetterParts(paragraphs: paragraphs, bestOf: bestOf, signature: signature)
     }
 
     /// 把「本周之最」放在信的署名前面；没有署名就接在最后。

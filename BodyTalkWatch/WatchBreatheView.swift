@@ -19,14 +19,14 @@ private final class WatchBreath: NSObject, WKExtendedRuntimeSessionDelegate {
         runtime.start()
         task = Task {
             do {
-                for cycle in 1...6 {
+                for cycle in 1 ... BreathRhythm.rounds {
                     round = cycle
                     phase = .inhale
                     WKInterfaceDevice.current().play(.directionUp)
-                    try await Task.sleep(for: .seconds(4))
+                    try await Task.sleep(for: .seconds(BreathRhythm.inhaleSeconds))
                     phase = .exhale
                     WKInterfaceDevice.current().play(.directionDown)
-                    try await Task.sleep(for: .seconds(6))
+                    try await Task.sleep(for: .seconds(BreathRhythm.exhaleSeconds))
                 }
                 phase = .done
                 WKInterfaceDevice.current().play(.success)
@@ -88,7 +88,7 @@ struct WatchBreatheView: View {
                                 .fill(Color.white.opacity(0.16))
                                 .frame(width: 56, height: 56)
                                 .scaleEffect(reduceMotion || breath.phase == .inhale ? 1 : 0.67)
-                                .animation(reduceMotion ? nil : .easeInOut(duration: breath.phase == .inhale ? 4 : 6), value: breath.phase)
+                                .animation(reduceMotion ? nil : .easeInOut(duration: phaseSeconds), value: breath.phase)
                             DollView(pose: .relaxed, size: 36, expression: breath.phase == .done ? .happy : .normal,
                                      drawsShadow: false, drawsHangingLoop: false)
                         }
@@ -120,11 +120,16 @@ struct WatchBreatheView: View {
         .onDisappear { breath.stop() }
     }
 
+    /// 圆圈一次缩放走完当前这口气
+    private var phaseSeconds: Double {
+        Double(breath.phase == .inhale ? BreathRhythm.inhaleSeconds : BreathRhythm.exhaleSeconds)
+    }
+
     private var prompt: some View {
         VStack(spacing: 3) {
             Text(instruction).font(.headline)
             if breath.phase == .inhale || breath.phase == .exhale {
-                Text("\(breath.round)/6").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                Text("\(breath.round)/\(BreathRhythm.rounds)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
             }
         }
         .multilineTextAlignment(.center)

@@ -556,11 +556,7 @@ struct TodayView: View {
                 // 两条出路并排放在一张紧凑轻条里：新装无数据时保持直接可见（满足 5.1.1(iv)），同时给偶人留出垂直空间
                 HStack(spacing: 0) {
                     Button {
-                        Task {
-                            if let url = URL(string: "x-apple-health://") {
-                                await UIApplication.shared.open(url)
-                            }
-                        }
+                        HealthApp.open()
                     } label: {
                         HStack(spacing: 4) {
                             Text("检查健康权限")

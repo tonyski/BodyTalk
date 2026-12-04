@@ -824,11 +824,7 @@ struct RecentWorkoutsSheet: View {
             if !isDemo {
                 Section {
                     Button {
-                        Task {
-                            if let url = URL(string: "x-apple-health://") {
-                                await UIApplication.shared.open(url)
-                            }
-                        }
+                        HealthApp.open()
                     } label: {
                         HStack {
                             Text("在「健康」里查看")

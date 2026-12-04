@@ -66,4 +66,18 @@ struct LetterTemplateTests {
         // 只有睡眠能说：即使上周也是睡眠，也照样给，不留空
         #expect(Highlights.bestOfWeek(week, previousLetter: line) == line)
     }
+
+    @Test func letterPartsSplitsBodyBestOfAndSignatureInAllLanguages() {
+        let zh = Highlights.letterParts("第一段。\n\n第二段，下周见。\n\n本周之最：这周有 3 天是晴天。\n\n—— 偶人")
+        #expect(zh == .init(paragraphs: ["第一段。", "第二段，下周见。"], bestOf: "附：本周有 3 天是晴天。", signature: "—— 偶人"))
+        let hant = Highlights.letterParts("正文。\n\n本週之最：這週有 2 天是晴天。\n\n—— 偶人")
+        #expect(hant.bestOf == "附：本週有 2 天是晴天。")
+        let en = Highlights.letterParts("Body.\n\nHighlight of the week: You had 2 sunny days.\n\n— Dollman")
+        #expect(en == .init(paragraphs: ["Body."], bestOf: "P.S. You had 2 sunny days.", signature: "— Dollman"))
+        // 署名不是「偶人」但以破折号开头的最后一行，也当署名
+        let other = Highlights.letterParts("正文。\n— 你的偶人朋友")
+        #expect(other == .init(paragraphs: ["正文。"], bestOf: nil, signature: "— 你的偶人朋友"))
+        // 没有附言、没有署名时，整封都是正文
+        #expect(Highlights.letterParts("只有一段。") == .init(paragraphs: ["只有一段。"], bestOf: nil, signature: nil))
+    }
 }

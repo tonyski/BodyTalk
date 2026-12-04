@@ -131,29 +131,6 @@ struct DemoTag: View {
     }
 }
 
-/// 偶人脚下的一道缓坡：让偶人站在画里，而不是飘在一排控件中间
-struct Ground: View {
-    var body: some View {
-        Ellipse()
-            .fill(LinearGradient(
-                colors: [.white.opacity(0.16), .white.opacity(0.03)],
-                startPoint: .top, endPoint: .bottom))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-extension View {
-    /// 在偶人脚下铺地。偶人画布的底边就是脚底（含影子），地的上沿压在影子上
-    func standingOnGround(width: CGFloat, dollHeight: CGFloat) -> some View {
-        background(alignment: .top) {
-            Ground()
-                .frame(width: width, height: width * 0.45)
-                .offset(y: dollHeight - 12)
-        }
-    }
-}
-
 extension WeatherAmbience {
     /// 只在偶人身后的天气：越往外越淡，压在字上的地方几乎没有，不像屏幕划痕
     /// `paused`：看不见时（手表翻到第二页）停下，不在后台一直画

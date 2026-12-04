@@ -271,6 +271,50 @@ struct BreatheShortcut: View {
     }
 }
 
+/// 建议挂着呼吸时的一行：放得下就让建议居中（左右各让出呼吸的宽），和偶人、气泡在同一条中线上；
+/// 放不下就只让右边，建议和呼吸作为一组居中，换来一行排完，不折成两行。
+/// 用 Layout 而不是两套视图来回切，建议按钮的长按、庆祝等状态不会因切换丢掉
+struct ActionRowLayout: Layout {
+    var gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let pill = subviews.first else { return .zero }
+        let reserve = reserveWidth(subviews)
+        let width = proposal.width ?? pill.sizeThatFits(.unspecified).width + reserve * 2
+        let pillSize = pill.sizeThatFits(ProposedViewSize(width: pillSpace(width, subviews), height: nil))
+        let height = subviews.dropFirst().reduce(pillSize.height) { max($0, $1.sizeThatFits(.unspecified).height) }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let pill = subviews.first else { return }
+        let reserve = reserveWidth(subviews)
+        let space = pillSpace(bounds.width, subviews)
+        let pillWidth = pill.sizeThatFits(ProposedViewSize(width: space, height: nil)).width
+        // 居中时整组多出右边一截不算进去，建议本身落在中线上；只让右边时整组居中
+        let centered = space == bounds.width - reserve * 2
+        let pillMidX = centered ? bounds.midX : bounds.midX - reserve / 2
+        pill.place(at: CGPoint(x: pillMidX, y: bounds.midY), anchor: .center,
+                   proposal: ProposedViewSize(width: space, height: nil))
+        for shortcut in subviews.dropFirst() {
+            shortcut.place(at: CGPoint(x: pillMidX + pillWidth / 2 + gap, y: bounds.midY), anchor: .leading,
+                           proposal: .unspecified)
+        }
+    }
+
+    private func reserveWidth(_ subviews: Subviews) -> CGFloat {
+        subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified).width + gap : 0
+    }
+
+    /// 建议能用的宽：一行放得下就左右都让，放不下只让右边
+    private func pillSpace(_ width: CGFloat, _ subviews: Subviews) -> CGFloat {
+        let reserve = reserveWidth(subviews)
+        guard reserve > 0, let pill = subviews.first else { return width }
+        let ideal = pill.sizeThatFits(.unspecified).width
+        return ideal <= width - reserve * 2 ? width - reserve * 2 : width - reserve
+    }
+}
+
 /// 浮在偶人右肩上方的未读来信：与说话气泡、路牌同一种深色半透明 + 极轻细边，
 /// 内置偶人同画风的暖米白手绘信封 + 红围巾同色火漆小印，拆阅后即消失。
 struct DollLetterBubble: View {
@@ -818,11 +862,7 @@ struct CheckInView: View {
                     Text("戴上能记录 HRV 的手表或手环睡觉，我会判断得更准。")
                     if snapshot.lacksHealthData, !isDemo {
                         Button {
-                            Task {
-                                if let url = URL(string: "x-apple-health://") {
-                                    await UIApplication.shared.open(url)
-                                }
-                            }
+                            HealthApp.open()
                         } label: {
                             Text("已经有设备？去「健康」里检查权限")
                                 .underline()

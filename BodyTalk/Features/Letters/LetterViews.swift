@@ -166,52 +166,12 @@ struct LetterPaperOverlay: View {
     private var mutedInk: Color { inkColor.opacity(0.50) }
     private let sealColor = Color(red: 0.74, green: 0.24, blue: 0.19)
 
-    /// 拆出正文段落、署名与「本周之最」附言（让「下周见。」自然衔接到「—— 偶人」）
-    private var parsed: (paragraphs: [String], bestOf: String?, signature: String?) {
-        var remaining = letter.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var signature: String?
-        if let sigRange = Highlights.trailingSignatureRange(in: remaining) {
-            signature = String(remaining[sigRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-            remaining = String(remaining[..<sigRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if let range = remaining.range(of: "\n", options: .backwards) {
-            let last = remaining[range.upperBound...].trimmingCharacters(in: .whitespaces)
-            if last.hasPrefix("——") || last.hasPrefix("—") || last.hasPrefix("–") || last.hasPrefix("--") || last.hasPrefix("- ") {
-                signature = last
-                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        var bestOf: String?
-        if let range = remaining.range(of: "\n\n", options: .backwards) {
-            let tail = remaining[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-            if tail.hasPrefix("本周之最：") {
-                var line = tail.dropFirst("本周之最：".count)
-                if line.hasPrefix("这周") { line = line.dropFirst("这周".count) }
-                bestOf = "附：本周\(line)"
-                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if tail.hasPrefix("本週之最：") {
-                var line = tail.dropFirst("本週之最：".count)
-                if line.hasPrefix("這週") { line = line.dropFirst("這週".count) }
-                bestOf = "附：本週\(line)"
-                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if tail.hasPrefix("Highlight of the week:") {
-                let line = tail.dropFirst("Highlight of the week:".count).trimmingCharacters(in: .whitespaces)
-                bestOf = "P.S. \(line)"
-                remaining = String(remaining[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        let paragraphs = remaining
-            .components(separatedBy: "\n\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        return (paragraphs, bestOf, signature)
-    }
-
     private var recordedWeathers: [Weather] {
         letter.weathers.compactMap { $0 }
     }
 
     var body: some View {
-        let parts = parsed
+        let parts = Highlights.letterParts(letter.text)
         let paper = DecklePaperShape()
 
         GeometryReader { geo in
@@ -404,7 +364,7 @@ struct LetterPaperOverlay: View {
 
     /// 正文段落、落款印章与「本周之最」附言（屏幕信纸和分享图共用）
     @ViewBuilder
-    private func paperText(_ parts: (paragraphs: [String], bestOf: String?, signature: String?)) -> some View {
+    private func paperText(_ parts: Highlights.LetterParts) -> some View {
         ForEach(Array(parts.paragraphs.enumerated()), id: \.offset) { _, paragraph in
             Text(paragraph)
                 .font(.system(.body, design: .serif))
@@ -444,7 +404,7 @@ struct LetterPaperOverlay: View {
             VStack(alignment: .leading, spacing: 0) {
                 paperHeader
                 VStack(alignment: .leading, spacing: 15) {
-                    paperText(parsed)
+                    paperText(Highlights.letterParts(letter.text))
                 }
                 .padding(.horizontal, 26)
                 .padding(.top, 10)

@@ -975,11 +975,7 @@ struct PlanPage: View {
     private var workoutPermissionHint: some View {
         HStack(spacing: 0) {
             Button {
-                Task {
-                    if let url = URL(string: "x-apple-health://") {
-                        await UIApplication.shared.open(url)
-                    }
-                }
+                HealthApp.open()
             } label: {
                 HStack(spacing: 8) {
                     Text("还没读到训练记录")
