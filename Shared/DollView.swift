@@ -19,6 +19,7 @@ struct DollView: View {
         case happy      // 被点赞、被抱：眯眼笑
         case dizzy      // 晕了：× ×
         case yawn       // 深夜被戳：打哈欠
+        case talking    // 正在说话：嘴张开（和平时的嘴交替，像一张一合）
     }
 
     let pose: Pose
@@ -133,6 +134,36 @@ struct DollView: View {
         default:
             ([CGPoint(x: 15, y: 30), CGPoint(x: 85, y: 30)],
              [CGPoint(x: 30, y: 30), CGPoint(x: 50, y: 30), CGPoint(x: 70, y: 30)], 28)
+        }
+    }
+
+
+    // MARK: - 首页偶人身边的东西挂在哪儿
+
+    /// 首页偶人舞台（DollScene）排版用的几个位置，单位坐标：画布宽 100，含顶上留的 12，躺着时已减掉裁掉的 38。
+    /// 挨着画法放：偶人的样子改了，这里跟着改
+    struct Anchors {
+        /// 脸的中心：说话气泡的尖角对着它
+        let head: CGPoint
+        /// 画布顶上这截看着是空的（站着时挂环上方、躺着时 z 上方）：首页把它收掉，偶人贴着气泡
+        let topInset: CGFloat
+        /// 地面（影子中线）：路牌的木桩插在这条线上，地面光晕也画在这里
+        let ground: CGFloat
+        /// 身体左侧最外沿（站着按垂下的手，躺着按头）：路牌的右边缘离它一段固定间距
+        let leftEdge: CGFloat
+        /// 身体右侧最外沿（站着按垂下的手，躺着按脚）
+        let rightEdge: CGFloat
+    }
+
+    static func anchors(_ pose: Pose) -> Anchors {
+        switch pose {
+        case .resting:
+            Anchors(head: CGPoint(x: 28, y: 52), topInset: 4, ground: 69.5, leftEdge: 12, rightEdge: 93)
+        case .umbrella:
+            // 伞尖顶到画布最上面，不收
+            Anchors(head: CGPoint(x: 50, y: 44), topInset: 0, ground: 107.5, leftEdge: 25, rightEdge: 98)
+        case .cheer, .relaxed, .waving:
+            Anchors(head: CGPoint(x: 50, y: 44), topInset: 11, ground: 107.5, leftEdge: 25, rightEdge: 75)
         }
     }
 
@@ -275,14 +306,19 @@ struct DollView: View {
         if expression == .happy {
             blush(&ctx, centers: [CGPoint(x: 18.5, y: 81.2), CGPoint(x: 36.5, y: 81.2)], size: CGSize(width: 4.8, height: 2.8))
         }
-        var mouth = Path()
-        mouth.move(to: CGPoint(x: 25.0, y: 84))
-        if expression == .happy {
-            mouth.addQuadCurve(to: CGPoint(x: 30.0, y: 84), control: CGPoint(x: 27.5, y: 87.2))
+        if expression == .talking {
+            // 说梦话：嘴微微张开
+            ctx.fill(Path(ellipseIn: CGRect(x: 25.3, y: 82.4, width: 4.4, height: 3.4)), with: .color(Self.ink))
         } else {
-            mouth.addLine(to: CGPoint(x: 30.0, y: 84))
+            var mouth = Path()
+            mouth.move(to: CGPoint(x: 25.0, y: 84))
+            if expression == .happy {
+                mouth.addQuadCurve(to: CGPoint(x: 30.0, y: 84), control: CGPoint(x: 27.5, y: 87.2))
+            } else {
+                mouth.addLine(to: CGPoint(x: 30.0, y: 84))
+            }
+            ctx.stroke(mouth, with: .color(Self.ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
         }
-        ctx.stroke(mouth, with: .color(Self.ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
         // Zzz（动态偶人里用轻柔起伏的独立文字代替，小组件与手表保留静态画布）
         if drawsZzz {
             for spec in Self.zzzSpecs {
@@ -319,7 +355,7 @@ struct DollView: View {
             let e = CGPoint(x: c.x + dx, y: c.y - 1)
             var eye = Path()
             switch expression {
-            case .normal:
+            case .normal, .talking:
                 ctx.fill(
                     Path(ellipseIn: CGRect(x: e.x + gaze.x - 2, y: e.y + gaze.y - 2, width: 4, height: 4)),
                     with: .color(Self.ink))
@@ -345,6 +381,10 @@ struct DollView: View {
         case .yawn:
             // 张大的嘴
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.8, y: c.y + 3.5, width: 5.6, height: 6.5)), with: .color(Self.ink))
+            return
+        case .talking:
+            // 说话：小小张开的嘴，比打哈欠小一圈
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.6, y: c.y + 4.2, width: 5.2, height: 4.2)), with: .color(Self.ink))
             return
         case .dizzy:
             // 晕乎乎的波浪嘴
@@ -397,19 +437,39 @@ extension DollView.Pose {
     }
 }
 
-/// 偶人的对白气泡，尖角朝下指向偶人。
+/// 偶人的对白气泡：圆角主体 + 底下一个圆润的尖角，尖角和主体连成一体，朝下指向偶人的脸。
 struct SpeechBubble: Shape {
     static let defaultTail: CGFloat = 10
     var tail: CGFloat = defaultTail
+    /// 尖角离气泡中线多远（往右为正）：对准偶人的脸，靠边时收在圆角里面
+    var tailX: CGFloat = 0
+    static let cornerRadius: CGFloat = 22
+
+    var animatableData: CGFloat {
+        get { tailX }
+        set { tailX = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
         let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - tail)
-        var path = Path(roundedRect: body, cornerRadius: 20, style: .continuous)
-        path.move(to: CGPoint(x: rect.midX - tail, y: body.maxY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.midX + tail, y: body.maxY))
-        path.closeSubpath()
-        return path
+        let bodyPath = Path(roundedRect: body, cornerRadius: Self.cornerRadius, style: .continuous)
+        let half: CGFloat = 12
+        let limit = max(rect.width / 2 - Self.cornerRadius - half, 0)
+        let x = rect.midX + min(max(tailX, -limit), limit)
+        let by = body.maxY
+        // 底边稍微埋进主体一点，合并后接缝是圆滑的
+        var tip = Path()
+        tip.move(to: CGPoint(x: x - half, y: by - 1))
+        tip.addCurve(
+            to: CGPoint(x: x, y: rect.maxY),
+            control1: CGPoint(x: x - half * 0.45, y: by),
+            control2: CGPoint(x: x - 2, y: rect.maxY - 2.5))
+        tip.addCurve(
+            to: CGPoint(x: x + half, y: by - 1),
+            control1: CGPoint(x: x + 2, y: rect.maxY - 2.5),
+            control2: CGPoint(x: x + half * 0.45, y: by))
+        tip.closeSubpath()
+        return bodyPath.union(tip)
     }
 }
 
@@ -480,6 +540,8 @@ struct AnimatedDoll: View {
     /// 递增触发：晕了转两圈、完成训练庆祝蹦两下（挂在影子内侧，地面影子留在地上不动/同步缩淡）
     var spins = 0
     var jumps = 0
+    /// 在想怎么说（等 AI 写那句话）：眼珠往右上看，不做小动作
+    var thinking = false
     /// 开始拖着荡
     var onSwingStart: () -> Void = {}
     /// 松手，参数是荡到的最大角度（度）
@@ -602,9 +664,13 @@ struct AnimatedDoll: View {
                     settle()
                 }
             }
-            .onChange(of: expression == nil, initial: true) { _, idle in
+            // 说话时嘴一张一合，表情每 0.1 秒就在 talking 和 nil 之间切一次：不算换表情，小动作照做，不被一下下打断
+            .onChange(of: expression == nil || expression == .talking, initial: true) { _, idle in
                 busy = !idle
                 if busy { settle() }
+            }
+            .onChange(of: thinking, initial: true) {
+                withAnimation(.easeInOut(duration: 0.4)) { gaze = restingGaze }
             }
             .task(id: loopKey) { await fidgetLoop() }
             .task(id: loopKey) { await blinkLoop() }
@@ -642,7 +708,13 @@ struct AnimatedDoll: View {
         return canSwing && (pose == .cheer || pose == .relaxed) ? base + [.sway] : base
     }
 
-    private var idle: Bool { !busy && !didStartSwing && swing == 0 }
+    private var idle: Bool { !busy && !thinking && !didStartSwing && swing == 0 }
+
+    /// 想事情时眼珠往右上看
+    private static let thinkingGaze = CGPoint(x: 0.9, y: -1.8)
+
+    /// 不做小动作时眼珠停在哪儿：在想就往右上看，平时看正前方。躺着睡觉闭着眼，不往上看
+    private var restingGaze: CGPoint { thinking && pose != .resting ? Self.thinkingGaze : .zero }
 
     /// 隔几秒眨一下眼，偶尔连眨两下；躺着睡觉或不可见时不眨
     private func blinkLoop() async {
@@ -692,7 +764,7 @@ struct AnimatedDoll: View {
         withAnimation(.easeInOut(duration: 0.3)) {
             leftArm = nil
             rightArm = nil
-            gaze = .zero
+            gaze = restingGaze
             hop = 0
             lean = 0
             idleSway = 0

@@ -2,7 +2,9 @@ import SwiftUI
 
 // 首页上自成一块的部件：只拿要显示的东西和点了以后做什么，不碰首页的状态。
 
-/// 偶人说话的气泡。
+/// 偶人说话的气泡：宽度跟着字走，尖角对着偶人的脸（见 bubbleTailX）。
+/// 一行放得下就一行；放不下先在标点后断成两行，再不行断成三行。只有完全没有能用的标点时，才按宽度均衡断行。
+/// 换一句话时字按顺序快速淡入，偶人同时动嘴（见 DollStage.speech）；开了「减弱动态效果」整句直接出现。
 struct DollBubble: View {
     let text: String
     /// 正在等 AI 写那句话
@@ -13,26 +15,44 @@ struct DollBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 仅用户主动点击跳过/切下一句时轻震，自动倒计时切句不震
     @State private var dismissTaps = 0
+    /// 这句话说到哪儿了：0 一个字都没出来，1 说完
+    @State private var reveal: Double = 1
+
+    /// 一句话说多久：按字数，短句也不会一闪而过，长句不拖
+    static func revealDuration(for text: String) -> Double {
+        min(max(Double(text.count) * 0.028, 0.35), 0.9)
+    }
 
     var body: some View {
         ZStack {
-            // 用相同的字体和行距预留两行，短句居中，换句时偶人的位置不变。
+            // 用相同的字体和行距预留两行，短句居中，平时换句偶人的位置不变。
+            // 真要三行时气泡再长高（只在那句话出现时），不把每句都撑成三行。
             line("M\nM")
                 .hidden()
                 .accessibilityHidden(true)
-            line(text)
-                .contentTransition(.opacity)
+            // 一行放得下就一行；放不下先在最靠中间的标点后断开。
+            // 两行各自放不下时再断成三行，避免「身体数据提醒 / 我悠着点」这种把一句从中间拆开。
+            // 一句里没有能用的标点，才退回按宽度均衡断行。
+            ViewThatFits(in: .horizontal) {
+                spoken(text).fixedSize()
+                ForEach(Self.punctuationSplits(text), id: \.self) { split in
+                    spoken(split).fixedSize()
+                }
+                ForEach(Self.punctuationSplits(text, lineCount: 3), id: \.self) { split in
+                    spoken(split).fixedSize()
+                }
+                BalancedLines { spoken(text) }
+            }
         }
         .allowsHitTesting(false)
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        // 等 AI 时的小转圈放在主体矩形角上，不占位置：出现和消失都不会把下面的内容顶来顶去
+        .padding(.horizontal, 26)
+        .padding(.vertical, 22)
+        // 等 AI 时三个小点在角上轻轻跳，不占位置：出现和消失都不会把下面的内容顶来顶去
         .overlay(alignment: .topTrailing) {
             if isThinking {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(.white)
-                    .padding(10)
+                ThinkingDots()
+                    .padding(.top, 12)
+                    .padding(.trailing, 16)
                     .accessibilityLabel("偶人在想怎么说")
             }
         }
@@ -48,9 +68,10 @@ struct DollBubble: View {
                     .accessibilityHidden(true)
             }
         }
-        .speechBubble()
-        // 动画挂在气泡外壳之后，换句时底框和文字同步变化。
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: text)
+        .speechBubble(fullWidth: false)
+        // 动画挂在气泡外壳之后，换句时底框宽窄和尖角同步变化。
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: text)
+        .onChange(of: text, initial: true) { _, text in speak(text) }
         .sensoryFeedback(.selection, trigger: dismissTaps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("偶人说：\(text)")
@@ -68,6 +89,17 @@ struct DollBubble: View {
         }
     }
 
+    private func speak(_ text: String) {
+        guard !reduceMotion else {
+            reveal = 1
+            return
+        }
+        var start = Transaction()
+        start.disablesAnimations = true
+        withTransaction(start) { reveal = 0 }
+        withAnimation(.linear(duration: Self.revealDuration(for: text))) { reveal = 1 }
+    }
+
     private var defaultAccessibilityAction: (() -> Void)? {
         guard let onDismiss else { return nil }
         return {
@@ -83,6 +115,52 @@ struct DollBubble: View {
         return ""
     }
 
+    private func spoken(_ text: String) -> some View {
+        line(text).textRenderer(RevealRenderer(progress: reveal))
+    }
+
+    /// 在句中标点后面断开的几种断法，越均衡的越靠前。每一段至少 4 个字。
+    /// `lineCount` 为 2 或 3：两行放不下整句时，三行仍按标点断，不从词中间切开。
+    static func punctuationSplits(_ text: String, lineCount: Int = 2) -> [String] {
+        let marks: Set<Character> = ["，", "。", "！", "？", "；", "：", "、", ",", ".", "!", "?", ";", ":"]
+        let chars = Array(text)
+        let cuts = chars.indices.filter { index in
+            // 夹在两个数字中间的是小数点、时间或千分位（6.5、7:30、1,200），不在这里断
+            let insideNumber = index > 0 && index + 1 < chars.count
+                && chars[index - 1].isNumber && chars[index + 1].isNumber
+            return marks.contains(chars[index]) && !insideNumber
+                && index + 1 >= 4 && chars.count - index - 1 >= 4
+        }
+        if lineCount >= 3 {
+            var pairs: [(Int, Int, Int)] = []
+            for first in cuts {
+                for second in cuts where second > first {
+                    let middle = second - first
+                    let right = chars.count - second - 1
+                    guard middle >= 4, right >= 4 else { continue }
+                    pairs.append((first, second, max(first + 1, middle, right)))
+                }
+            }
+            var seen = Set<String>()
+            return pairs
+                .sorted { $0.2 < $1.2 }
+                .compactMap { first, second, _ in
+                    let line = String(chars[...first]) + "\n"
+                        + String(chars[(first + 1)...second]).trimmingCharacters(in: .whitespaces) + "\n"
+                        + String(chars[(second + 1)...]).trimmingCharacters(in: .whitespaces)
+                    return seen.insert(line).inserted ? line : nil
+                }
+                .prefix(3)
+                .map { $0 }
+        }
+        return cuts
+            .sorted { max($0 + 1, chars.count - $0 - 1) < max($1 + 1, chars.count - $1 - 1) }
+            .prefix(3)
+            .map { cut in
+                String(chars[...cut]) + "\n" + String(chars[(cut + 1)...]).trimmingCharacters(in: .whitespaces)
+            }
+    }
+
     private func line(_ text: String) -> some View {
         Text(text)
             .font(.title3.weight(.medium))
@@ -92,75 +170,113 @@ struct DollBubble: View {
     }
 }
 
-/// 偶人身边的呼吸入口，窄处可缩为短标签或图标。
-struct BreatheShortcut: View {
-    static let tapSize: CGFloat = 44
+/// 一段字在给定的最大宽度里换成几行，就用能保持这么多行的最窄宽度：两行时左右差不多长，
+/// 不会出现「今天别 / 硬上」这种第二行只剩一两个字的断法；一行放得下就按一行的宽度
+struct BalancedLines: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let text = subviews.first else { return .zero }
+        let full = text.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        guard proposal.width?.isFinite == true, full.width > 1 else { return full }
+        var low = full.width * 0.45
+        var high = full.width
+        for _ in 0..<10 {
+            let mid = (low + high) / 2
+            let height = text.sizeThatFits(ProposedViewSize(width: mid, height: nil)).height
+            if height > full.height + 0.5 { low = mid } else { high = mid }
+        }
+        return text.sizeThatFits(ProposedViewSize(width: high.rounded(.up), height: nil))
+    }
 
-    let isQuiet: Bool
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+            proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+/// 偶人说话时字一个接一个淡入、微微往上落定
+private struct RevealRenderer: TextRenderer, Animatable {
+    var progress: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        guard progress < 1 else {
+            for line in layout { context.draw(line) }
+            return
+        }
+        let slices = layout.flatMap { line in line.flatMap { run in run } }
+        // 同时在淡入的字数：越大越柔，越小越像一个字一个字蹦
+        let spread = 4.0
+        let total = Double(slices.count) + spread
+        for (index, slice) in slices.enumerated() {
+            let shown = min(max((progress * total - Double(index)) / spread, 0), 1)
+            guard shown > 0 else { continue }
+            var copy = context
+            copy.opacity = shown
+            copy.translateBy(x: 0, y: (1 - shown) * 3)
+            copy.draw(slice)
+        }
+    }
+}
+
+/// 等 AI 写话时，气泡角上三个小点依次轻轻跳
+private struct ThinkingDots: View {
+    @State private var bouncing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<3, id: \.self) { index in
+                Circle()
+                    .fill(.white)
+                    .frame(width: 4, height: 4)
+                    .opacity(reduceMotion ? 0.8 : (bouncing ? 0.95 : 0.4))
+                    .offset(y: bouncing && !reduceMotion ? -2 : 0)
+                    .animation(
+                        reduceMotion ? nil
+                            : .easeInOut(duration: 0.45).repeatForever(autoreverses: true).delay(Double(index) * 0.15),
+                        value: bouncing)
+            }
+        }
+        // 减弱动态效果：三个点静止不动，不跳也不闪
+        .onAppear { bouncing = !reduceMotion }
+        .onChange(of: reduceMotion) { _, reduced in bouncing = !reduced }
+    }
+}
+
+/// 呼吸入口：挂在建议右边，是「现在可以做的事」。和建议一样高（44pt），
+/// 底和边用建议不能打勾时那一套深色半透明：雷雨天两个并排是同一种材质；
+/// 建议是白底时它仍是深色，一主一次，看得出建议才是主角。读屏念「跟我呼吸 1 分钟」
+struct BreatheShortcut: View {
+    static let size: CGFloat = 44
+
     let action: () -> Void
 
     var body: some View {
-        let title = L10n.pick(zhHans: "呼吸 1 分钟", zhHant: "呼吸 1 分鐘", en: "Breathe · 1 min")
-        let compactTitle = L10n.pick(zhHans: "呼吸", zhHant: "呼吸", en: "Breathe")
         Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                if !isQuiet {
-                    label(title)
-                }
-                label(title, showsIcon: false)
-                if !isQuiet {
-                    label(compactTitle)
-                }
-                label(compactTitle, showsIcon: false, fitsAvailableWidth: isQuiet)
-                if !isQuiet {
-                    label(nil)
-                }
-            }
-            .background {
-                Group {
-                    if isQuiet {
-                        Capsule().fill(.black.opacity(0.14))
-                    } else {
-                        Color.clear.glassCard(cornerRadius: 17)
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            .frame(minHeight: Self.tapSize)
-            .contentShape(Rectangle())
+            Image(systemName: "wind")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: Self.size, height: Self.size)
+                .background(Circle().fill(.black.opacity(0.24)))
+                .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                .contentShape(Circle())
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("跟我呼吸 1 分钟")
     }
-
-    private func label(_ title: String?, showsIcon: Bool = true, fitsAvailableWidth: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            if showsIcon {
-                Image(systemName: "wind")
-                    .accessibilityHidden(true)
-            }
-            if let title {
-                Text(title)
-                    .lineLimit(1)
-                    .minimumScaleFactor(fitsAvailableWidth ? 0.75 : 1)
-            }
-        }
-        .font(.system(.caption, design: .rounded).weight(.semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, fitsAvailableWidth ? 4 : 10)
-        .frame(minWidth: Self.tapSize, minHeight: isQuiet ? 26 : 34)
-        .fixedSize(horizontal: !fitsAvailableWidth, vertical: false)
-    }
 }
 
-/// 浮在偶人右肩旁的未读来信气泡：与顶部 SpeechBubble / glassCard 同材质（深底微透 + 极轻细边），
+/// 浮在偶人右肩上方的未读来信：与说话气泡、路牌同一种深色半透明 + 极轻细边，
 /// 内置偶人同画风的暖米白手绘信封 + 红围巾同色火漆小印，拆阅后即消失。
 struct DollLetterBubble: View {
     static let buttonSize: CGFloat = 64
 
     let isActive: Bool
-    /// 小圆点朝向的位置，以按钮浮动前的中心为原点。
-    var tailTarget: CGPoint? = nil
     let action: () -> Void
 
     @State private var floating = false
@@ -168,45 +284,19 @@ struct DollLetterBubble: View {
 
     var body: some View {
         let isLifted = floating && isActive && !reduceMotion
-        let floatOffset: CGFloat = isLifted ? -3.5 : 2.5
-        let tailAngle: Angle = if let tailTarget {
-            .radians(atan2(floatOffset - tailTarget.y, -tailTarget.x))
-        } else {
-            .degrees(-45)
-        }
-
         Button(action: action) {
-            ZStack {
-                // 两颗圆点从信封中心向左排开，再一起转向偶人。
-                ZStack {
-                    Circle()
-                        .fill(.black.opacity(0.22))
-                        .overlay { Circle().strokeBorder(.white.opacity(0.08), lineWidth: 0.75) }
-                        .frame(width: 8, height: 8)
-                        .offset(x: -34)
-
-                    Circle()
-                        .fill(.black.opacity(0.18))
-                        .overlay { Circle().strokeBorder(.white.opacity(0.06), lineWidth: 0.75) }
-                        .frame(width: 4.5, height: 4.5)
-                        .offset(x: -45)
-                }
-                .rotationEffect(tailAngle)
-                .accessibilityHidden(true)
-
-                MiniEnvelopeIcon()
-                    .frame(width: 30, height: 22)
-                    .rotationEffect(.degrees(isLifted ? -2 : -7))
-                    .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
-                    .frame(width: 54, height: 54)
-                    .background(.black.opacity(0.22), in: Circle())
-                    .overlay { Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.75) }
-            }
-            .frame(width: Self.buttonSize, height: Self.buttonSize)
-            .contentShape(Circle())
+            MiniEnvelopeIcon()
+                .frame(width: 27, height: 20)
+                .rotationEffect(.degrees(isLifted ? -2 : -7))
+                .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
+                .frame(width: 48, height: 48)
+                .background(.black.opacity(0.22), in: Circle())
+                .overlay { Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.75) }
+                .frame(width: Self.buttonSize, height: Self.buttonSize)
+                .contentShape(Circle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        .offset(y: floatOffset)
+        .offset(y: isLifted ? -3.5 : 2.5)
         .task(id: isActive && !reduceMotion) {
             guard isActive, !reduceMotion else {
                 floating = false
@@ -377,34 +467,15 @@ struct ConditionSign: View {
     let isEnabled: Bool
     /// 牌子下面那根小木桩多长：站着的偶人旁边插得高一点，躺着的矮一点
     var postHeight: CGFloat = 14
+    /// 旁边窄（躺着的偶人头边）时换成两个字的短说法：养病中 → 养病
+    var isCompact = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 0) {
-                HStack(spacing: 5) {
-                    Image(systemName: condition.symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text(condition.ongoingTitle)
-                        .font(.system(.caption, design: .rounded).weight(.semibold))
-                }
-                .foregroundStyle(.white.opacity(0.92))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 9)
-                .frame(height: 26)
-                .glassCard(cornerRadius: 7)
-                // 木桩：和牌子同色
-                Capsule()
-                    .fill(.black.opacity(0.26))
-                    .frame(width: 3, height: postHeight)
-                    .accessibilityHidden(true)
-            }
-            .rotationEffect(.degrees(-4), anchor: .bottom)
-            // 点击区补到 44pt 宽高
-            .padding(.horizontal, 6)
-            .frame(minWidth: 44, minHeight: 44, alignment: .bottom)
+            sign(isCompact ? condition.tag : condition.ongoingTitle)
+            // 点击区补到 44pt 高；底边就是木桩插进地面的地方
+            .frame(minHeight: 44, alignment: .bottom)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
@@ -412,6 +483,38 @@ struct ConditionSign: View {
         .opacity(isEnabled ? 1 : 0.62)
         .accessibilityLabel("这几天\(condition.ongoingTitle)")
         .accessibilityHint(isEnabled ? LocalizedStringKey("点按告诉偶人好点没") : LocalizedStringKey(""))
+    }
+
+    private func sign(_ title: String) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 5) {
+                Image(systemName: condition.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(.caption, design: .rounded).weight(.semibold))
+            }
+            .foregroundStyle(.white.opacity(0.92))
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .glassCard(cornerRadius: 7)
+            // 木桩：和牌子同色
+            Capsule()
+                .fill(.black.opacity(0.26))
+                .frame(width: 3, height: postHeight)
+                .accessibilityHidden(true)
+        }
+        .rotationEffect(.degrees(-4), anchor: .bottom)
+        // 木桩脚下一小块影子：和偶人站在同一块地上
+        .background(alignment: .bottom) {
+            Ellipse()
+                .fill(.black.opacity(0.14))
+                .frame(width: 16, height: 4)
+                .offset(y: 2)
+                .accessibilityHidden(true)
+        }
+        .fixedSize()
     }
 }
 
@@ -808,20 +911,15 @@ struct DelayedSpinner: View {
 }
 
 extension View {
-    /// 偶人气泡统一外壳：内部视图只按圆角主体矩形排版，底部 10pt 尖角由外壳统一预留，不再各处手算 +10 / -20。
-    func speechBubble() -> some View {
-        frame(maxWidth: .infinity)
-            .padding(.bottom, SpeechBubble.defaultTail)
-            .background {
-                // 背景本身不接点按：避免说今天那句话时挡住别的手势
-                SpeechBubble().fill(.black.opacity(0.2))
-                    .allowsHitTesting(false)
-            }
+    /// 偶人气泡统一外壳：内部视图只按圆角主体矩形排版，底部尖角由外壳统一预留。
+    /// 说话时宽度跟着字走（fullWidth: false），问问题时铺满；尖角都对着偶人的脸（bubbleTailX）
+    func speechBubble(fullWidth: Bool = true) -> some View {
+        modifier(SpeechBubbleChrome(fullWidth: fullWidth))
     }
 
-    /// 偶人在气泡里问问题（体感、追问、推送）时的样子：四边统一 16pt 内边距
+    /// 偶人在气泡里问问题（体感、追问、推送）时的样子：四边统一 20pt 内边距，和说话气泡的松紧接近
     func askingBubble() -> some View {
-        padding(16)
+        padding(20)
             .speechBubble()
     }
 
@@ -832,5 +930,34 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+extension EnvironmentValues {
+    /// 偶人的脸离气泡中线多远（往右为正）：气泡的尖角对着它。由首页按偶人姿势算好放进来，见 DollScene.tailX
+    @Entry var bubbleTailX: CGFloat = 0
+}
+
+/// 气泡的底和边：和信封圆、路牌同一种深色半透明 + 极细亮边。背景本身不接点按，免得挡住别的手势
+private struct SpeechBubbleChrome: ViewModifier {
+    let fullWidth: Bool
+    @Environment(\.bubbleTailX) private var tailX
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .padding(.bottom, SpeechBubble.defaultTail)
+            .background {
+                let shape = SpeechBubble(tailX: tailX)
+                shape.fill(.black.opacity(0.2))
+                    .overlay {
+                        shape.stroke(
+                            LinearGradient(
+                                colors: [.white.opacity(0.16), .white.opacity(0.04)],
+                                startPoint: .top, endPoint: .bottom),
+                            lineWidth: 0.75)
+                    }
+                    .allowsHitTesting(false)
+            }
     }
 }

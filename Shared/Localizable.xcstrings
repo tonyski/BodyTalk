@@ -36,7 +36,11 @@
     "%@ %@" : {
       "shouldTranslate" : false
     },
+    "%@ km" : {
+
+    },
     "%@ 分钟" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57,6 +61,9 @@
           }
         }
       }
+    },
+    "%@/6" : {
+
     },
     "%@走势图，共 %lld 天" : {
       "extractionState" : "manual",
@@ -923,6 +930,29 @@
         }
       }
     },
+    "偶人 AI" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dollman AI"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偶人 AI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偶人 AI"
+          }
+        }
+      }
+    },
     "偶人不做诊断。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1011,6 +1041,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "偶人會員"
+          }
+        }
+      }
+    },
+    "偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dollman sends health summaries and the information you provide to an online AI service to plan workouts and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偶人會把健康摘要和你提供的資訊傳給線上 AI，用來安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
+          }
+        }
+      }
+    },
+    "偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dollman sends health summaries and the information you provide to an online AI service. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偶人會把健康摘要和你提供的資訊傳給線上 AI。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
           }
         }
       }
@@ -1612,75 +1688,6 @@
         }
       }
     },
-    "哪些信息会发给 DeepSeek" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What Dollman sends to DeepSeek"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "哪些信息会发给 DeepSeek"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "哪些資訊會傳給 DeepSeek"
-          }
-        }
-      }
-    },
-    "偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dollman sends health summaries and the information you provide to an online AI service to plan workouts and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人會把健康摘要和你提供的資訊傳給線上 AI，用來安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
-          }
-        }
-      }
-    },
-    "偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dollman sends health summaries and the information you provide to an online AI service. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人會把健康摘要和你提供的資訊傳給線上 AI。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
-          }
-        }
-      }
-    },
     "取消" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1727,29 +1734,6 @@
         }
       }
     },
-    "可多选。排训练、每天的话和周日来信都会避开这里选的限制。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multi-select. Plans, daily messages, and Sunday Letters avoid these."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多选。排训练、每天的话和周日来信都会避开这里选的限制。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多選。排訓練、每天的話和週日來信都會避開這裡選的限制。"
-          }
-        }
-      }
-    },
     "可多选。排训练、每天的话和周日来信都会贴合这些类型。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1769,6 +1753,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可多選。排訓練、每天的話和週日來信都會貼合這些類型。"
+          }
+        }
+      }
+    },
+    "可多选。排训练、每天的话和周日来信都会避开这里选的限制。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multi-select. Plans, daily messages, and Sunday Letters avoid these."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可多选。排训练、每天的话和周日来信都会避开这里选的限制。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可多選。排訓練、每天的話和週日來信都會避開這裡選的限制。"
           }
         }
       }
@@ -1861,6 +1868,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "週日來信，有新信"
+          }
+        }
+      }
+    },
+    "哪些信息会发给 DeepSeek" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Dollman sends to DeepSeek"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "哪些信息会发给 DeepSeek"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "哪些資訊會傳給 DeepSeek"
           }
         }
       }
@@ -2382,25 +2412,48 @@
         }
       }
     },
-    "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。" : {
+    "开启偶人 AI 后，我才能回答你" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When enabled, Dollman sends health summaries and the information you provide to an online AI service. Raw health data stays on your iPhone."
+            "value" : "Turn on Dollman AI to ask questions"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。"
+            "value" : "开启偶人 AI 后，我才能回答你"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI。原始健康資料留在手機上。"
+            "value" : "開啟偶人 AI 後，我才能回答你"
+          }
+        }
+      }
+    },
+    "开启偶人 AI 后，马上帮你回答" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Dollman AI to answer right away"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启偶人 AI 后，马上帮你回答"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟偶人 AI 後，馬上幫你回答"
           }
         }
       }
@@ -2451,25 +2504,48 @@
         }
       }
     },
-    "开启偶人 AI 后，马上帮你回答" : {
+    "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn on Dollman AI to answer right away"
+            "value" : "When enabled, Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启偶人 AI 后，马上帮你回答"
+            "value" : "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟偶人 AI 後，馬上幫你回答"
+            "value" : "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
+          }
+        }
+      }
+    },
+    "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When enabled, Dollman sends health summaries and the information you provide to an online AI service. Raw health data stays on your iPhone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI。原始健康資料留在手機上。"
           }
         }
       }
@@ -2792,29 +2868,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有判定都在你的手機上完成。偶人不是醫療產品，身體不舒服請去看醫生。"
-          }
-        }
-      }
-    },
-    "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When enabled, Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
           }
         }
       }
@@ -3624,29 +3677,6 @@
         }
       }
     },
-    "还没读到训练记录" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No workouts yet"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还没读到训练记录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒讀到訓練記錄"
-          }
-        }
-      }
-    },
     "没练" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3969,29 +3999,6 @@
         }
       }
     },
-    "点按拆开阅读" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap to open and read"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点按拆开阅读"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點按拆開閱讀"
-          }
-        }
-      }
-    },
     "点按图表任意位置可查看当天数据" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4011,6 +4018,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點按圖表任意位置可查看當天資料"
+          }
+        }
+      }
+    },
+    "点按拆开阅读" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to open and read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按拆开阅读"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點按拆開閱讀"
           }
         }
       }
@@ -4222,29 +4252,6 @@
         }
       }
     },
-    "开启偶人 AI 后，我才能回答你" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn on Dollman AI to ask questions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启偶人 AI 后，我才能回答你"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟偶人 AI 後，我才能回答你"
-          }
-        }
-      }
-    },
     "能看到它查了什么" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4264,29 +4271,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "能看到它查了什麼"
-          }
-        }
-      }
-    },
-    "补记" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log Workout"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "补记"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "補記"
           }
         }
       }
@@ -4314,6 +4298,29 @@
         }
       }
     },
+    "补记" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log Workout"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "补记"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補記"
+          }
+        }
+      }
+    },
     "补记一次训练" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4333,29 +4340,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "補記一次訓練"
-          }
-        }
-      }
-    },
-    "偶人 AI" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dollman AI"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人 AI"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人 AI"
           }
         }
       }
@@ -4747,6 +4731,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還沒有裝置？先看演示"
+          }
+        }
+      }
+    },
+    "还没读到训练记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No workouts yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没读到训练记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒讀到訓練記錄"
           }
         }
       }

@@ -34,12 +34,13 @@ struct TodayView: View {
     @State private var celebrations = 0
     /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
     @State private var dollSize: CGFloat = Self.maxDollSize
-    /// 偶人长到最大后还剩的高度，都放在偶人下面
+    /// 偶人长到最大后还剩的高度：上下平分，见 forecast
     @State private var dollPadding: CGFloat = 0
     /// 顶栏下沿、提问栏上沿在屏幕上的位置，和偶人上下两组内容的高度、可用宽度，见 fitDoll
     @State private var visibleTop: CGFloat = 0
     @State private var visibleBottom: CGFloat = 0
-    @State private var aboveDollHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var bubbleHeight: CGFloat = 0
     @State private var belowDollHeight: CGFloat = 0
     @State private var availableWidth: CGFloat = 0
     /// 量两条栏位置用的坐标空间名。nonisolated：量位置的回调不在主线程上跑，也要读它
@@ -50,13 +51,15 @@ struct TodayView: View {
     private static let contentBottomPadding: CGFloat = 24
     /// 首页各块之间的间距：三段（上面一组、偶人、下面一组）之间，和两组里面都用它
     private static let forecastSpacing: CGFloat = 14
+    /// 建议和挂在它右边的呼吸按钮之间的间距
+    private static let breatheGap: CGFloat = 10
     /// 第一次量完直接到位，不播缩放动画；之后内容变化（选了低落、话变长）才动画过渡
     @State private var dollFitted = false
     private static let maxDollSize: CGFloat = 170
-    private static let maxLargeDollSize: CGFloat = 220
+    private static let maxLargeDollSize: CGFloat = 260
     private static let minDollSize: CGFloat = 96
     private static let maxLyingDollWidth: CGFloat = 240
-    private static let maxLargeLyingDollWidth: CGFloat = 260
+    private static let maxLargeLyingDollWidth: CGFloat = 300
     private enum Sheet: Identifiable {
         case detail, breathe
         /// 带着问题打开时一进去就发出
@@ -146,7 +149,7 @@ struct TodayView: View {
             speakUp()
         }
         // 量到的尺寸任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
-        .onChange(of: [visibleTop, visibleBottom, aboveDollHeight, belowDollHeight, availableWidth]) { fitDoll() }
+        .onChange(of: [visibleTop, visibleBottom, headerHeight, bubbleHeight, belowDollHeight, availableWidth]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
         // 从小组件或周日来信通知点进来：按路由打开对应页面
         .onOpenURL { url in
@@ -202,28 +205,40 @@ struct TodayView: View {
         // 算多了留白会把数字卡片推到提问栏底下，算少了偶人白白缩到最小
         let visibleHeight = visibleBottom - visibleTop
         // 宽高都量到了才算：拿 0 去算，第一次会按错的尺寸直接到位，等另一项量到再动画挪回来，每次打开都跳一下
-        guard visibleHeight > 0, availableWidth > 0, aboveDollHeight > 0, belowDollHeight > 0,
+        guard visibleHeight > 0, availableWidth > 0, headerHeight > 0, bubbleHeight > 0, belowDollHeight > 0,
               let weather = model.snapshot?.summary.weather
         else { return }
         // 偶人画布的高 ÷ 宽：躺着的偶人画布更矮，见 DollView.heightRatio
         let ratio = DollView.heightRatio(.init(weather: weather))
+        // 偶人在首页实际占的高：画布高减去顶上收掉的那截（见 DollScene.topLift）
+        func occupied(_ size: CGFloat) -> CGFloat { size * ratio - DollScene.topLift(weather: weather, size: size) }
         // 偶人和它下面的留白一共能用的高度。少算 1pt：内容刚好一屏高时，取整误差会让滚动区变得能拖动，
         // 一碰就先被当成拖动吃掉
         let room = visibleHeight - Self.contentTopPadding - Self.contentBottomPadding
-            - aboveDollHeight - belowDollHeight - Self.forecastSpacing * 2 - 1
-        // 按可用屏宽放开上限（屏宽一半，170–220pt），避免偶人锁在 170pt 底下空出一大截：
-        // iPhone 17 约 200pt，Pro Max 到 220pt；实际大小仍受 room 约束，小屏放不下就不长
-        let standingMax = availableWidth > 0
-            ? min(max(availableWidth * 0.50, Self.maxDollSize), Self.maxLargeDollSize)
-            : Self.maxDollSize
-        let lyingMax = availableWidth > 0
-            ? min(max(availableWidth * 0.58, Self.maxLyingDollWidth), Self.maxLargeLyingDollWidth)
-            : Self.maxLyingDollWidth
-        // 偶人最高不超过站着时的最大高度：躺着的画布更矮，按宽算会小一圈，雷雨天偶人底下空出一大块，
-        // 所以按高度封顶，躺着时可以更宽（再限一个宽度，免得小屏上撑满）
-        let maxSize = min(standingMax * DollView.heightRatio(.waving) / ratio, lyingMax)
-        let size = min(max(room / ratio, Self.minDollSize), maxSize)
-        let padding = max(room - size * ratio, 0)
+            - headerHeight - bubbleHeight - belowDollHeight - Self.forecastSpacing * 3 - 1
+        // 按可用屏宽放开上限：空间富余时先让偶人长大，剩下的再上下平分。
+        // 大屏（Pro Max 这类 430pt 以上）多给一档，不然多出来的高度全变成留白，偶人和按钮显得又小又散。
+        // iPhone 17 约 220pt，Pro Max 到 260pt；实际大小仍受 room 约束，小屏放不下就不长
+        let isLargeScreen = availableWidth >= 430
+        let standingMax = min(
+            max(availableWidth * (isLargeScreen ? 0.59 : 0.55), Self.maxDollSize), Self.maxLargeDollSize)
+        // 偶人最高不超过站着时的最大高度：躺着的画布更矮，按宽算会小一圈，
+        // 所以按高度封顶，躺着时可以更宽。
+        // 小屏再限一个宽度，免得撑满。大屏以前另卡在 300pt，Pro Max 雷雨天上下各空出约 70pt；
+        // 现在放到「和站着一样高」与「左边还能插下整块路牌」里更小的那个，牌子不会被挤成两个字。
+        let standingHeightCap = standingMax * DollView.heightRatio(.waving) / ratio
+        let lyingWidthCap: CGFloat = isLargeScreen
+            ? DollScene.maxRestingSize(contentWidth: contentWidth)
+            : min(max(availableWidth * 0.64, Self.maxLyingDollWidth), Self.maxLargeLyingDollWidth)
+        let maxSize = min(standingHeightCap, lyingWidthCap)
+        // 收掉的那截先按比例（size × topInset），到上限后固定：两段分别反推出刚好占满 room 的大小
+        let inset = DollView.anchors(.init(weather: weather)).topInset / 100
+        let proportional = room / (ratio - inset)
+        let fitting = proportional * inset <= DollScene.maxTopLift
+            ? proportional
+            : (room + DollScene.maxTopLift) / ratio
+        let size = min(max(fitting, Self.minDollSize), maxSize)
+        let padding = max(room - occupied(size), 0)
         guard abs(size - dollSize) > 0.5 || abs(padding - dollPadding) > 0.5 else {
             dollFitted = true
             return
@@ -349,7 +364,11 @@ struct TodayView: View {
                 ScrollView {
                     Group {
                         if let weather = snapshot.summary.weather {
-                            forecast(weather, snapshot: snapshot)
+                            // 量到屏宽才排：气泡、偶人舞台的宽都从 contentWidth 来，宽是 0 时气泡会被挤成一根细柱，
+                            // 量到的气泡高度大得离谱，偶人先缩到最小，等宽度到了再动画长回来，打开时像整页在变形展开
+                            if availableWidth > 0 {
+                                forecast(weather, snapshot: snapshot)
+                            }
                         } else {
                             CheckInView(
                                 snapshot: snapshot,
@@ -376,200 +395,127 @@ struct TodayView: View {
         }
     }
 
-    /// 站姿画布顶部为雨伞预留了 12 单位空白（晴/多云没有伞），偶人放大后显得离气泡远、离底下按钮近。
-    /// 把这段视觉空隙往上收掉并等量补到偶人下方，总占位高度不变，且上限不超过间距+气泡尖角（24pt），不挡气泡底部点击。
-    private static func dollTopLift(for weather: Weather, size: CGFloat) -> CGFloat {
-        switch weather {
-        case .sunny, .cloudy: min(size * 0.11, 22)
-        case .storm: min(size * 0.04, 10)
-        case .showers: 0
-        }
-    }
+    /// 首页内容的宽：左右各留 20
+    private var contentWidth: CGFloat { max(availableWidth - 40, 0) }
 
-    /// 偶人上面的一组（天气、气泡）和下面的一组（建议动作、数字）各量各的高度，偶人用剩下的，见 fitDoll。
-    /// 两组都不随偶人大小变，所以不会出现「量到的高度里含着上一次算出来的留白」那种来回追的循环
+    /// 天气、偶人的话、偶人舞台、建议和数字，从上到下。各组量各的高度，偶人用剩下的，见 fitDoll。
+    /// 偶人长到最大后多出来的高度上下平分：一半在天气和气泡之间，一半在偶人和建议之间，偶人始终贴着它说话的气泡
     private func forecast(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
-        let topLift = Self.dollTopLift(for: weather, size: dollSize)
-        let showsBreathing = snapshot.summary.mood == .low || model.isEvening || weather == .storm
-        let quietBreathing = model.hasUnreadLetter && snapshot.summary.condition != nil
-        // 雷雨时路牌可能在头上方，呼吸按钮移到睡眠符号与信封之间。
-        let breatheBesideSign = weather == .storm && snapshot.summary.condition != nil
-        let breatheCenterInset = dollSize * 0.035 + 5
-        let letterClearance = DollLetterBubble.buttonSize / 2 + 4
-        let letterOffsetX = max(
-            min(dollSize * 0.44 + 22, max(112, availableWidth * 0.30)),
-            breatheBesideSign ? breatheCenterInset + BreatheShortcut.tapSize + letterClearance : 0
-        )
+        let asking = showsQuestion(snapshot)
+        let scene = DollScene.metrics(
+            weather: weather, size: dollSize, width: contentWidth,
+            hasSign: snapshot.summary.condition != nil)
+        let speech = asking ? nil : (voice.line ?? model.headline)
+        let thinking = !asking && voice.line == nil && model.isAskingAI && !model.isEvening
         return VStack(spacing: Self.forecastSpacing) {
-            aboveDoll(weather, snapshot: snapshot)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveDollHeight = $0 }
-            // DollStage 内已按 canSpeak 把关，这里再兜一道底，问体感或说正事时不插嘴
-            DollStage(
-                weather: weather, size: dollSize, canSpeak: eggCanSpeak,
-                canSwing: !isPaging, isActive: bubbleVisible, celebrations: celebrations
-            ) { line in
-                if eggCanSpeak { voice.say(line, important: false) }
-            }
-                .id(weather)
-                .frame(maxWidth: .infinity)
-                // 这几天的近期状态：偶人左脚边插着的一块小路牌（图标 + 养病中），落在地面上，
-                // 不和右上方飘着的信封做镜像；点了偶人问「好点没」。躺着时插在脑袋左边，站着时插在腿边
-                .overlay {
-                    if let condition = snapshot.summary.condition {
-                        GeometryReader { stage in
-                            let lying = weather == .storm
-                            // 站姿给手臂留空，躺姿的头更靠左，侧面太窄时把牌子挪到头的左上方。
-                            let dollClearance = dollSize * (lying ? 0.38 : 0.25) + 8
-                            let sideWidth = stage.size.width / 2 - dollClearance
-                            let aboveHead = lying && sideWidth < 100
-                            ConditionSign(
-                                condition: condition,
-                                isEnabled: askingRecovery || !showsQuestion(snapshot),
-                                postHeight: lying ? 12 : 20
-                            ) {
-                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                                    askingRecovery.toggle()
-                                }
-                            }
-                            .frame(
-                                width: aboveHead ? stage.size.width / 2 : max(0, sideWidth),
-                                height: stage.size.height,
-                                alignment: aboveHead ? .bottomLeading : .bottomTrailing
-                            )
-                            .offset(y: aboveHead ? -(dollSize * 0.38 + 4) : -dollSize * 0.05)
-                        }
-                        .transition(.opacity)
+            header(weather, snapshot: snapshot)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+            dollSpeech(snapshot, asking: asking, thinking: thinking)
+                .environment(\.bubbleTailX, scene.tailX)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bubbleHeight = $0 }
+                .padding(.top, dollPadding / 2)
+            DollScene(
+                weather: weather, size: dollSize, width: contentWidth,
+                canSpeak: eggCanSpeak, canSwing: !isPaging, isActive: bubbleVisible,
+                celebrations: celebrations, speech: speech, thinking: thinking,
+                condition: snapshot.summary.condition,
+                signEnabled: askingRecovery || !asking,
+                hasLetter: model.hasUnreadLetter,
+                say: { line in if eggCanSpeak { voice.say(line, important: false) } },
+                onTapSign: {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        askingRecovery.toggle()
                     }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: snapshot.summary.condition)
-                // 呼吸入口浮在偶人身边，出现时不占首页的垂直空间。
-                .overlay(alignment: .topLeading) {
-                    if showsBreathing {
-                        GeometryReader { stage in
-                            let centerX = stage.size.width / 2
-                            let dollClearance = dollSize * (weather == .showers ? 0.36 : 0.29) + 8
-                            let centerLaneEnd = model.hasUnreadLetter ? letterOffsetX - letterClearance : centerX
-                            let buttonWidth = breatheBesideSign
-                                ? centerLaneEnd - breatheCenterInset : centerX - dollClearance
-                            BreatheShortcut(isQuiet: quietBreathing) { sheet = .breathe }
-                                .frame(
-                                    width: max(BreatheShortcut.tapSize, buttonWidth),
-                                    alignment: .topLeading
-                                )
-                                .offset(
-                                    x: breatheBesideSign ? centerX + breatheCenterInset : 0,
-                                    y: weather == .storm ? 0 : dollSize * 0.12
-                                )
-                        }
-                        .transition(.opacity)
-                    }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsBreathing)
-                // 有未读周日来信时浮在偶人右肩旁，拆阅后消失；挂在偶人外层不影响 fitDoll 高度测算
-                .overlay(alignment: .top) {
-                    if model.hasUnreadLetter {
-                        let letterOffsetY: CGFloat = switch weather {
-                        case .showers: dollSize * 0.30 // 浮到最高时也留在伞沿下方
-                        case .storm: -4
-                        case .sunny, .cloudy: dollSize * 0.08
-                        }
-                        // 打伞时信封下移，让小圆点从新的位置指回偶人的脸（画布上的中心高度是 44/100）。
-                        let tailTarget = weather == .showers ? CGPoint(
-                            x: -letterOffsetX,
-                            y: dollSize * 0.44 - letterOffsetY - DollLetterBubble.buttonSize / 2
-                        ) : nil
-                        DollLetterBubble(isActive: bubbleVisible, tailTarget: tailTarget) {
-                            onOpenLatestLetter()
-                        }
-                        .offset(x: letterOffsetX, y: letterOffsetY)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
-                    }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.hasUnreadLetter)
-                // 偶人长到最大还有空：多出来的高度放在偶人下面，偶人贴着气泡，不和它隔开；
-                // 同时收掉画布顶部给雨伞留的视觉空隙并等量补到底部，避免偶人往下坠。
-                .padding(.top, -topLift)
-                .padding(.bottom, dollPadding + topLift)
+                },
+                onOpenLetter: onOpenLatestLetter
+            )
+            // 收掉画布顶上看着是空的那截（挂环、z 上面），偶人贴着气泡。
+            // 不再补到下面：补了下面就多出同样一截，晴天脚下比阵雨天空 22pt。fitDoll 已按收掉后的高度分空间
+            .padding(.top, -scene.topLift)
+            .padding(.bottom, dollPadding / 2)
             belowDoll(weather, snapshot: snapshot)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowDollHeight = $0 }
         }
         .animation(reduceMotion ? nil : .easeInOut, value: model.copy)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.isDoneToday)
         .animation(reduceMotion ? nil : .easeInOut, value: model.nudge)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsQuestion(snapshot))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: asking)
     }
 
-    /// 天气和体感，下面是偶人的气泡
-    private func aboveDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
-        VStack(spacing: Self.forecastSpacing) {
-            // 左边是数据给的天气（日期 + 天气 + 副标题），右边是你自己说的今天的体感（标签 + 体感）：
-            // 右边整块和左边上下居中，两边看起来在同一条水平中线上
-            HStack(alignment: .center, spacing: 12) {
-                HStack(spacing: 12) {
-                    Image(systemName: weather.symbol)
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 44))
-                        .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        // 日期原来在顶栏左边，顶栏中间放了三页的导航后挪到这里
-                        Text(Fmt.monthDayFullWeekday(snapshot.summary.date))
-                            .font(.footnote.weight(.medium))
-                            .opacity(0.85)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Text(weather.name)
-                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        Text(subtitle(weather))
-                            .font(.subheadline.weight(.medium))
-                            .opacity(0.85)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
-                let asking = showsQuestion(snapshot)
-                FeelingTile(
-                    summary: snapshot.summary,
-                    isEditing: asking,
-                    isInteractive: !asking || editingCheckIn
-                ) {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                        editingCheckIn.toggle()
-                    }
+    /// 天气和体感
+    private func header(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
+        // 左边是数据给的天气（日期 + 天气 + 副标题），右边是你自己说的今天的体感（标签 + 体感）：
+        // 右边整块和左边上下居中，两边看起来在同一条水平中线上
+        HStack(alignment: .center, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: weather.symbol)
+                    .symbolRenderingMode(.multicolor)
+                    .font(.system(size: 44))
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    // 日期原来在顶栏左边，顶栏中间放了三页的导航后挪到这里
+                    Text(Fmt.monthDayFullWeekday(snapshot.summary.date))
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(weather.name)
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text(subtitle(weather))
+                        .font(.subheadline.weight(.medium))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
-            .padding(.bottom, 4)
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            let asking = showsQuestion(snapshot)
+            FeelingTile(
+                summary: snapshot.summary,
+                isEditing: asking,
+                isInteractive: !asking || editingCheckIn
+            ) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    editingCheckIn.toggle()
+                }
+            }
+        }
+    }
 
-            // 偶人气泡只保留 3 个清晰互斥态：每日一问 / 瞬态轻回应 / 稳态今日正文
-            // 系统推送引导已移至底部轻条，不再挤占偶人的嘴
-            if showsQuestion(snapshot) {
+    /// 偶人的话：只有 3 个清晰互斥态，每日一问 / 瞬态轻回应 / 稳态今日正文。
+    /// 说话时气泡宽度跟着字走（最宽到内容宽的 88%），问问题时铺满
+    /// 轻回应和今日正文分成两个气泡：两者互换时是一个淡出、一个淡入，不是同一个气泡换字
+    private func dollSpeech(_ snapshot: TodaySnapshot, asking: Bool, thinking: Bool) -> some View {
+        Group {
+            if asking {
                 questionBubble(snapshot)
                     .transition(.opacity)
             } else if let line = voice.line {
-                DollBubble(
-                    text: line,
-                    onDismiss: { voice.dismiss() }
-                )
-                    .transition(.opacity)
+                speaking(DollBubble(text: line, onDismiss: { voice.dismiss() }))
             } else if let headline = model.headline {
-                let isThinkingHeadline = model.isAskingAI && !model.isEvening
-                DollBubble(
-                    text: headline,
-                    isThinking: isThinkingHeadline
-                )
-                    .transition(.opacity)
+                speaking(DollBubble(text: headline, isThinking: thinking))
             }
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func speaking(_ bubble: DollBubble) -> some View {
+        bubble
+            .frame(maxWidth: contentWidth * 0.88)
+            .transition(.opacity)
     }
 
     /// 建议动作、连续雷雨的提醒、三个数字。
     /// 安排被身体天气改了时不另起一行说明：建议本身已经是改过的，原计划划掉、改成了什么写在训练页的时间轴上
     private func belowDoll(_ weather: Weather, snapshot: TodaySnapshot) -> some View {
         VStack(spacing: Self.forecastSpacing) {
+            // 建议和呼吸排在一行：都是「现在可以做的事」。呼吸在心情低落、晚上、雷雨天出现。
+            // 有天气时建议总是有的（见 TodayViewModel.action），呼吸挂在它右边
+            let showsBreathing = snapshot.summary.mood == .low || model.isEvening || weather == .storm
             if let action = model.action {
                 // 练完了：原来的建议不变，前面的图标换成对勾，一眼还能看出今天练的是什么。
                 // 建议不是运动时不给它打勾，也不另起一行写「今天练过了」：
@@ -584,6 +530,16 @@ struct TodayView: View {
                     celebrations: celebrations,
                     onToggleDone: markDoneAction
                 )
+                // 左右各让出一个呼吸按钮加间距的宽：建议始终和偶人、气泡在同一条中线上，
+                // 呼吸出现和消失时建议不左右挪；建议很长时也不会把呼吸挤出屏幕
+                .padding(.horizontal, showsBreathing ? BreatheShortcut.size + Self.breatheGap : 0)
+                .overlay(alignment: .trailing) {
+                    if showsBreathing {
+                        BreatheShortcut { sheet = .breathe }
+                            .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsBreathing)
             }
             if model.stormStreak >= 3 {
                 Text("已经连着 \(model.stormStreak) 天雷雨了。身体不舒服的话，去看看医生。")

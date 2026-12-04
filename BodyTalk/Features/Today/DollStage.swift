@@ -14,6 +14,10 @@ struct DollStage: View {
     var isActive = true
     /// 一直往上加：每加一次，偶人庆祝一下（标上今天练完了）
     var celebrations = 0
+    /// 气泡里现在说着的那句话：换一句时偶人跟着动嘴（问问题时传 nil，不动嘴）
+    var speech: String? = nil
+    /// 在等 AI 写那句话：偶人抬眼往上想
+    var thinking = false
     /// 偶人要说一句彩蛋的话
     let say: (String) -> Void
 
@@ -26,6 +30,8 @@ struct DollStage: View {
     /// 一时的表情（被点赞眯眼笑、晕了 × ×、深夜打哈欠），nil = 平时，自己眨眼
     @State private var face: DollView.Expression?
     @State private var faceReset: Task<Void, Never>?
+    /// 跟着气泡里的字一张一合地动嘴
+    @State private var talkTask: Task<Void, Never>?
     /// 当前笑脸是否由「拖着荡」触发：手势被翻页取消时只清这一种，不误清晕脸/抱抱
     @State private var swingFaceActive = false
     @State private var floaters: [DollFloater] = []
@@ -57,6 +63,7 @@ struct DollStage: View {
             isActive: isActive,
             spins: spins,
             jumps: jumps,
+            thinking: thinking,
             onSwingStart: {
                 if face == nil {
                     swingFaceActive = true
@@ -119,6 +126,7 @@ struct DollStage: View {
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
             .onChange(of: celebrations) { celebrate() }
+            .onChange(of: speech, initial: true) { _, line in talk(line) }
             .onChange(of: isActive) { _, active in
                 if !active { stopInteraction(resetFace: false) }
             }
@@ -210,6 +218,8 @@ struct DollStage: View {
     /// 切页、弹窗或页面消失时收尾按住计时与飘浮图标；页面销毁时顺带复位表情
     private func stopInteraction(resetFace: Bool) {
         holdTimer?.cancel()
+        talkTask?.cancel()
+        if face == .talking { face = nil }
         pressed = false
         touch = nil
         floaters.removeAll()
@@ -217,6 +227,26 @@ struct DollStage: View {
             faceReset?.cancel()
             swingFaceActive = false
             face = nil
+        }
+    }
+
+    // MARK: - 说话
+
+    /// 气泡里换了一句话：字出来的那段时间里嘴一张一合（和 DollBubble 用同一个时长）。
+    /// 被点赞、晕了、打哈欠这些一时的表情优先，不抢；看不见或减弱动态效果时不动嘴
+    private func talk(_ line: String?) {
+        talkTask?.cancel()
+        if face == .talking { face = nil }
+        guard let line, isActive, !reduceMotion else { return }
+        let end = Date.now.addingTimeInterval(DollBubble.revealDuration(for: line))
+        talkTask = Task {
+            var open = true
+            while Date.now < end, !Task.isCancelled {
+                if face == nil || face == .talking { face = open ? .talking : nil }
+                try? await Task.sleep(for: .seconds(open ? 0.12 : 0.1))
+                open.toggle()
+            }
+            if !Task.isCancelled, face == .talking { face = nil }
         }
     }
 
