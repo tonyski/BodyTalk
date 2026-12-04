@@ -62,8 +62,15 @@
         }
       }
     },
-    "%@/6" : {
-
+    "%@/%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@/%2$@"
+          }
+        }
+      }
     },
     "%@走势图，共 %lld 天" : {
       "extractionState" : "manual",
