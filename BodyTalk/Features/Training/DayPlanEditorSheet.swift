@@ -194,11 +194,11 @@ struct DayPlanEditorSheet: View {
                                 .font(.subheadline.weight(.medium))
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 44)
-                                .foregroundStyle(isDone ? Color.doneAdaptive : .primary.opacity(0.85))
+                                .foregroundStyle(isDone ? Color.done : .primary.opacity(0.85))
                                 .sheetSurface(
                                     in: Capsule(),
-                                    fill: isDone ? Color.doneAdaptive.opacity(0.16) : Color(.tertiarySystemFill),
-                                    stroke: isDone ? Color.doneAdaptive.opacity(0.24) : Color.primary.opacity(0.06)
+                                    fill: isDone ? Color.done.opacity(0.16) : Color(.tertiarySystemFill),
+                                    stroke: isDone ? Color.done.opacity(0.24) : Color.primary.opacity(0.06)
                                 )
                                 .contentShape(Capsule())
                             }

@@ -62,10 +62,9 @@ extension View {
         background(.white, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
-    /// 设置页一律石墨黑字，系统控件按浅色配
+    /// 设置页一律石墨黑字（App 只做浅色，不用再单独指定配色）
     func onSettingsPaper() -> some View {
         foregroundStyle(Color.settingsInk)
-            .environment(\.colorScheme, .light)
     }
 }
 

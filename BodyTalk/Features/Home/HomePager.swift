@@ -18,6 +18,8 @@ struct HomePager: View {
     /// 点导航、深链接要翻到哪一页。每次点击都是一条新指令（带 id），交给 ScrollViewReader 去滚：
     /// 以前把滚动位置存成状态来驱动，翻过一次后状态和实际位置对不上，下一次点导航会被当成「没变」吞掉
     @State private var jump: Jump?
+    /// 从小组件、通知点进来要去的页：三页还没开放（冷启动正在读数据）时先记下，开放后再翻，不丢
+    @State private var pendingRoute: HomePage?
     /// 横向滑动进度独立隔离：只有顶栏和氛围透明度观察每帧 `progress`，三页内容不随滑动逐帧重算。
     @State private var scroll = PagerScrollState()
     /// 任一页弹出 sheet 时停下底层天气动画，省电
@@ -81,18 +83,24 @@ struct HomePager: View {
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    // 今天这一页一直在同一个位置：拿到数据、多出两页时它不会被重建（重建会再跑一遍加载）
+                    // 三页的位置从第一帧起就固定：没开放前左右两页只是空白占位（同时禁止滑动），
+                    // 开放后只换内容、不插页。插页会让滚动位置还停在 0、先露出记录页再翻回今天，
+                    // 也会让今天这一页被重建再跑一遍加载
                     HStack(spacing: 0) {
-                        if canPage {
-                            RecordsPage(
-                                model: model,
-                                page: pageBinding,
-                                isSheetPresented: $recordsSheet,
-                                dismissSheetRequest: dismissChildSheetsRequest
-                            )
-                            .containerRelativeFrame(.horizontal)
-                            .id(HomePage.records)
+                        Group {
+                            if canPage {
+                                RecordsPage(
+                                    model: model,
+                                    page: pageBinding,
+                                    isSheetPresented: $recordsSheet,
+                                    dismissSheetRequest: dismissChildSheetsRequest
+                                )
+                            } else {
+                                Color.clear
+                            }
                         }
+                        .containerRelativeFrame(.horizontal)
+                        .id(HomePage.records)
                         TodayView(
                             model: model,
                             page: pageBinding,
@@ -105,17 +113,21 @@ struct HomePager: View {
                         )
                         .containerRelativeFrame(.horizontal)
                         .id(HomePage.today)
-                        if canPage {
-                            PlanPage(
-                                model: model,
-                                page: pageBinding,
-                                isSheetPresented: $trainingSheet,
-                                openProfileRequest: trainingProfileRequest,
-                                dismissSheetRequest: dismissChildSheetsRequest
-                            )
-                            .containerRelativeFrame(.horizontal)
-                            .id(HomePage.training)
+                        Group {
+                            if canPage {
+                                PlanPage(
+                                    model: model,
+                                    page: pageBinding,
+                                    isSheetPresented: $trainingSheet,
+                                    openProfileRequest: trainingProfileRequest,
+                                    dismissSheetRequest: dismissChildSheetsRequest
+                                )
+                            } else {
+                                Color.clear
+                            }
                         }
+                        .containerRelativeFrame(.horizontal)
+                        .id(HomePage.training)
                     }
                     .scrollTargetLayout()
                 }
@@ -129,7 +141,7 @@ struct HomePager: View {
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     geometry.contentOffset.x / max(geometry.containerSize.width, 1)
                 } action: { _, offset in
-                    // 还没开放三页时只有今天这一页（offset = 0），别把它当成「记录」
+                    // 还没开放三页时左右只是占位、不让滑，不记位置
                     guard canPage else { return }
                     scroll.update(offset: offset)
                 }
@@ -183,10 +195,19 @@ struct HomePager: View {
                 openLetter(letter)
             }
         }
-        // 从小组件点进来（TodayView 同时按路由翻页）：信纸是叠在最上层的，不收起会盖住目标页
+        // 从小组件点进来：深链接只在这里处理一次。先收起所有弹窗和信纸（信纸叠在最上层，不收会盖住目标页），
+        // 再直接落到目标页，不带翻页动画——从外面点进来应该一下就到，而不是看着从上次停的页滑过去
         .onOpenURL { url in
-            guard url.scheme == "bodytalk", activeLetter != nil else { return }
-            closeLetter()
+            guard let route = Self.route(for: url) else { return }
+            if activeLetter != nil { closeLetter() }
+            showSettings = false
+            showLettersArchive = false
+            dismissChildSheetsRequest += 1
+            if canPage {
+                jump = Jump(page: route, animated: false)
+            } else {
+                pendingRoute = route
+            }
         }
         .task(id: activeLetter?.id) {
             // 仅打开最新未读来信时，等信纸落稳后再静默标已读，避免背后首页气泡闪动
@@ -195,17 +216,17 @@ struct HomePager: View {
             guard !Task.isCancelled, model.hasUnreadLetter else { return }
             model.markLettersSeen()
         }
-        // 刚开放三页时左边多出记录页：停在今天，不被挤到记录上；
-        // 如果加载完立刻有深链接/通知跳转（jump != nil），不要覆盖它
+        // 三页刚开放：位置本来就在今天，只需补上开放前记下的深链接。
+        // 收回成单页（比如退出演示）时翻回今天，左右两页变回占位
         .onChange(of: canPage) { _, ready in
             if ready {
-                if jump == nil {
-                    jump = Jump(page: .today, animated: false)
-                    scroll.reset()
+                if let route = pendingRoute {
+                    pendingRoute = nil
+                    jump = Jump(page: route, animated: false)
                 }
             } else {
-                jump = nil
                 scroll.reset()
+                jump = Jump(page: .today, animated: false)
             }
         }
         .task(id: canPage) {
@@ -219,6 +240,12 @@ struct HomePager: View {
             if pageFeedbackArmed { pageChangeHaptics += 1 }
         }
         .sensoryFeedback(.selection, trigger: pageChangeHaptics)
+    }
+
+    /// 深链接 → 目标页：bodytalk://week 去记录，其它 bodytalk:// 链接都回今天；别的 scheme 不认
+    private static func route(for url: URL) -> HomePage? {
+        guard url.scheme == "bodytalk" else { return nil }
+        return url.host == "week" ? .records : .today
     }
 
     /// 打开最新一封周日来信
@@ -551,9 +578,9 @@ extension View {
             }
     }
 
-    /// 记录、训练两页铺在天空上：一律白字，次要文字、系统控件按深色来配
+    /// 记录、训练两页铺在天空上：一律白字（次要文字用 .secondary 按白字降透明度）。
+    /// 不切深色配色：App 只做浅色，切了深色会让页面里的系统底色、按钮、菜单都变成深色版
     func onSky() -> some View {
         foregroundStyle(.white)
-            .environment(\.colorScheme, .dark)
     }
 }

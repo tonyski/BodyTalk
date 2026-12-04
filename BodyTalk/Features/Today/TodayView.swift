@@ -151,12 +151,6 @@ struct TodayView: View {
         // 量到的尺寸任何一个变了，或者换了天气（躺着的偶人画布更矮），重新给偶人分空间
         .onChange(of: [visibleTop, visibleBottom, headerHeight, bubbleHeight, belowDollHeight, availableWidth]) { fitDoll() }
         .onChange(of: model.snapshot?.summary.weather) { fitDoll() }
-        // 从小组件或周日来信通知点进来：按路由打开对应页面
-        .onOpenURL { url in
-            guard url.scheme == "bodytalk" else { return }
-            sheet = nil
-            page = url.host == "week" ? .records : .today
-        }
         .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.openWeekNotification)) { _ in
             // 首页已经加载好时只把信备好就打开（信已写好时是立刻打开）；冷启动时留在 pending 里由 .task 接手
             guard model.phase == .ready else { return }

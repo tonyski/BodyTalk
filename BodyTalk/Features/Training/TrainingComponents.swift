@@ -814,7 +814,7 @@ struct RecentWorkoutsSheet: View {
                                     toggleCount += 1
                                     onToggleIgnore(workout.id, !workout.isIgnored)
                                 }
-                                .tint(workout.isIgnored ? Color.doneAdaptive : .gray)
+                                .tint(workout.isIgnored ? Color.done : .gray)
                             }
                         }
                     }

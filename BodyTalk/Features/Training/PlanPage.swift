@@ -39,7 +39,8 @@ struct PlanPage: View {
     @State private var generatingRequest: PlanRequest?
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
-    @State private var waitingForMembership = false
+    /// AI 排课次数用完时弹的提示；blockedRequest 留着这次的请求，开通会员后接着排
+    @State private var showingBlockedAlert = false
     @State private var showingPaywall = false
 
     private struct Adjustment {
@@ -71,6 +72,8 @@ struct PlanPage: View {
 
     private enum PlanSheet: Identifiable {
         case builder, profile, recentWorkouts
+        /// 自带一份草稿：点「应用」后 preview 先清空、弹窗才收起，收起动画里不能变成空白
+        case preview(PlanDraft, PlanRequest)
         case quickLog(returnToRecentWorkouts: Bool)
         case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
@@ -81,6 +84,7 @@ struct PlanPage: View {
             case .builder: "builder"
             case .profile: "profile"
             case .recentWorkouts: "recentWorkouts"
+            case .preview: "preview"
             case .quickLog: "quickLog"
             case let .workoutDetail(workout): "workout-\(workout.id)"
             case let .dayEditor(item): "day-\(item.date.timeIntervalSince1970)"
@@ -112,49 +116,31 @@ struct PlanPage: View {
         let moods = moodsByDate
         let conditions = conditionsByDate
         let sport = model.sport
-        // 把 .onSky() 留在内容层，不包住 .sheet：弹出的半屏卡和「你的训练」「问问偶人」跟随系统浅/深色
-        scrollContent(weathers: weathers, moods: moods, conditions: conditions, sport: sport)
-            .onAppear {
-                plan = model.plan
-                reloadPreferences()
-            }
-            .onChange(of: model.plan) { _, latest in plan = latest }
-            .onChange(of: model.updatedAt) { reloadPreferences() }
-            .onChange(of: model.demoScenarioRevision) {
-                cancelPlanGeneration()
-                preview = nil
-                blockedRequest = nil
-                planNote = nil
-                reloadPreferences()
-            }
-            .onChange(of: model.snapshot?.summary.date) {
-                preview = nil
-                blockedRequest = nil
-                planNote = nil
-            }
-            .onChange(of: page) { _, now in if now == .training { reloadPreferences() } }
-            .onChange(of: openProfileRequest) {
-                profileBeforeEdit = SharedStore.loadProfile()
-                memoryBeforeEdit = SharedStore.loadMemory()
-                sheet = .profile
-            }
-            .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
-            .onChange(of: dismissSheetRequest) {
-                nextSheet = nil
-                if case .quickLog = lastSheet { lastSheet = nil }
-                sheet = nil
-            }
-            .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
+        // 把 .onSky() 留在内容层，不包住 .sheet：白字只给页面，弹出的半屏卡和「你的训练」「问问偶人」用默认深色字
+        stateSync(scrollContent(weathers: weathers, moods: moods, conditions: conditions, sport: sport))
             .sensoryFeedback(.success, trigger: markSuccessCount)
             .sensoryFeedback(.impact(weight: .light), trigger: markUnmarkCount)
             .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
                 sheetContent(activeSheet, weathers: weathers, sport: sport)
             }
-            .sheet(isPresented: $showingPaywall) {
+            .sheet(isPresented: $showingPaywall, onDismiss: { blockedRequest = nil }) {
+                // 开通成功：接着排刚才那次（付费页先回调再收起）；没开通就收起，这次不排了
                 PaywallView {
                     if let blockedRequest { generateAIPlan(blockedRequest) }
                 }
             }
+            .modifier(BlockedPlanAlert(
+                isPresented: $showingBlockedAlert,
+                request: blockedRequest,
+                isMember: Membership.shared.isActivated,
+                hasPlan: plan != nil,
+                onViewMembership: { showingPaywall = true },
+                onPlanLocally: { request in
+                    blockedRequest = nil
+                    makeTemplatePlan(request)
+                },
+                onCancel: { blockedRequest = nil }
+            ))
             .confirmationDialog("清空这周的安排？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("清空", role: .destructive, action: deletePlan)
             }
@@ -201,6 +187,48 @@ struct PlanPage: View {
             }
     }
 
+    /// 跟着数据、翻页、弹窗状态同步本页的状态（从 body 拆出来，修饰链太长编译器推不动类型）
+    private func stateSync(_ content: some View) -> some View {
+        content
+            .onAppear {
+                plan = model.plan
+                reloadPreferences()
+            }
+            .onChange(of: model.plan) { _, latest in plan = latest }
+            .onChange(of: model.updatedAt) { reloadPreferences() }
+            .onChange(of: model.demoScenarioRevision) {
+                cancelPlanGeneration()
+                preview = nil
+                blockedRequest = nil
+                planNote = nil
+                reloadPreferences()
+            }
+            .onChange(of: model.snapshot?.summary.date) {
+                preview = nil
+                blockedRequest = nil
+                planNote = nil
+            }
+            .onChange(of: page) { _, now in
+                guard now == .training else { return }
+                reloadPreferences()
+                presentPendingResult()
+            }
+            .onChange(of: openProfileRequest) {
+                profileBeforeEdit = SharedStore.loadProfile()
+                memoryBeforeEdit = SharedStore.loadMemory()
+                sheet = .profile
+            }
+            .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
+            .onChange(of: dismissSheetRequest) {
+                nextSheet = nil
+                preview = nil
+                if case .quickLog = lastSheet { lastSheet = nil }
+                sheet = nil
+            }
+            .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
+            .onChange(of: preview == nil) { _, cleared in previewChanged(cleared: cleared) }
+    }
+
     private var pastMarkTitle: String {
         pastMarkTarget.map { "\(Fmt.shortMonthDayWeekday($0.date)) · \($0.displayTitle)" } ?? ""
     }
@@ -225,14 +253,6 @@ struct PlanPage: View {
                 if isGeneratingPlan {
                     generatingPlanCard
                         .transition(.opacity)
-                }
-                if let preview {
-                    PlanDraftCard(draft: preview.draft, onApply: { applyDraft(preview.draft, request: preview.request) }, onDiscard: {
-                        self.preview = nil
-                    })
-                }
-                if let blockedRequest {
-                    blockedPlanCard(blockedRequest)
                 }
                 if let plan {
                     scheduleCard(plan, weathers: weathers, moods: moods, conditions: conditions, sport: sport)
@@ -355,6 +375,10 @@ struct PlanPage: View {
                     updateAndSwap(item.date, with: targetDate, draft: draft, toggleDone: markedDoneChanged)
                 }
             )
+        case let .preview(draft, request):
+            PlanDraftSheet(draft: draft) {
+                applyDraft(draft, request: request)
+            }
         case .profile:
             TrainingView()
         case let .ask(question):
@@ -1007,6 +1031,39 @@ struct PlanPage: View {
         memory = SharedStore.loadMemory()
     }
 
+    /// 调整好的安排用半屏卡确认（不再在页面里插一张卡）。被清掉（换天、切演示、重新排、应用）时一并收起
+    private func previewChanged(cleared: Bool) {
+        if cleared {
+            if case .preview = sheet { sheet = nil }
+            if case .preview = nextSheet { nextSheet = nil }
+        } else {
+            presentPendingResult()
+        }
+    }
+
+    /// AI 排好或次数用完的结果，只在训练页上弹：等的时候翻去了今天、记录，就等翻回来再弹，
+    /// 免得在不相干的页面上冒出「安排预览」「次数用完了」。
+    /// 预览卡在别的弹窗还开着或正在收起时（「安排这周」是先收起再回调，这时 sheet 已空但 lastSheet 还在）排在它后面
+    private func presentPendingResult() {
+        guard page == .training else { return }
+        if let preview, !isPreviewQueuedOrShown {
+            if sheet == nil, lastSheet == nil {
+                sheet = .preview(preview.draft, preview.request)
+            } else {
+                nextSheet = .preview(preview.draft, preview.request)
+            }
+        }
+        if blockedRequest != nil, !showingPaywall {
+            showingBlockedAlert = true
+        }
+    }
+
+    private var isPreviewQueuedOrShown: Bool {
+        if case .preview = sheet { return true }
+        if case .preview = nextSheet { return true }
+        return false
+    }
+
     private func sheetDismissed() {
         let dismissed = lastSheet
         lastSheet = nil
@@ -1020,6 +1077,9 @@ struct PlanPage: View {
                 || latestMemory.limits != memoryBeforeEdit.limits)
         profile = latestProfile
         memory = latestMemory
+
+        // 预览卡点「取消」或下滑收起：这次的调整不用了
+        if case .preview = dismissed { preview = nil }
 
         if let next = nextSheet {
             nextSheet = nil
@@ -1122,7 +1182,7 @@ struct PlanPage: View {
                 guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
                 if (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired {
                     blockedRequest = request
-                    waitingForMembership = !Membership.shared.isActivated
+                    presentPendingResult()
                 } else if !target.isAdjustment {
                     makeTemplatePlan(request, note: L10n.pick(
                         zhHans: "偶人暂时排不出来，先按你选的天数排好了。", zhHant: "偶人暫時排不出來，先按你選的天數排好了。",
@@ -1147,37 +1207,6 @@ struct PlanPage: View {
         planNote = draft.note
         showPreferenceChangedBanner = false
         Task { await model.load() }
-    }
-
-    private func blockedPlanCard(_ request: PlanRequest) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if waitingForMembership, Membership.shared.isActivated {
-                PrimarySheetButton(title: L10n.pick(zhHans: "继续排课", zhHant: "繼續排課", en: "Continue planning")) {
-                    generateAIPlan(request)
-                }
-            } else if waitingForMembership {
-                PrimarySheetButton(title: L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "View membership")) {
-                    showingPaywall = true
-                }
-            } else {
-                Text(L10n.pick(zhHans: "今天的 AI 排课用完了", zhHant: "今天的 AI 排課用完了", en: "Today's AI plans are used up"))
-                    .font(.subheadline.weight(.semibold))
-            }
-            if plan == nil {
-                SecondarySheetButton(title: L10n.pick(zhHans: "不用 AI，直接排", zhHant: "不用 AI，直接排", en: "Plan Without AI")) {
-                    blockedRequest = nil
-                    makeTemplatePlan(request)
-                }
-            } else {
-                SecondarySheetButton(title: L10n.pick(zhHans: "保留这份安排", zhHant: "保留這份安排", en: "Keep this plan")) {
-                    blockedRequest = nil
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-        .foregroundStyle(.primary)
     }
 
     private func canMark(_ item: PlanItem, weathers: [Date: Weather]) -> Bool {
@@ -1299,5 +1328,57 @@ struct PlanPage: View {
                 instruction: L10n.pick(zhHans: "把这周整体强度降轻一些", zhHant: "把這週整體強度降輕一些", en: "Lower the overall intensity across this week's workouts")
             ),
         ]
+    }
+}
+
+/// AI 排课次数用完：用系统提示框问一次怎么办，不在页面上挂一张卡。
+/// 非会员可以去开通（开通后接着排刚才那次）；还没有安排时可以先在本机排；已有安排就保留不动。
+private struct BlockedPlanAlert<Request>: ViewModifier {
+    @Binding var isPresented: Bool
+    let request: Request?
+    let isMember: Bool
+    let hasPlan: Bool
+    let onViewMembership: () -> Void
+    let onPlanLocally: (Request) -> Void
+    let onCancel: () -> Void
+
+    private var title: String {
+        isMember
+            ? L10n.pick(zhHans: "今天的 AI 排课用完了", zhHant: "今天的 AI 排課用完了", en: "Today's AI plans are used up")
+            : L10n.pick(zhHans: "AI 排课次数用完了", zhHant: "AI 排課次數用完了", en: "AI plans are used up")
+    }
+
+    private var message: String {
+        switch (isMember, hasPlan) {
+        case (true, true):
+            L10n.pick(zhHans: "明天再让偶人排，这周的安排先不动。", zhHant: "明天再讓偶人排，這週的安排先不動。",
+                      en: "Try again tomorrow. Your current plan stays as is.")
+        case (true, false):
+            L10n.pick(zhHans: "明天再让偶人排，或者先在本机直接排。", zhHant: "明天再讓偶人排，或者先在本機直接排。",
+                      en: "Try again tomorrow, or plan on this iPhone now.")
+        case (false, true):
+            L10n.pick(zhHans: "开通会员可以接着用 AI 排，这周的安排先不动。", zhHant: "開通會員可以接著用 AI 排，這週的安排先不動。",
+                      en: "Become a member to keep planning with AI. Your current plan stays as is.")
+        case (false, false):
+            L10n.pick(zhHans: "开通会员可以接着用 AI 排，也可以先在本机直接排。", zhHant: "開通會員可以接著用 AI 排，也可以先在本機直接排。",
+                      en: "Become a member to keep planning with AI, or plan on this iPhone now.")
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(title, isPresented: $isPresented, presenting: request) { request in
+            if !isMember {
+                Button(L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "View membership"), action: onViewMembership)
+            }
+            if !hasPlan {
+                Button(L10n.pick(zhHans: "不用 AI，直接排", zhHant: "不用 AI，直接排", en: "Plan Without AI")) { onPlanLocally(request) }
+            }
+            Button(hasPlan
+                   ? L10n.pick(zhHans: "保留这份安排", zhHant: "保留這份安排", en: "Keep this plan")
+                   : L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
+                   role: .cancel, action: onCancel)
+        } message: { _ in
+            Text(message)
+        }
     }
 }

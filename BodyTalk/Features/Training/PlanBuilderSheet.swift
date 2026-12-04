@@ -275,7 +275,8 @@ struct PlanBuilderSheet: View {
 }
 
 
-/// Both AI entry points use the same confirmation card.
+/// 「问问偶人」对话里的安排确认卡：对话是浅色弹窗，卡片直接跟在回答后面。
+/// 训练页不用它（那里铺在天空上），改弹 PlanDraftSheet。
 struct PlanDraftCard: View {
     let draft: PlanDraft
     var onApply: () -> Void
@@ -289,15 +290,7 @@ struct PlanDraftCard: View {
                 Text(note).font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(draft.changes) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(Fmt.shortMonthDayWeekday(item.date))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if draft.target.isAdjustment, let before = draft.target.original?.item(on: item.date) {
-                        Text(before.text).font(.subheadline).foregroundStyle(.secondary).strikethrough()
-                    }
-                    Text(item.text).font(.subheadline.weight(.medium))
-                }
-                .accessibilityElement(children: .combine)
+                PlanDraftChangeRow(draft: draft, item: item)
             }
             PrimarySheetButton(title: L10n.pick(zhHans: "应用安排", zhHant: "套用安排", en: "Apply plan"), action: onApply)
             SecondarySheetButton(title: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"), action: onDiscard)
@@ -306,5 +299,63 @@ struct PlanDraftCard: View {
         .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// 一天的改动：日期、原来的（划掉）、改成的
+private struct PlanDraftChangeRow: View {
+    let draft: PlanDraft
+    let item: PlanItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(Fmt.shortMonthDayWeekday(item.date))
+                .font(.caption).foregroundStyle(.secondary)
+            if draft.target.isAdjustment, let before = draft.target.original?.item(on: item.date) {
+                Text(before.text).font(.subheadline).foregroundStyle(.secondary).strikethrough()
+            }
+            Text(item.text).font(.subheadline.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 训练页「让偶人调整」排好后弹出的确认半屏卡：和改单日、补一条训练同一种弹窗。
+/// 右上角「取消」或下滑收起都算不用这次的调整；只有点「应用安排」才改动这周。
+struct PlanDraftSheet: View {
+    let draft: PlanDraft
+    var onApply: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        FittedSheet(
+            title: L10n.pick(zhHans: "安排预览", zhHant: "安排預覽", en: "Plan preview"),
+            closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
+            spacing: 16,
+            initialHeight: 360
+        ) {
+            if let note = draft.note {
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(draft.changes.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Divider() }
+                    PlanDraftChangeRow(draft: draft, item: item)
+                        .padding(.vertical, 12)
+                }
+            }
+            .padding(.horizontal, 16)
+            .sheetSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            PrimarySheetButton(title: L10n.pick(zhHans: "应用安排", zhHant: "套用安排", en: "Apply plan")) {
+                onApply()
+                dismiss()
+            }
+            .padding(.top, 4)
+        }
     }
 }
