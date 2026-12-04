@@ -40,8 +40,6 @@ struct DollStage: View {
     /// 这一次按在偶人身上的手指，和按住的计时
     @State private var touch: DollTouch?
     @State private var holdTimer: Task<Void, Never>?
-    /// 手指还按着：手势被滚动抢走、取消时，它会自己变回 false（onEnded 不一定来），用来收尾
-    @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 按住多久算「抱一下」，从手指按下开始算
@@ -111,17 +109,15 @@ struct DollStage: View {
                 }
                 .allowsHitTesting(false)
             }
-            .contentShape(Rectangle())
+            // 只有按在头和身体上才算碰到偶人：手臂、腿、伞、影子和画布空白处的横滑都交给翻页
+            .contentShape(DollHitShape(pose: pose))
             // 点一下和按住自己判断，不用 onTapGesture + onLongPressGesture：
-            // 那样在滚动页面里，长按要等松手才算，按着的时候没有任何反馈
-            .simultaneousGesture(touchGesture)
-            .onChange(of: touching) { _, touching in
-                guard !touching else { return }
-                // 不管是松手还是被取消：停掉计时；是不是点一下由 onEnded 判断（它可能晚一点才来）
-                holdTimer?.cancel()
-                pressed = false
-                touch?.ended = true
-            }
+            // 那样在滚动页面里，长按要等松手才算，按着的时候没有任何反馈。
+            // 也不用 DragGesture(minimumDistance: 0)：它一碰就占住手指，从偶人身上起手的横滑翻不了页
+            .gesture(DollTouchRecognizer(
+                onBegan: touchBegan,
+                onMoved: touchMoved,
+                onEnded: touchEnded))
             .sensoryFeedback(.impact(weight: .light), trigger: taps)
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
@@ -176,43 +172,38 @@ struct DollStage: View {
         }
     }
 
-    /// 按在偶人身上：手指一按下就开始计时（DragGesture 一碰就有回调，不受滚动页面的延迟影响）
+    /// 按在偶人身上：手指一按下就开始计时
     /// - 按着没怎么动，到 holdForHug：立刻抱一下，不等松手；0.1 秒后偶人开始往下压，压到底正好抱到
     /// - 没到时间就松手：点一下
-    /// - 手指移开超过 10pt（在滚页面，或者在拖着偶人荡）：都不算
-    private var touchGesture: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .updating($touching) { _, touching, _ in touching = true }
-            .onChanged { value in
-                // 新的一次按下（上一次被取消时没有 onEnded，留下的记录已经标了 ended）
-                if touch == nil || touch?.ended == true {
-                    touch = DollTouch()
-                    holdTimer?.cancel()
-                    holdTimer = Task {
-                        try? await Task.sleep(for: .seconds(Self.pressDelay))
-                        guard !Task.isCancelled else { return }
-                        pressed = true
-                        try? await Task.sleep(for: .seconds(Self.holdForHug - Self.pressDelay))
-                        guard !Task.isCancelled else { return }
-                        pressed = false
-                        touch?.hugged = true
-                        hug()
-                    }
-                }
-                let t = value.translation
-                if touch?.moved == false, hypot(t.width, t.height) > 10 {
-                    touch?.moved = true
-                    holdTimer?.cancel()
-                    pressed = false
-                }
-            }
-            .onEnded { _ in
-                holdTimer?.cancel()
-                pressed = false
-                let ended = touch
-                touch = nil
-                if let ended, !ended.moved, !ended.hugged { tap() }
-            }
+    /// - 手指移开超过 10pt（在翻页，或者在拖着偶人荡）、手势被取消：都不算
+    private func touchBegan() {
+        touch = DollTouch()
+        holdTimer?.cancel()
+        holdTimer = Task {
+            try? await Task.sleep(for: .seconds(Self.pressDelay))
+            guard !Task.isCancelled else { return }
+            pressed = true
+            try? await Task.sleep(for: .seconds(Self.holdForHug - Self.pressDelay))
+            guard !Task.isCancelled else { return }
+            pressed = false
+            touch?.hugged = true
+            hug()
+        }
+    }
+
+    private func touchMoved(_ t: CGSize) {
+        guard touch?.moved == false, hypot(t.width, t.height) > 10 else { return }
+        touch?.moved = true
+        holdTimer?.cancel()
+        pressed = false
+    }
+
+    private func touchEnded(cancelled: Bool) {
+        holdTimer?.cancel()
+        pressed = false
+        let ended = touch
+        touch = nil
+        if !cancelled, let ended, !ended.moved, !ended.hugged { tap() }
     }
 
     /// 切页、弹窗或页面消失时收尾按住计时与飘浮图标；页面销毁时顺带复位表情
@@ -290,8 +281,55 @@ struct DollStage: View {
 private struct DollTouch {
     var moved = false
     var hugged = false
-    /// 手指已经离开（松手或手势被取消）
-    var ended = false
+}
+
+/// 按在偶人身上的手指：按下、移动、松手或被取消。
+/// 用 UIKit 的识别器，和外层翻页、滚动同时识别：手指从偶人身上起手横滑，页面照样翻
+private struct DollTouchRecognizer: UIGestureRecognizerRepresentable {
+    let onBegan: () -> Void
+    /// 相对按下位置挪了多少
+    let onMoved: (CGSize) -> Void
+    let onEnded: (_ cancelled: Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        // 一按下就开始，挪多远都不失败：挪没挪开由 DollStage 自己判断
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let point = recognizer.location(in: recognizer.view)
+        switch recognizer.state {
+        case .began:
+            context.coordinator.start = point
+            onBegan()
+        case .changed:
+            let start = context.coordinator.start
+            onMoved(CGSize(width: point.x - start.x, height: point.y - start.y))
+        case .ended:
+            onEnded(false)
+        case .cancelled, .failed:
+            onEnded(true)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var start: CGPoint = .zero
+
+        /// 不和翻页、滚动、拖着荡抢：大家一起识别
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+    }
 }
 
 private struct DollFloater: Identifiable {

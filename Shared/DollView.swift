@@ -101,6 +101,20 @@ struct DollView: View {
             with: .color(.black.opacity(0.14)))
     }
 
+    /// 能碰到偶人的范围（单位坐标：画布宽 100，含顶上留的 12，躺着时已减掉裁掉的 38）：只框头和身体。
+    /// 站着、打伞从头顶到胯（腿、手臂、伞、挂环都不算），躺着框住头和身子（脚不算）。
+    /// 挨着画法放：偶人的样子改了，这里跟着改（见 drawStanding、drawResting）
+    static func hitRect(_ pose: Pose) -> CGRect {
+        switch pose {
+        case .resting:
+            // 头 x 12…44、身体 x 40…74，画法里 y 62…94 → 画布里 36…68，四周各放宽 2
+            CGRect(x: 10, y: 34, width: 66, height: 36)
+        case .cheer, .relaxed, .waving, .umbrella:
+            // 头 x 33…67、y 15…49，身体到 y 79 → 画布里 y 27…91，四周各放宽 2
+            CGRect(x: 31, y: 25, width: 38, height: 68)
+        }
+    }
+
     /// 挂环圆心在整个画布里的位置：荡起来时的支点
     static let ringAnchor = UnitPoint(x: 0.5, y: 15.0 / 112)
 
@@ -524,6 +538,19 @@ struct DollShadow: View {
     }
 }
 
+/// 只有头和身体的偶人点击范围（见 DollView.hitRect），按画布的宽缩放
+struct DollHitShape: Shape {
+    let pose: DollView.Pose
+
+    func path(in rect: CGRect) -> Path {
+        let s = rect.width / 100
+        let unit = DollView.hitRect(pose)
+        let r = CGRect(x: rect.minX + unit.minX * s, y: rect.minY + unit.minY * s,
+                       width: unit.width * s, height: unit.height * s)
+        return Path(roundedRect: r, cornerRadius: min(r.width, r.height) * 0.4)
+    }
+}
+
 /// 带一点呼吸感、隔几秒眨一下眼的偶人。开了「减弱动态效果」就保持静止，也不眨眼。
 /// 闲着时每隔 4～8 秒随机做一个小动作，跟着姿态走：晴天招手、蹦一下、左右看看、轻晃挂环；
 /// 多云招手、伸懒腰、左右看看、轻晃挂环；阵雨抬头看天、左右看看；雷雨在睡觉，头顶 Zzz 随呼吸轻轻起伏。正在被点、被抱、被拖时不做。
@@ -643,6 +670,8 @@ struct AnimatedDoll: View {
                         SpringKeyframe(0.0, duration: 0.3, spring: .bouncy)
                     }
             }
+            // 只有抓着头和身体才能荡：从手臂、腿和画布空白处起手的横滑交给外层翻页
+            .contentShape(DollHitShape(pose: pose))
             .simultaneousGesture(swingGesture, including: canSwing && !reduceMotion ? .all : .subviews)
             .onChange(of: isSwinging) { _, active in
                 // 手势被外层横向滚动取消时不会走 onEnded：把偶人弹回原位并通知外部复位表情
