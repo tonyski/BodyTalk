@@ -272,30 +272,27 @@ struct BreatheShortcut: View {
 }
 
 /// 建议挂着呼吸时的一行：放得下就让建议居中（左右各让出呼吸的宽），和偶人、气泡在同一条中线上；
-/// 放不下就只让右边，建议和呼吸作为一组居中，换来一行排完，不折成两行。
+/// 放不下就只让右边，建议和呼吸作为一组居中，多出的宽让建议排成一行，不折成两行。
 /// 用 Layout 而不是两套视图来回切，建议按钮的长按、庆祝等状态不会因切换丢掉
 struct ActionRowLayout: Layout {
     var gap: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let pill = subviews.first else { return .zero }
-        let reserve = reserveWidth(subviews)
-        let width = proposal.width ?? pill.sizeThatFits(.unspecified).width + reserve * 2
-        let pillSize = pill.sizeThatFits(ProposedViewSize(width: pillSpace(width, subviews), height: nil))
+        let width = proposal.width ?? pill.sizeThatFits(.unspecified).width + reserveWidth(subviews) * 2
+        let pillSize = pill.sizeThatFits(ProposedViewSize(width: pillSpace(width, subviews).width, height: nil))
         let height = subviews.dropFirst().reduce(pillSize.height) { max($0, $1.sizeThatFits(.unspecified).height) }
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let pill = subviews.first else { return }
-        let reserve = reserveWidth(subviews)
         let space = pillSpace(bounds.width, subviews)
-        let pillWidth = pill.sizeThatFits(ProposedViewSize(width: space, height: nil)).width
-        // 居中时整组多出右边一截不算进去，建议本身落在中线上；只让右边时整组居中
-        let centered = space == bounds.width - reserve * 2
-        let pillMidX = centered ? bounds.midX : bounds.midX - reserve / 2
+        let pillWidth = pill.sizeThatFits(ProposedViewSize(width: space.width, height: nil)).width
+        // 居中时建议本身落在中线上；只让右边时整组居中，建议往左让出半个呼吸的宽
+        let pillMidX = space.centered ? bounds.midX : bounds.midX - reserveWidth(subviews) / 2
         pill.place(at: CGPoint(x: pillMidX, y: bounds.midY), anchor: .center,
-                   proposal: ProposedViewSize(width: space, height: nil))
+                   proposal: ProposedViewSize(width: space.width, height: nil))
         for shortcut in subviews.dropFirst() {
             shortcut.place(at: CGPoint(x: pillMidX + pillWidth / 2 + gap, y: bounds.midY), anchor: .leading,
                            proposal: .unspecified)
@@ -306,12 +303,12 @@ struct ActionRowLayout: Layout {
         subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified).width + gap : 0
     }
 
-    /// 建议能用的宽：一行放得下就左右都让，放不下只让右边
-    private func pillSpace(_ width: CGFloat, _ subviews: Subviews) -> CGFloat {
+    /// 建议能用的宽：一行放得下就左右都让（居中），放不下只让右边
+    private func pillSpace(_ width: CGFloat, _ subviews: Subviews) -> (width: CGFloat, centered: Bool) {
         let reserve = reserveWidth(subviews)
-        guard reserve > 0, let pill = subviews.first else { return width }
-        let ideal = pill.sizeThatFits(.unspecified).width
-        return ideal <= width - reserve * 2 ? width - reserve * 2 : width - reserve
+        guard reserve > 0, let pill = subviews.first else { return (width, true) }
+        let symmetric = width - reserve * 2
+        return pill.sizeThatFits(.unspecified).width <= symmetric ? (symmetric, true) : (width - reserve, false)
     }
 }
 

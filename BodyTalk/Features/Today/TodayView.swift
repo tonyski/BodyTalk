@@ -521,18 +521,17 @@ struct TodayView: View {
                 // 晚间的「今晚……」由偶人那句晚安带上（见 LocalTemplates.tonightHeadline）；
                 // 雷雨天、休息日的「休息」首页不提，练没练记在训练页的时间轴上
                 let showsDone = model.isDoneToday && !model.isEvening && model.suggestsTraining
-                ActionPill(
-                    text: action,
-                    symbol: showsDone ? "checkmark.circle.fill" : actionSymbol(weather),
-                    isDone: model.isDoneToday,
-                    showsDone: showsDone,
-                    celebrations: celebrations,
-                    onToggleDone: markDoneAction
-                )
-                // 左右各让出一个呼吸按钮加间距的宽：建议始终和偶人、气泡在同一条中线上，
-                // 呼吸出现和消失时建议不左右挪；建议很长时也不会把呼吸挤出屏幕
-                .padding(.horizontal, showsBreathing ? BreatheShortcut.size + Self.breatheGap : 0)
-                .overlay(alignment: .trailing) {
+                // 一行放得下时建议居中，和偶人、气泡在同一条中线上，呼吸出现和消失时建议不左右挪；
+                // 放不下时建议和呼吸一组居中，排成一行不折行（见 ActionRowLayout）
+                ActionRowLayout(gap: Self.breatheGap) {
+                    ActionPill(
+                        text: action,
+                        symbol: showsDone ? "checkmark.circle.fill" : actionSymbol(weather),
+                        isDone: model.isDoneToday,
+                        showsDone: showsDone,
+                        celebrations: celebrations,
+                        onToggleDone: markDoneAction
+                    )
                     if showsBreathing {
                         BreatheShortcut { sheet = .breathe }
                             .transition(.opacity)

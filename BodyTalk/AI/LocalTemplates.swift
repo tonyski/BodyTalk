@@ -405,7 +405,8 @@ enum LocalTemplates {
             return L10n.pick(zhHans: "今晚睡前拉伸 10 分钟", zhHant: "今晚睡前伸展 10 分鐘", en: "Tonight: 10 min stretch")
         }
         if trainedHard {
-            return L10n.pick(zhHans: "今晚拉伸 10 分钟，早点睡", zhHant: "今晚伸展 10 分鐘，早點睡", en: "Tonight: stretch & sleep early")
+            // 偶人那句晚安已经说了早点睡，这里只讲要做的事
+            return L10n.pick(zhHans: "今晚睡前拉伸 10 分钟", zhHant: "今晚睡前伸展 10 分鐘", en: "Tonight: 10 min stretch")
         }
         if abnormal.contains(.hrv) || abnormal.contains(.restingHR) {
             return L10n.pick(zhHans: "今晚别熬夜，按时睡", zhHant: "今晚別熬夜，按時睡", en: "Tonight: sleep on time")
