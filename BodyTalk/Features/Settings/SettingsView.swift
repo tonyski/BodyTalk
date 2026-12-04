@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 设置页：早安推送、AI 与隐私、反馈与数据管理。只放系统级配置；个人训练档案在训练页顶栏「你的训练」里。
-/// 每一项改了就立刻生效，不需要点保存。
+/// 设置页：偶人 AI 与会员、早安推送、关于、数据管理。
+/// 工具页不和首页抢戏：浅色底、白卡、等高的行，说明放卡片外，一眼扫完。每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     let model: TodayViewModel
 
@@ -17,6 +17,11 @@ struct SettingsView: View {
     @State private var deleteFailed = false
     @State private var isDeleting = false
     @State private var showingPaywall = false
+    @State private var showingPrivacy = false
+    #if DEBUG
+    @State private var showingDebugSettings = false
+    #endif
+
     private let membership = Membership.shared
     private let aiAvailable = AIAccess.isAvailable
 
@@ -24,142 +29,272 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     }
 
+    /// 会员只多给提问次数：不联网就用不上，联网打开或已是会员时才显示
+    private var showsMembership: Bool {
+        aiAvailable && (aiEnabled || membership.isPro)
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Toggle("早安推送", isOn: $notifyEnabled)
-                    if notifyEnabled {
-                        DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
-                    }
-                    if notifyDenied {
-                        // 和主屏「通知没打开」卡片一样，直接带用户过去，而不是让人自己找
-                        Button {
-                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        } label: {
-                            ExternalLinkLabel("通知没打开，去系统设置开启")
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                } footer: {
-                    Text("每天早上提醒你看身体天气，周日晚有来信也会提醒。")
-                }
+        ZStack {
+            SettingsBackdrop()
 
-                // 这台设备用不了 AI 时不显示开关：一个打不开的开关只会让人困惑（主屏的提问入口也同样隐藏）
-                if aiAvailable {
-                    Section {
-                        Toggle("偶人 AI", isOn: $aiEnabled)
-                    } footer: {
-                        // 说明紧跟开关：打开得到什么、发出去什么、关掉少了什么
-                        Text("打开后，偶人会把汇总后的数字发给第三方 AI 服务，用来回答提问、排周训练，以及写每天的话和周日来信。关掉后不能提问，其他功能照常用。")
-                    }
-                    // 会员只多给提问次数：不联网就用不上，联网打开时才显示
-                    if aiEnabled || membership.isPro {
-                        Section {
-                            Button {
-                                showingPaywall = true
-                            } label: {
-                                HStack {
-                                    Text("偶人会员")
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Text(membership.isPro
-                                        ? LocalizedStringKey("已开通")
-                                        : LocalizedStringKey("每天能问 \(Membership.freeDailyQuestions) 次"))
-                                        .foregroundStyle(.secondary)
-                                    Image(systemName: "chevron.right")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                        }
-                        // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
-                        .task { await membership.loadSavingsIfNeeded() }
-                    }
+            ScrollView {
+                VStack(spacing: 22) {
+                    if aiAvailable { aiSection }
+                    notifySection
+                    aboutSection
+                    dataSection
+                    signature
                 }
-
-                Section {
-                    NavigationLink("隐私说明") { PrivacyView() }
-                    NavigationLink("依据与参考") { SourcesView() }
-                    // 外链和其他行同色，用右侧的箭头说明会跳出 App
-                    Link(destination: WebsitePage.support.url) {
-                        ExternalLinkLabel("反馈与支持")
-                    }
-                    .foregroundStyle(.primary)
-                    #if DEBUG
-                    NavigationLink("内部测试") { DebugSettingsView(model: model) }
-                    #endif
-                }
-
-                Section {
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        HStack {
-                            Text(isDeleting ? "正在删除…" : "删除全部数据")
-                            if isDeleting {
-                                Spacer()
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .disabled(isDeleting)
-                } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if deleteFailed {
-                            Text("没删成，可能是网络不好，稍后再试。")
-                                .foregroundStyle(Color.alert)
-                        }
-                        Text("偶人 \(appVersion) · 不是医疗产品，身体不舒服请去看医生。")
-                    }
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
-            .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(isDeleting)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                        .disabled(isDeleting)
-                }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .sheetHeader(Text("设置"), isCloseDisabled: isDeleting)
+        }
+        .onSettingsPaper()
+        .interactiveDismissDisabled(isDeleting)
+        .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                Task { await eraseAll() }
             }
-            .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("删除", role: .destructive) {
-                    Task { await eraseAll() }
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
-            }
-            .task {
-                await syncNotificationStatus()
-            }
-            .onChange(of: aiEnabled) { _, enabled in
-                AIConsent.current = enabled ? .granted : .denied
-                // 刚打开联网：已经是会员的话，把凭证补报给后台
-                if enabled { Task { await membership.refresh() } }
-            }
-            .sheet(isPresented: $showingPaywall) {
-                PaywallView()
-            }
-            .onChange(of: notifyEnabled) { _, enabled in
-                // 权限被拒弹回 false 时不再二次回调，避免把 wantedButDenied 覆盖清空
-                guard enabled != MorningNotifier.isEnabled else { return }
-                Task { await setNotify(enabled) }
-            }
-            .onChange(of: notifyTime) { _, time in
-                MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
-                Task { await MorningNotifier.reschedule() }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                // 从系统设置改完通知权限回来后，自动同步提示与开关状态
-                guard phase == .active else { return }
-                Task { await syncNotificationStatus() }
-            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
+        }
+        .task {
+            await syncNotificationStatus()
+        }
+        .onChange(of: aiEnabled) { _, enabled in
+            AIConsent.current = enabled ? .granted : .denied
+            // 刚打开联网：已经是会员的话，把凭证补报给后台
+            if enabled { Task { await membership.refresh() } }
+        }
+        .sheet(isPresented: $showingPaywall) {
+            PaywallView()
+        }
+        .onChange(of: notifyEnabled) { _, enabled in
+            // 权限被拒弹回 false 时不再二次回调，避免把 wantedButDenied 覆盖清空
+            guard enabled != MorningNotifier.isEnabled else { return }
+            Task { await setNotify(enabled) }
+        }
+        .onChange(of: notifyTime) { _, time in
+            MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
+            Task { await MorningNotifier.reschedule() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // 从系统设置改完通知权限回来后，自动同步提示与开关状态
+            guard phase == .active else { return }
+            Task { await syncNotificationStatus() }
         }
     }
+
+    // MARK: - 偶人 AI（会员只多给提问次数，所以跟着 AI 开关走，放在同一组）
+
+    private var aiSection: some View {
+        SettingsSection(
+            footer: "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。"
+        ) {
+            Toggle(isOn: $aiEnabled) {
+                SettingsLabel(icon: "sparkles", title: "偶人 AI")
+            }
+            .tint(Color.done)
+            .settingsRowFrame()
+
+            if showsMembership {
+                SettingsHairline().padding(.leading, 46)
+                Button { showingPaywall = true } label: {
+                    HStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            // 比 20pt 的图标列宽一圈，左右各溢出 3pt，文字仍和别的行对齐
+                            DollAvatar(expression: membership.isPro ? .happy : .normal)
+                            .frame(width: 20)
+                            Text("偶人会员")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Spacer(minLength: 8)
+                        // 只报状态；有什么权益交给付费页讲，设置里不推销
+                        Text(membership.isPro
+                             ? L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
+                             : L10n.pick(zhHans: "免费版", zhHant: "免費版", en: "Free"))
+                            .font(.subheadline)
+                            .opacity(0.5)
+                        SettingsAccessory(kind: .chevron)
+                    }
+                    .settingsRowFrame()
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .transition(.opacity)
+                // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
+                .task { await membership.loadSavingsIfNeeded() }
+            }
+
+            SettingsHairline().padding(.leading, 46)
+            privacyRow
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsMembership)
+    }
+
+    // MARK: - 早安推送
+
+    private var notifySection: some View {
+        SettingsSection(
+            footer: "每天早上提醒你看身体天气，周日晚有来信也会提醒。"
+        ) {
+            Toggle(isOn: $notifyEnabled) {
+                SettingsLabel(icon: "sun.horizon", title: "早安推送")
+            }
+            .tint(Color.done)
+            .settingsRowFrame()
+
+            if notifyEnabled {
+                SettingsHairline().padding(.leading, 46)
+                HStack(spacing: 10) {
+                    SettingsLabel(icon: "clock", title: "时间")
+                    Spacer(minLength: 8)
+                    DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                }
+                .settingsRowFrame()
+                .transition(.opacity)
+            }
+
+            if notifyDenied {
+                SettingsHairline().padding(.leading, 46)
+                // 和主屏「通知没打开」卡片一样，直接带用户过去，而不是让人自己找
+                Button {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "bell.slash")
+                            .font(.subheadline.weight(.medium))
+                            .frame(width: 20)
+                            .accessibilityHidden(true)
+                        Text(L10n.pick(zhHans: "通知未开启", zhHant: "通知未開啟", en: "Notifications Off"))
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Text(L10n.pick(zhHans: "去设置", zhHant: "去設定", en: "Settings"))
+                            .font(.subheadline)
+                        SettingsAccessory(kind: .external)
+                    }
+                    .foregroundStyle(Color.alert)
+                    .settingsRowFrame()
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: notifyEnabled)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: notifyDenied)
+    }
+
+    // MARK: - 关于与支持
+
+    private var privacyRow: some View {
+        Button {
+            showingPrivacy = true
+        } label: {
+            SettingsRow(icon: "hand.raised", title: "隐私说明", accessory: .chevron)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .sheet(isPresented: $showingPrivacy) { PrivacyView() }
+    }
+
+    private var aboutSection: some View {
+        SettingsSection {
+            if !aiAvailable {
+                privacyRow
+                SettingsHairline().padding(.leading, 46)
+            }
+
+            SourcesButton {
+                SettingsRow(
+                    icon: "book.closed",
+                    title: "依据与参考",
+                    accessory: .chevron
+                )
+            }
+            .buttonStyle(PressScaleButtonStyle())
+
+            SettingsHairline().padding(.leading, 46)
+
+            // 外链和其他行同色，用右侧的箭头说明会跳出 App
+            Link(destination: WebsitePage.support.url) {
+                SettingsRow(icon: "questionmark.circle", title: "反馈与支持", accessory: .external)
+            }
+            .buttonStyle(PressScaleButtonStyle())
+
+            #if DEBUG
+            SettingsHairline().padding(.leading, 46)
+
+            Button {
+                showingDebugSettings = true
+            } label: {
+                SettingsRow(
+                    icon: "wrench.and.screwdriver",
+                    title: "内部测试",
+                    detail: DemoScenario.current.title,
+                    accessory: .chevron
+                )
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .sheet(isPresented: $showingDebugSettings) { DebugSettingsView(model: model) }
+            #endif
+        }
+    }
+
+    // MARK: - 数据：单独一张卡，和其他设置隔开，避免误碰
+
+    private var dataSection: some View {
+        SettingsSection(footer: deleteFailed ? "没删成，可能是网络不好，稍后再试。" : nil) {
+            Button {
+                confirmDelete = true
+            } label: {
+                HStack(spacing: 10) {
+                    Group {
+                        if isDeleting {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(Color.alert)
+                        } else {
+                            Image(systemName: "trash")
+                                .font(.subheadline.weight(.medium))
+                        }
+                    }
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                    Text(isDeleting ? "正在删除…" : "删除全部数据")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.alert)
+                .settingsRowFrame()
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .disabled(isDeleting)
+        }
+    }
+
+    // MARK: - 落款：偶人 + 版本 + 免责
+
+    private var signature: some View {
+        VStack(spacing: 10) {
+            DollAvatar(pose: .waving, framing: .full, size: 48)
+            Text("偶人 \(appVersion) · 不是医疗产品，身体不舒服请去看医生。")
+                .font(.caption)
+                .opacity(0.6)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
+    }
+
+    // MARK: - 动作
 
     private func eraseAll() async {
         deleteFailed = false
@@ -213,85 +348,64 @@ struct SettingsView: View {
     }
 }
 
-#if DEBUG
-/// 只在 Debug 构建里编译进来，正式版没有这一页。
-private struct DebugSettingsView: View {
-    let model: TodayViewModel
-    @State private var scenario = DemoScenario.current
+// MARK: - 行：单色图标 + 标题，左缘和分隔线都对在 46pt
 
-    var body: some View {
-        Form {
-            Section {
-                Picker("演示数据", selection: $scenario) {
-                    ForEach(DemoScenario.allCases) { Text($0.title).tag($0) }
-                }
-                Button("立刻生成一封来信") {
-                    Task {
-                        let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
-                        await LetterService.generateIfDue(days: days, force: true)
-                    }
-                }
-            }
-        }
-        .navigationTitle("内部测试")
-        .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: scenario) { _, scenario in
-            model.selectDemoScenario(scenario)
-        }
-    }
-}
-#endif
-
-private struct PrivacyView: View {
-    var body: some View {
-        List {
-            Section {
-                item("健康数据留在手机上", "原始数据只在这台 iPhone 上读取和计算，不上传。")
-                item("发出去的只是汇总后的数字和你选的内容", "你同意后，汇总后的数字（如「HRV 3 日均值 48 ms」），你自己选的体感和心情，你填的训练信息和这周的安排，以及你点的问题，会发给第三方 AI 服务。不发逐条记录、姓名、位置。")
-                item("能看到它查了什么", "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。")
-                item("不需要账号", "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。")
-                item("随时可关可删", "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。")
-                item("不是医疗产品", "偶人不做诊断。")
-            }
-
-            Section {
-                // 这里是摘要；完整条款放在网页上，从这里进，不在列表里另占一行
-                Link(destination: WebsitePage.privacy.url) {
-                    ExternalLinkLabel("查看完整隐私政策")
-                }
-                .foregroundStyle(.primary)
-            }
-        }
-        .navigationTitle("隐私说明")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func item(_ title: LocalizedStringKey, _ body: LocalizedStringKey) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-            Text(body)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+private extension View {
+    func settingsRowFrame() -> some View {
+        padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
     }
 }
 
-private struct ExternalLinkLabel: View {
+private struct SettingsLabel: View {
+    let icon: String
     let title: LocalizedStringKey
 
-    init(_ title: LocalizedStringKey) { self.title = title }
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.medium))
+                .opacity(0.8)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+        }
+    }
+}
+
+private struct SettingsAccessory: View {
+    enum Kind { case chevron, external }
+    let kind: Kind
 
     var body: some View {
-        LabeledContent(title) {
-            Image(systemName: "arrow.up.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+        Image(systemName: kind == .chevron ? "chevron.right" : "arrow.up.right")
+            .font(.caption2.weight(.semibold))
+            .opacity(0.4)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsRow: View {
+    let icon: String
+    let title: LocalizedStringKey
+    var detail: String? = nil
+    let accessory: SettingsAccessory.Kind
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SettingsLabel(icon: icon, title: title)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(.subheadline)
+                    .opacity(0.5)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            SettingsAccessory(kind: accessory)
         }
+        .settingsRowFrame()
     }
 }

@@ -12,9 +12,9 @@ Dollman reads and processes this raw data on your iPhone to calculate your daily
 
 Daily summaries, history, letters, and settings are saved on your phone. Any recent condition you select, including being on your period, is also saved on your phone. Dollman does not infer it from health data or read menstrual cycle records from Apple Health.
 
-## What we send to a third-party service
+## What Dollman sends to DeepSeek
 
-Only after you explicitly agree, Dollman sends the following to DeepSeek, a third-party AI service. This is used to write your daily message, answer your questions, and write Sunday Letters:
+Dollman sends the information below to DeepSeek, an online AI service, only after you explicitly agree. It uses DeepSeek to answer questions, plan workouts, and write daily notes and Sunday Letters.
 
 - Aggregated health summaries and patterns calculated on your phone, such as “3-day average HRV: 48 ms, baseline: 52 ms,” “6.5 hours of sleep last night, average bedtime: 23:40,” or a summary of sleep or workout patterns observed over the last 30 days.
 - How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights while traveling). A selected condition is shared only during the time period you chose.

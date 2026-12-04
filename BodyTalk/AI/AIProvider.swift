@@ -28,7 +28,7 @@ enum AIError: Error, Equatable {
     case unparsable
 }
 
-/// 「健康摘要会发给第三方 AI」必须先取得用户同意。
+/// 把健康摘要发给在线 AI 前，必须先取得用户同意。
 enum AIConsent: String, Sendable {
     case unknown, granted, denied
 

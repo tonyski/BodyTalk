@@ -158,7 +158,6 @@ struct LetterPaperOverlay: View {
     @State private var revealed = false
     @State private var dismissing = false
     @State private var bodyHeight: CGFloat = 300
-    @State private var showSources = false
     @State private var shareImage: Image?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -248,9 +247,7 @@ struct LetterPaperOverlay: View {
                             // 极轻出处入口（审核规则 1.4.1：健康结论依据清晰可点）
                             HStack {
                                 Spacer()
-                                Button {
-                                    showSources = true
-                                } label: {
+                                SourcesButton(focus: [.hrv, .sleep, .load]) {
                                     HStack(spacing: 3) {
                                         Text("依据与参考")
                                         Image(systemName: "chevron.right")
@@ -323,17 +320,6 @@ struct LetterPaperOverlay: View {
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 250 : 650))
             guard !Task.isCancelled else { return }
             shareImage = renderShareImage()
-        }
-        .sheet(isPresented: $showSources) {
-            NavigationStack {
-                SourcesView(focus: [.hrv, .sleep, .load])
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") { showSources = false }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
         }
     }
 
@@ -533,64 +519,56 @@ struct LettersArchiveSheet: View {
     let hasUnreadLatest: Bool
     let onSelect: (Letter) -> Void
 
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(Array(letters.enumerated()), id: \.element.id) { idx, letter in
-                        let isUnread = idx == 0 && hasUnreadLatest
-                        Button {
-                            onSelect(letter)
-                        } label: {
-                            HStack(spacing: 12) {
-                                WeatherBadge(weather: LetterFormat.dominantWeather(in: letter), size: 36)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(LetterFormat.weekRange(letter))
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        if isUnread {
-                                            Circle()
-                                                .fill(Color.alert)
-                                                .frame(width: 6.5, height: 6.5)
-                                        }
-                                    }
-                                    Text(LetterFormat.preview(letter))
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
+        List {
+            Section {
+                ForEach(Array(letters.enumerated()), id: \.element.id) { idx, letter in
+                    let isUnread = idx == 0 && hasUnreadLatest
+                    Button {
+                        onSelect(letter)
+                    } label: {
+                        HStack(spacing: 12) {
+                            WeatherBadge(weather: LetterFormat.dominantWeather(in: letter), size: 36)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(LetterFormat.weekRange(letter))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
                                         .lineLimit(1)
+                                    if isUnread {
+                                        Circle()
+                                            .fill(Color.alert)
+                                            .frame(width: 6.5, height: 6.5)
+                                    }
                                 }
-                                Spacer(minLength: 4)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
+                                Text(LetterFormat.preview(letter))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(L10n.clauseJoin([
-                            LetterFormat.weekRange(letter),
-                            isUnread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
-                            LetterFormat.preview(letter),
-                        ].compactMap { $0 }))
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
-                } footer: {
-                    Text("每周日汇总这一周的身体记录写一封信。")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.clauseJoin([
+                        LetterFormat.weekRange(letter),
+                        isUnread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
+                        LetterFormat.preview(letter),
+                    ].compactMap { $0 }))
                 }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("周日来信")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
+            } footer: {
+                Text("每周日汇总这一周的身体记录写一封信。")
             }
         }
+        .readingList()
+        .sheetHeader(Text("周日来信"))
         .presentationDetents([.medium, .large])
+        .readingSheetBackground()
     }
 }

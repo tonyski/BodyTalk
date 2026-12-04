@@ -58,79 +58,70 @@ struct AskView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            // 只能点问题选项，不能打字：没有输入栏，也没有键盘要处理
-            ScrollView {
-                if model.turns.isEmpty {
-                    emptyState
-                } else {
-                    // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(model.turns.enumerated()), id: \.element.id) { index, turn in
-                            TurnView(
-                                turn: turn,
-                                isStreaming: isStreaming(turn),
-                                sky: sky,
-                                offersBreathing: offersBreathing(at: index)
-                            )
-                        }
-                        if gate == .open, !model.isAnswering {
-                            followUps
-                        }
+        // 只能点问题选项，不能打字：没有输入栏，也没有键盘要处理
+        ScrollView {
+            if model.turns.isEmpty {
+                emptyState
+            } else {
+                // 不用 LazyVStack：对话就几轮，懒加载的估算高度会让"滚到底"落在半路
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(model.turns.enumerated()), id: \.element.id) { index, turn in
+                        TurnView(
+                            turn: turn,
+                            isStreaming: isStreaming(turn),
+                            sky: sky,
+                            offersBreathing: offersBreathing(at: index)
+                        )
                     }
-                    .padding(16)
-                }
-            }
-            // 内容不满一屏时贴着顶部；超过一屏后，回答变长时自动跟到底部（交给系统）。
-            // 下面几处手动滚动只用 scrollTo(edge:)，它会被限制在合法范围里，不会把短对话顶偏。
-            .scrollPosition($position)
-            .defaultScrollAnchor(.top, for: .alignment)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            // sizeChanges 只在"本来就停在底部"时才跟着走。提交时用户可能往上翻过，
-            // 系统就不认为停在底部，新问题落到屏幕外。
-            // 所以每发一个问题（turns 只在提交时增加）主动滚到底一次；回答流式变长仍交给 sizeChanges。
-            .onChange(of: model.turns.count) { old, new in
-                guard new > old else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
-            }
-            // 答完时下面才冒出「接着问」那一块（先是占位，出好后原地换上，高度不变）：
-            // 内容原本不满一屏时系统不会跟着往下走，这一块会落到屏幕外。答完就是要接着点，所以滚到底一次
-            .onChange(of: model.isAnswering) { _, answering in
-                guard !answering, !model.turns.isEmpty else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if gate != .open { gateCard }
-            }
-            // 对话当天保留，放心允许自然下拉关闭
-            .sheet(isPresented: $editingTraining, onDismiss: trainingEdited) {
-                TrainingView()
-            }
-            .sheet(isPresented: $showingBreathe) {
-                BreatheView(context: breatheContext)
-            }
-            .sheet(isPresented: $showingPaywall) {
-                PaywallView { model.resumeAfterPurchase() }
-            }
-            .navigationTitle("问问偶人")
-            .navigationBarTitleDisplayMode(.inline)
-            .sensoryFeedback(.selection, trigger: optionTaps)
-            .toolbar {
-                if !model.turns.isEmpty, !model.isAnswering {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("新对话") {
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                                model.resetConversation()
-                            }
-                        }
+                    if gate == .open, !model.isAnswering {
+                        followUps
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                .padding(16)
+            }
+        }
+        // 内容不满一屏时贴着顶部；超过一屏后，回答变长时自动跟到底部（交给系统）。
+        // 下面几处手动滚动只用 scrollTo(edge:)，它会被限制在合法范围里，不会把短对话顶偏。
+        .scrollPosition($position)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        // sizeChanges 只在"本来就停在底部"时才跟着走。提交时用户可能往上翻过，
+        // 系统就不认为停在底部，新问题落到屏幕外。
+        // 所以每发一个问题（turns 只在提交时增加）主动滚到底一次；回答流式变长仍交给 sizeChanges。
+        .onChange(of: model.turns.count) { old, new in
+            guard new > old else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        }
+        // 答完时下面才冒出「接着问」那一块（先是占位，出好后原地换上，高度不变）：
+        // 内容原本不满一屏时系统不会跟着往下走，这一块会落到屏幕外。答完就是要接着点，所以滚到底一次
+        .onChange(of: model.isAnswering) { _, answering in
+            guard !answering, !model.turns.isEmpty else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if gate != .open { gateCard }
+        }
+        // 对话当天保留，放心允许自然下拉关闭
+        .sheet(isPresented: $editingTraining, onDismiss: trainingEdited) {
+            TrainingView()
+        }
+        .sheet(isPresented: $showingBreathe) {
+            BreatheView(context: breatheContext)
+        }
+        .sheet(isPresented: $showingPaywall) {
+            PaywallView { model.resumeAfterPurchase() }
+        }
+        .sensoryFeedback(.selection, trigger: optionTaps)
+        .sheetHeader(Text("问问偶人")) {
+            if !model.turns.isEmpty, !model.isAnswering {
+                SheetHeaderButton(title: String(localized: "新对话")) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        model.resetConversation()
+                    }
                 }
             }
         }
-        // 挂在 NavigationStack 根节点：点进「依据与参考」再返回时不误杀请求、也不重复发送 initialQuestion
+        // 挂在弹窗根节点，避免子弹窗的开合取消当前请求或重新发出 initialQuestion
         .onDisappear { model.cancel() }
         .task {
             model.fallback = suggestions
@@ -528,7 +519,7 @@ struct AskView: View {
             case .consent:
                 Text("开启偶人 AI 后，我才能回答你")
                     .font(.subheadline.weight(.semibold))
-                Text("打开后，我能回答提问、帮你排这周的训练，每天的话和周日来信也会按你的数据来写。发出去的只有汇总后的数字和你选、你点的内容，原始健康数据不离开手机。随时能在设置里关。")
+                Text("开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 PrimarySheetButton(title: L10n.pick(zhHans: "同意并打开", zhHant: "同意並開啟", en: "Agree & Enable")) {
@@ -627,9 +618,7 @@ private struct TurnView: View {
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     // 每条回答说完后再给出处（审核规则 1.4.1），避免流式输出过程中胶囊一直往下跳
                     if !isStreaming, !turn.failed, !turn.text.isEmpty {
-                        NavigationLink {
-                            SourcesView(focus: focusTopics)
-                        } label: {
+                        SourcesButton(focus: focusTopics) {
                             HStack(spacing: 4) {
                                 Image(systemName: "book.closed")
                                 Text("依据与参考")

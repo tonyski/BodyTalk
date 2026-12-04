@@ -182,40 +182,71 @@ struct HealthSource: Identifiable, Sendable {
 
 /// 「依据与参考」：按主题列出来源。`focus` 里的主题排在最前面（从「问问偶人」某条回答点进来时，
 /// 就是这次回答查过的那几类数据），其余照常列在后面，整页始终是完整的。
-struct SourcesView: View {
+private struct SourcesSheet: View {
     var focus: [SourceTopic] = []
+
 
     private var topics: [SourceTopic] {
         focus + SourceTopic.allCases.filter { !focus.contains($0) }
     }
 
     var body: some View {
-        List {
-            Section {
-                Text("偶人的判断和建议参考了下面这些公开的研究和指南。点一条可以打开原文。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                introduction
+                ForEach(topics, content: topicCard)
+                disclaimer
             }
-            ForEach(topics) { topic in
-                Section {
-                    Text(topic.claim)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ForEach(topic.sources) { source in
-                        SourceRow(source: source)
-                    }
-                } header: {
-                    Text(topic.title)
-                }
-            }
-            Section {
-                Text("偶人不是医疗产品，不做诊断，也不能代替医生的意见。身体不舒服请去看医生。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .sheetHeader(Text("依据与参考"))
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .readingSheetBackground()
+    }
+
+    private var introduction: some View {
+        Text("偶人的判断和建议参考了下面这些公开的研究和指南。点一条可以打开原文。")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineSpacing(2.5)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+    }
+
+    private func topicCard(_ topic: SourceTopic) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(topic.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(topic.claim)
+                .font(.subheadline.weight(.medium))
+                .lineSpacing(2.5)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(topic.sources) { source in
+                Divider()
+                SourceRow(source: source)
             }
         }
-        .navigationTitle("依据与参考")
-        .navigationBarTitleDisplayMode(.inline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var disclaimer: some View {
+        Text("偶人不是医疗产品，不做诊断，也不能代替医生的意见。身体不舒服请去看医生。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 12)
     }
 }
 
@@ -224,25 +255,47 @@ private struct SourceRow: View {
 
     var body: some View {
         Link(destination: source.url) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(source.title)
-                        .font(.footnote)
-                        .foregroundStyle(.primary)
+                        .font(.footnote.weight(.medium))
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(source.citation)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
-                // 和设置页「反馈与支持」一样：右侧箭头说明会跳出 App
+                Spacer(minLength: 4)
                 Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
+            .contentShape(Rectangle())
         }
+        .foregroundStyle(.primary)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityHint("在浏览器中打开原文")
+    }
+}
+
+struct SourcesButton<Label: View>: View {
+    var focus: [SourceTopic] = []
+    @ViewBuilder let label: Label
+
+    @State private var isPresented = false
+
+    var body: some View {
+        Button {
+            isPresented = true
+        } label: {
+            label
+        }
+        .sheet(isPresented: $isPresented) {
+            SourcesSheet(focus: focus)
+        }
     }
 }
 
@@ -251,10 +304,17 @@ struct SourcesLink: View {
     var focus: [SourceTopic] = []
 
     var body: some View {
-        NavigationLink {
-            SourcesView(focus: focus)
-        } label: {
-            Text("依据与参考")
+        SourcesButton(focus: focus) {
+            HStack {
+                Text("依据与参考")
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
         }
+        .foregroundStyle(.primary)
     }
 }

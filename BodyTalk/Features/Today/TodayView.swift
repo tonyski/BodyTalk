@@ -44,9 +44,9 @@ struct TodayView: View {
     @State private var availableWidth: CGFloat = 0
     /// 量两条栏位置用的坐标空间名。nonisolated：量位置的回调不在主线程上跑，也要读它
     nonisolated private static let homeSpace = "home"
-    /// 比顶栏往下淡出的那一截（SkyBarFade 顶部 12pt）多一点：日期和天气不被顶栏淡出底盖住
+    /// 比顶栏下沿的内容淡出带（skyEdgeFade 顶部 12pt）多一点：日期和天气静止时不被淡掉
     private static let contentTopPadding: CGFloat = 14
-    /// 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
+    /// 比提问栏上沿的内容淡出带（skyEdgeFade 底部 20pt）多一点：卡片下沿静止时不被淡掉
     private static let contentBottomPadding: CGFloat = 24
     /// 首页各块之间的间距：三段（上面一组、偶人、下面一组）之间，和两组里面都用它
     private static let forecastSpacing: CGFloat = 14
@@ -71,16 +71,20 @@ struct TodayView: View {
         }
     }
 
+    private var showsAskBar: Bool {
+        model.phase == .ready && model.snapshot?.summary.weather != nil && AIAccess.isAvailable
+    }
+
     var body: some View {
-        let skyWeather = model.phase == .ready ? model.snapshot?.summary.weather : nil
         ZStack {
             // 天空和天气动画由 HomePager 画在最底层，三页共用，滑到别的页时天空不跟着走
             content
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .foregroundStyle(.white)
+        .skyEdgeFade(bottom: showsAskBar)
         .safeAreaInset(edge: .top) {
-            topBar.background { SkyBarFade(edge: .top, weather: skyWeather) }
+            topBar
                 // 顶栏的下沿：首页内容从这里开始，见 fitDoll
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.homeSpace)).maxY } action: { visibleTop = $0 }
         }
@@ -88,8 +92,8 @@ struct TodayView: View {
             // 这台设备用不了 AI（没有可用通道）时不放入口，免得点进去只看到「还没开通」。
             // 还没同意过也放：第一次点进去时在对话页里问
             Group {
-                if model.phase == .ready, model.snapshot?.summary.weather != nil, AIAccess.isAvailable {
-                    AskBar { sheet = .ask(question: nil) }.background { SkyBarFade(edge: .bottom, weather: skyWeather) }
+                if showsAskBar {
+                    AskBar { sheet = .ask(question: nil) }
                 } else {
                     // 没有提问栏时放一个零高度的占位，量安全区的下沿
                     Color.clear.frame(height: 0)
@@ -362,7 +366,7 @@ struct TodayView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, Self.contentTopPadding)
-                    // 比提问栏往上淡出的那一截（barFade 的 20）多一点：卡片下沿不被它的底色盖住
+                    // 比提问栏上沿的内容淡出带（skyEdgeFade 底部 20pt）多一点：卡片下沿静止时不被淡掉
                     .padding(.bottom, Self.contentBottomPadding)
                 }
                 .scrollIndicators(.hidden)

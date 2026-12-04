@@ -24,7 +24,7 @@ It is not a medical device and provides no medical advice.
 - Apple HealthKit: read-only. All weather calculations run on-device; raw Health data never leaves the phone.
 - Apple App Attest: anonymously verifies requests come from a genuine copy of the app.
 - Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional Dollman AI requests and enforces per-device daily limits. Stores only an anonymous device ID and daily count; never stores health summaries or messages.
-- DeepSeek API (third-party cloud text service): composes daily messages, replies in "问问偶人", weekly plans and the Sunday letter, only after the user opts in. Only a brief non-identifying summary (e.g., "HRV slightly below usual, slept 6.5 hours"), the user's chosen workout types/goal/limits and the tapped question are sent, never raw Health records. With Dollman AI off, the app works fully using built-in local text.
+- Dollman uses the DeepSeek API to write daily messages, answer questions in "问问偶人", plan workouts, and write Sunday Letters. After the user opts in, our backend forwards health summaries and information the user provides, such as training preferences and selected questions, to DeepSeek. Raw Health records stay on the phone. With Dollman AI off, the app works fully using built-in local text.
 - Local notifications for the optional morning reminder.
 No payment processors, analytics SDKs, ad SDKs, or third-party logins.
 

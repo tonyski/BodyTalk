@@ -69,16 +69,25 @@ struct QuickLogWorkoutSheet: View {
                 }
             }
 
-            PrimarySheetButton(
-                title: L10n.pick(zhHans: "记好了", zhHant: "記好了", en: "Save Workout"),
-                subtitle: L10n.pick(zhHans: "只记在本机，不写入「健康」", zhHant: "只記在本機，不寫入「健康」", en: "Saved on-device only, never written to Apple Health")
-            ) {
-                // 「刚练完」：现在是结束时间，往前推出开始时间，才能和手表同一场对上、按真实时段算晚练
-                let workout = ManualWorkout(
-                    date: Date().addingTimeInterval(-Double(minutes) * 60),
-                    sport: sport, minutes: minutes, feel: feel)
-                dismiss()
-                onSave(workout)
+            VStack(spacing: 6) {
+                PrimarySheetButton(title: L10n.pick(zhHans: "记好了", zhHant: "記好了", en: "Save Workout")) {
+                    // 「刚练完」：现在是结束时间，往前推出开始时间，才能和手表同一场对上、按真实时段算晚练
+                    let workout = ManualWorkout(
+                        date: Date().addingTimeInterval(-Double(minutes) * 60),
+                        sport: sport, minutes: minutes, feel: feel)
+                    onSave(workout)
+                    dismiss()
+                }
+
+                Text(L10n.pick(
+                    zhHans: "只记在本机，不写入「健康」",
+                    zhHant: "只記在本機，不寫入「健康」",
+                    en: "Saved on this device only. No changes to Apple Health."
+                ))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 4)
         }

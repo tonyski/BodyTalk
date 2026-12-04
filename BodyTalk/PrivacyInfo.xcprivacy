@@ -3,7 +3,7 @@
 <!--
   偶人 iPhone App 的隐私清单。和 PRIVACY.md、App Store Connect 里的隐私标签保持一致。
   - 不做跟踪，不接广告。
-  - 收集（发给第三方 AI DeepSeek，经后台转发，需用户同意）：聚合健康摘要、运动偏好、用户提的问题。
+  - 经用户同意后，后台会把聚合健康摘要、运动偏好和用户提的问题转发给在线 AI 服务 DeepSeek。
   - 后台保存：匿名设备标识（App Attest 密钥标识，重装即换）。
   - 需说明理由的 API：UserDefaults，只读写本 App 自己的设置（CA92.1）。
 -->

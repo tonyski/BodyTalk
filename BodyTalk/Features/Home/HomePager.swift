@@ -20,8 +20,6 @@ struct HomePager: View {
     @State private var jump: Jump?
     /// 横向滑动进度独立隔离：只有顶栏和氛围透明度观察每帧 `progress`，三页内容不随滑动逐帧重算。
     @State private var scroll = PagerScrollState()
-    /// 整屏天空的高度，传给各页的 SkyBarFade 截取严丝合缝的渐变段
-    @State private var screenHeight: CGFloat = 0
     /// 任一页弹出 sheet 时停下底层天气动画，省电
     @State private var recordsSheet = false
     @State private var todaySheet = false
@@ -75,7 +73,6 @@ struct HomePager: View {
         let weather = isReady ? model.snapshot?.summary.weather : nil
         ZStack(alignment: .top) {
             SkyBackground(weather: weather)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
             if let weather {
                 PagerAmbience(weather: weather, paused: anySheetPresented, canPage: canPage, scroll: scroll)
                     .id(weather)
@@ -145,7 +142,6 @@ struct HomePager: View {
                     }
                 }
             }
-            .environment(\.skyScreenHeight, screenHeight)
 
             if canPage {
                 PagerTopBar(
@@ -528,54 +524,24 @@ struct TimeTabs: View {
 
 // MARK: - 三页共用的天空样式
 
-extension EnvironmentValues {
-    @Entry var skyScreenHeight: CGFloat = 0
-}
-
-/// 顶栏和底部提问条的底：截取同一张全屏天空渐变里对应的那一段（颜色和背后的天空严丝合缝），
-/// 再往栏外淡出一小截。滚动的内容从下面过去时不会和顶栏的「记录 · 今天 · 训练」叠在一起。
-struct SkyBarFade: View {
-    let edge: VerticalEdge
-    let weather: Weather?
-
-    @Environment(\.skyScreenHeight) private var screenHeight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 和 SkyBackground 一致：首次画出来直接到位，避免冷启动时顶/底栏先闪 0.6 秒中性灰
-    @State private var animates = false
-
-    var body: some View {
-        // 顶部淡出收紧到 12pt（各页顶部留白均 >= 14pt），静止时绝不盖住首行日期或标题
-        let fade: CGFloat = edge == .top ? 12 : 20
-        Color.clear
-            .overlay(alignment: edge == .top ? .top : .bottom) {
-                // 宽度写死：不然进演示时宽度变化也被下面的动画带上，顶栏会从左往右「刷」一下
-                LinearGradient(
-                    colors: weather?.skyColors ?? SkyBackground.neutral, startPoint: .top, endPoint: .bottom)
-                    .frame(width: 3000, height: max(screenHeight, 1))
-                    .animation(animates && !reduceMotion ? .easeInOut(duration: 0.6) : nil, value: weather)
-            }
-            .task { animates = true }
-            .clipped()
-            .mask {
-                VStack(spacing: 0) {
-                    if edge == .bottom {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                            .frame(height: fade)
-                    }
-                    Color.black
-                    if edge == .top {
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: fade)
-                    }
+extension View {
+    /// 首页三页的内容滑到顶栏（和提问栏）下面时淡出：只裁内容本身，栏后面不垫任何色块，
+    /// 天空渐变和天气动画一直完整透出来，没有色带接缝。须挂在 safeAreaInset 之前，才量得到栏的位置
+    func skyEdgeFade(bottom: Bool = false) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 12)
+                Color.black
+                if bottom {
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 20)
                 }
             }
-            .padding(edge == .top ? .bottom : .top, -fade)
-            .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
-            .allowsHitTesting(false)
+            .ignoresSafeArea(edges: bottom ? [] : .bottom)
+        }
     }
-}
 
-extension View {
     /// 天空上的半透明深色卡片：和首页的数字卡片同一种，字多的地方垫上它就看得清
     func glassCard(cornerRadius: CGFloat = 20) -> some View {
         background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

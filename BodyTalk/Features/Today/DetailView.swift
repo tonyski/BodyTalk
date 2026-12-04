@@ -8,46 +8,58 @@ struct DetailView: View {
     let model: TodayViewModel
     let snapshot: TodaySnapshot
 
-    @Environment(\.dismiss) private var dismiss
+    @State private var showingWeatherRules = false
+
+    private var title: String {
+        snapshot.summary.weather.map {
+            L10n.pick(zhHans: "为什么是\($0.name)", zhHant: "為什麼是\($0.name)", en: "Why \($0.name)")
+        } ?? L10n.pick(zhHans: "详情", zhHant: "詳情", en: "Details")
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                // 依据只列本地算出的信号，不夹 AI 的转述：数字本地算，AI 只说人话
-                Section {
-                    Text(conclusion)
-                        .font(.headline)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 4)
-                }
+        List {
+            // 依据只列本地算出的信号，不夹 AI 的转述：数字本地算，AI 只说人话
+            Section {
+                Text(conclusion)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
+            }
 
-                Section("判定依据") {
-                    // 这一页只解释，不改：体感在首页天气旁边的「体感」里选，选了天空和偶人会跟着变
-                    ForEach(orderedSignals) { signal in
-                        SignalRow(signal: signal, snapshot: snapshot)
-                    }
-                }
-
-                Section {
-                    NavigationLink("天气是怎么算的") { WeatherRulesView() }
-                    SourcesLink(focus: [.hrv, .restingHR, .sleep, .load])
-                } footer: {
-                    if let updatedAt = model.updatedAt {
-                        Text("更新于 \(updatedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.locale)))")
-                    }
+            Section("判定依据") {
+                // 这一页只解释，不改：体感在首页天气旁边的「体感」里选，选了天空和偶人会跟着变
+                ForEach(orderedSignals) { signal in
+                    SignalRow(signal: signal, snapshot: snapshot)
                 }
             }
-            .navigationTitle(snapshot.summary.weather.map {
-                L10n.pick(zhHans: "为什么是\($0.name)", zhHant: "為什麼是\($0.name)", en: "Why \($0.name)")
-            } ?? L10n.pick(zhHans: "详情", zhHant: "詳情", en: "Details"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+
+            Section {
+                Button {
+                    showingWeatherRules = true
+                } label: {
+                    HStack {
+                        Text("天气是怎么算的")
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+                SourcesLink(focus: [.hrv, .restingHR, .sleep, .load])
+            } footer: {
+                if let updatedAt = model.updatedAt {
+                    Text("更新于 \(updatedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.locale)))")
                 }
             }
         }
+        .readingList()
+        .sheetHeader(Text(title))
         .presentationDetents([.large])
+        .readingSheetBackground()
+        .sheet(isPresented: $showingWeatherRules) { WeatherRulesView() }
     }
 
     /// 一句话的结论，和规则页「怎么出天气」一一对应。

@@ -70,7 +70,8 @@ struct PlanPage: View {
     @ScaledMetric(relativeTo: .caption) private var sportIconWidth: CGFloat = 16
 
     private enum PlanSheet: Identifiable {
-        case builder, profile, recentWorkouts, quickLog
+        case builder, profile, recentWorkouts
+        case quickLog(returnToRecentWorkouts: Bool)
         case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
         case ask(String)
@@ -140,6 +141,7 @@ struct PlanPage: View {
             .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
             .onChange(of: dismissSheetRequest) {
                 nextSheet = nil
+                if case .quickLog = lastSheet { lastSheet = nil }
                 sheet = nil
             }
             .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
@@ -174,7 +176,7 @@ struct PlanPage: View {
                 }
                 Button("取消", role: .cancel) { pendingConsentAdjustment = nil }
             } message: {
-                Text("发出去的只有汇总后的数字和你填的训练信息，原始健康数据不离开手机。随时能在设置里关。")
+                Text("偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
             }
             .confirmationDialog(
                 pastMarkTitle,
@@ -261,10 +263,9 @@ struct PlanPage: View {
         .scrollBounceBehavior(.basedOnSize)
         .refreshable { await model.load() }
         .onSky()
+        .skyEdgeFade()
         .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear
-                .frame(height: 44)
-                .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
+            Color.clear.frame(height: 44)
         }
     }
 
@@ -308,7 +309,7 @@ struct PlanPage: View {
                     Task { await model.deleteManualWorkout(id: id) }
                 },
                 onQuickLog: {
-                    nextSheet = .quickLog
+                    nextSheet = .quickLog(returnToRecentWorkouts: true)
                     sheet = nil
                 }
             )
@@ -322,30 +323,22 @@ struct PlanPage: View {
                 Task { await model.logManualWorkout(workout) }
             }
         case let .workoutDetail(workout):
-            NavigationStack {
-                WorkoutDetailView(
-                    // 按 id 取最新一份：在详情里取消计入后，页面要跟着变
-                    workout: model.recentTraining?.workouts?.first { $0.id == workout.id } ?? workout,
-                    context: recoveryContext,
-                    allowsAI: allowsAI,
-                    onAskReview: { question in
-                        nextSheet = .ask(question)
-                        sheet = nil
-                    },
-                    onToggleIgnore: { id, ignored in
-                        Task { await model.setWorkoutIgnored(id, ignored: ignored) }
-                    },
-                    onDeleteManual: { id in
-                        Task { await model.deleteManualWorkout(id: id) }
-                    }
-                )
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("完成") { sheet = nil }
-                    }
+            WorkoutDetailView(
+                // 按 id 取最新一份：在详情里取消计入后，页面要跟着变
+                workout: model.recentTraining?.workouts?.first { $0.id == workout.id } ?? workout,
+                context: recoveryContext,
+                allowsAI: allowsAI,
+                onAskReview: { question in
+                    nextSheet = .ask(question)
+                    sheet = nil
+                },
+                onToggleIgnore: { id, ignored in
+                    Task { await model.setWorkoutIgnored(id, ignored: ignored) }
+                },
+                onDeleteManual: { id in
+                    Task { await model.deleteManualWorkout(id: id) }
                 }
-            }
-            .presentationDetents([.medium, .large])
+            )
         case let .dayEditor(item):
             DayPlanEditorSheet(
                 item: item,
@@ -395,7 +388,9 @@ struct PlanPage: View {
                             }
                         }
                         Button("重新安排这周", systemImage: "slider.horizontal.3") { sheet = .builder }
-                        Button("补记一次训练", systemImage: "plus.circle") { sheet = .quickLog }
+                        Button("补记一次训练", systemImage: "plus.circle") {
+                            sheet = .quickLog(returnToRecentWorkouts: false)
+                        }
                         Divider()
                         Button("清空这周安排", systemImage: "trash", role: .destructive) { confirmDelete = true }
                     } label: {
@@ -628,7 +623,7 @@ struct PlanPage: View {
             }
         } else if needsQuickLogPrompt {
             QuickLogPromptCard {
-                sheet = .quickLog
+                sheet = .quickLog(returnToRecentWorkouts: false)
             }
         }
     }
@@ -1029,6 +1024,10 @@ struct PlanPage: View {
         if let next = nextSheet {
             nextSheet = nil
             sheet = next
+            return
+        }
+        if case .quickLog(returnToRecentWorkouts: true) = dismissed {
+            sheet = .recentWorkouts
             return
         }
 

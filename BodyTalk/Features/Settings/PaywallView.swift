@@ -58,24 +58,18 @@ struct PaywallView: View {
                         .background(.bar)
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    if isSyncing {
-                        ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm membership")))
-                    } else if membership.isPro {
-                        Button {
-                            showingManageSubscriptions = true
-                        } label: {
-                            Text(L10n.pick(zhHans: "管理订阅", zhHant: "管理訂閱", en: "Manage subscription"))
-                        }
-                    } else {
-                        Button("恢复购买") { Task { await restore() } }
+            .sheetHeader(Text("偶人会员")) {
+                if isSyncing {
+                    ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm membership")))
+                } else if membership.isPro {
+                    SheetHeaderButton(title: L10n.pick(zhHans: "管理订阅", zhHant: "管理訂閱", en: "Manage subscription")) {
+                        showingManageSubscriptions = true
                     }
+                } else {
+                    SheetHeaderButton(title: String(localized: "恢复购买")) { Task { await restore() } }
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .manageSubscriptionsSheet(isPresented: $showingManageSubscriptions)
         .task { await membership.loadUsage() }
@@ -92,7 +86,6 @@ struct PaywallView: View {
                 .padding(12)
                 .background(LinearGradient(colors: Weather.cloudy.skyColors, startPoint: .top, endPoint: .bottom), in: Circle())
                 .accessibilityHidden(true)
-            Text("偶人会员").font(.title2.bold())
             if membership.isPro, !AIAccess.isReady || !membership.isActivated {
                 if !AIAccess.isReady {
                     Text(L10n.pick(zhHans: "开启「偶人 AI」后即可使用会员权益。",

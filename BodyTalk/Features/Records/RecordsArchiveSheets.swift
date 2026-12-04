@@ -45,33 +45,6 @@ struct DayRecordDetailSheet: View {
     var allowsAI: Bool = false
     var onAskDay: ((String) -> Void)? = nil
 
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            DayRecordDetailContent(
-                record: record,
-                sleepBaseline: sleepBaseline,
-                plan: plan,
-                allowsAI: allowsAI,
-                onAskDay: onAskDay
-            )
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("完成") { dismiss() }
-                    }
-                }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
-private struct DayRecordDetailContent: View {
-    let record: DayRecord
-    let sleepBaseline: Double?
-    let plan: WeekPlan?
-    var allowsAI: Bool = false
-    var onAskDay: ((String) -> Void)? = nil
 
     var body: some View {
         let summary = record.summary
@@ -151,9 +124,10 @@ private struct DayRecordDetailContent: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle(Fmt.monthDayFullWeekday(record.id))
-        .navigationBarTitleDisplayMode(.inline)
+        .readingList()
+        .sheetHeader(Text(Fmt.monthDayFullWeekday(record.id)))
+        .presentationDetents([.medium, .large])
+        .readingSheetBackground()
     }
 
     private func metricRow(_ title: String, value: String, baseline: String?, alert: String?) -> some View {
@@ -212,7 +186,8 @@ struct AllRecordsArchiveSheet: View {
     var allowsAI: Bool = false
     var onAskDay: ((String) -> Void)? = nil
 
-    @Environment(\.dismiss) private var dismiss
+    @State private var selectedRecord: DayRecord?
+    @State private var questionAfterDetail: String?
     private let calendar = Calendar.current
 
     private var groupedMonths: [(month: Date, days: [DayRecord])] {
@@ -224,35 +199,45 @@ struct AllRecordsArchiveSheet: View {
 
     var body: some View {
         let today = calendar.startOfDay(for: Date())
-        NavigationStack {
-            List {
-                ForEach(groupedMonths, id: \.month) { group in
-                    Section(monthHeading(group.month)) {
-                        ForEach(group.days) { record in
-                            NavigationLink {
-                                DayRecordDetailContent(
-                                    record: record,
-                                    sleepBaseline: sleepBaseline,
-                                    plan: plan,
-                                    allowsAI: allowsAI,
-                                    onAskDay: onAskDay
-                                )
-                            } label: {
-                                archiveRow(record, today: today)
-                            }
+        List {
+            ForEach(groupedMonths, id: \.month) { group in
+                Section(monthHeading(group.month)) {
+                    ForEach(group.days) { record in
+                        Button {
+                            selectedRecord = record
+                        } label: {
+                            archiveRow(record, today: today)
                         }
+                        .foregroundStyle(.primary)
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("全部记录")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
         }
+        .readingList()
+        .sheetHeader(Text("全部记录"))
+        .readingSheetBackground()
+        .sheet(item: $selectedRecord, onDismiss: openQueuedQuestion, content: dayDetail)
+    }
+
+    private func dayDetail(_ record: DayRecord) -> DayRecordDetailSheet {
+        DayRecordDetailSheet(
+            record: record,
+            sleepBaseline: sleepBaseline,
+            plan: plan,
+            allowsAI: allowsAI && onAskDay != nil,
+            onAskDay: queueQuestion
+        )
+    }
+
+    private func queueQuestion(_ question: String) {
+        questionAfterDetail = question
+        selectedRecord = nil
+    }
+
+    private func openQueuedQuestion() {
+        guard let question = questionAfterDetail else { return }
+        questionAfterDetail = nil
+        onAskDay?(question)
     }
 
     private func archiveRow(_ record: DayRecord, today: Date) -> some View {
@@ -305,8 +290,14 @@ struct AllRecordsArchiveSheet: View {
                         .lineLimit(1)
                 }
             }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
     }
 
     private func monthHeading(_ month: Date) -> String {

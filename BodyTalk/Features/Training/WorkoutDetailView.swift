@@ -23,7 +23,7 @@ struct WorkoutDetailView: View {
 
     private var isManual: Bool { workout.isManual == true }
 
-    private var navigationSubtitle: String {
+    private var subtitle: String {
         let time = Fmt.workoutTime(workout.date, calendar: calendar)
         return isManual
             ? L10n.pick(zhHans: "\(time) · 手动记录", zhHant: "\(time) · 手動記錄", en: "\(time) · Manual")
@@ -85,26 +85,11 @@ struct WorkoutDetailView: View {
                 utilitySection
             }
         }
-        // 半屏打开时第一眼就要看到数据和第一条建议：收掉列表顶部大留白，同时保持分组间呼吸感
-        .contentMargins(.top, 4, for: .scrollContent)
+        .readingList()
         .listSectionSpacing(14)
-        .navigationTitle(workout.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // 标题只放训练名，时间和来源放第二行小字：「11/28 周六 19:00 传统力量」挤在一行会被截断
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(workout.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text(navigationSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
+        .sheetHeader(Text(workout.name), subtitle: subtitle)
+        .presentationDetents([.medium, .large])
+        .readingSheetBackground()
     }
 
     // MARK: - 数据：主要的两到三项大字，其余一行小字

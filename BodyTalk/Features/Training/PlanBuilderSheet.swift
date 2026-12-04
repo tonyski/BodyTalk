@@ -210,7 +210,7 @@ struct PlanBuilderSheet: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("开启偶人 AI，结合近 4 周记录帮你排")
                         .font(.subheadline.weight(.semibold))
-                    Text("发出去的只有汇总后的数字和你填的训练信息，原始健康数据不离开手机。打开后每天的话和周日来信也会按你的数据来写，随时能在设置里关。")
+                    Text("偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -95,11 +95,10 @@ struct RecordsPage: View {
             .scrollBounceBehavior(.basedOnSize)
             .refreshable { await model.load() }
             .onSky()
-            // 顶部导航由 HomePager 固定画在上面，这里让出高度并铺同色淡出底，滚动时字不叠在一起
+            // 顶部导航由 HomePager 固定画在上面，这里让出高度，内容滑到它下面时淡出，字不叠在一起
+            .skyEdgeFade()
             .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear
-                    .frame(height: 44)
-                    .background { SkyBarFade(edge: .top, weather: model.snapshot?.summary.weather) }
+                Color.clear.frame(height: 44)
             }
         }
         .onChange(of: model.isDemo) {
