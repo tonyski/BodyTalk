@@ -67,12 +67,9 @@ struct PlanBuilderSheet: View {
     }
 
     /// AI 排课次数已用完（打开时向后台取一次）：直接在本机排，不再关弹窗转一圈才撞上额度卡。
-    /// 免费用户是终身一次的体验，会员才是每天重置
+    /// 免费用户每周一次、会员每天几次；过了重置时间就当作已恢复，等后台确认
     private var planQuotaUsedUp: Bool {
-        guard allowsAI, AIConsent.current == .granted, let usage = Membership.shared.usage,
-              usage.plansRemaining <= 0 else { return false }
-        // 免费的体验次数不会重置；会员的每日次数过了重置时间就当作已恢复，等后台确认
-        return !Membership.shared.isActivated || usage.resetAt / 1000 > Date().timeIntervalSince1970
+        allowsAI && AIConsent.current == .granted && Membership.shared.aiPlansUsedUp
     }
 
     private var usesAI: Bool { allowsAI && !planQuotaUsedUp }
@@ -100,9 +97,9 @@ struct PlanBuilderSheet: View {
                     en: "Today's AI plans are used up · Plans from your picks"
                 )
                 : L10n.pick(
-                    zhHans: "免费 AI 排课已体验过，这次按你选的直接排",
-                    zhHant: "免費 AI 排課已體驗過，這次按你選的直接排",
-                    en: "Free AI plan already used · Plans from your picks"
+                    zhHans: "这周的免费 AI 排课用过了，这次按你选的直接排",
+                    zhHant: "這週的免費 AI 排課用過了，這次按你選的直接排",
+                    en: "This week's free AI plan is used · Plans from your picks"
                 )
         }
         if AIConsent.current == .unknown {
@@ -112,11 +109,14 @@ struct PlanBuilderSheet: View {
                 en: "AI needs your OK the first time"
             )
         }
-        return L10n.pick(
+        let hint = L10n.pick(
             zhHans: "用 AI 结合近 4 周训练来排",
             zhHant: "用 AI 結合近 4 週訓練來排",
             en: "AI plans from your last 4 weeks"
         )
+        // 免费用户先知道这周只有一次，别随手用掉、周中真要调时没了
+        guard Membership.shared.hasFreeAIPlan else { return hint }
+        return hint + L10n.pick(zhHans: " · 这周免费 1 次", zhHant: " · 這週免費 1 次", en: " · 1 free this week")
     }
 
     private var sportsHint: String {
@@ -249,7 +249,7 @@ struct PlanBuilderSheet: View {
                         .frame(maxWidth: .infinity)
                     // 免费次数用完：本机照样排，只轻轻留一个会员入口，开通后回到这里就能联网排
                     if planQuotaUsedUp, !Membership.shared.isActivated {
-                        Button(L10n.pick(zhHans: "开通会员，继续用 AI 排", zhHant: "開通會員，繼續用 AI 排", en: "Keep planning with AI as a member")) {
+                        Button(L10n.pick(zhHans: "开通会员，随时用 AI 排", zhHant: "開通會員，隨時用 AI 排", en: "Plan with AI anytime as a member")) {
                             showingPaywall = true
                         }
                         .font(.caption.weight(.semibold))

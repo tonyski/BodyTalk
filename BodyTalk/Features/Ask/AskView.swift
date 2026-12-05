@@ -109,7 +109,10 @@ struct AskView: View {
             BreatheView(context: breatheContext)
         }
         .sheet(isPresented: $showingPaywall) {
-            PaywallView { model.resumeAfterPurchase() }
+            // 卡在排课上就讲排课，卡在提问次数上就讲接着问
+            PaywallView(reason: model.turns.dropLast().last?.planIntent == nil ? .questions : .general) {
+                model.resumeAfterPurchase()
+            }
         }
         .sensoryFeedback(.selection, trigger: optionTaps)
         .sheetHeader(Text("问问偶人")) {

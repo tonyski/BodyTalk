@@ -2,6 +2,10 @@ import StoreKit
 import SwiftUI
 
 struct PaywallView: View {
+    /// 从哪儿点进来：只换第一句话，权益列表不变
+    enum Reason { case general, questions }
+
+    var reason: Reason = .general
     var onUnlocked: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -104,7 +108,7 @@ struct PaywallView: View {
             } else {
                 Text(membership.isPro
                      ? L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Membership active")
-                     : L10n.pick(zhHans: "偶人按你每天的身体状态，帮你改安排", zhHant: "偶人按你每天的身體狀態，幫你改安排", en: "Dollman reshapes your plan around how your body feels each day"))
+                     : headline)
                     .font(.subheadline).foregroundStyle(.secondary)
                 benefits
                 if !membership.isPro, let savings = membership.yearlySavings {
@@ -117,10 +121,27 @@ struct PaywallView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    private var headline: String {
+        switch reason {
+        case .questions:
+            L10n.pick(zhHans: "开通会员，今天接着问偶人", zhHant: "開通會員，今天接著問偶人", en: "Become a member to keep asking today")
+        case .general:
+            L10n.pick(zhHans: "状态变了，偶人帮你重排这周", zhHant: "狀態變了，偶人幫你重排這週", en: "When your body changes, Dollman reshapes your week")
+        }
+    }
+
+    private var askBenefit: some View {
+        Label(L10n.pick(zhHans: "问问偶人不用再省着问", zhHant: "問問偶人不用再省著問", en: "Ask Dollman without counting questions"), systemImage: "bubble.left")
+    }
+
     private var benefits: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(L10n.pick(zhHans: "身体天气变了，这周剩下几天跟着调", zhHant: "身體天氣變了，這週剩下幾天跟著調", en: "When your body weather shifts, the rest of your week adapts"), systemImage: "calendar")
+            // 按天气把某一天降轻或改休息是本机做的、人人都有，这里只写会员多出来的
+            // 因为提问次数点进来的，先讲提问
+            if reason == .questions { askBenefit }
+            Label(L10n.pick(zhHans: "不舒服、太忙或状态好，让偶人重排剩下几天", zhHant: "不舒服、太忙或狀態好，讓偶人重排剩下幾天", en: "Feeling off, busy, or strong? Dollman reworks the rest of your week"), systemImage: "calendar")
             Label(L10n.pick(zhHans: "练完复盘，接着帮你排好下一练", zhHant: "練完複盤，接著幫你排好下一練", en: "After each workout review, your next session is planned for you"), systemImage: "arrow.turn.down.right")
+            if reason != .questions { askBenefit }
             if let usage = membership.usage {
                 Divider()
                 let planLimit = usage.memberPlansLimit
@@ -138,9 +159,9 @@ struct PaywallView: View {
                     .foregroundStyle(.secondary)
             }
             if !membership.isPro {
-                Text(L10n.pick(zhHans: "身体天气、周日来信和不用 AI 的排课，不开会员也一直能用；AI 排课或调整可以先免费试一次。",
-                               zhHant: "身體天氣、週日來信和不用 AI 的排課，不開會員也一直能用；AI 排課或調整可以先免費試一次。",
-                               en: "Body Weather, Sunday Letters, and planning without AI are always free — and your first AI plan or adjustment is on us."))
+                Text(L10n.pick(zhHans: "身体天气、周日来信和不用 AI 的排课一直免费；每周还能免费让偶人排或调一次。",
+                               zhHant: "身體天氣、週日來信和不用 AI 的排課一直免費；每週還能免費讓偶人排或調一次。",
+                               en: "Body Weather, Sunday Letters, and planning without AI are always free — plus one free AI plan or adjustment every week."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

@@ -267,7 +267,7 @@ function setup(overrides: Partial<AppConfig> = {}) {
 
 const chatBody = { model: "some-other-model", stream: true, max_tokens: 99999, messages: [{ role: "user", content: "hi" }] };
 const asChat = { "x-bodytalk-purpose": "chat" };
-const beijingToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+const beijingToday = (offset = 0) => new Date(Date.now() + offset + 8 * 3600_000).toISOString().slice(0, 10);
 
 // ———— 会话令牌 ————
 
@@ -593,8 +593,8 @@ test("跨日流式结算保留新一天计数", async () => {
   assert.equal((await post("/chat", chatBody, chat)).status, 429);
 });
 
-test("免费排课体验独立于提问次数，上游拒绝时释放体验资格", async () => {
-  const { app, post, signIn, upstream } = setup();
+test("免费 AI 排课每周一次、独立于提问次数，上游拒绝时返还", async () => {
+  const { app, post, signIn, upstream, clock } = setup();
   const { auth } = await signIn();
   const plan = { ...auth, "x-bodytalk-purpose": "plan" };
   upstream.status = 503;
@@ -608,10 +608,20 @@ test("免费排课体验独立于提问次数，上游拒绝时释放体验资�
   assert.equal(repeated.status, 429);
   assert.equal(repeated.headers.get("x-bodytalk-error"), "plan_membership_required");
   const quota = await app(new Request("http://localhost/usage", { headers: auth }));
-  const snapshot = await quota.json() as { questionsRemaining: number; plansRemaining: number; resetAt: number };
+  const snapshot = await quota.json() as { questionsRemaining: number; plansRemaining: number; resetAt: number; plansResetAt: number };
   assert.equal(snapshot.questionsRemaining, 2);
   assert.equal(snapshot.plansRemaining, 0);
   assert.ok(snapshot.resetAt > Date.now());
+  // 下周一北京时间零点重置：周一零点在北京是 UTC 前一天 16:00，且离现在不超过 7 天
+  const reset = new Date(snapshot.plansResetAt + 8 * 3600_000);
+  assert.equal(reset.getUTCDay(), 1);
+  assert.equal(reset.getUTCHours(), 0);
+  assert.ok(snapshot.plansResetAt > Date.now() && snapshot.plansResetAt - Date.now() <= 7 * 86_400_000);
+  // 跨到下周就能再免费排一次（日期跟着走，免得草案里的日期过期）
+  clock.offset = snapshot.plansResetAt + 1000 - Date.now();
+  upstream.content = JSON.stringify({ days: [{ date: beijingToday(clock.offset), intensity: "rest" }] });
+  assert.equal((await post("/chat", request, plan)).status, 200);
+  assert.equal((await post("/chat", request, plan)).status, 429);
 });
 
 test("排课回包缺日期或训练天数错误时返还体验；有效草案才扣次", async () => {

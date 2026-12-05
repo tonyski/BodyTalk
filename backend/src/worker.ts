@@ -51,9 +51,14 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
 
   private prune(day: string): void {
     if (day <= this.latestDay) return;
-    // Keep yesterday for streams that started before midnight. Lifetime trials are separate rows.
+    // Keep yesterday for streams that started before midnight. Weekly free-plan rows ("week:<Monday>")
+    // sort after dates, so they are pruned once their week (plus a day) is over; old lifetime "trial" rows are gone.
     const previous = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
-    this.sql.exec("DELETE FROM usage WHERE day < ? AND day <> 'trial'", previous);
+    const lastWeek = new Date(Date.parse(day) - 8 * 86_400_000).toISOString().slice(0, 10);
+    this.sql.exec(
+      "DELETE FROM usage WHERE day < ? OR day = 'trial' OR (day LIKE 'week:%' AND day < ?)",
+      previous, `week:${lastWeek}`,
+    );
     this.latestDay = day;
   }
   private bump(day: string, id: string, kind: string, by: number): number {

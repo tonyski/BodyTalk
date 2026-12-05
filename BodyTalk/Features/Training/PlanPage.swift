@@ -148,7 +148,14 @@ struct PlanPage: View {
                 ForEach(Self.adjustments, id: \.title) { item in
                     Button(item.title) { requestAdjustment(item) }
                 }
+            } message: {
+                if AIConsent.current == .granted, Membership.shared.hasFreeAIPlan {
+                    Text(L10n.pick(zhHans: "会用掉这周的 1 次免费 AI 排课。", zhHant: "會用掉這週的 1 次免費 AI 排課。",
+                                   en: "This uses your free AI plan for this week."))
+                }
             }
+            // 额度先取好：次数用完时点「调整」直接说明，不用先转一圈「生成中」
+            .task { if AIAccess.isReady { await Membership.shared.loadUsage() } }
             .alert(
                 "开启偶人 AI，帮你调整？",
                 isPresented: Binding(get: { pendingConsentAdjustment != nil }, set: { if !$0 { pendingConsentAdjustment = nil } })
@@ -429,12 +436,17 @@ struct PlanPage: View {
                 }
             }
 
-            Text(dollText(weathers: weathers, lastFinished: lastFinished))
+            Text(headerLine(weathers: weathers, lastFinished: lastFinished))
                 .font(.subheadline)
                 .lineSpacing(3)
-                .opacity(0.85)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
+                // 句末的「让偶人重排剩下几天」是句子里的链接，点了在这里接住，不跳出 App
+                .environment(\.openURL, OpenURLAction { url in
+                    guard url == Self.reworkURL else { return .systemAction }
+                    requestAdjustment(Self.adjustments[0])
+                    return .handled
+                })
 
             if plan == nil, !isGeneratingPlan, preview == nil, blockedRequest == nil {
                 Button { sheet = .builder } label: {
@@ -1109,7 +1121,39 @@ struct PlanPage: View {
         showPreferenceChangedBanner = false
     }
 
+    private static let reworkURL = URL(string: "bodytalk-action://rework-week")!
+
+    /// 顶部那句话；今天被改了时句末接一个「让偶人重排剩下几天」，不单独占一行
+    private func headerLine(weathers: [Date: Weather], lastFinished: WeekPlan?) -> AttributedString {
+        var line = AttributedString(dollText(weathers: weathers, lastFinished: lastFinished))
+        line.foregroundColor = .white.opacity(0.85)
+        guard showsReworkLink else { return line }
+        var link = AttributedString(L10n.pick(zhHans: "让偶人重排剩下几天 ›", zhHant: "讓偶人重排剩下幾天 ›",
+                                              en: "Have Dollman rework the rest ›"))
+        link.link = Self.reworkURL
+        link.foregroundColor = .white
+        link.font = .subheadline.weight(.semibold)
+        return line + AttributedString(" ") + link
+    }
+
+    /// 今天被身体天气改了、这周后面还有要练的日子：顶部那句话末尾接一个「让偶人重排剩下几天」。
+    /// 免费次数这周已用完就不挂，免得每个坏天气都在推会员（菜单里的「让偶人调整」照常能点到说明）
+    private var showsReworkLink: Bool {
+        guard allowsAI, let plan, model.planToday?.changed == true,
+              plan.item(on: today)?.isDone != true,
+              !isGeneratingPlan, preview == nil, blockedRequest == nil,
+              !(AIConsent.current == .granted && Membership.shared.aiPlansUsedUp)
+        else { return false }
+        return plan.items.contains { $0.date > today && $0.intensity != .rest && !$0.isDone }
+    }
+
     private func requestAdjustment(_ adjustment: Adjustment) {
+        // 次数已知用完：直接给出和撞上额度时同一个说明，不先转一圈「生成中」
+        if AIConsent.current == .granted, Membership.shared.aiPlansUsedUp {
+            blockedRequest = adjustmentRequest(adjustment)
+            showingBlockedAlert = true
+            return
+        }
         if AIConsent.current == .unknown {
             pendingConsentAdjustment = adjustment
         } else {
@@ -1118,10 +1162,14 @@ struct PlanPage: View {
     }
 
     private func runAdjustment(_ adjustment: Adjustment) {
-        let sports = builderInitialSports
-        let customSports = profile?.custom ?? []
-        let days = memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3
-        generateAIPlan(PlanRequest(sports: sports, customSports: customSports, days: days, adjustment: adjustment))
+        generateAIPlan(adjustmentRequest(adjustment))
+    }
+
+    private func adjustmentRequest(_ adjustment: Adjustment) -> PlanRequest {
+        PlanRequest(
+            sports: builderInitialSports, customSports: profile?.custom ?? [],
+            days: memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3, adjustment: adjustment
+        )
     }
 
     private func cancelPlanGeneration() {
@@ -1338,7 +1386,7 @@ private struct BlockedPlanAlert<Request>: ViewModifier {
     private var title: String {
         isMember
             ? L10n.pick(zhHans: "今天的 AI 排课用完了", zhHant: "今天的 AI 排課用完了", en: "Today's AI plans are used up")
-            : L10n.pick(zhHans: "AI 排课次数用完了", zhHant: "AI 排課次數用完了", en: "AI plans are used up")
+            : L10n.pick(zhHans: "这周的免费 AI 排课用过了", zhHant: "這週的免費 AI 排課用過了", en: "This week's free AI plan is used")
     }
 
     private var message: String {
@@ -1350,11 +1398,13 @@ private struct BlockedPlanAlert<Request>: ViewModifier {
             L10n.pick(zhHans: "明天再让偶人排，或者先在本机直接排。", zhHant: "明天再讓偶人排，或者先在本機直接排。",
                       en: "Try again tomorrow, or plan on this iPhone now.")
         case (false, true):
-            L10n.pick(zhHans: "开通会员可以接着用 AI 排，这周的安排先不动。", zhHant: "開通會員可以接著用 AI 排，這週的安排先不動。",
-                      en: "Become a member to keep planning with AI. Your current plan stays as is.")
+            L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能让偶人调。这周的安排先不动。",
+                      zhHant: "下週一可以再免費排一次；開通會員隨時能讓偶人調。這週的安排先不動。",
+                      en: "You'll get another free AI plan on Monday, or become a member to adjust anytime. Your current plan stays as is.")
         case (false, false):
-            L10n.pick(zhHans: "开通会员可以接着用 AI 排，也可以先在本机直接排。", zhHant: "開通會員可以接著用 AI 排，也可以先在本機直接排。",
-                      en: "Become a member to keep planning with AI, or plan on this iPhone now.")
+            L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能用 AI 排，也可以先在本机直接排。",
+                      zhHant: "下週一可以再免費排一次；開通會員隨時能用 AI 排，也可以先在本機直接排。",
+                      en: "You'll get another free AI plan on Monday. Become a member to plan with AI anytime, or plan on this iPhone now.")
         }
     }
 

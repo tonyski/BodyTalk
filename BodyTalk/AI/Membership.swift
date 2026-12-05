@@ -8,6 +8,7 @@ final class Membership {
     static let shared = Membership()
 
     static let productIDs = ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"]
+    /// 后台没回额度时的兜底；以后台 `freeQuestionsLimit` 为准
     static let freeDailyQuestions = 5
 
     struct Usage: Decodable, Equatable {
@@ -15,12 +16,26 @@ final class Membership {
         let plansRemaining: Int
         let memberQuestionsLimit: Int
         let memberPlansLimit: Int
+        let freeQuestionsLimit: Int?
         let resetAt: Double
+        /// AI 排课次数的重置时间：免费的每周一、会员的每天。旧后台没有这一项时按每天算
+        let plansResetAt: Double?
 
         var resetTime: String {
             Fmt.date(Date(timeIntervalSince1970: resetAt / 1000), "HH:mm")
         }
+
+        var plansReset: Date { Date(timeIntervalSince1970: (plansResetAt ?? resetAt) / 1000) }
     }
+
+    /// AI 排课次数已用完（按最近一次从后台取的额度）；过了重置时间就当作已恢复，等后台确认
+    var aiPlansUsedUp: Bool {
+        guard let usage, usage.plansRemaining <= 0 else { return false }
+        return usage.plansReset > Date()
+    }
+
+    /// 免费用户这周的 AI 排课还没用：提示「这周免费 1 次」。不知道额度时不提
+    var hasFreeAIPlan: Bool { !isActivated && usage != nil && !aiPlansUsedUp }
 
     private(set) var isPro = false
     private(set) var isActivated = false

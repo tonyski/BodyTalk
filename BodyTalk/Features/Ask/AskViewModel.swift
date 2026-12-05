@@ -449,9 +449,9 @@ final class AskViewModel {
     private func message(for error: Error) -> String {
         switch error as? AIError {
         case .planMembershipRequired:
-            return L10n.pick(zhHans: "免费 AI 排课已体验过，开通会员可以继续用 AI 排。",
-                             zhHant: "免費 AI 排課已體驗過，開通會員可以繼續用 AI 排。",
-                             en: "You've used your free AI plan. Become a member to keep planning with AI.")
+            return L10n.pick(zhHans: "这周的免费 AI 排课用过了，下周一可以再排一次；开通会员随时能让偶人排和调。",
+                             zhHant: "這週的免費 AI 排課用過了，下週一可以再排一次；開通會員隨時能讓偶人排和調。",
+                             en: "You've used this week's free AI plan. You'll get another on Monday — or become a member to plan and adjust anytime.")
         case .rateLimited:
             if Membership.shared.isActivated {
                 return L10n.pick(
@@ -460,7 +460,7 @@ final class AskViewModel {
                     en: "That's a lot of questions for one day — let me rest, and let's chat tomorrow."
                 )
             }
-            let limit = Membership.freeDailyQuestions
+            let limit = Membership.shared.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
             return L10n.pick(
                 zhHans: "今天的 \(limit) 次提问用完了，明天再聊。",
                 zhHant: "今天的 \(limit) 次提問用完了，明天再聊。",

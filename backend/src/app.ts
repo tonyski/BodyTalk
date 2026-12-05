@@ -58,6 +58,7 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
+const FREE_WEEKLY_PLANS = 1;
 
 export function createApp(deps: AppDeps): (request: Request) => Promise<Response> {
   const { config, store } = deps;
@@ -65,6 +66,15 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
   const now = deps.now ?? Date.now;
   const quotaDay = (time: number) => new Date(time + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
   const today = () => quotaDay(now());
+  /** 免费 AI 排课按北京时间的周（周一起）计一次：返回计数键和下周一零点 */
+  const freePlanWeek = (time: number) => {
+    const dayIndex = Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS);
+    const monday = dayIndex - ((dayIndex + 3) % 7);
+    return {
+      key: `week:${new Date(monday * DAY_MS).toISOString().slice(0, 10)}`,
+      resetAt: (monday + 7) * DAY_MS - BEIJING_OFFSET_MS,
+    };
+  };
   const scopeFor = (device: Device, pro: boolean) => pro && device.subscriptionId ? `pro:${device.subscriptionId}` : device.id;
   const turnSecret = `${config.sessionSecret}:turn`;
 
@@ -85,17 +95,21 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const pro = (device.proUntil ?? 0) > time;
     const scope = scopeFor(device, pro);
     const questionsLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
-    const plansLimit = pro ? config.dailyPlanLimitPro : 1;
+    const plansLimit = pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS;
+    const week = freePlanWeek(time);
+    const resetAt = (Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS) + 1) * DAY_MS - BEIJING_OFFSET_MS;
     const [questions, plans] = await Promise.all([
       store.getUsage(day, scope, "chat"),
-      store.getUsage(pro ? day : "trial", scope, "plan"),
+      store.getUsage(pro ? day : week.key, scope, "plan"),
     ]);
     return {
       pro, questionsLimit, questionsRemaining: Math.max(0, questionsLimit - questions),
       plansLimit, plansRemaining: Math.max(0, plansLimit - plans),
       freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
       memberPlansLimit: config.dailyPlanLimitPro,
-      resetAt: (Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS) + 1) * DAY_MS - BEIJING_OFFSET_MS,
+      resetAt,
+      // 免费的 AI 排课每周一重置，会员的每天重置
+      plansResetAt: pro ? resetAt : week.resetAt,
     };
   }
 
@@ -297,7 +311,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
           : purpose === "suggestions" ? "suggestions" : "system";
     const limits = {
       chat: chatLimit,
-      plan: pro ? config.dailyPlanLimitPro : 1,
+      plan: pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS,
       followup: turn ? 3 : Math.max(chatLimit, 20) * 3,
       suggestions: Math.max(chatLimit, 20),
       system: config.dailySystemLimit,
@@ -328,7 +342,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const tokens = Buffer.byteLength(payload) + body.messages.length * 16 + 64 + maxTokens;
     const reservation: Reservation = {
       day, scope, kind, tokens, limit: limits[kind],
-      countDay: turn?.day ?? (kind === "plan" && !pro ? "trial" : day),
+      countDay: turn?.day ?? (kind === "plan" && !pro ? freePlanWeek(startedAt).key : day),
       countScope: turn ? `turn:${deviceId}:${turn.turnId}` : scope,
       globalLimit: config.dailyTokensGlobal - (pro ? 0 : config.dailyTokensReservedPro),
       deviceLimit: kind === "system" ? undefined : tokensPerDevice,
