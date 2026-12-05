@@ -24,7 +24,10 @@ struct PlanPage: View {
     @State private var profileBeforeEdit: Profile?
     @State private var memoryBeforeEdit = UserMemory()
     @State private var confirmDelete = false
-    @State private var choosingAdjustment = false
+    /// 标题旁「⋯」展开的下拉面板
+    @State private var showingMoreMenu = false
+    /// 在「想怎么调」里选好的调法：等半屏卡收起再接着走（可能还要问联网同意或说明次数用完）
+    @State private var chosenAdjustment: Adjustment?
     /// 原地调用 AI 排课 / 调课中（不再跳去对话页绕一圈）；planTask 非空即生成中，唯一状态源
     @State private var planTask: Task<Void, Never>?
     @State private var generatingLabel = L10n.pick(
@@ -39,15 +42,18 @@ struct PlanPage: View {
     @State private var generatingRequest: PlanRequest?
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
-    /// AI 排课次数用完时弹的提示；blockedRequest 留着这次的请求，开通会员后接着排
-    @State private var showingBlockedAlert = false
+    /// 次数用完半屏卡上点了什么：等卡片收起再去开会员或在本机排，不叠两层弹窗
+    @State private var blockedChoice: BlockedChoice?
     @State private var showingPaywall = false
 
     private struct Adjustment {
         let title: String
+        let icon: String
         let instruction: String
         var workoutDayChange: Int? = nil
     }
+
+    private enum BlockedChoice { case membership, planLocally }
 
     private struct PlanRequest {
         let sports: [Profile.Sport]
@@ -57,8 +63,6 @@ struct PlanPage: View {
     }
     /// 点击「让偶人调整」但还没开启联网时，就地弹轻量确认
     @State private var pendingConsentAdjustment: Adjustment?
-    /// 过去的日子不再开放未来排课编辑；可补标时点按弹出轻确认
-    @State private var pastMarkTarget: PlanItem?
 
     private var isGeneratingPlan: Bool { planTask != nil }
     /// 防连点「近 7 天」卡片时并发触发补弹授权与半屏卡冲突
@@ -78,6 +82,12 @@ struct PlanPage: View {
         case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
         case ask(String)
+        /// 「想怎么调？」
+        case adjust
+        /// 过去的日子不开放编辑；可补标时点按问一句
+        case pastMark(PlanItem)
+        /// AI 排课次数用完；blockedRequest 留着这次的请求，开通会员后接着排
+        case blocked
 
         var id: String {
             switch self {
@@ -89,6 +99,9 @@ struct PlanPage: View {
             case let .workoutDetail(workout): "workout-\(workout.id)"
             case let .dayEditor(item): "day-\(item.date.timeIntervalSince1970)"
             case .ask: "ask"
+            case .adjust: "adjust"
+            case let .pastMark(item): "past-\(item.date.timeIntervalSince1970)"
+            case .blocked: "blocked"
             }
         }
     }
@@ -129,30 +142,8 @@ struct PlanPage: View {
                     if let blockedRequest { generateAIPlan(blockedRequest) }
                 }
             }
-            .modifier(BlockedPlanAlert(
-                isPresented: $showingBlockedAlert,
-                request: blockedRequest,
-                isMember: Membership.shared.isActivated,
-                hasPlan: plan != nil,
-                onViewMembership: { showingPaywall = true },
-                onPlanLocally: { request in
-                    blockedRequest = nil
-                    makeTemplatePlan(request)
-                },
-                onCancel: { blockedRequest = nil }
-            ))
             .confirmationDialog("清空这周的安排？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("清空", role: .destructive, action: deletePlan)
-            }
-            .confirmationDialog("想怎么调？", isPresented: $choosingAdjustment, titleVisibility: .visible) {
-                ForEach(Self.adjustments, id: \.title) { item in
-                    Button(item.title) { requestAdjustment(item) }
-                }
-            } message: {
-                if AIConsent.current == .granted, Membership.shared.hasFreeAIPlan {
-                    Text(L10n.pick(zhHans: "会用掉这周的 1 次免费 AI 排课。", zhHant: "會用掉這週的 1 次免費 AI 排課。",
-                                   en: "This uses your free AI plan for this week."))
-                }
             }
             // 额度先取好：次数用完时点「调整」直接说明，不用先转一圈「生成中」
             .task { if AIAccess.isReady { await Membership.shared.loadUsage() } }
@@ -170,27 +161,6 @@ struct PlanPage: View {
                 Button("取消", role: .cancel) { pendingConsentAdjustment = nil }
             } message: {
                 Text("偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
-            }
-            .confirmationDialog(
-                pastMarkTitle,
-                isPresented: Binding(get: { pastMarkTarget != nil }, set: { if !$0 { pastMarkTarget = nil } }),
-                titleVisibility: .visible
-            ) {
-                if let target = pastMarkTarget {
-                    Button(target.isDone ? "取消练完" : "补标这天练完了") {
-                        toggleMarked(target)
-                        pastMarkTarget = nil
-                    }
-                }
-            } message: {
-                if let target = pastMarkTarget, !target.isDone, let mins = target.recordedMinutes {
-                    let label = target.actualLabel ?? target.actualSport?.title
-                    Text(L10n.pick(
-                        zhHans: "「健康」记到了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? "") + "，要算这天练完了吗？",
-                        zhHant: "「健康」記到了 \(mins) 分鐘" + (label.map { "（\($0)）" } ?? "") + "，要算這天練完了嗎？",
-                        en: "Apple Health logged \(mins) min" + (label.map { " (\($0))" } ?? "") + ". Mark this day done?"
-                    ))
-                }
             }
     }
 
@@ -216,11 +186,14 @@ struct PlanPage: View {
                 planNote = nil
             }
             .onChange(of: page) { _, now in
+                // 点顶上导航翻走时「⋯」面板跟着收起，翻回来不会还挂着
+                showingMoreMenu = false
                 guard now == .training else { return }
                 reloadPreferences()
                 presentPendingResult()
             }
             .onChange(of: openProfileRequest) {
+                showingMoreMenu = false
                 profileBeforeEdit = SharedStore.loadProfile()
                 memoryBeforeEdit = SharedStore.loadMemory()
                 sheet = .profile
@@ -236,8 +209,24 @@ struct PlanPage: View {
             .onChange(of: preview == nil) { _, cleared in previewChanged(cleared: cleared) }
     }
 
-    private var pastMarkTitle: String {
-        pastMarkTarget.map { "\(Fmt.shortMonthDayWeekday($0.date)) · \($0.displayTitle)" } ?? ""
+    private func pastMarkTitle(_ item: PlanItem) -> String {
+        "\(Fmt.shortMonthDayWeekday(item.date)) · \(item.displayTitle)"
+    }
+
+    private func pastMarkMessage(_ item: PlanItem) -> String? {
+        guard !item.isDone, let mins = item.recordedMinutes else { return nil }
+        let label = item.actualLabel ?? item.actualSport?.title
+        return L10n.pick(
+            zhHans: "「健康」记到了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? "") + "，要算这天练完了吗？",
+            zhHant: "「健康」記到了 \(mins) 分鐘" + (label.map { "（\($0)）" } ?? "") + "，要算這天練完了嗎？",
+            en: "Apple Health logged \(mins) min" + (label.map { " (\($0))" } ?? "") + ". Mark this day done?"
+        )
+    }
+
+    private var adjustNote: String? {
+        guard AIConsent.current == .granted, Membership.shared.hasFreeAIPlan else { return nil }
+        return L10n.pick(zhHans: "会用掉这周的 1 次免费 AI 排课。", zhHant: "會用掉這週的 1 次免費 AI 排課。",
+                         en: "This uses your free AI plan for this week.")
     }
 
     private func scrollContent(
@@ -249,6 +238,8 @@ struct PlanPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(weathers: weathers)
+                    // 「⋯」的下拉面板要盖在下面的卡片上
+                    .zIndex(showingMoreMenu ? 1 : 0)
                 if showPreferenceChangedBanner, plan != nil {
                     preferenceUpdatedBanner
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
@@ -296,9 +287,59 @@ struct PlanPage: View {
         }
     }
 
+    /// 标题旁「⋯」展开的操作：先收起面板再做事，弹窗不会和面板的收起动画打架
+    private var moreMenu: some View {
+        VStack(spacing: 0) {
+            if allowsAI {
+                SkyMenuRow(title: L10n.pick(zhHans: "让偶人调整", zhHant: "讓偶人調整", en: "Ask Dollman to Adjust"),
+                           icon: "bubble.left.and.text.bubble.right") { closeMoreMenu { sheet = .adjust } }
+            }
+            SkyMenuRow(title: L10n.pick(zhHans: "重新安排这周", zhHant: "重新安排這週", en: "Replan This Week"),
+                       icon: "slider.horizontal.3") { closeMoreMenu { sheet = .builder } }
+            SkyMenuRow(title: L10n.pick(zhHans: "补记一次训练", zhHant: "補記一次訓練", en: "Log a Workout"),
+                       icon: "plus.circle") { closeMoreMenu { sheet = .quickLog(returnToRecentWorkouts: false) } }
+            SkyMenuDivider()
+            SkyMenuRow(title: L10n.pick(zhHans: "清空这周安排", zhHant: "清空這週安排", en: "Clear This Week"),
+                       icon: "trash", isDestructive: true) { closeMoreMenu { confirmDelete = true } }
+        }
+        .padding(.vertical, 6)
+        .frame(width: 236)
+    }
+
+    private func closeMoreMenu(then action: @escaping () -> Void) {
+        withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu = false }
+        action()
+    }
+
     @ViewBuilder
     private func sheetContent(_ activeSheet: PlanSheet, weathers: [Date: Weather], sport: Profile.Sport) -> some View {
         switch activeSheet {
+        case .adjust:
+            AdjustChoiceSheet(
+                options: Self.adjustments.enumerated().map { index, item in
+                    .init(id: index, title: item.title, icon: item.icon)
+                },
+                note: adjustNote
+            ) { index in
+                chosenAdjustment = Self.adjustments[index]
+            }
+        case let .pastMark(item):
+            PastMarkSheet(title: pastMarkTitle(item), message: pastMarkMessage(item), isDone: item.isDone) {
+                toggleMarked(item)
+            }
+        case .blocked:
+            let copy = BlockedPlanCopy(isMember: Membership.shared.isActivated, hasPlan: plan != nil)
+            PlanQuotaSheet(
+                title: copy.title,
+                message: copy.message,
+                primary: copy.isMember ? nil : .init(title: L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "View membership")) {
+                    blockedChoice = .membership
+                },
+                secondary: copy.hasPlan ? nil : .init(title: L10n.pick(zhHans: "不用 AI，直接排", zhHant: "不用 AI，直接排", en: "Plan Without AI")) {
+                    blockedChoice = .planLocally
+                },
+                closeLabel: copy.closeLabel
+            )
         case .builder:
             PlanBuilderSheet(
                 hasExistingPlan: plan != nil,
@@ -412,29 +453,25 @@ struct PlanPage: View {
                 if model.isDemo { DemoDataLabel() }
                 Spacer(minLength: 8)
                 if plan != nil {
-                    Menu {
-                        if allowsAI {
-                            Button("让偶人调整", systemImage: "bubble.left.and.text.bubble.right") {
-                                choosingAdjustment = true
-                            }
-                        }
-                        Button("重新安排这周", systemImage: "slider.horizontal.3") { sheet = .builder }
-                        Button("补记一次训练", systemImage: "plus.circle") {
-                            sheet = .quickLog(returnToRecentWorkouts: false)
-                        }
-                        Divider()
-                        Button("清空这周安排", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                    Button {
+                        withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.body.weight(.semibold))
                             .frame(width: 36, height: 36)
-                            .background(.black.opacity(0.22), in: Circle())
+                            .background(.black.opacity(showingMoreMenu ? 0.32 : 0.22), in: Circle())
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("更多")
+                    .skyDropdown(isPresented: $showingMoreMenu, alignment: .topTrailing, offsetY: 46) {
+                        moreMenu
+                    }
                 }
             }
+            // 面板挂在这一行上，要盖住下面那句话
+            .zIndex(1)
 
             Text(headerLine(weathers: weathers, lastFinished: lastFinished))
                 .font(.subheadline)
@@ -854,7 +891,7 @@ struct PlanPage: View {
             if isEditable {
                 Button { sheet = .dayEditor(item) } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
             } else if markable {
-                Button { pastMarkTarget = item } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
+                Button { sheet = .pastMark(item) } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
             } else {
                 rowContent
             }
@@ -1058,8 +1095,18 @@ struct PlanPage: View {
                 nextSheet = .preview(preview.draft, preview.request)
             }
         }
-        if blockedRequest != nil, !showingPaywall {
-            showingBlockedAlert = true
+        presentBlocked()
+    }
+
+    /// 次数用完的半屏卡：别的弹窗开着或正在收起时排在它后面
+    private func presentBlocked() {
+        guard blockedRequest != nil, !showingPaywall else { return }
+        if case .blocked = sheet { return }
+        if case .blocked = nextSheet { return }
+        if sheet == nil, lastSheet == nil {
+            sheet = .blocked
+        } else {
+            nextSheet = .blocked
         }
     }
 
@@ -1085,6 +1132,30 @@ struct PlanPage: View {
 
         // 预览卡点「取消」或下滑收起：这次的调整不用了
         if case .preview = dismissed { preview = nil }
+
+        // 「想怎么调」选好了：卡片收起后再走（可能还要问联网同意，或说明次数用完）
+        if case .adjust = dismissed, let adjustment = chosenAdjustment {
+            chosenAdjustment = nil
+            requestAdjustment(adjustment)
+            return
+        }
+        // 次数用完的卡片收起：去开会员、先在本机排，或者这次不排了
+        if case .blocked = dismissed {
+            let choice = blockedChoice
+            blockedChoice = nil
+            switch choice {
+            case .membership:
+                showingPaywall = true
+            case .planLocally:
+                if let request = blockedRequest {
+                    blockedRequest = nil
+                    makeTemplatePlan(request)
+                }
+            case nil:
+                blockedRequest = nil
+            }
+            return
+        }
 
         if let next = nextSheet {
             nextSheet = nil
@@ -1151,7 +1222,7 @@ struct PlanPage: View {
         // 次数已知用完：直接给出和撞上额度时同一个说明，不先转一圈「生成中」
         if AIConsent.current == .granted, Membership.shared.aiPlansUsedUp {
             blockedRequest = adjustmentRequest(adjustment)
-            showingBlockedAlert = true
+            presentBlocked()
             return
         }
         if AIConsent.current == .unknown {
@@ -1354,42 +1425,41 @@ struct PlanPage: View {
         [
             Adjustment(
                 title: L10n.pick(zhHans: "按今天的状态重排", zhHant: "按今天的狀態重排", en: "Rebuild for today's readiness"),
+                icon: "arrow.triangle.2.circlepath",
                 instruction: L10n.pick(zhHans: "按我今天的状态，重排这周剩下的日子", zhHant: "按我今天的狀態，重排這週剩下的日子", en: "Rebuild the rest of this week based on how my body feels today")
             ),
             Adjustment(
                 title: L10n.pick(zhHans: "少练一天", zhHant: "少練一天", en: "One fewer workout day"),
+                icon: "minus.circle",
                 instruction: L10n.pick(zhHans: "这周少练一天，其余训练适当调整", zhHant: "這週少練一天，其餘訓練適當調整", en: "Drop one workout day this week and rebalance the remaining sessions"), workoutDayChange: -1
             ),
             Adjustment(
                 title: L10n.pick(zhHans: "多练一天", zhHant: "多練一天", en: "Add one workout day"),
+                icon: "plus.circle",
                 instruction: L10n.pick(zhHans: "这周多加一天训练，注意隔开高强度日", zhHant: "這週多加一天訓練，注意隔開高強度日", en: "Add one extra workout day this week while keeping hard days separated"), workoutDayChange: 1
             ),
             Adjustment(
                 title: L10n.pick(zhHans: "强度降一点", zhHant: "強度降一點", en: "Ease down the intensity"),
+                icon: "arrow.down.circle",
                 instruction: L10n.pick(zhHans: "把这周整体强度降轻一些", zhHant: "把這週整體強度降輕一些", en: "Lower the overall intensity across this week's workouts")
             ),
         ]
     }
 }
 
-/// AI 排课次数用完：用系统提示框问一次怎么办，不在页面上挂一张卡。
+/// AI 排课次数用完时半屏卡上的话。
 /// 非会员可以去开通（开通后接着排刚才那次）；还没有安排时可以先在本机排；已有安排就保留不动。
-private struct BlockedPlanAlert<Request>: ViewModifier {
-    @Binding var isPresented: Bool
-    let request: Request?
+private struct BlockedPlanCopy {
     let isMember: Bool
     let hasPlan: Bool
-    let onViewMembership: () -> Void
-    let onPlanLocally: (Request) -> Void
-    let onCancel: () -> Void
 
-    private var title: String {
+    var title: String {
         isMember
             ? L10n.pick(zhHans: "今天的 AI 排课用完了", zhHant: "今天的 AI 排課用完了", en: "Today's AI plans are used up")
             : L10n.pick(zhHans: "这周的免费 AI 排课用过了", zhHant: "這週的免費 AI 排課用過了", en: "This week's free AI plan is used")
     }
 
-    private var message: String {
+    var message: String {
         switch (isMember, hasPlan) {
         case (true, true):
             L10n.pick(zhHans: "明天再让偶人排，这周的安排先不动。", zhHant: "明天再讓偶人排，這週的安排先不動。",
@@ -1408,20 +1478,9 @@ private struct BlockedPlanAlert<Request>: ViewModifier {
         }
     }
 
-    func body(content: Content) -> some View {
-        content.alert(title, isPresented: $isPresented, presenting: request) { request in
-            if !isMember {
-                Button(L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "View membership"), action: onViewMembership)
-            }
-            if !hasPlan {
-                Button(L10n.pick(zhHans: "不用 AI，直接排", zhHant: "不用 AI，直接排", en: "Plan Without AI")) { onPlanLocally(request) }
-            }
-            Button(hasPlan
-                   ? L10n.pick(zhHans: "保留这份安排", zhHant: "保留這份安排", en: "Keep this plan")
-                   : L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
-                   role: .cancel, action: onCancel)
-        } message: { _ in
-            Text(message)
-        }
+    var closeLabel: String {
+        hasPlan
+            ? L10n.pick(zhHans: "保留这份安排", zhHant: "保留這份安排", en: "Keep this plan")
+            : L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel")
     }
 }

@@ -372,6 +372,8 @@ private struct PagerTopBar: View {
             }
             .padding(.leading, 20)
             .padding(.trailing, 6)
+            // 演示切换面板从左侧落下来，要盖在三段导航上面
+            .zIndex(1)
 
             TimeTabs(progress: progress, select: onSelectPage)
         }
@@ -442,51 +444,6 @@ private extension View {
         self.opacity(opacity)
             .allowsHitTesting(opacity > 0.5)
             .accessibilityHidden(opacity <= 0.5)
-    }
-}
-
-/// 演示模式切换菜单：三页模式挂在 HomePager 顶栏外层，未开放三页时挂在 TodayView 顶栏。
-struct DemoMenuButton: View {
-    let model: TodayViewModel
-
-    var body: some View {
-        Menu {
-            Section {
-                ForEach([DemoScenario.sunny, .cloudy, .showers, .storm]) { scenario in
-                    Button {
-                        model.selectDemoScenario(scenario)
-                    } label: {
-                        Text(scenario.title)
-                    }
-                }
-            } header: {
-                Text(L10n.pick(zhHans: "切换演示场景", zhHant: "切換演示場景", en: "Switch Demo Scenario"))
-            }
-            Button(role: .destructive) {
-                model.selectDemoScenario(.off)
-            } label: {
-                Label("退出演示", systemImage: "xmark.circle")
-            }
-        } label: {
-            HStack(spacing: 3) {
-                if model.demoScenario == .accumulating {
-                    Text("演示")
-                } else {
-                    Text(model.demoScenario.title)
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .font(.footnote.weight(.medium))
-            .opacity(0.8)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.black.opacity(0.18), in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("演示模式，切换天气或退出演示")
-        .accessibilityValue(model.demoScenario.title)
     }
 }
 

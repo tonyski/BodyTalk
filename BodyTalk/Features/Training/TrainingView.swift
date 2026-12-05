@@ -4,19 +4,16 @@ import SwiftUI
 /// 全程点选，改完立刻生效；不再混入排课/重排逻辑。
 /// 版式和设置页同一套：浅灰底、左对齐大标题加关闭、白卡，组标题和说明在卡片外。
 struct TrainingView: View {
-    private enum CustomField: Identifiable {
-        case goal, limits
-        var id: Self { self }
+    /// 三组都是同一个规则：预设 + 自己加的选项排成一排，点一下选上/取消；
+    /// 末尾一枚「＋」只负责新加，加完的选项和预设一样点选。这里记的是哪一组的「＋」正开着
+    private enum Entry: Hashable {
+        case sport, goal, limits
 
-        var title: String {
-            switch self {
-            case .goal: L10n.pick(zhHans: "自定义目标", zhHant: "自訂目標", en: "Custom Goal")
-            case .limits: L10n.pick(zhHans: "补充伤病或限制", zhHant: "補充傷病或限制", en: "Add Injury or Limit")
-            }
-        }
+        var anchorID: String { "entry.\(self)" }
 
         var placeholder: String {
             switch self {
+            case .sport: L10n.pick(zhHans: "例如：飞盘、攀岩", zhHant: "例如：飛盤、攀岩", en: "e.g. Climbing, Rowing")
             case .goal: L10n.pick(zhHans: "例如：备赛半马、跑进 50 分", zhHant: "例如：備賽半馬、跑進 50 分", en: "e.g. Half marathon, sub-50 10K")
             case .limits: L10n.pick(zhHans: "例如：右膝半月板旧伤", zhHant: "例如：右膝半月板舊傷", en: "e.g. Right knee meniscus injury")
             }
@@ -72,33 +69,37 @@ struct TrainingView: View {
     @State private var customSports: [String]
     /// 用户自己加过的项目：取消选中后这一格还留在页面上，想再选不用重新输入
     @State private var addedSports: [String]
-    @State private var addingSport = false
-    @State private var sportDraft = ""
+    /// 选中的目标（单选，空是没选）；自己加过的目标跟在预设后面，取消选中也留着
     @State private var goal: String
+    @State private var addedGoals: [String]
+    /// 选中的伤病和限制（多选，预设和自己加的都在里面）；自己加过的跟在预设后面
     @State private var selectedLimits: Set<String>
-    @State private var customLimit: String
+    @State private var addedLimits: [String]
     @State private var chipTaps = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 保留用户上次排课时记住的天数，避免在这里保存偏好时被抹掉
     private let rememberedDays: Int?
     private let inferredSports: [Profile.Sport]
 
-    @State private var editingCustom: CustomField?
-    @State private var customDraft = ""
+    @State private var adding: Entry?
+    @State private var draft = ""
 
     init() {
         self.inferredSports = SharedStore.loadInferredSports(demo: TodayPipeline.isDemo)
         let profile = SharedStore.loadProfile()
         let memory = SharedStore.loadMemory()
         let parsedLimits = Self.parseLimits(memory.limits)
+        let goal = memory.goal.map { Self.localizePreset($0, in: Self.goalPresetTriples) ?? $0 } ?? ""
 
         self.rememberedDays = memory.daysPerWeek
         _selectedSports = State(initialValue: Set(profile?.sports ?? []))
         _customSports = State(initialValue: profile?.custom ?? [])
         _addedSports = State(initialValue: (profile?.custom ?? []).filter { !Profile.customPresets.contains($0) })
-        _goal = State(initialValue: memory.goal.map { Self.localizePreset($0, in: Self.goalPresetTriples) ?? $0 } ?? "")
-        _selectedLimits = State(initialValue: parsedLimits.presets)
-        _customLimit = State(initialValue: parsedLimits.custom)
+        _goal = State(initialValue: goal)
+        _addedGoals = State(initialValue: goal.isEmpty || Self.goalPresets.contains(goal) ? [] : [goal])
+        _selectedLimits = State(initialValue: parsedLimits.presets.union(parsedLimits.custom))
+        _addedLimits = State(initialValue: parsedLimits.custom)
     }
 
     private var inferredSportsText: String {
@@ -109,7 +110,7 @@ struct TrainingView: View {
         UserMemory(
             goal: UserMemory.clean(String(goal.prefix(Self.maxChars))),
             daysPerWeek: rememberedDays,
-            limits: Self.composeLimits(presets: selectedLimits, custom: customLimit)
+            limits: Self.composeLimits(selected: selectedLimits, added: addedLimits)
         )
     }
 
@@ -117,16 +118,26 @@ struct TrainingView: View {
         ZStack {
             SettingsBackdrop()
 
-            ScrollView {
-                VStack(spacing: 20) {
-                    dollNote
-                    sportsSection
-                    goalSection
-                    limitsSection
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 20) {
+                        dollNote
+                        sportsSection
+                        goalSection
+                        limitsSection
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
+                // 输入行展开后键盘会升起来：等键盘到位再把输入行滚到看得见的地方
+                .onChange(of: adding) { _, entry in
+                    guard let anchor = entry?.anchorID else { return }
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(anchor, anchor: .center) }
+                    }
+                }
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
@@ -134,41 +145,18 @@ struct TrainingView: View {
         }
         .onSettingsPaper()
         .sensoryFeedback(.selection, trigger: chipTaps)
-        .alert(
-            editingCustom?.title ?? "",
-            isPresented: Binding(get: { editingCustom != nil }, set: { if !$0 { editingCustom = nil } })
-        ) {
-            TextField(editingCustom?.placeholder ?? "", text: $customDraft)
-            Button("保存") { applyCustom(customDraft) }
-            if hasSavedCustom {
-                Button("清除", role: .destructive) { applyCustom("") }
-            }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("添加训练类型", isPresented: $addingSport) {
-            TextField(
-                L10n.pick(
-                    zhHans: "例如：飞盘、攀岩（6 个字以内）",
-                    zhHant: "例如：飛盤、攀岩（6 個字以內）",
-                    en: "e.g. Climbing, Rowing"
-                ),
-                text: $sportDraft
-            )
-            Button("添加") { addCustomSport(sportDraft) }
-            Button("取消", role: .cancel) {}
-        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: adding)
         .onChange(of: selectedSports) { saveSports() }
         .onChange(of: customSports) { saveSports() }
         .onChange(of: goal) { saveMemory() }
         .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
-        .onChange(of: customLimit) { saveMemory(discardCopy: true) }
     }
 
     // MARK: - 三组点选
 
     private var hasAnyChoice: Bool {
         !selectedSports.isEmpty || !customSports.isEmpty || !goal.isEmpty
-            || !selectedLimits.isEmpty || !customLimit.isEmpty
+            || !selectedLimits.isEmpty
     }
 
     /// 页首一句偶人的话：说清这页的用处，代替每组下面重复的「会贴合/会避开」说明
@@ -212,74 +200,128 @@ struct TrainingView: View {
                 ForEach(customSportOptions, id: \.self) { name in
                     customSportTile(name)
                 }
-                SportTile(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), icon: "plus", selected: false, dashed: true) {
-                    sportDraft = ""
-                    addingSport = true
+                let open = adding == .sport
+                SportTile(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), icon: open ? "xmark" : "plus", selected: open, dashed: !open) {
+                    toggleAdding(.sport)
                 }
             }
             .padding(12)
+
+            entryRow(.sport, limit: Self.maxSportChars)
         }
     }
 
-    private var hasCustomGoal: Bool {
-        !goal.isEmpty && !Self.goalPresets.contains(goal)
-    }
-
     private var goalSection: some View {
-        SettingsSection(header: "训练目标") {
-            ChipFlow(spacing: 8) {
-                ForEach(Self.goalPresets, id: \.self) { preset in
-                    let selected = goal == preset
-                    OptionChip(title: preset, selected: selected) {
-                        chipTaps += 1
-                        goal = selected ? "" : preset
-                    }
-                }
-                if !hasCustomGoal {
-                    OptionChip(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), selected: false, dashed: true) {
-                        openCustom(.goal, current: "")
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-
-            if hasCustomGoal {
-                customNoteRow(goal) { openCustom(.goal, current: goal) }
-            }
+        chipSection("训练目标", entry: .goal, presets: Self.goalPresets, added: $addedGoals,
+                    isSelected: { goal == $0 }) { option in
+            goal = goal == option ? "" : option
         }
     }
 
     private var limitsSection: some View {
-        SettingsSection(header: "伤病和限制") {
+        chipSection("伤病和限制", entry: .limits, presets: Self.limitPresets, added: $addedLimits,
+                    isSelected: { selectedLimits.contains($0) }) { option in
+            if selectedLimits.remove(option) == nil { selectedLimits.insert(option) }
+        }
+    }
+
+    /// 目标和伤病同一个样子：预设 + 自己加的一排胶囊，末尾「＋ 自定义」，下面按需展开输入行
+    private func chipSection(
+        _ header: LocalizedStringKey,
+        entry: Entry,
+        presets: [String],
+        added: Binding<[String]>,
+        isSelected: @escaping (String) -> Bool,
+        toggle: @escaping (String) -> Void
+    ) -> some View {
+        SettingsSection(header: header) {
             ChipFlow(spacing: 8) {
-                ForEach(Self.limitPresets, id: \.self) { preset in
-                    let selected = selectedLimits.contains(preset)
-                    OptionChip(title: preset, selected: selected) {
+                ForEach(presets + added.wrappedValue, id: \.self) { option in
+                    let selected = isSelected(option)
+                    OptionChip(title: option, selected: selected, onRemove: removable(option, from: added, selected: selected)) {
                         chipTaps += 1
-                        if selected {
-                            selectedLimits.remove(preset)
-                        } else {
-                            selectedLimits.insert(preset)
-                        }
+                        toggle(option)
                     }
                 }
-                if customLimit.isEmpty {
-                    OptionChip(title: L10n.pick(zhHans: "补充", zhHant: "補充", en: "Add"), selected: false, dashed: true) {
-                        openCustom(.limits, current: "")
-                    }
-                }
+                addChip(entry)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
 
-            if !customLimit.isEmpty {
-                customNoteRow(customLimit) { openCustom(.limits, current: customLimit) }
-            }
+            entryRow(entry)
         }
     }
 
-    // MARK: - 自定义输入弹窗
+    // MARK: - 新加选项：就地展开在卡片里，不弹系统输入框
+
+    /// 末尾的虚线「＋ 自定义」：点开输入行，开着时变成实底 ×，再点收起（和训练类型那格一样）
+    private func addChip(_ entry: Entry) -> some View {
+        let open = adding == entry
+        return OptionChip(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), selected: open, dashed: !open, icon: open ? "xmark" : "plus") {
+            toggleAdding(entry)
+        }
+    }
+
+    /// 某组的「＋」开着时才出现；三组共用一份草稿，同一时间只开一个
+    @ViewBuilder
+    private func entryRow(_ entry: Entry, limit: Int = Self.maxChars) -> some View {
+        if adding == entry {
+            VStack(spacing: 0) {
+                SettingsHairline().padding(.horizontal, 14)
+                InlineEntryField(
+                    placeholder: entry.placeholder,
+                    text: $draft,
+                    limit: limit,
+                    submitTitle: L10n.pick(zhHans: "添加", zhHant: "添加", en: "Add"),
+                    onSubmit: { add(draft) },
+                    onCancel: { adding = nil }
+                )
+            }
+            .id(entry.anchorID)
+            .transition(.opacity)
+        }
+    }
+
+    private func toggleAdding(_ entry: Entry) {
+        draft = ""
+        adding = adding == entry ? nil : entry
+    }
+
+    /// 新加的选项马上选上；写的和已有选项（预设或加过的）一样，就直接选上那一个，不重复加
+    private func add(_ text: String) {
+        switch adding {
+        case .sport:
+            addCustomSport(text)
+        case .goal:
+            if let cleaned = UserMemory.clean(String(text.prefix(Self.maxChars))) {
+                let option = Self.localizePreset(cleaned, in: Self.goalPresetTriples)
+                    ?? Self.existing(cleaned, in: addedGoals)
+                    ?? cleaned
+                if !Self.goalPresets.contains(option), !addedGoals.contains(option) {
+                    addedGoals.append(option)
+                }
+                goal = option
+            }
+        case .limits:
+            // 一次写了好几条（用顿号、逗号隔开）就拆成几枚
+            let parsed = Self.parseLimits(UserMemory.clean(String(text.prefix(Self.maxChars))))
+            selectedLimits.formUnion(parsed.presets)
+            for item in parsed.custom {
+                let option = Self.existing(item, in: addedLimits) ?? item
+                if !addedLimits.contains(option) { addedLimits.append(option) }
+                selectedLimits.insert(option)
+            }
+        case nil:
+            break
+        }
+        chipTaps += 1
+        adding = nil
+    }
+
+    /// 不分大小写地找已经有的同名选项
+    private static func existing(_ text: String, in options: [String]) -> String? {
+        options.first { $0.caseInsensitiveCompare(text) == .orderedSame }
+    }
 
     /// 具体项目：常见项目固定在前、位置不跳；用户自己加的跟在后面
     private var customSportOptions: [String] {
@@ -288,7 +330,12 @@ struct TrainingView: View {
 
     private func customSportTile(_ name: String) -> some View {
         let selected = customSports.contains(name)
-        return SportTile(title: Profile.displayName(forCustom: name), icon: Profile.symbol(forCustom: name), selected: selected) {
+        return SportTile(
+            title: Profile.displayName(forCustom: name),
+            icon: Profile.symbol(forCustom: name),
+            selected: selected,
+            onRemove: removable(name, from: $addedSports, selected: selected)
+        ) {
             chipTaps += 1
             if selected {
                 customSports.removeAll { $0 == name }
@@ -298,11 +345,13 @@ struct TrainingView: View {
         }
     }
 
-    private var hasSavedCustom: Bool {
-        switch editingCustom {
-        case .goal: hasCustomGoal
-        case .limits: !customLimit.isEmpty
-        case nil: false
+    /// 只有自己加的、且没选中的选项能删：选中的先点一下取消，免得想取消时误删
+    private func removable(_ option: String, from added: Binding<[String]>, selected: Bool) -> (() -> Void)? {
+        guard !selected, added.wrappedValue.contains(option) else { return nil }
+        return {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+                added.wrappedValue.removeAll { $0 == option }
+            }
         }
     }
 
@@ -313,60 +362,13 @@ struct TrainingView: View {
             selectedSports.insert(sport)
         } else if !name.isEmpty {
             let canonical = Profile.canonicalCustom(name)
-            if !customSports.contains(where: { $0.caseInsensitiveCompare(canonical) == .orderedSame }) {
+            if Self.existing(canonical, in: customSports) == nil {
                 customSports.append(canonical)
             }
-            if !Profile.customPresets.contains(canonical),
-               !addedSports.contains(where: { $0.caseInsensitiveCompare(canonical) == .orderedSame }) {
+            if !Profile.customPresets.contains(canonical), Self.existing(canonical, in: addedSports) == nil {
                 addedSports.append(canonical)
             }
         }
-    }
-
-    private func openCustom(_ field: CustomField, current: String) {
-        customDraft = current
-        editingCustom = field
-    }
-
-    private func customNoteRow(_ text: String, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            SettingsHairline().padding(.horizontal, 14)
-            Button(action: action) {
-                HStack(spacing: 12) {
-                    Text(text)
-                        .font(.subheadline)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Text("修改")
-                        .font(.footnote)
-                        .opacity(0.6)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressScaleButtonStyle())
-        }
-    }
-
-    private func applyCustom(_ text: String) {
-        let cleaned = UserMemory.clean(String(text.prefix(Self.maxChars))) ?? ""
-        switch editingCustom {
-        case .goal:
-            // 已有预设目标时点开自定义却什么也没填直接点「保存」，不悄悄清掉原预设
-            if !cleaned.isEmpty || hasSavedCustom {
-                goal = cleaned
-            }
-        case .limits:
-            let parsed = Self.parseLimits(cleaned)
-            selectedLimits.formUnion(parsed.presets)
-            customLimit = parsed.custom
-        case nil:
-            break
-        }
-        editingCustom = nil
     }
 
     // MARK: - 存储
@@ -390,8 +392,8 @@ struct TrainingView: View {
 
     // MARK: - 伤病多选解析与拼接（兼容旧版自由文本）
 
-    private static func parseLimits(_ raw: String?) -> (presets: Set<String>, custom: String) {
-        guard let raw, !raw.isEmpty else { return ([], "") }
+    private static func parseLimits(_ raw: String?) -> (presets: Set<String>, custom: [String]) {
+        guard let raw, !raw.isEmpty else { return ([], []) }
         let parts = raw
             .components(separatedBy: CharacterSet(charactersIn: "、，,;；"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -401,18 +403,17 @@ struct TrainingView: View {
         for part in parts {
             if let localized = localizePreset(part, in: limitPresetTriples) {
                 presets.insert(localized)
-            } else {
+            } else if existing(part, in: extras) == nil {
+                // 旧版自由文本里可能同一条写过两遍，只留一枚
                 extras.append(part)
             }
         }
-        return (presets, L10n.list(extras))
+        return (presets, extras)
     }
 
-    private static func composeLimits(presets: Set<String>, custom: String) -> String? {
-        var parts = limitPresets.filter { presets.contains($0) }
-        if let extra = UserMemory.clean(custom) {
-            parts.append(extra)
-        }
+    /// 按页面上的顺序（预设在前、自己加的在后）拼出选中的
+    private static func composeLimits(selected: Set<String>, added: [String]) -> String? {
+        let parts = (limitPresets + added).filter { selected.contains($0) }.compactMap { UserMemory.clean($0) }
         guard !parts.isEmpty else { return nil }
         return UserMemory.clean(L10n.list(parts))
     }
@@ -426,6 +427,7 @@ private struct SportTile: View {
     let icon: String
     let selected: Bool
     var dashed = false
+    var onRemove: (() -> Void)? = nil
     let action: () -> Void
 
     var body: some View {
@@ -433,6 +435,9 @@ private struct SportTile: View {
             shape: RoundedRectangle(cornerRadius: 14, style: .continuous),
             selected: selected,
             dashed: dashed,
+            title: title,
+            onRemove: onRemove,
+            removeAlignment: .topTrailing,
             action: action
         ) {
             VStack(spacing: 4) {
@@ -456,21 +461,24 @@ private struct OptionChip: View {
     let title: String
     let selected: Bool
     var dashed = false
+    /// 不给时：选中显示勾，虚线显示加号
+    var icon: String? = nil
+    var onRemove: (() -> Void)? = nil
     let action: () -> Void
 
     var body: some View {
-        TrainingOptionButton(shape: Capsule(), selected: selected, dashed: dashed, action: action) {
+        TrainingOptionButton(shape: Capsule(), selected: selected, dashed: dashed, title: title, onRemove: onRemove, removeAlignment: .trailing, action: action) {
             HStack(spacing: 5) {
-                if selected {
-                    Image(systemName: "checkmark").font(.caption.weight(.bold))
-                } else if dashed {
-                    Image(systemName: "plus").font(.caption.weight(.bold))
+                if let symbol = icon ?? (selected ? "checkmark" : dashed ? "plus" : nil) {
+                    Image(systemName: symbol).font(.caption.weight(.bold))
                 }
                 Text(title)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 14)
+            // 右边留出删除的 ×
+            .padding(.trailing, onRemove == nil ? 14 : 34)
             .frame(height: 34)
         }
     }
@@ -480,6 +488,10 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
     let shape: Outline
     let selected: Bool
     let dashed: Bool
+    let title: String
+    /// 给了就在角上（方格）或右边（胶囊）放一个小 ×，点它删掉这个选项
+    let onRemove: (() -> Void)?
+    let removeAlignment: Alignment
     let action: () -> Void
     @ViewBuilder let label: Label
 
@@ -501,5 +513,92 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
+        // × 是盖在按钮上的另一个按钮，点它不会同时选中这一项
+        .overlay(alignment: removeAlignment) {
+            if let onRemove {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.settingsInk.opacity(0.45))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .padding(removeAlignment == .trailing ? .trailing : [], 4)
+                .accessibilityLabel(L10n.pick(zhHans: "删除\(title)", zhHant: "刪除\(title)", en: "Delete \(title)"))
+                .transition(.opacity)
+            }
+        }
+        .accessibilityActions {
+            if let onRemove {
+                Button(L10n.pick(zhHans: "删除", zhHant: "刪除", en: "Delete"), action: onRemove)
+            }
+        }
+    }
+}
+
+/// 卡片里就地展开的输入行：输入框 + 字数 + 取消/保存。
+/// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存
+private struct InlineEntryField: View {
+    let placeholder: String
+    @Binding var text: String
+    let limit: Int
+    let submitTitle: String
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
+
+    @FocusState private var focused: Bool
+
+    private var trimmedIsEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isOverLimit: Bool { text.count > limit }
+    private var canSubmit: Bool { !isOverLimit && !trimmedIsEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                TextField(placeholder, text: $text)
+                    .font(.subheadline)
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit { if canSubmit { onSubmit() } }
+                Text("\(text.count)/\(limit)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(isOverLimit ? Color.alert : Color.settingsInk.opacity(0.4))
+                    .accessibilityLabel(L10n.pick(zhHans: "已输入 \(text.count) 个字，最多 \(limit) 个",
+                                                  zhHant: "已輸入 \(text.count) 個字，最多 \(limit) 個",
+                                                  en: "\(text.count) of \(limit) characters"))
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 42)
+            .background(Color.settingsPaper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(action: onCancel) {
+                    Text("取消")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color.settingsInk.opacity(0.6))
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 34)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                Button(action: onSubmit) {
+                    Text(submitTitle)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 34)
+                        .background(Color.accentColor, in: Capsule())
+                        .opacity(canSubmit ? 1 : 0.4)
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .disabled(!canSubmit)
+            }
+        }
+        .padding(14)
+        // 不在输入时截断：拼音输入法打字时还没选字的字母也算进 text，截了就打不出字。
+        // 超了只把字数标红、先不让保存，选完字自然就回到限额以内
+        .task { focused = true }
     }
 }

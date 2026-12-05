@@ -22,6 +22,10 @@ struct DayPlanEditorSheet: View {
     @State private var minutes: Int
     @State private var isDone: Bool
     @State private var taps = 0
+    /// 「换到另一天」展开的日子列表
+    @State private var showingSwapTargets = false
+    /// 换天列表的日期列：跟着字号放大，「周四 12/10」也不会把后面的图标挤歪
+    @ScaledMetric(relativeTo: .subheadline) private var swapDateWidth: CGFloat = 96
 
     init(
         item: PlanItem,
@@ -168,21 +172,29 @@ struct DayPlanEditorSheet: View {
                 if showsMarkButton || !swapTargets.isEmpty {
                     HStack(spacing: 10) {
                         if !swapTargets.isEmpty {
-                            Menu {
-                                ForEach(swapTargets) { target in
-                                    Button(swapLabel(for: target)) {
-                                        onSwapWith(target.date, draft, markedDoneChanged)
-                                        dismiss()
-                                    }
-                                }
+                            Button {
+                                taps += 1
+                                showingSwapTargets.toggle()
                             } label: {
-                                Label("换到另一天", systemImage: "arrow.up.arrow.down")
-                                    .font(.subheadline.weight(.medium))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(minHeight: 44)
-                                    .foregroundStyle(.primary.opacity(0.85))
-                                    .sheetSurface(in: Capsule())
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.up.arrow.down")
+                                    Text("换到另一天")
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption2.weight(.bold))
+                                        .rotationEffect(.degrees(showingSwapTargets ? -180 : 0))
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 44)
+                                .foregroundStyle(.primary.opacity(0.85))
+                                .sheetSurface(
+                                    in: Capsule(),
+                                    fill: showingSwapTargets ? Color.primary.opacity(0.1) : Color(.tertiarySystemFill)
+                                )
+                                .contentShape(Capsule())
                             }
+                            .buttonStyle(PressScaleButtonStyle())
+                            .accessibilityHint(L10n.pick(zhHans: "展开可以换过去的日子", zhHant: "展開可以換過去的日子", en: "Shows days to swap with"))
                         }
 
                         if showsMarkButton {
@@ -207,6 +219,11 @@ struct DayPlanEditorSheet: View {
                     }
                 }
 
+                if showingSwapTargets {
+                    swapTargetList
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
                 PrimarySheetButton(title: L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")) {
                     onSave(draft, markedDoneChanged)
                     dismiss()
@@ -215,8 +232,60 @@ struct DayPlanEditorSheet: View {
             .padding(.top, 4)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isRest)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: showingSwapTargets)
         .sensoryFeedback(.selection, trigger: taps)
         .sensoryFeedback(trigger: isDone) { _, done in done ? .success : .impact(weight: .light) }
+    }
+
+    /// 能换过去的日子：一天一行，左边日期、右边那天原来的安排，点了就和这天对调
+    private var swapTargetList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(swapTargets.enumerated()), id: \.element.id) { index, target in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(height: 0.5)
+                        .padding(.leading, 16)
+                }
+                Button {
+                    onSwapWith(target.date, draft, markedDoneChanged)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(swapDayName(for: target))
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .frame(minWidth: swapDateWidth, alignment: .leading)
+                        Image(systemName: target.intensity == .rest ? "moon.zzz" : (target.resolvedSport ?? .mixed).symbol)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18)
+                        Text(target.displayTitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.primary.opacity(0.88))
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel(swapLabel(for: target))
+            }
+        }
+        .sheetSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func swapDayName(for target: PlanItem) -> String {
+        let dayName = Calendar.current.isDateInToday(target.date)
+            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
+            : Fmt.date(target.date, "EEE")
+        return "\(dayName) \(Fmt.date(target.date, "M/d"))"
     }
 
     /// 卡片里切过「练完」：保存和换天都要带上，不能悄悄丢掉

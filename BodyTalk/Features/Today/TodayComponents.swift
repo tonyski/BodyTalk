@@ -868,8 +868,11 @@ struct CheckInView: View {
             if snapshot.dataProfile == .wearable {
                 // 攒够了就不用每天问体感，直接看数据
                 VStack(spacing: 6) {
-                    ProgressView(value: Double(min(snapshot.baselineDays, needed)), total: Double(needed))
-                        .tint(.white)
+                    CapsuleProgressBar(
+                        value: Double(min(snapshot.baselineDays, needed)) / Double(max(needed, 1)),
+                        tint: .white,
+                        track: .white.opacity(0.22)
+                    )
                     Text("HRV 数据 \(min(snapshot.baselineDays, needed)) / \(needed) 天，攒够了我直接看数据")
                         .font(.footnote)
                         .opacity(0.85)
@@ -950,6 +953,33 @@ struct PressScaleButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+/// 圆头胶囊进度条：代替系统 ProgressView 那根细线，和偏离指示条、天空上的胶囊同一种圆润
+struct CapsuleProgressBar: View {
+    /// 0...1
+    let value: Double
+    var tint: Color = .white
+    var track: Color = .white.opacity(0.22)
+    var height: CGFloat = 6
+
+    var body: some View {
+        let clamped = min(max(value, 0), 1)
+        Capsule()
+            .fill(track)
+            .frame(height: height)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(tint)
+                        // 有进度时至少露出一个圆点，不会看起来像空的
+                        .frame(width: clamped > 0 ? max(proxy.size.width * clamped, height) : 0)
+                }
+            }
+            .animation(.easeOut(duration: 0.3), value: clamped)
+            .accessibilityElement()
+            .accessibilityValue(Text("\(Int((clamped * 100).rounded()))%"))
     }
 }
 

@@ -341,8 +341,7 @@ private struct SignalTile: View {
             if let gauge = reading.gauge {
                 DeviationGauge(gauge: gauge, isAbnormal: signal.isAbnormal, surface: surface)
             } else if let progress = reading.progress {
-                ProgressView(value: progress)
-                    .tint(WhyStyle.mark)
+                CapsuleProgressBar(value: progress, tint: WhyStyle.mark, track: WhyStyle.track)
             }
         }
         .padding(WhyStyle.inset)
