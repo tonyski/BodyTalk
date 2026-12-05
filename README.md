@@ -71,7 +71,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 - HealthKit 真实数据读取、后台更新（Background Delivery）
 - 经后台转发的真实 DeepSeek 调用（早期直连验证过：模型 ID、关闭思考、JSON 输出、流式工具调用的格式都对得上）
 - 真机上的 App Attest（模拟器不支持，只走过后台的免验证通道）
-- 早安推送的实际送达、小组件在锁屏上的显示
+- 早安推送的实际送达、推送上的体感按钮（解锁后在后台记下并重算）、小组件在锁屏上的显示
 - Apple Watch 离线保存后回传、表盘复杂功能、放下手腕后的呼吸触感、HealthKit 正式训练及后台恢复需要配对真机验证
 
 ## 图标

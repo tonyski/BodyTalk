@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import UserNotifications
 import WidgetKit
 
@@ -105,10 +106,11 @@ enum Outputs {
         await MorningNotifier.reschedule()
     }
 
-    /// 删除全部数据时：撤掉所有出口的内容，并关掉早安推送。
+    /// 删除全部数据时：撤掉所有出口的内容，并关掉早安推送（来信提醒回到默认）。
     @MainActor
     static func clear() async {
         MorningNotifier.isEnabled = false
+        MorningNotifier.resetLetterEnabled()
         await clearPublished()
     }
 }
@@ -116,12 +118,20 @@ enum Outputs {
 /// 早安推送和周日来信提醒，都是本地通知。
 enum MorningNotifier {
     static let openWeekNotification = Notification.Name("BodyTalk.openWeek")
+    /// 在推送上点了「累」：打开 App 后照首页的样子记下，接着问「怎么了？」
+    static let answerTiredNotification = Notification.Name("BodyTalk.answerTired")
+    /// 在推送上点了「精神」「一般」、App 正开着：首页重读一遍
+    static let didRecordFeeling = Notification.Name("BodyTalk.didRecordFeeling")
 
     private static let enabledKey = "notify.enabled"
     private static let hourKey = "notify.hour"
     private static let minuteKey = "notify.minute"
     private static let morningIDs = (0 ..< 7).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
+    private static let letterKey = "notify.letter"
+    private static let seenKey = "notify.lastSeen"
+    /// 还没说体感的早安推送带这组按钮：长按直接选
+    static let checkInCategory = "morning-check-in"
     private static let delegate = NotificationRouter()
     @MainActor private static var schedulingTask: Task<Void, Never>?
     /// 冷启动点周日来信通知时，先记下待跳转；等首页加载并生成完来信后再打开记录页
@@ -136,6 +146,31 @@ enum MorningNotifier {
         guard pendingOpenWeek else { return false }
         pendingOpenWeek = false
         return true
+    }
+
+    /// 和来信一样：冷启动时先记下，等首页加载好再照首页点「累」的样子处理
+    @MainActor private static var pendingTired = false
+
+    @MainActor static func markPendingTired() {
+        pendingTired = true
+        NotificationCenter.default.post(name: answerTiredNotification, object: nil)
+    }
+
+    @MainActor static func consumePendingTired() -> Bool {
+        guard pendingTired else { return false }
+        pendingTired = false
+        return true
+    }
+
+    /// 在推送上点了「精神」或「一般」：记到今天，在后台重算天气、刷新小组件和推送。
+    /// 按钮要求先解锁，这时读得到「健康」
+    @MainActor
+    static func recordFeeling(_ feeling: Feeling, now: Date = Date()) async {
+        SharedStore.recordFeeling(feeling, at: now)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: morningIDs)
+        NotificationCenter.default.post(name: didRecordFeeling, object: nil)
+        guard !TodayPipeline.isDemo, UIApplication.shared.applicationState != .active else { return }
+        await Outputs.refreshInBackground()
     }
 
     static func registerDelegate() {
@@ -158,6 +193,36 @@ enum MorningNotifier {
             UserDefaults.standard.set(newValue.hour ?? 8, forKey: hourKey)
             UserDefaults.standard.set(newValue.minute ?? 0, forKey: minuteKey)
         }
+    }
+
+    /// 周日来信提醒，跟着早安推送开关走，可以单独关。默认开
+    static var isLetterEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: letterKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: letterKey) }
+    }
+
+    static func resetLetterEnabled() {
+        UserDefaults.standard.removeObject(forKey: letterKey)
+    }
+
+    /// 回到前台时调：记下看过了（今天这条推不推见 MorningRules.seenToday），收起通知中心里已经送达的早安推送
+    @MainActor
+    static func markSeen(now: Date = Date()) async {
+        UserDefaults.standard.set(now, forKey: seenKey)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: morningIDs)
+        await reschedule()
+    }
+
+    /// 按当前语言注册体感按钮。「精神」「一般」在后台记下，「累」要接着问怎么了，所以打开 App
+    private static func registerCategories() {
+        let actions = Feeling.allCases.map { feeling in
+            UNNotificationAction(
+                identifier: MorningRules.actionID(for: feeling), title: feeling.title,
+                options: feeling == .tired ? [.foreground] : [.authenticationRequired])
+        }
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: checkInCategory, actions: actions, intentIdentifiers: [])
+        ])
     }
 
     static func requestPermission() async -> Bool {
@@ -208,10 +273,17 @@ enum MorningNotifier {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
         guard isEnabled else { return }
+        registerCategories()
 
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
         let today = SharedStore.loadWidgetSnapshot()?.forDisplay(on: now, calendar: calendar)
+        let skipsToday = MorningRules.seenToday(
+            lastSeen: UserDefaults.standard.object(forKey: seenKey) as? Date, now: now, calendar: calendar)
+        let isDemo = TodayPipeline.isDemo
+        let days = SharedStore.loadDays(demo: isDemo)  // 体感按钮和来信提醒共用，读一次
+        // 今天已经说过体感（比如在手表上）就不再带按钮；以后几天还不知道，先都带上
+        let feltToday = days.contains { $0.id == startOfToday && $0.summary.feeling != nil }
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
         for offset in 0 ..< 7 {
             guard !Task.isCancelled else { return }
@@ -220,6 +292,7 @@ enum MorningNotifier {
             components.hour = time.hour
             components.minute = time.minute
             guard let fireDate = calendar.date(from: components), fireDate > now else { continue }
+            if offset == 0, skipsToday { continue }
 
             let content = UNMutableNotificationContent()
             if offset == 0, let today, let weather = today.weather {
@@ -243,6 +316,10 @@ enum MorningNotifier {
                 )
             }
             content.sound = .default
+            // 演示时摘要不是真的，不让人在推送上答
+            if !isDemo, offset > 0 || !feltToday {
+                content.categoryIdentifier = checkInCategory
+            }
             try? await center.add(UNNotificationRequest(
                 identifier: morningIDs[offset], content: content,
                 trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)))
@@ -250,10 +327,10 @@ enum MorningNotifier {
 
         // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
-        guard !Task.isCancelled, let sunday = LetterService.upcomingWeekEnd(now: now),
+        guard !Task.isCancelled, isLetterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
               let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
               LetterService.hasEnoughDays(
-                  endingOn: sunday, in: SharedStore.loadDays(demo: TodayPipeline.isDemo))
+                  endingOn: sunday, in: days)
         else { return }
         let letter = UNMutableNotificationContent()
         letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
@@ -272,18 +349,24 @@ enum MorningNotifier {
     }
 }
 
-/// 点周日来信通知时直接打开最新来信
+/// 点周日来信通知时直接打开最新来信；早安推送上的体感按钮在这里记下
 private final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        if response.notification.request.content.userInfo["route"] as? String == "week" {
-            Task { @MainActor in
-                MorningNotifier.markPendingOpenWeek()
-            }
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        let content = response.notification.request.content
+        if content.userInfo["route"] as? String == "week" {
+            await MorningNotifier.markPendingOpenWeek()
+            return
         }
-        completionHandler()
+        // 只认今天的推送：昨天那条今天才点，体感会记到不对的日子上
+        guard let feeling = MorningRules.feeling(forAction: response.actionIdentifier),
+              Calendar.current.isDateInToday(response.notification.date)
+        else { return }
+        if feeling == .tired {
+            await MorningNotifier.markPendingTired()
+        } else {
+            await MorningNotifier.recordFeeling(feeling)
+        }
     }
 }

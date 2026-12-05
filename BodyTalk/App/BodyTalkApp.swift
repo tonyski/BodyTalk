@@ -26,9 +26,16 @@ struct BodyTalkApp: App {
                     guard scenePhase == .active, !TodayPipeline.isDemo else { return }
                     Task { await today.load() }
                 }
+                // 开着 App 时在推送上答了体感：和手表同步来的一样，重读一遍
+                .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.didRecordFeeling)) { _ in
+                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
+                    Task { await today.load() }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
                     Task { await Membership.shared.refresh() }
+                    // 看过了：今天早上那条不用再推，已经送达的也收起
+                    Task { await MorningNotifier.markSeen() }
                 }
         }
     }

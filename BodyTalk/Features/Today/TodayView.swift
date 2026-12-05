@@ -122,9 +122,16 @@ struct TodayView: View {
                 // 周日来信的通知点进来：停在首页并直接打开最新来信
                 page = .today
                 onOpenLatestLetter()
+            } else if model.phase == .ready, MorningNotifier.consumePendingTired() {
+                answerTiredFromNotification()
             } else {
                 speakUp()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.answerTiredNotification)) { _ in
+            // 冷启动时留在 pending 里由 .task 接手
+            guard model.phase == .ready, MorningNotifier.consumePendingTired() else { return }
+            answerTiredFromNotification()
         }
         // 换了一天或切了演示，先清掉旧问题和临时气泡，再用新摘要决定偶人要说什么。
         .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
@@ -793,6 +800,25 @@ struct TodayView: View {
         // 安排里今天本来就是休息：别配跑步的小人，和雷雨天的「休息」用同一个图标
         if model.effectiveIntensity == .rest { return Weather.storm.actionSymbol }
         return weather.actionSymbol
+    }
+
+    /// 早安推送上点了「累」：回到首页，和在首页点「累」一样记下并接着问「怎么了？」
+    /// 正在看演示时不记：演示前排好的推送也可能这时响，答的是真实的身体，不能写进演示数据
+    private func answerTiredFromNotification() {
+        guard !model.isDemo, let snapshot = model.snapshot else { return }
+        sheet = nil
+        page = .today
+        let askWhy = shouldAskWhy(after: .tired, snapshot: snapshot)
+        if snapshot.summary.weather == nil {
+            askingWhy = askWhy
+            Task { await model.setFeeling(.tired) }
+        } else {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                editingCheckIn = false
+                askingWhy = askWhy
+            }
+            changeFeeling(.tired)
+        }
     }
 
     // MARK: - 偶人开口

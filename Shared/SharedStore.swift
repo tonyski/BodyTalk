@@ -357,6 +357,33 @@ enum SharedStore {
         save(receipts, to: "watch-receipts.json")
     }
 
+    /// 在 App 之外说的体感（手表、早安推送上的按钮）：记到说的那一天，比已记的旧就不覆盖。
+    /// 那天还没算过时先占一条，等下次读到「健康」再补齐摘要。
+    @discardableResult
+    static func recordFeeling(_ feeling: Feeling, at capturedAt: Date, calendar: Calendar = .current) -> Bool {
+        daysLock.withLock {
+            let day = calendar.startOfDay(for: capturedAt)
+            var days = loadDays()
+            let index: Int
+            if let existing = days.firstIndex(where: { $0.id == day }) {
+                index = existing
+            } else {
+                index = days.count
+                days.append(DayRecord(summary: DailySummary(
+                    date: day, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+                    sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: nil
+                )))
+                days[index].awaitingHealthSummary = true
+            }
+            guard days[index].feelingUpdatedAt.map({ $0 < capturedAt }) ?? true else { return true }
+            days[index].summary.feeling = feeling
+            days[index].feelingUpdatedAt = capturedAt
+            if feeling != .tired { days[index].summary.mood = nil }
+            days[index].discardCopy()
+            return saveDays(days)
+        }
+    }
+
     /// 仅在 iPhone 主线程接收。先落盘，再确认，重发也只更新同一条记录。
     @MainActor
     static func importWatchRecord(_ record: WatchRecord, now: Date = Date(), calendar: Calendar = .current) -> Bool {
@@ -374,27 +401,7 @@ enum SharedStore {
             list.append(workout)
             return save(list.sorted { $0.date < $1.date }, to: DemoFile.manual.name(demo: false))
         case let .feeling(feeling):
-            return daysLock.withLock {
-                let day = calendar.startOfDay(for: record.capturedAt)
-                var days = loadDays()
-                let index: Int
-                if let existing = days.firstIndex(where: { $0.id == day }) {
-                    index = existing
-                } else {
-                    index = days.count
-                    days.append(DayRecord(summary: DailySummary(
-                        date: day, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
-                        sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: nil
-                    )))
-                    days[index].awaitingHealthSummary = true
-                }
-                guard days[index].feelingUpdatedAt.map({ $0 < record.capturedAt }) ?? true else { return true }
-                days[index].summary.feeling = feeling
-                days[index].feelingUpdatedAt = record.capturedAt
-                if feeling != .tired { days[index].summary.mood = nil }
-                days[index].discardCopy()
-                return saveDays(days)
-            }
+            return recordFeeling(feeling, at: record.capturedAt, calendar: calendar)
         case let .reflection(reflection):
             guard let id = UUID(uuidString: reflection.workoutID)?.uuidString else { return true }
             var reflections = load([String: WatchRecord].self, from: "watch-reflections.json") ?? [:]
