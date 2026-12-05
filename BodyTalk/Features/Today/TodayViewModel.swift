@@ -750,6 +750,7 @@ final class TodayViewModel {
     func markLettersSeen() {
         seenLetters = letters.count
         hasUnreadLetter = false
+        MorningNotifier.removeDeliveredLetter()
     }
 
     private var seenLetters: Int {

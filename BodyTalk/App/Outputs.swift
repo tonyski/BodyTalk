@@ -106,11 +106,10 @@ enum Outputs {
         await MorningNotifier.reschedule()
     }
 
-    /// 删除全部数据时：撤掉所有出口的内容，并关掉早安推送（来信提醒回到默认）。
+    /// 删除全部数据时：撤掉所有出口的内容，并关掉通知。
     @MainActor
     static func clear() async {
         MorningNotifier.isEnabled = false
-        MorningNotifier.resetLetterEnabled()
         await clearPublished()
     }
 }
@@ -128,7 +127,6 @@ enum MorningNotifier {
     private static let minuteKey = "notify.minute"
     private static let morningIDs = (0 ..< 7).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
-    private static let letterKey = "notify.letter"
     private static let seenKey = "notify.lastSeen"
     /// 还没说体感的早安推送带这组按钮：长按直接选
     static let checkInCategory = "morning-check-in"
@@ -195,14 +193,9 @@ enum MorningNotifier {
         }
     }
 
-    /// 周日来信提醒，跟着早安推送开关走，可以单独关。默认开
-    static var isLetterEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: letterKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: letterKey) }
-    }
-
-    static func resetLetterEnabled() {
-        UserDefaults.standard.removeObject(forKey: letterKey)
+    /// 读过最新一封来信：通知中心里「这周的信到了」就收起
+    static func removeDeliveredLetter() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [letterID])
     }
 
     /// 回到前台时调：记下看过了（今天这条推不推见 MorningRules.seenToday），收起通知中心里已经送达的早安推送
@@ -243,7 +236,7 @@ enum MorningNotifier {
         set { UserDefaults.standard.set(newValue, forKey: wantedKey) }
     }
 
-    /// 回到前台时调：之前想要但被拒、现在有权限了，就打开早安推送。返回这次是不是刚打开
+    /// 回到前台时调：之前想要但被拒、现在有权限了，就打开通知。返回这次是不是刚打开
     static func enableIfNowAuthorized() async -> Bool {
         guard wantedButDenied, await isAuthorized() else { return false }
         wantedButDenied = false
@@ -327,7 +320,7 @@ enum MorningNotifier {
 
         // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
-        guard !Task.isCancelled, isLetterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
+        guard !Task.isCancelled, let sunday = LetterService.upcomingWeekEnd(now: now),
               let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
               LetterService.hasEnoughDays(
                   endingOn: sunday, in: days)

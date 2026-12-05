@@ -3132,30 +3132,30 @@
         }
       }
     },
-    "周日来信提醒" : {
+    "通知" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sunday Letter Reminder"
+            "value" : "Notifications"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "周日来信提醒"
+            "value" : "通知"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "週日來信提醒"
+            "value" : "通知"
           }
         }
       }
     },
-    "早安推送" : {
+    "早上提醒" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3167,36 +3167,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "早安推送"
+            "value" : "早上提醒"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "早安推播"
-          }
-        }
-      }
-    },
-    "时间" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Time"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "时间"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "時間"
+            "value" : "早上提醒"
           }
         }
       }
@@ -3603,25 +3580,25 @@
         }
       }
     },
-    "每天早上提醒你看身体天气，当天打开过就不再推。还没说体感时，长按推送可以直接选。" : {
+    "每天早上提醒你看身体天气，周日来信到了也告诉你。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reminds you to check Body Weather each morning, skipped if you've already opened the app that day. If you haven't checked in yet, long-press the notification to answer."
+            "value" : "A morning nudge to check Body Weather, plus a heads-up when your Sunday Letter arrives."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天早上提醒你看身体天气，当天打开过就不再推。还没说体感时，长按推送可以直接选。"
+            "value" : "每天早上提醒你看身体天气，周日来信到了也告诉你。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天早上提醒你看身體天氣，當天打開過就不再推。還沒說體感時，長按推播可以直接選。"
+            "value" : "每天早上提醒你看身體天氣，週日來信到了也告訴你。"
           }
         }
       }

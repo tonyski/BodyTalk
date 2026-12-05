@@ -232,7 +232,7 @@ struct LocalizationTests {
 
     @Test func stringCatalogResourcesCompileForAllThreeLanguages() {
         AppLanguage.withOverride(.en) {
-            #expect(L10n.raw("早安推送") == "Morning Reminder")
+            #expect(L10n.raw("通知") == "Notifications")
             #expect(L10n.raw("偶人") == "Dollman")
             #expect(L10n.raw("问问偶人") == "Ask Dollman")
             #expect(L10n.raw("偶人会员") == "Dollman Pro")
@@ -240,14 +240,13 @@ struct LocalizationTests {
             #expect(L10n.raw("训练和记录") == "Training & Log")
         }
         AppLanguage.withOverride(.zhHant) {
-            #expect(L10n.raw("早安推送") == "早安推播")
             #expect(L10n.raw("偶人") == "偶人")
             #expect(L10n.raw("问问偶人") == "問問偶人")
             #expect(L10n.raw("偶人会员") == "偶人會員")
             #expect(L10n.raw("训练和记录") == "訓練和記錄")
         }
         AppLanguage.withOverride(.zhHans) {
-            #expect(L10n.raw("早安推送") == "早安推送")
+            #expect(L10n.raw("通知") == "通知")
             #expect(L10n.raw("偶人") == "偶人")
             #expect(L10n.raw("偶人会员") == "偶人会员")
         }

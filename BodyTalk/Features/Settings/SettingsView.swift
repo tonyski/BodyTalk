@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 设置页：偶人身份卡（含会员状态）、偶人 AI、早安推送、关于（带免责）、数据管理。
+/// 设置页：偶人身份卡（含会员状态）、偶人 AI、通知（早安推送和周日来信）、关于（带免责）、数据管理。
 /// 工具页不和首页抢戏：浅色底、白卡、等高的行，说明放卡片外，一眼扫完。每一项改了就立刻生效，不需要点保存。
 struct SettingsView: View {
     let model: TodayViewModel
@@ -12,7 +12,6 @@ struct SettingsView: View {
     @State private var aiEnabled = AIConsent.current == .granted
     @State private var notifyEnabled = MorningNotifier.isEnabled
     @State private var notifyTime = Calendar.current.date(from: MorningNotifier.time) ?? Date()
-    @State private var letterEnabled = MorningNotifier.isLetterEnabled
     @State private var notifyDenied = false
     @State private var confirmDelete = false
     @State private var deleteFailed = false
@@ -76,10 +75,6 @@ struct SettingsView: View {
             // 权限被拒弹回 false 时不再二次回调，避免把 wantedButDenied 覆盖清空
             guard enabled != MorningNotifier.isEnabled else { return }
             Task { await setNotify(enabled) }
-        }
-        .onChange(of: letterEnabled) { _, enabled in
-            MorningNotifier.isLetterEnabled = enabled
-            Task { await MorningNotifier.reschedule() }
         }
         .onChange(of: notifyTime) { _, time in
             MorningNotifier.time = Calendar.current.dateComponents([.hour, .minute], from: time)
@@ -158,14 +153,14 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 早安推送
+    // MARK: - 通知：早安推送和周日来信共用一个开关，说明写清楚会推什么
 
     private var notifySection: some View {
         SettingsSection(
-            footer: "每天早上提醒你看身体天气，当天打开过就不再推。还没说体感时，长按推送可以直接选。"
+            footer: "每天早上提醒你看身体天气，周日来信到了也告诉你。"
         ) {
             Toggle(isOn: $notifyEnabled) {
-                SettingsLabel(icon: "sun.horizon", title: "早安推送")
+                SettingsLabel(icon: "bell", title: "通知")
             }
             .tint(Color.done)
             .settingsRowFrame()
@@ -173,19 +168,11 @@ struct SettingsView: View {
             if notifyEnabled {
                 SettingsHairline().padding(.leading, 46)
                 HStack(spacing: 10) {
-                    SettingsLabel(icon: "clock", title: "时间")
+                    SettingsLabel(icon: "sun.horizon", title: "早上提醒")
                     Spacer(minLength: 8)
-                    DatePicker("时间", selection: $notifyTime, displayedComponents: .hourAndMinute)
+                    DatePicker("早上提醒", selection: $notifyTime, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                 }
-                .settingsRowFrame()
-                .transition(.opacity)
-
-                SettingsHairline().padding(.leading, 46)
-                Toggle(isOn: $letterEnabled) {
-                    SettingsLabel(icon: "envelope", title: "周日来信提醒")
-                }
-                .tint(Color.done)
                 .settingsRowFrame()
                 .transition(.opacity)
             }

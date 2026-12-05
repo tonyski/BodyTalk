@@ -185,9 +185,9 @@ struct TodayView: View {
                     await model.load()
                     if notifyTurnedOn {
                         voice.say(L10n.pick(
-                            zhHans: "早安推送打开了，明天早上见。",
-                            zhHant: "早安推播打開了，明天早上見。",
-                            en: "Morning reminders are on — see you tomorrow morning."
+                            zhHans: "通知打开了，明天早上见。",
+                            zhHant: "通知打開了，明天早上見。",
+                            en: "Notifications are on — see you tomorrow morning."
                         ))
                     } else {
                         speakUp()
