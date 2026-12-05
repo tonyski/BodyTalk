@@ -12,8 +12,11 @@ actor DeviceAuth {
 
     private static let keyIDAccount = "attest.keyID"
     private static let tokenAccount = "backend.sessionToken"
+    /// 删除全部数据时后台记录没删成：记在钥匙串里。删除会清空 UserDefaults，钥匙串不会，重装也还在
+    private static let pendingDeletionAccount = "backend.pendingDeletion"
 
     private var inFlight: Task<String, Error>?
+    private var deleting: Task<Void, Error>?
 
     /// 模拟器不支持 App Attest。Debug 构建在模拟器里走后台的免验证通道（后台要开 ALLOW_DEV_ATTEST）。
     private static var usesDevAttestation: Bool {
@@ -30,6 +33,8 @@ actor DeviceAuth {
 
     /// 取会话令牌；没有就向后台验证设备换一个。并发调用只会触发一次验证。
     func session(baseURL: URL) async throws -> String {
+        // 上次删除没删成的旧设备记录要先删掉，不然新请求还会挂在旧记录上
+        try await finishPendingDeletion(baseURL: baseURL)
         if let token = Keychain.get(Self.tokenAccount) { return token }
         if let inFlight { return try await inFlight.value }
         let task = Task { try await Self.authenticate(baseURL: baseURL) }
@@ -45,9 +50,32 @@ actor DeviceAuth {
         Keychain.set(nil, for: Self.tokenAccount)
     }
 
+    /// 删除全部数据时调：先试着删后台的设备记录。没删成（没网、后台出错）就留着密钥、记下待删，
+    /// 下次联网再补删（见 finishPendingDeletion），本机数据照样清。返回后台这次有没有删成
+    func eraseDevice(baseURL: URL?) async -> Bool {
+        Keychain.set("1", for: Self.pendingDeletionAccount)
+        do {
+            try await finishPendingDeletion(baseURL: baseURL)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// 有待删的后台记录就删掉；没有就什么都不做。启动、回到前台和要用 AI 之前都会调。
+    /// 并发调用只删一次，免得第二次撞上已删的记录报错
+    func finishPendingDeletion(baseURL: URL?) async throws {
+        guard Keychain.get(Self.pendingDeletionAccount) != nil else { return }
+        if let deleting { return try await deleting.value }
+        let task = Task { try await self.deleteDevice(baseURL: baseURL) }
+        deleting = task
+        defer { deleting = nil }
+        try await task.value
+    }
+
     /// 删除这台设备在后台的记录，并丢掉本机的密钥标识和令牌。
     /// 令牌没了或过期（401）时，先用设备密钥换一个新令牌再删：不然后台那条记录会一直留着。
-    func deleteDevice(baseURL: URL?) async throws {
+    private func deleteDevice(baseURL: URL?) async throws {
         if let baseURL {
             var token = Keychain.get(Self.tokenAccount)
             for attempt in 0 ..< 2 {
@@ -67,6 +95,7 @@ actor DeviceAuth {
         }
         Keychain.set(nil, for: Self.tokenAccount)
         Keychain.set(nil, for: Self.keyIDAccount)
+        Keychain.set(nil, for: Self.pendingDeletionAccount)
     }
 
     /// 只换令牌、不重新注册：为了删除去注册一台新设备没有意义。
@@ -170,9 +199,12 @@ actor DeviceAuth {
 }
 
 /// 设置里的「删除全部数据」：后台的设备记录、本机的历史、信件、设置一起清空。
+/// 本机这边不依赖网络：后台没删成也照样清，后台记录等下次联网自动补删。
 enum AppData {
-    static func eraseAll() async throws {
-        try await DeviceAuth.shared.deleteDevice(baseURL: AIConfig.backendURL)
+    /// 返回后台的设备记录这次有没有删成
+    @discardableResult
+    static func eraseAll() async -> Bool {
+        let serverErased = await DeviceAuth.shared.eraseDevice(baseURL: AIConfig.backendURL)
         await MainActor.run {
             SharedStore.eraseAll()
             WatchSync.shared.resetReceipts()
@@ -183,5 +215,6 @@ enum AppData {
             AskViewModel.clearMemoryCaches()
         }
         await Outputs.clear()
+        return serverErased
     }
 }

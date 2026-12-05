@@ -1,6 +1,29 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "本机数据已清空" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data on This iPhone Deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机数据已清空"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機資料已清空"
+          }
+        }
+      }
+    },
     "·" : {
       "shouldTranslate" : false
     },
@@ -3580,25 +3603,25 @@
         }
       }
     },
-    "每天早上提醒你看身体天气，周日来信到了也告诉你。" : {
+    "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A morning nudge to check Body Weather, plus a heads-up when your Sunday Letter arrives."
+            "value" : "A morning nudge to check Body Weather. If the week has enough data for a letter, a Sunday 8 PM reminder to read it too."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天早上提醒你看身体天气，周日来信到了也告诉你。"
+            "value" : "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天早上提醒你看身體天氣，週日來信到了也告訴你。"
+            "value" : "每天早上提醒你看身體天氣。這週記錄夠寫信的話，週日晚上 8 點也提醒你來看信。"
           }
         }
       }
@@ -3661,25 +3684,25 @@
         }
       }
     },
-    "没删成，可能是网络不好，稍后再试。" : {
+    "服务器上的设备记录这次没删成，下次联网时会自动删除。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't delete — check your connection and try again."
+            "value" : "The device record on our server couldn't be deleted this time. It will be deleted automatically next time you're online."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没删成，可能是网络不好，稍后再试。"
+            "value" : "服务器上的设备记录这次没删成，下次联网时会自动删除。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒刪成，可能是網路不好，稍後再試。"
+            "value" : "伺服器上的裝置記錄這次沒刪成，下次連網時會自動刪除。"
           }
         }
       }

@@ -33,6 +33,8 @@ struct BodyTalkApp: App {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
+                    // 上次「删除全部数据」时后台没删成：这时补删（没有待删就什么都不做）
+                    Task { try? await DeviceAuth.shared.finishPendingDeletion(baseURL: AIConfig.backendURL) }
                     Task { await Membership.shared.refresh() }
                     // 看过了：今天早上那条不用再推，已经送达的也收起
                     Task { await MorningNotifier.markSeen() }

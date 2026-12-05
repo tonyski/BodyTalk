@@ -180,12 +180,22 @@ enum MorningNotifier {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
-    /// 默认早上 8:00
+    /// 「早上提醒」能选的时间：推送说的是「你今天的身体天气」，太晚响就不对了
+    static let earliestHour = 5
+    static let latestHour = 12
+
+    /// 默认早上 8:00。以前存过范围外的时间（旧版能选到晚上）：早于 5 点按 5 点，晚于 12 点按 12 点
     static var time: DateComponents {
         get {
             let defaults = UserDefaults.standard
             guard defaults.object(forKey: hourKey) != nil else { return DateComponents(hour: 8, minute: 0) }
-            return DateComponents(hour: defaults.integer(forKey: hourKey), minute: defaults.integer(forKey: minuteKey))
+            let hour = defaults.integer(forKey: hourKey)
+            let minute = defaults.integer(forKey: minuteKey)
+            if hour < earliestHour { return DateComponents(hour: earliestHour, minute: 0) }
+            if hour > latestHour || (hour == latestHour && minute > 0) {
+                return DateComponents(hour: latestHour, minute: 0)
+            }
+            return DateComponents(hour: hour, minute: minute)
         }
         set {
             UserDefaults.standard.set(newValue.hour ?? 8, forKey: hourKey)
@@ -243,6 +253,15 @@ enum MorningNotifier {
         isEnabled = true
         await reschedule()
         return true
+    }
+
+    /// 反过来：推送开着，系统通知却被关了（在系统设置里关的）。先停掉推送、记成「想要但被拒」，
+    /// 设置页就显示「通知未开启」，而不是开关开着却什么也收不到；再打开权限回来时由 enableIfNowAuthorized 自动开上
+    static func pauseIfNoLongerAuthorized() async {
+        guard isEnabled, await !isAuthorized() else { return }
+        isEnabled = false
+        wantedButDenied = true
+        await reschedule()
     }
 
     /// 重新排未来 7 天的早安推送。今天这条如果已经算出天气，就直接把结论写进去；

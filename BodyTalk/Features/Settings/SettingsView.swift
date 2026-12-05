@@ -11,11 +11,11 @@ struct SettingsView: View {
 
     @State private var aiEnabled = AIConsent.current == .granted
     @State private var notifyEnabled = MorningNotifier.isEnabled
-    @State private var notifyTime = Calendar.current.date(from: MorningNotifier.time) ?? Date()
+    @State private var notifyTime = Self.morningDate(MorningNotifier.time)
     @State private var notifyDenied = false
     @State private var confirmDelete = false
-    @State private var deleteFailed = false
     @State private var isDeleting = false
+    @State private var serverDeletionPending = false
     @State private var showingPaywall = false
     @State private var showingPrivacy = false
     #if DEBUG
@@ -28,6 +28,18 @@ struct SettingsView: View {
     /// 会员只多给提问次数：不联网就用不上，联网打开或已是会员时才显示
     private var showsMembership: Bool {
         aiAvailable && (aiEnabled || membership.isPro)
+    }
+
+    /// 「早上提醒」能选的范围，落在今天：5:00–12:00
+    private static var morningRange: ClosedRange<Date> {
+        morningDate(DateComponents(hour: MorningNotifier.earliestHour, minute: 0))
+            ... morningDate(DateComponents(hour: MorningNotifier.latestHour, minute: 0))
+    }
+
+    private static func morningDate(_ time: DateComponents) -> Date {
+        Calendar.current.date(
+            bySettingHour: time.hour ?? 8, minute: time.minute ?? 0, second: 0, of: Date()
+        ) ?? Date()
     }
 
     var body: some View {
@@ -59,6 +71,12 @@ struct SettingsView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
+        }
+        // 本机已经清空，只是后台那条记录这次没删成：说清楚会自动补删，点「好」再关掉设置
+        .alert("本机数据已清空", isPresented: $serverDeletionPending) {
+            Button("好") { dismiss() }
+        } message: {
+            Text("服务器上的设备记录这次没删成，下次联网时会自动删除。")
         }
         .task {
             await syncNotificationStatus()
@@ -107,44 +125,16 @@ struct SettingsView: View {
     // MARK: - 身份卡：页首放偶人，告诉人这是偶人的设置；会员状态也住在这里
 
     private var identityCard: some View {
-        Button { showingPaywall = true } label: {
-            HStack(spacing: 14) {
-                DollAvatar(
-                    pose: .waving,
-                    expression: membership.isPro ? .happy : .normal,
-                    framing: .full,
-                    size: 56
-                )
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text("偶人")
-                            .font(.title3.weight(.semibold))
-                        // 档位挂在名字旁：会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
-                        if showsMembership {
-                            PlanTag(isMember: membership.isPro)
-                                .transition(.opacity)
-                        }
-                    }
-                    // 副标题只讲偶人是谁，档位交给小签
-                    Text(L10n.pick(zhHans: "陪你看身体天气", zhHant: "陪你看身體天氣", en: "Your body weather"))
-                        .font(.subheadline)
-                        .opacity(0.55)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                // 档位已在小签上，右侧只留箭头说明能点进去
-                if showsMembership {
-                    SettingsAccessory(kind: .chevron)
-                        .transition(.opacity)
-                }
+        Group {
+            if showsMembership {
+                Button { showingPaywall = true } label: { identityCardContent }
+                    .buttonStyle(PressScaleButtonStyle())
+            } else {
+                // 不联网时没有会员可看，卡片只做名片：不包成按钮，VoiceOver 不会读成「暗淡的按钮」
+                identityCardContent
+                    .accessibilityElement(children: .combine)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .settingsCard()
         }
-        .buttonStyle(PressScaleButtonStyle())
-        // 不联网时没有会员可看，卡片只做名片，不能点
-        .disabled(!showsMembership)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsMembership)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: membership.isPro)
         // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
@@ -153,11 +143,47 @@ struct SettingsView: View {
         }
     }
 
+    private var identityCardContent: some View {
+        HStack(spacing: 14) {
+            DollAvatar(
+                pose: .waving,
+                expression: membership.isPro ? .happy : .normal,
+                framing: .full,
+                size: 56
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text("偶人")
+                        .font(.title3.weight(.semibold))
+                    // 档位挂在名字旁：会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
+                    if showsMembership {
+                        PlanTag(isMember: membership.isPro)
+                            .transition(.opacity)
+                    }
+                }
+                // 副标题只讲偶人是谁，档位交给小签
+                Text(L10n.pick(zhHans: "陪你看身体天气", zhHant: "陪你看身體天氣", en: "Your body weather"))
+                    .font(.subheadline)
+                    .opacity(0.55)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            // 档位已在小签上，右侧只留箭头说明能点进去
+            if showsMembership {
+                SettingsAccessory(kind: .chevron)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .settingsCard()
+    }
+
     // MARK: - 通知：早安推送和周日来信共用一个开关，说明写清楚会推什么
 
     private var notifySection: some View {
         SettingsSection(
-            footer: "每天早上提醒你看身体天气，周日来信到了也告诉你。"
+            footer: "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。"
         ) {
             Toggle(isOn: $notifyEnabled) {
                 SettingsLabel(icon: "bell", title: "通知")
@@ -170,7 +196,7 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     SettingsLabel(icon: "sun.horizon", title: "早上提醒")
                     Spacer(minLength: 8)
-                    DatePicker("早上提醒", selection: $notifyTime, displayedComponents: .hourAndMinute)
+                    DatePicker("早上提醒", selection: $notifyTime, in: Self.morningRange, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                 }
                 .settingsRowFrame()
@@ -267,7 +293,7 @@ struct SettingsView: View {
     // MARK: - 数据：单独一张卡，和其他设置隔开，避免误碰
 
     private var dataSection: some View {
-        SettingsSection(footer: deleteFailed ? "没删成，可能是网络不好，稍后再试。" : nil) {
+        SettingsSection {
             Button {
                 confirmDelete = true
             } label: {
@@ -299,53 +325,44 @@ struct SettingsView: View {
     // MARK: - 动作
 
     private func eraseAll() async {
-        deleteFailed = false
         isDeleting = true
-        defer { isDeleting = false }
-        do {
-            try await AppData.eraseAll()
+        let serverErased = await AppData.eraseAll()
+        isDeleting = false
+        if serverErased {
             dismiss()
-        } catch {
-            deleteFailed = true
+        } else {
+            serverDeletionPending = true
         }
     }
 
     private func setNotify(_ enabled: Bool) async {
-        if enabled {
-            let granted = await MorningNotifier.requestPermission()
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                notifyDenied = !granted
-            }
-            if !granted {
-                MorningNotifier.wantedButDenied = true
-                notifyEnabled = false
-                return
-            }
+        if enabled, await !MorningNotifier.requestPermission() {
+            // 系统通知被拒：记下想要，去系统设置打开回来后自动开上。存的还是关，onChange 不会再回调
+            MorningNotifier.wantedButDenied = true
+            notifyEnabled = false
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { notifyDenied = true }
+            return
         }
-        // 自己关掉了就不再替用户自动打开，也收起权限引导
-        if !enabled {
-            MorningNotifier.wantedButDenied = false
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                notifyDenied = false
-            }
-        }
+        // 开上了，或者自己关掉了：都不用再替用户自动打开，也收起权限引导
+        MorningNotifier.wantedButDenied = false
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { notifyDenied = false }
         MorningNotifier.isEnabled = enabled
+        // 等授权框时 App 会回到前台、syncNotificationStatus 先按「还没开」把开关拨回去：这里再对齐一次。
+        // 存的已经是 enabled，onChange 的 guard 不会再回调
+        notifyEnabled = enabled
         await MorningNotifier.reschedule()
     }
 
+    /// 打开设置、从系统设置回来时对一次权限，和首页回到前台用同一套：
+    /// 之前想要、现在有权限了就开上；开着却没权限了就先停下，显示「通知未开启」。
+    /// 开关只跟着存的状态走，所以不会出现「开关开着、下面又说通知未开启」
     private func syncNotificationStatus() async {
-        let authorized = await MorningNotifier.isAuthorized()
-        if authorized {
-            notifyDenied = false
-            if MorningNotifier.wantedButDenied {
-                MorningNotifier.wantedButDenied = false
-                notifyEnabled = true
-            } else if notifyEnabled != MorningNotifier.isEnabled {
-                // TodayView 在后台先跑过 enableIfNowAuthorized() 时，直接同步开关状态
-                notifyEnabled = MorningNotifier.isEnabled
-            }
-        } else if MorningNotifier.isEnabled || MorningNotifier.wantedButDenied {
-            notifyDenied = true
+        _ = await MorningNotifier.enableIfNowAuthorized()
+        await MorningNotifier.pauseIfNoLongerAuthorized()
+        // 和存的一致，onChange 里的 guard 不会再回调
+        notifyEnabled = MorningNotifier.isEnabled
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            notifyDenied = MorningNotifier.wantedButDenied
         }
     }
 }
