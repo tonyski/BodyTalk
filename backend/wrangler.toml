@@ -1,5 +1,7 @@
 # Cloudflare Worker 部署配置。说明见 README 的「部署到 Cloudflare Workers」。
 name = "bodytalk-backend"
+# 部署到 Tonyski 账户；登录能看到多个账户时 wrangler 不会自己选，写在这里免得部署卡住
+account_id = "922895aec249d6c55b7f71bd56f641a3"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 # app.ts / attest.ts 用了 node:crypto 和 Buffer
