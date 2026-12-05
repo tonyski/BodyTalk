@@ -161,6 +161,12 @@ enum LocalTemplates {
         switch weather {
         case .sunny:
             if snapshot.isSimplified {
+                // 只说有依据的话：读不到睡眠和训练时，不说它们「没拖后腿」
+                let coverage = snapshot.dataCoverage
+                guard coverage.sleep || coverage.workouts else {
+                    return L10n.pick(zhHans: "你说精神不错，今天放开练。", zhHant: "你說精神不錯，今天放開練。",
+                                     en: "You're feeling energized — go for it today.")
+                }
                 return L10n.pick(
                     zhHans: "你说精神不错，睡眠和训练也没拖后腿，放开练。",
                     zhHant: "你說精神不錯，睡眠和訓練也沒拖後腿，放開練。",

@@ -88,7 +88,23 @@ enum SummaryBuilder {
             assessment: assessment,
             sleepBaselineHours: sleepBaseline,
             baselineDays: hrvBaselineValues.count,
-            hasWatchData: !raw.hrvDaily.isEmpty || !raw.restingHRDaily.isEmpty
+            hasWatchData: !raw.hrvDaily.isEmpty || !raw.restingHRDaily.isEmpty,
+            coverage: coverage(of: raw, through: today, days: window, calendar: calendar),
+            yesterdaySteps: yesterday.flatMap { raw.stepsDaily[$0] }
+        )
+    }
+
+    /// 近 `days` 天（含今天）读到过哪些数据
+    static func coverage(of raw: RawHealthData, through today: Date, days: Int, calendar: Calendar = .current) -> DataCoverage {
+        let end = calendar.startOfDay(for: today)
+        let start = calendar.date(byAdding: .day, value: -(days - 1), to: end) ?? end
+        func has<V>(_ daily: [Date: V]) -> Bool { daily.keys.contains { $0 >= start && $0 <= end } }
+        return DataCoverage(
+            hrv: has(raw.hrvDaily),
+            restingHR: has(raw.restingHRDaily),
+            sleep: has(raw.sleepNights),
+            steps: raw.stepsDaily.contains { $0.key >= start && $0.key <= end && $0.value > 0 },
+            workouts: raw.workouts.contains { calendar.startOfDay(for: $0.date) >= start }
         )
     }
 
@@ -111,6 +127,7 @@ enum SummaryBuilder {
             past.hrvDaily = raw.hrvDaily.filter { $0.key <= day }
             past.restingHRDaily = raw.restingHRDaily.filter { $0.key <= day }
             past.sleepNights = raw.sleepNights.filter { $0.key <= day }
+            past.stepsDaily = raw.stepsDaily.filter { $0.key <= day }
             past.workouts = raw.workouts.filter { $0.date <= end }
             return build(from: past, now: end, calendar: calendar, config: config, feeling: feelings[day], mood: moods[day], condition: conditions[day])
         }

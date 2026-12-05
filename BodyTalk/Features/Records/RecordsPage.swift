@@ -77,7 +77,9 @@ struct RecordsPage: View {
                             resetKey: ChartResetKey(scenarioRevision: model.demoScenarioRevision, windowDays: effectiveWindow),
                             onOpenDetail: { sheet = .dayDetail($0) }
                         )
-                        patternsCard(patterns: patterns, sampleDays: slice.count)
+                        patternsCard(
+                            patterns: patterns, sampleDays: slice.count,
+                            hasMetrics: slice.contains { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil })
                         if !keyDays.isEmpty {
                             keyDaysCard(keyDays: keyDays, allCount: allDays.count, today: today)
                         } else if allDays.count > 1 {
@@ -238,7 +240,8 @@ struct RecordsPage: View {
 
     // MARK: - 灵魂：偶人观察到的规律
 
-    private func patternsCard(patterns: [BodyPatterns.Pattern], sampleDays: Int) -> some View {
+    /// `hasMetrics`：这段时间有没有睡眠或心率数据。只有体感时不说「继续记录会看到更细的」：那句话会让人一直等下去
+    private func patternsCard(patterns: [BodyPatterns.Pattern], sampleDays: Int, hasMetrics: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("偶人观察到的规律")
                 .font(.caption.weight(.semibold))
@@ -250,7 +253,9 @@ struct RecordsPage: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(sampleDays < target
                          ? LocalizedStringKey("已记 \(sampleDays) / \(target) 天，凑够一周就能看出规律")
-                         : LocalizedStringKey("这段时间波动不大，继续记录会看到更细的个人规律。"))
+                         : hasMetrics
+                         ? LocalizedStringKey("这段时间波动不大，继续记录会看到更细的个人规律。")
+                         : LocalizedStringKey("这段时间状态挺平稳，没看出明显的规律。"))
                         .font(.subheadline.weight(.medium))
                         .opacity(0.88)
                     if sampleDays < target {

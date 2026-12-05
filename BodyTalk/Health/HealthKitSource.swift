@@ -5,7 +5,7 @@ protocol HealthDataSource: Sendable {
     func fetch(now: Date, lookbackDays: Int) async throws -> RawHealthData
 }
 
-/// HealthKit 封装：只读 HRV、静息心率、睡眠、体能训练，按天聚合后交给 SummaryBuilder。
+/// HealthKit 封装：只读 HRV、静息心率、睡眠、体能训练、步数，按天聚合后交给 SummaryBuilder。
 struct HealthKitSource: HealthDataSource {
     private let store = HKHealthStore()
     private let calendar = Calendar.current
@@ -17,6 +17,7 @@ struct HealthKitSource: HealthDataSource {
             HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.restingHeartRate),
             HKQuantityType(.activeEnergyBurned),
+            HKQuantityType(.stepCount),
             HKQuantityType(.workoutEffortScore),
             HKQuantityType(.estimatedWorkoutEffortScore),
             HKCategoryType(.sleepAnalysis),
@@ -46,9 +47,9 @@ struct HealthKitSource: HealthDataSource {
         try await store.requestAuthorization(toShare: [], read: Self.readTypes)
     }
 
-    /// 1.2 起新增读取「努力程度」：老用户当初授权时还没有这项，`promptedKey` 又挡住了再次弹框。
-    /// 在有上下文的地方（打开训练明细）补弹一次，系统只列出新增的类型；弹过就不再弹。
-    private static let addedTypesPromptedKey = "health.authorizationPrompted.effort"
+    /// 老用户当初授权时还没有后来新增的类型（1.2 的「努力程度」、后来的步数），`promptedKey` 又挡住了再次弹框。
+    /// 在有上下文的地方补弹一次，系统只列出新增的类型；弹过就不再弹。以后再加类型，换一个 key
+    private static let addedTypesPromptedKey = "health.authorizationPrompted.steps"
 
     /// 补弹了授权框返回 true（调用方据此重读数据）
     func requestAddedTypesIfNeeded() async -> Bool {
@@ -81,13 +82,15 @@ struct HealthKitSource: HealthDataSource {
             .restingHeartRate, unit: .count().unitDivided(by: .minute()), from: start, to: now)
         async let sleep = sleepNights(from: start, to: now)
         async let workouts = workouts(from: start, to: now)
+        async let steps = dailySums(.stepCount, unit: .count(), from: start, to: now)
 
         // 单项失败（比如该类型没数据或没授权）不影响其他项
         return RawHealthData(
             hrvDaily: (try? await hrv) ?? [:],
             restingHRDaily: (try? await rhr) ?? [:],
             sleepNights: (try? await sleep) ?? [:],
-            workouts: (try? await workouts) ?? []
+            workouts: (try? await workouts) ?? [],
+            stepsDaily: (try? await steps) ?? [:]
         )
     }
 
@@ -141,6 +144,27 @@ struct HealthKitSource: HealthDataSource {
         for stats in collection.statistics() {
             if let average = stats.averageQuantity() {
                 result[calendar.startOfDay(for: stats.startDate)] = average.doubleValue(for: unit)
+            }
+        }
+        return result
+    }
+
+    /// 按天求和（步数）。iPhone 和手表都记时由系统去重
+    private func dailySums(
+        _ identifier: HKQuantityTypeIdentifier, unit: HKUnit, from start: Date, to end: Date
+    ) async throws -> [Date: Double] {
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(identifier), predicate: predicate),
+            options: .cumulativeSum,
+            anchorDate: calendar.startOfDay(for: start),
+            intervalComponents: DateComponents(day: 1)
+        )
+        let collection = try await descriptor.result(for: store)
+        var result: [Date: Double] = [:]
+        for stats in collection.statistics() {
+            if let sum = stats.sumQuantity() {
+                result[calendar.startOfDay(for: stats.startDate)] = sum.doubleValue(for: unit)
             }
         }
         return result

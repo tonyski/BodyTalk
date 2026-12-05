@@ -47,6 +47,10 @@ final class TodayViewModel {
     /// 重新进入同一个场景也是一次新的演示，旧场景的异步结果要作废。
     private(set) var demoScenarioRevision = 0
     var isDemo: Bool { demoScenario != .off }
+    /// 刚点选、还在加载的演示场景。切换器上的标签和选中态立刻跟过去，不等数据读完才变
+    private(set) var pendingDemoScenario: DemoScenario?
+    /// 切换器上显示的场景：点了就算数
+    var displayedDemoScenario: DemoScenario { pendingDemoScenario ?? demoScenario }
     private(set) var updatedAt: Date?
     /// 21 点以后，建议动作换成今晚能做的事
     private(set) var isEvening = false
@@ -175,6 +179,12 @@ final class TodayViewModel {
     }
 
     // MARK: - 派生状态
+
+    /// 刚开始用：今天之前说过体感的日子不到 3 天。这几天才解释偶人怎么判断、给检查权限的入口，之后不再提
+    var isGettingStarted: Bool {
+        guard let today = snapshot?.summary.date else { return true }
+        return days.filter { $0.id < today && $0.summary.feeling != nil }.count < 3
+    }
 
     var todayRecord: DayRecord? {
         guard let date = snapshot?.summary.date else { return nil }
@@ -362,6 +372,7 @@ final class TodayViewModel {
             demoScenario = scenario
             demoScenarioRevision += 1
         }
+        if pendingDemoScenario == scenario { pendingDemoScenario = nil }
         switch result {
         case .unavailable:
             phase = .unavailable
@@ -386,6 +397,10 @@ final class TodayViewModel {
             updatedAt = Date()
             isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
             phase = .ready
+            // 老用户补弹一次新增的读取类型（步数）。不戴表的人最用得上步数，在首页就问；戴表的人等打开训练明细时再问
+            if !isDemo, snapshot.dataProfile != .wearable {
+                Task { await requestAddedHealthTypesIfNeeded() }
+            }
             if scenarioChanged { applyLetters(SharedStore.loadLetters(demo: isDemo)) }
             // 推送问题在等 AI 写那句话之前就定下来：摘要一变首页就会让偶人开口，那时得已经知道要先问推送
             refreshNudge()
@@ -414,6 +429,7 @@ final class TodayViewModel {
     func selectDemoScenario(_ scenario: DemoScenario) {
         guard scenario != (requestedDemoScenario ?? DemoScenario.current) else { return }
         requestedDemoScenario = scenario
+        pendingDemoScenario = scenario
         letterTask?.cancel()
         queueLoad()
     }
@@ -636,6 +652,7 @@ final class TodayViewModel {
     /// 退出演示时清空界面，等真实数据或授权状态准备好再显示。
     private func resetAfterDemo() {
         demoScenario = .off
+        if pendingDemoScenario == .off { pendingDemoScenario = nil }
         demoScenarioRevision += 1
         snapshot = nil
         baseCopy = nil

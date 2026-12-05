@@ -4,33 +4,93 @@ import SwiftUI
 
 struct MetricsCard: View {
     let snapshot: TodaySnapshot
+    /// 近 7 天练了几天（含自己标的）。只有手机的人显示这一格
+    var trainingDays: Int? = nil
     let onTap: () -> Void
 
     private var summary: DailySummary { snapshot.summary }
 
+    /// 一格：标题、数字、单位、相对平时的方向、偏离时要读出来的词
+    private struct Item: Identifiable {
+        let title: String
+        let value: String?
+        let unit: String
+        var delta: Delta? = nil
+        var alert: String? = nil
+        /// 旁白里的单位（「次每分」比「bpm」好听）
+        var spokenUnit: String? = nil
+
+        var id: String { title }
+    }
+
+    /// 只放近 30 天读到过的几项：戴表的人看 HRV、静息心率、睡眠；只有手机的人看睡眠、步数、训练。
+    /// 从来没有过的项不占一格「–」，也就不会天天提醒用户缺什么
+    private var items: [Item] {
+        let coverage = snapshot.dataCoverage
+        let sleep = Item(
+            title: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep"),
+            value: summary.sleepHours.map { String(format: "%.1f", $0) },
+            unit: L10n.pick(zhHans: "小时", zhHant: "小時", en: "h"),
+            delta: delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25),
+            alert: alert(.sleep, L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short")),
+            spokenUnit: L10n.pick(zhHans: "小时", zhHant: "小時", en: "hours"))
+        if snapshot.dataProfile == .wearable {
+            var list: [Item] = []
+            if coverage.hrv {
+                list.append(Item(
+                    title: "HRV", value: summary.hrv3d.map(Fmt.int), unit: "ms",
+                    delta: delta(summary.hrv3d, summary.hrvBaseline, 1),
+                    alert: alert(.hrv, L10n.pick(zhHans: "偏低", zhHant: "偏低", en: "Low")),
+                    spokenUnit: L10n.pick(zhHans: "毫秒", zhHant: "毫秒", en: "ms")))
+            }
+            if coverage.restingHR {
+                list.append(Item(
+                    title: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR"),
+                    value: summary.restingHR.map(Fmt.int), unit: "bpm",
+                    delta: delta(summary.restingHR, summary.restingHRBaseline, 1),
+                    alert: alert(.restingHR, L10n.pick(zhHans: "偏高", zhHant: "偏高", en: "High")),
+                    spokenUnit: L10n.pick(zhHans: "次每分", zhHant: "次每分", en: "bpm")))
+            }
+            if coverage.sleep { list.append(sleep) }
+            return list
+        }
+        var list: [Item] = []
+        if coverage.sleep { list.append(sleep) }
+        if coverage.steps {
+            list.append(Item(
+                title: L10n.pick(zhHans: "昨天步数", zhHant: "昨天步數", en: "Steps Yesterday"),
+                value: snapshot.yesterdaySteps.map(Fmt.count), unit: "",
+                spokenUnit: L10n.pick(zhHans: "步", zhHant: "步", en: "steps")))
+        }
+        if coverage.workouts, let trainingDays {
+            list.append(Item(
+                title: L10n.pick(zhHans: "近 7 天训练", zhHant: "近 7 天訓練", en: "Trained (7 days)"),
+                value: String(trainingDays),
+                unit: L10n.pick(zhHans: "天", zhHant: "天", en: trainingDays == 1 ? "day" : "days")))
+        }
+        return list
+    }
+
     var body: some View {
-        let hrvValue = summary.hrv3d.map { String(Int($0.rounded())) }
-        let rhrValue = summary.restingHR.map { String(Int($0.rounded())) }
-        let sleepValue = summary.sleepHours.map { String(format: "%.1f", $0) }
-        let hrvDelta = delta(summary.hrv3d, summary.hrvBaseline, 1)
-        let rhrDelta = delta(summary.restingHR, summary.restingHRBaseline, 1)
-        let sleepDelta = delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25)
-        let hrvAlert = alert(.hrv, L10n.pick(zhHans: "偏低", zhHant: "偏低", en: "Low"))
-        let rhrAlert = alert(.restingHR, L10n.pick(zhHans: "偏高", zhHant: "偏高", en: "High"))
-        let sleepAlert = alert(.sleep, L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short"))
+        // 一项都没有（比如只读到过训练、训练汇总还没算好）就不摆空卡片
+        let items = items
+        if !items.isEmpty { card(items) }
+    }
+
+    @ViewBuilder
+    private func card(_ items: [Item]) -> some View {
         let loadAlert = alert(.load, L10n.pick(zhHans: "偏多", zhHant: "偏多", en: "High"))
 
         Button(action: onTap) {
             VStack(spacing: 10) {
                 HStack(spacing: 0) {
-                    metric("HRV", hrvValue, "ms", hrvDelta, alert: hrvAlert)
-                    divider
-                    metric(L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR"), rhrValue, "bpm", rhrDelta, alert: rhrAlert)
-                    divider
-                    metric(L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep"), sleepValue, L10n.pick(zhHans: "小时", zhHant: "小時", en: "h"), sleepDelta, alert: sleepAlert)
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { divider }
+                        metric(item)
+                    }
                 }
                 // 写明能点开看什么：只放一个箭头时，很少有人发现这张卡片能点
-                // 三个数字里没放训练量：如果正是训练量偏多拉低了天气，在这里补一句提示，免得三个白数字配雨天让人摸不着头脑
+                // 几个数字里没放训练量：如果正是训练量偏多拉低了天气，在这里补一句提示，免得白数字配雨天让人摸不着头脑
                 HStack(spacing: 4) {
                     if loadAlert != nil {
                         Text("训练量偏多")
@@ -57,12 +117,7 @@ struct MetricsCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel(accessibilitySummary(
-            hrv: (hrvValue, hrvDelta, hrvAlert),
-            rhr: (rhrValue, rhrDelta, rhrAlert),
-            sleep: (sleepValue, sleepDelta, sleepAlert),
-            loadHigh: loadAlert != nil
-        ))
+        .accessibilityLabel(accessibilitySummary(items, loadHigh: loadAlert != nil))
         .accessibilityHint("查看为什么是这个天气")
     }
 
@@ -79,29 +134,31 @@ struct MetricsCard: View {
 
     /// 箭头只说往哪边变；不在平时水平的那一项，箭头染成橙色，和详情页的「偏低／偏高」同一个色系。
     /// 静息心率升高是坏事、睡眠变长是好事，光看箭头分不出来。
-    private func metric(_ title: String, _ value: String?, _ unit: String, _ delta: Delta?, alert: String?) -> some View {
-        let shown = shownDelta(delta, alert: alert)
+    private func metric(_ item: Item) -> some View {
+        let shown = shownDelta(item.delta, alert: item.alert)
         return VStack(spacing: 3) {
-            Text(title)
+            Text(item.title)
                 .font(.caption.weight(.medium))
                 .opacity(0.8)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value ?? "–")
+                Text(item.value ?? "–")
                     .font(.system(.title2, design: .rounded).weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                Text(unit)
-                    .font(.caption2)
-                    .opacity(0.75)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                if !item.unit.isEmpty {
+                    Text(item.unit)
+                        .font(.caption2)
+                        .opacity(0.75)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
                 if let symbol = shown?.symbol {
                     Image(systemName: symbol)
                         .font(.caption2.weight(.bold))
                         // 只给箭头本身着色，不加底：提示到了就行，不抢数字的风头
-                        .foregroundStyle(alert == nil ? Color.white : Color.alertOnSky)
+                        .foregroundStyle(item.alert == nil ? Color.white : Color.alertOnSky)
                         .accessibilityHidden(true)
                 }
             }
@@ -116,25 +173,16 @@ struct MetricsCard: View {
         alert != nil || !snapshot.isSimplified ? delta : nil
     }
 
-    private func accessibilitySummary(
-        hrv: (value: String?, delta: Delta?, alert: String?),
-        rhr: (value: String?, delta: Delta?, alert: String?),
-        sleep: (value: String?, delta: Delta?, alert: String?),
-        loadHigh: Bool
-    ) -> String {
-        func part(_ title: String, _ item: (value: String?, delta: Delta?, alert: String?), unit: String) -> String {
+    private func accessibilitySummary(_ items: [Item], loadHigh: Bool) -> String {
+        var parts = items.map { item -> String in
             guard let value = item.value else {
-                return L10n.pick(zhHans: "\(title)暂无数据", zhHant: "\(title)暫無資料", en: "\(title), no data")
+                return L10n.pick(zhHans: "\(item.title)暂无数据", zhHant: "\(item.title)暫無資料", en: "\(item.title), no data")
             }
+            let unit = item.spokenUnit ?? item.unit
             let note = item.alert ?? shownDelta(item.delta, alert: item.alert)?.label
-            let valueText = L10n.isEnglish ? "\(value) \(unit)" : "\(value)\(unit)"
-            return L10n.clauseJoin([title, valueText, note].compactMap { $0 })
+            let valueText = unit.isEmpty ? value : (L10n.isEnglish ? "\(value) \(unit)" : "\(value)\(unit)")
+            return L10n.clauseJoin([item.title, valueText, note].compactMap { $0 })
         }
-        var parts = [
-            part("HRV", hrv, unit: L10n.pick(zhHans: "毫秒", zhHant: "毫秒", en: "ms")),
-            part(L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting heart rate"), rhr, unit: L10n.pick(zhHans: "次每分", zhHant: "次每分", en: "bpm")),
-            part(L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep"), sleep, unit: L10n.pick(zhHans: "小时", zhHant: "小時", en: "hours")),
-        ]
         if loadHigh {
             parts.append(L10n.pick(zhHans: "训练量偏多", zhHant: "訓練量偏多", en: "High training load"))
         }

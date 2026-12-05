@@ -35,8 +35,14 @@ struct DetailView: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(WhyStyle.text2)
                         .padding(.horizontal, 4)
-                    signalGrid
-                    feelingCard
+                    // 没戴表时天气主要按体感定，体感放最上面
+                    if snapshot.dataProfile == .wearable {
+                        signalGrid
+                        feelingCard
+                    } else {
+                        feelingCard
+                        signalGrid
+                    }
                 }
 
                 footer
@@ -66,11 +72,13 @@ struct DetailView: View {
             Grid(horizontalSpacing: WhyStyle.gap, verticalSpacing: WhyStyle.gap) {
                 ForEach(Array(stride(from: 0, to: measured.count, by: 2)), id: \.self) { i in
                     GridRow {
-                        SignalTile(signal: measured[i], snapshot: snapshot)
                         if i + 1 < measured.count {
+                            SignalTile(signal: measured[i], snapshot: snapshot)
                             SignalTile(signal: measured[i + 1], snapshot: snapshot)
                         } else {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                            // 落单的最后一块占满一行：没戴表时常常只剩一两项，半宽留一块空白像缺了什么
+                            SignalTile(signal: measured[i], snapshot: snapshot)
+                                .gridCellColumns(2)
                         }
                     }
                 }
@@ -85,10 +93,20 @@ struct DetailView: View {
         }
     }
 
+    /// 近 30 天从来没有过数据的项不画：没戴表的人不该天天看到 HRV、静息心率两格空着
     private var orderedMeasured: [Signal] {
         let rank: (Signal) -> Int = { $0.isAbnormal ? 0 : $0.hasData ? 1 : 2 }
+        let coverage = snapshot.dataCoverage
         return snapshot.assessment.signals
-            .filter { $0.kind != .feeling }
+            .filter { signal in
+                switch signal.kind {
+                case .hrv: coverage.hrv
+                case .restingHR: coverage.restingHR
+                case .sleep: coverage.sleep
+                case .load: coverage.workouts
+                case .feeling: false
+                }
+            }
             .enumerated()
             .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
             .map(\.element)
@@ -122,14 +140,39 @@ struct DetailView: View {
 
     /// 一句话的结论，和规则页「怎么出天气」一一对应。
     private var conclusion: String {
+        // 没戴表的人以后也不会有 HRV，不说「还不够」，直接说按什么定的
+        let wearable = snapshot.dataProfile == .wearable
         guard let weather else {
-            return L10n.pick(
-                zhHans: "HRV 数据还不够，告诉偶人你今天感觉怎么样，就能出天气。",
-                zhHant: "HRV 資料還不夠，告訴偶人你今天感覺怎麼樣，就能出天氣。",
-                en: "HRV baseline is still building — tell Dollman how you feel and today's weather will appear."
-            )
+            return wearable
+                ? L10n.pick(
+                    zhHans: "HRV 数据还不够，告诉偶人你今天感觉怎么样，就能出天气。",
+                    zhHant: "HRV 資料還不夠，告訴偶人你今天感覺怎麼樣，就能出天氣。",
+                    en: "HRV baseline is still building — tell Dollman how you feel and today's weather will appear."
+                )
+                : L10n.pick(
+                    zhHans: "告诉偶人你今天感觉怎么样，就能出天气。",
+                    zhHant: "告訴偶人你今天感覺怎麼樣，就能出天氣。",
+                    en: "Tell Dollman how you feel and today's weather will appear."
+                )
         }
         let signals = snapshot.assessment.signals
+        if snapshot.isSimplified, !wearable {
+            let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
+            if L10n.isEnglish {
+                let feeling = snapshot.summary.feeling.map { "\"\($0.title)\"" } ?? "your check-in"
+                let extra = others > 0 ? ", with \(others) other \(others == 1 ? "signal" : "signals") off usual" : ""
+                return "Today is based on \(feeling)\(extra) — making it \(weather.name)."
+            }
+            let feeling = snapshot.summary.feeling.map { "「\($0.title)」" } ?? L10n.pick(zhHans: "体感", zhHant: "體感", en: "")
+            let extra = others > 0
+                ? L10n.pick(zhHans: "，另有 \(others) 项不在平时水平", zhHant: "，另有 \(others) 項不在平時水準", en: "")
+                : ""
+            return L10n.pick(
+                zhHans: "今天按你说的\(feeling)来定\(extra)，所以是\(weather.name)。",
+                zhHant: "今天按你說的\(feeling)來定\(extra)，所以是\(weather.name)。",
+                en: ""
+            )
+        }
         if snapshot.isSimplified {
             let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
             if L10n.isEnglish {

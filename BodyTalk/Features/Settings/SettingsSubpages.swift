@@ -120,6 +120,142 @@ private struct SettingsSubpage<Content: View>: View {
     }
 }
 
+// MARK: - 健康数据
+
+/// 读到了哪些数据、去哪检查权限、看演示。「缺什么」只在这一页说，首页过了头几天就不再提。
+/// 和设置页同一套行：单色图标、等高、分隔线对在 46pt；读到的排前面，没读到的整行压淡，不用红字、不催
+struct HealthDataView: View {
+    let coverage: DataCoverage
+    let isDemo: Bool
+    let onDemo: () -> Void
+
+    private struct Item: Identifiable {
+        let icon: String
+        let name: String
+        let isRead: Bool
+        var id: String { icon }
+    }
+
+    private var items: [Item] {
+        let all = [
+            Item(icon: "bed.double", name: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep"), isRead: coverage.sleep),
+            Item(icon: "figure.walk", name: L10n.pick(zhHans: "步数", zhHant: "步數", en: "Steps"), isRead: coverage.steps),
+            Item(icon: "figure.run", name: L10n.pick(zhHans: "体能训练", zhHant: "體能訓練", en: "Workouts"), isRead: coverage.workouts),
+            Item(icon: "waveform.path.ecg", name: L10n.pick(zhHans: "心率变异性（HRV）", zhHant: "心率變異性（HRV）", en: "Heart Rate Variability"), isRead: coverage.hrv),
+            Item(icon: "heart", name: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting Heart Rate"), isRead: coverage.restingHR),
+        ]
+        return all.filter(\.isRead) + all.filter { !$0.isRead }
+    }
+
+    private var note: String {
+        if coverage.hasWearable {
+            return L10n.pick(
+                zhHans: "近 30 天从「健康」读到的数据，只在这台 iPhone 上计算。",
+                zhHant: "近 30 天從「健康」讀到的資料，只在這台 iPhone 上計算。",
+                en: "What Dollman read from Apple Health in the last 30 days. It's only processed on this iPhone.")
+        }
+        return L10n.pick(
+            zhHans: "没有手表也能用：每天说一句体感，偶人就能出天气。戴能记录 HRV 的手表或手环睡觉，会判断得更准。",
+            zhHant: "沒有手錶也能用：每天說一句體感，偶人就能出天氣。戴能記錄 HRV 的手錶或手環睡覺，會判斷得更準。",
+            en: "Works without a watch: tell Dollman how you feel each day and you'll get your weather. Sleeping with a watch or band that records HRV makes it more accurate.")
+    }
+
+    var body: some View {
+        SettingsSubpage(title: "健康数据") {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { SettingsHairline().padding(.leading, 46) }
+                        row(item)
+                    }
+                }
+                .settingsCard()
+
+                Text(note)
+                    .font(.footnote)
+                    .opacity(0.68)
+                    .lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+            }
+
+            VStack(spacing: 0) {
+                Button {
+                    HealthApp.open()
+                } label: {
+                    link(icon: "checkmark.shield",
+                         title: L10n.pick(zhHans: "去「健康」检查权限", zhHant: "去「健康」檢查權限", en: "Check Access in Health"),
+                         accessory: "arrow.up.right")
+                }
+                if !isDemo {
+                    SettingsHairline().padding(.leading, 46)
+                    Button(action: onDemo) {
+                        link(icon: "play.circle",
+                             title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try the Demo"),
+                             accessory: "chevron.right")
+                    }
+                }
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .settingsCard()
+            .padding(.top, 8)
+        }
+    }
+
+    private func row(_ item: Item) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.icon)
+                .font(.subheadline.weight(.medium))
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(item.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 8)
+            if item.isRead {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .opacity(0.5)
+            } else {
+                Text(L10n.pick(zhHans: "没读到", zhHant: "沒讀到", en: "None"))
+                    .font(.subheadline)
+            }
+        }
+        // 没读到的整行压淡：一眼分得出，又不像报错
+        .opacity(item.isRead ? 1 : 0.4)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.clauseJoin([
+            item.name,
+            item.isRead
+                ? L10n.pick(zhHans: "读到了", zhHant: "讀到了", en: "available")
+                : L10n.pick(zhHans: "没读到", zhHant: "沒讀到", en: "not found"),
+        ]))
+    }
+
+    private func link(icon: String, title: String, accessory: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.medium))
+                .opacity(0.8)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Image(systemName: accessory)
+                .font(.caption2.weight(.semibold))
+                .opacity(0.4)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - 隐私说明
 
 struct PrivacyView: View {

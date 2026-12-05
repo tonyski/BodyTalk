@@ -80,6 +80,9 @@ enum LetterService {
 
         // 「本周之最」是本地算好的确定事实，接在署名前，不交给 AI 写
         text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries, previousLetter: previousText), into: text)
+        let hasWearable = SharedStore.loadToday(demo: demo)?.dataProfile == .wearable
+        text = Highlights.insertBestOf(
+            LetterTemplate.stepsLine(for: week.compactMap { $0 }, hasWearable: hasWearable, today: now), into: text)
 
         let letter = Letter(
             id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },

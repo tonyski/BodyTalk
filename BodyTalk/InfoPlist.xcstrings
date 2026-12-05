@@ -43,19 +43,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reads HRV, resting heart rate, sleep, and workouts on your iPhone to calculate today's Body Weather. Raw health data never leaves your device."
+            "value": "Reads HRV, resting heart rate, sleep, workouts, and steps on your iPhone to calculate today's Body Weather. Raw health data never leaves your device."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取心率变异性、静息心率、睡眠和体能训练，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。"
+            "value": "读取心率变异性、静息心率、睡眠、体能训练和步数，在本机算出今天的「身体天气」。原始数据不会离开你的 iPhone。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "讀取心率變異性、靜息心率、睡眠和體能訓練，在本機算出今天的「身體天氣」。原始資料不會離開你的 iPhone。"
+            "value": "讀取心率變異性、靜息心率、睡眠、體能訓練和步數，在本機算出今天的「身體天氣」。原始資料不會離開你的 iPhone。"
           }
         }
       }

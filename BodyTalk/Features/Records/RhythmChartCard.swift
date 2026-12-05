@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 记录页核心主卡：身体节奏曲线（HRV 折线 / 睡眠柱图 / 静息心率折线）+ 底部同轴天色与训练联动带。
+/// 记录页核心主卡：身体节奏曲线（HRV 折线 / 睡眠柱图 / 静息心率折线 / 步数柱图）+ 底部同轴天色与训练联动带。
 /// 将指标切换与探针选中状态内聚在卡片内部，避免拖动探针时触发整页规律引擎重算。
 struct RhythmChartCard: View {
     let records: [DayRecord]
@@ -19,15 +19,19 @@ struct RhythmChartCard: View {
     private let calendar = Calendar.current
 
     private enum RhythmMetric: String, CaseIterable, Identifiable {
-        case hrv, sleep, restingHR
+        case hrv, sleep, restingHR, steps
 
         var id: String { rawValue }
+
+        /// 睡眠和步数按天画柱子，HRV 和心率画连续的线
+        var isBar: Bool { self == .sleep || self == .steps }
 
         var title: String {
             switch self {
             case .hrv: "HRV"
             case .sleep: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep")
             case .restingHR: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR")
+            case .steps: L10n.pick(zhHans: "步数", zhHant: "步數", en: "Steps")
             }
         }
 
@@ -36,14 +40,16 @@ struct RhythmChartCard: View {
             case .hrv: "ms"
             case .sleep: L10n.pick(zhHans: "小时", zhHant: "小時", en: "hrs")
             case .restingHR: "bpm"
+            case .steps: L10n.pick(zhHans: "步", zhHant: "步", en: "steps")
             }
         }
 
-        func value(in summary: DailySummary) -> Double? {
+        func value(in record: DayRecord) -> Double? {
             switch self {
-            case .hrv: summary.hrv3d
-            case .sleep: summary.sleepHours
-            case .restingHR: summary.restingHR
+            case .hrv: record.summary.hrv3d
+            case .sleep: record.summary.sleepHours
+            case .restingHR: record.summary.restingHR
+            case .steps: record.steps.map(Double.init)
             }
         }
 
@@ -51,14 +57,17 @@ struct RhythmChartCard: View {
             switch self {
             case .hrv, .restingHR: Fmt.int(value)
             case .sleep: Fmt.one(value)
+            case .steps: Fmt.count(value)
             }
         }
 
+        /// 步数不参与判定，没有「偏离」
         func isAlert(in flags: BodyPatterns.DayFlags) -> Bool {
             switch self {
             case .hrv: flags.hrvLow
             case .sleep: flags.sleepShort
             case .restingHR: flags.rhrHigh
+            case .steps: false
             }
         }
 
@@ -68,6 +77,7 @@ struct RhythmChartCard: View {
             case .hrv: L10n.pick(zhHans: "偏低", zhHant: "偏低", en: "Low")
             case .sleep: L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short")
             case .restingHR: L10n.pick(zhHans: "偏高", zhHant: "偏高", en: "High")
+            case .steps: nil
             }
         }
     }
@@ -84,7 +94,7 @@ struct RhythmChartCard: View {
 
     private var availableMetrics: [RhythmMetric] {
         RhythmMetric.allCases.filter { metric in
-            records.compactMap { metric.value(in: $0.summary) }.count >= 2
+            records.compactMap { plotValue(metric, $0) }.count >= 2
         }
     }
 
@@ -108,7 +118,7 @@ struct RhythmChartCard: View {
     private func chartCard(available: [RhythmMetric], metric: RhythmMetric) -> some View {
         let inspectedRecord = inspectedDate.flatMap { date in records.first { $0.id == date } }
         let baseline = referenceBaseline(for: metric)
-        let values = records.compactMap { metric.value(in: $0.summary) }
+        let values = records.compactMap { plotValue(metric, $0) }
         let average = Baseline.mean(values)
 
         // 在 GeometryReader 外一次性算好真实日期槽位与偏离状态，拖动探针时零日历计算
@@ -121,7 +131,7 @@ struct RhythmChartCard: View {
             return PlotEntry(
                 record: record,
                 slot: slot,
-                value: metric.value(in: record.summary),
+                value: plotValue(metric, record),
                 isAlert: metric.isAlert(in: flags),
                 trained: BodyPatterns.isTrained(record)
             )
@@ -227,7 +237,7 @@ struct RhythmChartCard: View {
                 let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
                 let isAlert = metric.isAlert(in: flags)
                 let alertWord = metric.alertWord(in: flags)
-                let valueText = metric.value(in: record.summary).map { metric.format($0) } ?? "–"
+                let valueText = plotValue(metric, record).map { metric.format($0) } ?? "–"
                 let dateTitle = [
                     RecordsFormat.relativeDay(record.id, today: today, calendar: calendar),
                     Fmt.monthDayWeekday(record.id),
@@ -367,7 +377,7 @@ struct RhythmChartCard: View {
             let width = max(geo.size.width, 1)
             let usableWidth = max(width - horizontalInset * 2, 1)
             let xForSlot: (Int) -> CGFloat = { slot in
-                if metric == .sleep {
+                if metric.isBar {
                     let colWidth = usableWidth / CGFloat(totalSlots)
                     return horizontalInset + colWidth * (CGFloat(slot) + 0.5)
                 }
@@ -403,7 +413,7 @@ struct RhythmChartCard: View {
                         .stroke(.white.opacity(0.32), lineWidth: 1)
                     }
 
-                    if metric == .sleep {
+                    if metric.isBar {
                         let colWidth = usableWidth / CGFloat(totalSlots)
                         let barWidth = min(max(colWidth * 0.56, 4), 13)
                         ForEach(entries) { entry in
@@ -627,6 +637,12 @@ struct RhythmChartCard: View {
         }
     }
 
+    /// 今天的步数还没走完，画出来是一根矮柱子，还会拉低均值：今天不画
+    private func plotValue(_ metric: RhythmMetric, _ record: DayRecord) -> Double? {
+        if metric == .steps, calendar.isDate(record.id, inSameDayAs: today) { return nil }
+        return metric.value(in: record)
+    }
+
     private func referenceBaseline(for metric: RhythmMetric) -> Double? {
         switch metric {
         case .hrv:
@@ -637,6 +653,9 @@ struct RhythmChartCard: View {
                 ?? Baseline.mean(records.compactMap(\.summary.restingHR))
         case .sleep:
             return sleepBaseline ?? Highlights.enoughSleepHours
+        case .steps:
+            // 步数没有判定用的「平时」，只看上面的均值
+            return nil
         }
     }
 
@@ -645,6 +664,9 @@ struct RhythmChartCard: View {
         if let baseline { all.append(baseline) }
         guard let low = all.min(), let high = all.max() else {
             return metric == .sleep ? (4, 9) : (40, 70)
+        }
+        if metric == .steps {
+            return (0, max(high * 1.1, 1000))
         }
         if metric == .sleep {
             // 顶部只留一小截余量，平均睡 7 小时时柱子不会只占下半截

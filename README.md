@@ -45,7 +45,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 - **对话里不能打字。** 「问问偶人」只给 AI 按当天身体出的问题选项，用户点选。流露出绝望、伤害自己念头时怎么回应，写在提示词的安全规则里（12356 心理援助热线，上线前核对）。
 - **你的训练独立点选，不混进系统设置。** 主要运动、一周几天、目标、伤病限制和 7 天自动过期的「最近这阵子」，从首页顶栏「训练」一键进入全点选修改；这些信息会同步用于首页文案、周计划与周日来信。
 - **免费排这周，会员随状态改。** 身体天气、按天气降轻当天强度（本地 `PlanAdjuster`）、周日来信、不用 AI 的排课都免费；每周还有 1 次免费 AI 排课或调整，问问偶人每天 5 次。会员多的是：周中随时让偶人重排、练完排下一练、问问偶人不用省着问。付费墙只写会员多出来的东西，别把人人都有的本地调整写成会员权益。
-- **没有穿戴设备也能用。** HRV 基线不足 14 天时走「简化判定」：用户每天说一句体感（精神 / 一般 / 累），再加上睡眠和训练出天气，详情页「为什么」里标明是按体感定的。有 HRV 时，体感「累」算一项偏离。
+- **没有穿戴设备也能用。** HRV 基线不足 14 天时走「简化判定」：用户每天说一句体感（精神 / 一般 / 累），再加上睡眠和训练出天气，详情页「为什么」里标明是按体感定的。有 HRV 时，体感「累」算一项偏离。界面按近 30 天读到过什么分三档（`DataProfile`：戴表 / 只有手机 / 什么都没有）：从来没有过的数据不占位、不提示；「缺什么」和戴表建议只在头 3 天的问体感页和设置里的「健康数据」说。步数只显示和写信，不参与判定。
 
 ## AI 走哪条路
 
@@ -61,6 +61,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | 参数 | 作用 |
 |---|---|
 | `-debug.demoScenario sunny\|cloudy\|showers\|storm\|accumulating` | 用演示数据看各种天气 |
+| `-debug.demoScenario phoneOnly\|noData` | 看没戴表的人：只有手机（步数和几次训练）、什么都读不到。换场景前先删掉 App，演示记录不会自动清 |
 | `-debug.hour 22` | 看 21 点以后的建议动作（换成今晚能做的事） |
 | `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（`cd backend && npm run dev`；没有 Key 时再开 `npm run mock` 当假上游） |
 | （手表）`-debug.sample sunny\|cloudy\|showers\|storm\|none` | 不连 iPhone，用示例数据看手表界面 |

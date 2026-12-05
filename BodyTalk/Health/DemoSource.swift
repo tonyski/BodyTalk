@@ -2,8 +2,9 @@ import Foundation
 
 /// 演示数据场景。模拟器里没有健康数据，用它来看四种天气的界面。
 /// 也可以用启动参数指定：`-debug.demoScenario sunny`
+/// `phoneOnly`（只有 iPhone：步数和几次训练）和 `noData`（什么都读不到）用来看没戴表的人看到什么
 enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
-    case off, sunny, cloudy, showers, storm, accumulating
+    case off, sunny, cloudy, showers, storm, accumulating, phoneOnly, noData
 
     static let defaultsKey = "debug.demoScenario"
 
@@ -17,6 +18,8 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
         case .showers: Weather.showers.name
         case .storm: Weather.storm.name
         case .accumulating: L10n.pick(zhHans: "数据积累中", zhHant: "資料累積中", en: "Gathering Data")
+        case .phoneOnly: L10n.pick(zhHans: "只有手机", zhHant: "只有手機", en: "iPhone Only")
+        case .noData: L10n.pick(zhHans: "没有数据", zhHant: "沒有資料", en: "No Data")
         }
     }
 
@@ -35,8 +38,14 @@ struct DemoSource: HealthDataSource {
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
 
         // 最近 3 天的状态：(HRV, 静息心率, 昨晚睡眠, 深睡, 昨晚入睡相对 0 点分钟偏移)
+        switch scenario {
+        case .noData: return RawHealthData()
+        case .phoneOnly: return phoneOnly(days: max(lookbackDays, 31), day: day)
+        default: break
+        }
+
         let recent: (hrv: Double, rhr: Double, sleep: Double, deep: Double, bedtime: Int) = switch scenario {
-        case .sunny, .off, .accumulating: (57, 55, 7.8, 1.6, -50)
+        case .sunny, .off, .accumulating, .phoneOnly, .noData: (57, 55, 7.8, 1.6, -50)
         case .cloudy: (50, 57, 7.0, 1.2, -25)
         case .showers: (44, 58, 5.4, 0.7, 65)
         case .storm: (42, 63, 5.0, 0.5, 95)
@@ -49,6 +58,7 @@ struct DemoSource: HealthDataSource {
             let isRecent = offset >= -2
             raw.hrvDaily[day(offset)] = isRecent ? recent.hrv : 52 + wobble
             raw.restingHRDaily[day(offset)] = isRecent ? recent.rhr : 56 - wobble / 2
+            raw.stepsDaily[day(offset)] = 7200 + wobble * 1100
             raw.sleepNights[day(offset)] = offset == 0
                 ? SleepNight(asleepHours: recent.sleep, deepHours: recent.deep, bedtimeOffsetMinutes: recent.bedtime)
                 : SleepNight(asleepHours: 7.2 + wobble / 5, deepHours: 1.3, bedtimeOffsetMinutes: -40 + Int((wobble * 8).rounded()))
@@ -94,6 +104,30 @@ struct DemoSource: HealthDataSource {
                     kcal: 640
                 ))
             }
+        }
+        return raw
+    }
+
+    /// 只有 iPhone：每天的步数，隔几天一次手机记的跑步，没有心率和睡眠
+    private func phoneOnly(days: Int, day: (Int) -> Date) -> RawHealthData {
+        var raw = RawHealthData()
+        for offset in -days ... 0 {
+            raw.stepsDaily[day(offset)] = offset == 0 ? 820 : 6400 + sin(Double(offset) * 1.7) * 2300
+        }
+        for offset in stride(from: -days, through: -1, by: 3) {
+            let start = day(offset).addingTimeInterval(3600 * 19)
+            raw.workouts.append(WorkoutEntry(
+                date: start,
+                minutes: 30,
+                intensity: 1.2,
+                sport: .running,
+                workoutID: "demo-phone-\(offset)",
+                endDate: start.addingTimeInterval(30 * 60),
+                activityName: L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running"),
+                sourceName: "iPhone",
+                isAppleWatch: false,
+                distanceMeters: 4500
+            ))
         }
         return raw
     }

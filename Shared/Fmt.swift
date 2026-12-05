@@ -5,6 +5,11 @@ enum Fmt {
     /// 取整：「48」
     static func int(_ value: Double) -> String { String(Int(value.rounded())) }
 
+    /// 带千分位的整数：「6,214」
+    static func count(_ value: Double) -> String {
+        Int(value.rounded()).formatted(.number.locale(L10n.locale))
+    }
+
     /// 一位小数；正好是整数时不带「.0」（「5 小时」而不是「5.0 小时」）
     static func one(_ value: Double) -> String {
         let rounded = (value * 10).rounded() / 10

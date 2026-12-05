@@ -805,35 +805,58 @@ struct NotifyBanner: View {
 }
 
 /// HRV 基线还不够（没有穿戴设备，或者刚戴上不久）：先问一句体感，答完就出天气。
+/// 没戴表的人每天都会走到这里：说明和检查权限的入口只在刚开始的几天出现，之后偶人只打声招呼，不提缺什么
 struct CheckInView: View {
     let snapshot: TodaySnapshot
     let isDemo: Bool
     let isThinking: Bool
+    /// 刚开始用的几天（见 `TodayViewModel.isGettingStarted`）
+    var isGettingStarted = true
     /// 读不到数据时给的「先看演示」：授权后才发现没数据的人，过了欢迎页就再也找不到演示
     var onDemo: (() -> Void)? = nil
     let onFeeling: (Feeling?) -> Void
 
-    var body: some View {
-        let needed = WeatherConfig.standard.minBaselineDays
-        let message = if snapshot.lacksHealthData {
-            L10n.pick(
-                zhHans: "我读不到你的健康数据，今天就先听你的。",
-                zhHant: "我讀不到你的健康資料，今天就先聽你的。",
-                en: "I can't read your health data yet, so I'll go by how you feel today."
-            )
-        } else if snapshot.hasWatchData {
+    private var message: String {
+        switch snapshot.dataProfile {
+        case .wearable:
             L10n.pick(
                 zhHans: "我还在认识你，今天先听你的。",
                 zhHant: "我還在認識你，今天先聽你的。",
                 en: "I'm still getting to know you — tell me how you feel today."
             )
-        } else {
+        case .none where isGettingStarted:
             L10n.pick(
-                zhHans: "没有心率数据，我就按你的体感、睡眠和训练来判断。",
-                zhHant: "沒有心率資料，我就按你的體感、睡眠和訓練來判斷。",
-                en: "Without heart-rate data, I'll read today from your check-in, sleep, and workouts."
+                zhHans: "我读不到你的健康数据，今天就先听你的。",
+                zhHant: "我讀不到你的健康資料，今天就先聽你的。",
+                en: "I can't read your health data yet, so I'll go by how you feel today."
             )
+        case .phone where isGettingStarted:
+            L10n.pick(
+                zhHans: "我主要听你说的体感，有睡眠和训练记录也会一起看。",
+                zhHant: "我主要聽你說的體感，有睡眠和訓練記錄也會一起看。",
+                en: "I mostly go by how you feel, and factor in sleep and workouts when I have them."
+            )
+        default:
+            Self.greeting(hour: Calendar.current.component(.hour, from: .now))
         }
+    }
+
+    /// 过了刚开始的几天：只打声招呼
+    static func greeting(hour: Int) -> String {
+        if hour >= 5, hour < 11 {
+            return L10n.pick(zhHans: "早。选一个就好，我来报今天的天气。", zhHant: "早。選一個就好，我來報今天的天氣。",
+                             en: "Morning. Just pick one and I'll read today's weather.")
+        }
+        if hour >= 11, hour < 18 {
+            return L10n.pick(zhHans: "下午好。选一个就好，我来报今天的天气。", zhHant: "午安。選一個就好，我來報今天的天氣。",
+                             en: "Afternoon. Just pick one and I'll read today's weather.")
+        }
+        return L10n.pick(zhHans: "晚上好。选一个就好，我来报今天的天气。", zhHant: "晚上好。選一個就好，我來報今天的天氣。",
+                         en: "Evening. Just pick one and I'll read today's weather.")
+    }
+
+    var body: some View {
+        let needed = WeatherConfig.standard.minBaselineDays
         VStack(spacing: 14) {
             Text("今天身体感觉怎么样？")
                 .font(.system(.title, design: .rounded).weight(.bold))
@@ -842,7 +865,7 @@ struct CheckInView: View {
             DollBubble(text: message, isThinking: isThinking)
             AnimatedDoll(pose: .waving)
             FeelingPicker(selected: nil, onSelect: onFeeling)
-            if snapshot.hasWatchData {
+            if snapshot.dataProfile == .wearable {
                 // 攒够了就不用每天问体感，直接看数据
                 VStack(spacing: 6) {
                     ProgressView(value: Double(min(snapshot.baselineDays, needed)), total: Double(needed))
@@ -854,28 +877,26 @@ struct CheckInView: View {
                 .padding(.horizontal, 40)
                 .padding(.top, 6)
                 .accessibilityElement(children: .combine)
-            } else {
+            } else if snapshot.lacksHealthData, isGettingStarted, !isDemo {
+                // 之后这两条收进设置里的「健康数据」
                 VStack(spacing: 4) {
-                    Text("戴上能记录 HRV 的手表或手环睡觉，我会判断得更准。")
-                    if snapshot.lacksHealthData, !isDemo {
-                        Button {
-                            HealthApp.open()
-                        } label: {
-                            Text("已经有设备？去「健康」里检查权限")
+                    Button {
+                        HealthApp.open()
+                    } label: {
+                        Text("已经有设备？去「健康」里检查权限")
+                            .underline()
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                    if let onDemo {
+                        Button(action: onDemo) {
+                            Text("还没有设备？先看演示")
                                 .underline()
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(PressScaleButtonStyle())
-                        if let onDemo {
-                            Button(action: onDemo) {
-                                Text("还没有设备？先看演示")
-                                    .underline()
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressScaleButtonStyle())
-                        }
                     }
                 }
                 .font(.footnote)

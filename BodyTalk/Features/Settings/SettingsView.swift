@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var serverDeletionPending = false
     @State private var showingPaywall = false
     @State private var showingPrivacy = false
+    @State private var showingHealthData = false
     #if DEBUG
     @State private var showingDebugSettings = false
     #endif
@@ -251,6 +252,23 @@ struct SettingsView: View {
         SettingsSection(footer: "偶人不是医疗产品，身体不舒服请去看医生。") {
             if !aiAvailable {
                 privacyRow
+                SettingsHairline().padding(.leading, 46)
+            }
+
+            if let snapshot = model.snapshot {
+                Button {
+                    showingHealthData = true
+                } label: {
+                    SettingsRow(icon: "heart", title: "健康数据", accessory: .chevron)
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .sheet(isPresented: $showingHealthData) {
+                    HealthDataView(coverage: snapshot.dataCoverage, isDemo: model.isDemo) {
+                        model.selectDemoScenario(.sunny)
+                        dismiss()
+                    }
+                }
+
                 SettingsHairline().padding(.leading, 46)
             }
 

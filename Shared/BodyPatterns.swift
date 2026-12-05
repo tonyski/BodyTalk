@@ -12,7 +12,7 @@ enum BodyPatterns {
     /// 一条偶人观察到的身体规律
     struct Pattern: Equatable, Sendable, Identifiable {
         enum Kind: String, Sendable {
-            case sleep, training, baseline, condition
+            case sleep, training, baseline, condition, feeling
         }
 
         /// 语义主题：用于决定跳转提问等分支逻辑，不依赖展示文案字符匹配
@@ -29,6 +29,7 @@ enum BodyPatterns {
             case rhrRising
             case baselineSteady
             case conditionRecovery
+            case tiredWeekday
         }
 
         let kind: Kind
@@ -179,11 +180,18 @@ enum BodyPatterns {
                     zhHant: "每天出了身體天氣，這裡會幫你看出長期的恢復規律。",
                     en: "As your daily Body Weather builds up, your long-term recovery patterns will appear here."
                 )
-            } else {
+            } else if records.contains(where: { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil }) {
                 L10n.pick(
                     zhHans: "已经记了 \(total) 天。再攒几天数据，我就能看出你的睡眠、训练和恢复规律。",
                     zhHant: "已經記了 \(total) 天。再攢幾天資料，我就能看出你的睡眠、訓練和恢復規律。",
                     en: "Logged \(total) \(total == 1 ? "day" : "days") so far. Give me a few more days and I'll spot your sleep, training, and recovery patterns."
+                )
+            } else {
+                // 没有睡眠和心率数据时，不许诺看不出来的规律
+                L10n.pick(
+                    zhHans: "已经记了 \(total) 天。再过几天，我就能看出你的状态起伏和训练规律。",
+                    zhHant: "已經記了 \(total) 天。再過幾天，我就能看出你的狀態起伏和訓練規律。",
+                    en: "Logged \(total) \(total == 1 ? "day" : "days") so far. A few more days and I'll spot your ups, downs, and training rhythm."
                 )
             }
             return Verdict(
@@ -323,6 +331,9 @@ enum BodyPatterns {
         }
         if let condition = conditionPattern(in: records, calendar: calendar) {
             result.append(condition)
+        }
+        if let feeling = feelingPattern(in: records, calendar: calendar) {
+            result.append(feeling)
         }
         return Array(result.prefix(3))
     }
@@ -668,6 +679,39 @@ enum BodyPatterns {
         return nil
     }
 
+    /// 规律 5：哪一天最常说累。没戴表的人主要靠体感，这是他们最能看出规律的一条
+    static func feelingPattern(in records: [DayRecord], calendar: Calendar = .current) -> Pattern? {
+        let answered = records.filter { $0.summary.feeling != nil }
+        guard answered.count >= 10 else { return nil }
+        let byWeekday = Dictionary(grouping: answered) { calendar.component(.weekday, from: $0.id) }
+        let candidates = byWeekday.compactMap { weekday, days -> (weekday: Int, tired: Int, total: Int)? in
+            let tired = days.filter { $0.summary.feeling == .tired }.count
+            // 至少 3 次说累，而且这一天过半都说累，才算规律，不是碰巧
+            guard tired >= 3, tired * 2 > days.count else { return nil }
+            return (weekday, tired, days.count)
+        }
+        guard let top = candidates.max(by: { ($0.tired, -$0.weekday) < ($1.tired, -$1.weekday) }),
+              let sample = byWeekday[top.weekday]?.first?.id
+        else { return nil }
+        let name = Fmt.localized(sample, template: "EEEE")
+        return Pattern(
+            kind: .feeling,
+            topic: .tiredWeekday,
+            icon: "calendar",
+            title: L10n.pick(
+                zhHans: "\(name)最常说累",
+                zhHant: "\(name)最常說累",
+                en: "\(name)s tend to feel tiring"
+            ),
+            detail: L10n.pick(
+                zhHans: "这段时间的\(top.total)个\(name)，有\(top.tired)个说累。这天可以排轻一点。",
+                zhHant: "這段時間的\(top.total)個\(name)，有\(top.tired)個說累。這天可以排輕一點。",
+                en: "You said tired on \(top.tired) of \(top.total) \(name)s. Worth keeping that day lighter."
+            ),
+            isCaution: true
+        )
+    }
+
     // MARK: - 3. 值得回看的日子（自动拎出关键节点，不逼用户一个个格子戳）
 
     static func keyDays(
@@ -835,6 +879,12 @@ enum BodyPatterns {
                 zhHans: "我最近静息心率偏高，需要怎么调整？",
                 zhHant: "我最近靜息心率偏高，需要怎麼調整？",
                 en: "My resting heart rate is elevated lately — what should I change?"
+            )
+        case .tiredWeekday:
+            L10n.pick(
+                zhHans: "我每周总有一天特别容易累，安排上怎么避开？",
+                zhHant: "我每週總有一天特別容易累，安排上怎麼避開？",
+                en: "One day each week always leaves me tired — how should I plan around it?"
             )
         case .sleepSteady, .trainingSteady, .hrvRising, .rhrDropping, .baselineSteady, .conditionRecovery:
             L10n.pick(

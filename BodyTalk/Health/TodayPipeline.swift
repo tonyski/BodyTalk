@@ -93,9 +93,12 @@ enum TodayPipeline {
                 workoutSummaries[day] = summary
             }
         }
+        let steps = effectiveRaw.stepsDaily.reduce(into: [Date: Int]()) { result, entry in
+            if syncWindow.contains(entry.key), entry.value > 0 { result[entry.key] = Int(entry.value.rounded()) }
+        }
         let days = SharedStore.merge(
             past + [today], today: today.summary.date,
-            workoutSummaries: workoutSummaries, in: syncWindow, demo: isDemo)
+            workoutSummaries: workoutSummaries, steps: steps, in: syncWindow, demo: isDemo)
         // 回填的日子落盘后才记做完；只看从「健康」读到的数据，避免手动补记提前把 30 天回填标成做完
         if needsFullBackfill, !isDemo, !healthRaw.isEmpty {
             UserDefaults.standard.set(true, forKey: fullBackfillDoneKey)

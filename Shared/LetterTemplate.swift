@@ -126,6 +126,23 @@ enum LetterTemplate {
         return lines.joined(separator: "\n\n")
     }
 
+    /// 没戴表的人这周平均每天走了多少步：一句事实，接在署名前。戴表的人信里已经有 HRV、睡眠可说，不加。
+    /// 只算走完了的日子，至少 4 天才说，免得两三天的数代表一整周
+    static func stepsLine(for week: [DayRecord], hasWearable: Bool, today: Date, calendar: Calendar = .current) -> String? {
+        guard !hasWearable else { return nil }
+        let counts = week
+            .filter { !calendar.isDate($0.id, inSameDayAs: today) }
+            .compactMap(\.steps)
+            .filter { $0 > 0 }
+        guard counts.count >= 4 else { return nil }
+        let average = Fmt.count(Double(counts.reduce(0, +)) / Double(counts.count))
+        return L10n.pick(
+            zhHans: "这周你平均每天走了 \(average) 步。",
+            zhHant: "這週你平均每天走了 \(average) 步。",
+            en: "You averaged \(average) steps a day this week."
+        )
+    }
+
     /// 这周记得最多的那种近期状态和天数；一天都没有时是 nil
     private static func dominantCondition(in week: [DailySummary]) -> (kind: Condition, days: Int)? {
         let counts = Dictionary(grouping: week.compactMap(\.condition), by: { $0 }).mapValues(\.count)

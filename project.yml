@@ -37,7 +37,7 @@ targets:
           - en
           - zh-Hans
           - zh-Hant
-        NSHealthShareUsageDescription: Reads HRV, resting heart rate, sleep, and workouts on your iPhone to calculate today's Body Weather. Raw health data never leaves your device.
+        NSHealthShareUsageDescription: Reads HRV, resting heart rate, sleep, workouts, and steps on your iPhone to calculate today's Body Weather. Raw health data never leaves your device.
         NSHealthUpdateUsageDescription: Dollman on iPhone reads Apple Health. Apple Watch can save a workout when you choose to record with Apple Health.
         # 分享周日来信时选「存储图像」要用；只往相册里存，不读相册
         NSPhotoLibraryAddUsageDescription: Saves Sunday Letters as images to your Photos library.

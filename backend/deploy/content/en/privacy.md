@@ -1,10 +1,10 @@
 # Dollman Privacy Policy
 
-Last updated: December 3, 2026
+Last updated: December 5, 2026
 
 ## What we read
 
-With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity. Dollman never writes to Apple Health.
+With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, step count, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity, and step count only for display and Sunday Letters; it does not affect Body Weather. Dollman never writes to Apple Health.
 
 ## Health data stays on your iPhone
 

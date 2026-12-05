@@ -322,6 +322,7 @@ enum HealthToolbox {
             case .training: [.load]
             case .baseline: [.hrv, .restingHR]
             case .condition: [.recovery]
+            case .feeling: []
             }
         }
         var topics: [SourceTopic] = []

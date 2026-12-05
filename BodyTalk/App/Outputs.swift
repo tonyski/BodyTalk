@@ -296,6 +296,8 @@ enum MorningNotifier {
         let days = SharedStore.loadDays(demo: isDemo)  // 体感按钮和来信提醒共用，读一次
         // 今天已经说过体感（比如在手表上）就不再带按钮；以后几天还不知道，先都带上
         let feltToday = days.contains { $0.id == startOfToday && $0.summary.feeling != nil }
+        // 没戴表的人每天要先说体感才出天气：推送直接问这一句，长按就能答
+        let asksFeeling = !isDemo && SharedStore.loadToday(demo: isDemo)?.dataProfile != .wearable
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
         for offset in 0 ..< 7 {
             guard !Task.isCancelled else { return }
@@ -314,6 +316,17 @@ enum MorningNotifier {
                     ? L10n.pick(zhHans: "（演示）", zhHant: "（演示）", en: "[Demo] ")
                     : ""
                 content.body = demoPrefix + today.headline
+            } else if asksFeeling, offset > 0 || !feltToday {
+                content.title = L10n.pick(
+                    zhHans: "早，今天感觉怎么样？",
+                    zhHant: "早，今天感覺怎麼樣？",
+                    en: "Morning — how do you feel today?"
+                )
+                content.body = L10n.pick(
+                    zhHans: "长按直接选，我帮你定今天适合做什么。",
+                    zhHant: "長按直接選，我幫你定今天適合做什麼。",
+                    en: "Press and hold to answer — I'll figure out what fits today."
+                )
             } else {
                 // 这时还没算出那天的结果，不说「我看过了」这种没发生的事
                 content.title = L10n.pick(

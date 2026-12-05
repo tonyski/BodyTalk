@@ -292,10 +292,31 @@ struct RawHealthData: Sendable, Equatable {
     /// key 是醒来那天的 0 点
     var sleepNights: [Date: SleepNight] = [:]
     var workouts: [WorkoutEntry] = []
+    /// 每天的步数。只用来显示和写信，不参与天气判定
+    var stepsDaily: [Date: Double] = [:]
 
     var isEmpty: Bool {
-        hrvDaily.isEmpty && restingHRDaily.isEmpty && sleepNights.isEmpty && workouts.isEmpty
+        hrvDaily.isEmpty && restingHRDaily.isEmpty && sleepNights.isEmpty && workouts.isEmpty && stepsDaily.isEmpty
     }
+}
+
+/// 近 30 天里「健康」读到过哪些数据。界面按它决定显示哪几项，不看今天有没有：
+/// 今天没同步不会让一格变成「–」，从来没有过的也不会天天提醒用户缺什么。
+struct DataCoverage: Codable, Sendable, Equatable {
+    var hrv = false
+    var restingHR = false
+    var sleep = false
+    var steps = false
+    var workouts = false
+
+    /// 有没有来自穿戴设备的心率类数据
+    var hasWearable: Bool { hrv || restingHR }
+    var isEmpty: Bool { !hasWearable && !sleep && !steps && !workouts }
+}
+
+/// 三档用户：戴表、只有手机、什么都读不到。所有「缺数据」的显示都只看这一处。
+enum DataProfile: Sendable, Equatable {
+    case wearable, phone, none
 }
 
 struct TodaySnapshot: Codable, Sendable, Equatable {
@@ -306,16 +327,31 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
     let baselineDays: Int
     /// 有没有来自穿戴设备的心率类数据（HRV 或静息心率）
     let hasWatchData: Bool
+    /// 近 30 天读到过哪些数据。可选：旧快照没有这一项，按其他字段推断
+    var coverage: DataCoverage? = nil
+    /// 昨天全天的步数。用昨天而不是今天：早上的步数只有几百，没有意义
+    var yesterdaySteps: Double? = nil
 
     /// 简化判定：HRV 基线不够，天气靠用户自己说的体感加上睡眠和训练来定。
     var isSimplified: Bool {
         summary.hrvBaseline == nil || baselineDays < WeatherConfig.standard.minBaselineDays
     }
 
-    /// 「健康」里什么都读不到：没授权，或者没有任何设备在记录。
-    var lacksHealthData: Bool {
-        !hasWatchData && summary.sleepHours == nil && sleepBaselineHours == nil && summary.load28dAvg == nil
+    var dataCoverage: DataCoverage {
+        coverage ?? DataCoverage(
+            hrv: hasWatchData, restingHR: hasWatchData,
+            sleep: summary.sleepHours != nil || sleepBaselineHours != nil,
+            workouts: summary.load28dAvg != nil)
     }
+
+    var dataProfile: DataProfile {
+        let coverage = dataCoverage
+        if coverage.hasWearable { return .wearable }
+        return coverage.isEmpty ? .none : .phone
+    }
+
+    /// 「健康」里什么都读不到：没授权，或者没有任何设备在记录。
+    var lacksHealthData: Bool { dataProfile == .none }
 }
 
 // MARK: - 本地历史
@@ -333,6 +369,8 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     /// 协调手机与手表的体感，延迟送达的旧编辑不覆盖新选择。
     var feelingUpdatedAt: Date? = nil
     var awaitingHealthSummary: Bool? = nil
+    /// 当天的步数（今天是截至刷新时）。不放进 `summary`：步数一整天都在变，放进去会让当天那句话反复作废重写
+    var steps: Int? = nil
     /// 当天的训练分钟数（已去重、已排除忽略项）；0 表示有记录但不足 1 分钟，nil 表示没有记录。
     var workoutMinutes: Int? = nil
     /// 当天从「健康」聚合的主要训练类型（按时长降序）

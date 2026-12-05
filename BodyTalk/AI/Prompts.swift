@@ -120,6 +120,7 @@ enum Prompts {
             - resting_hr_bpm / resting_hr_baseline_30d_bpm：静息心率 / 平时，单位 bpm
             - sleep_hours_last_night / deep_sleep_ratio：前一晚睡了几小时 / 深睡占比
             - training_load_7d / training_load_weekly_avg_28d：近 7 天训练负荷 / 近 4 周的每周平均
+            - steps_yesterday：昨天走了多少步。只作背景参考，不用它判断恢复，也不要催用户多走
             - self_reported_feeling：用户自己说的体感（精神 / 一般 / 累），要当真
             - self_reported_mood：用户自己说心情不太好时是「低落」；没有这个字段就是用户没说，不要猜。它不影响天气等级，只影响你怎么说话
             - recent_condition：用户自己说的最近这几天的状态（生病恢复中 / 肌肉酸痛 / 生理期 / 出差熬夜），过几天自己失效；
@@ -140,6 +141,7 @@ enum Prompts {
             - resting_hr_bpm / resting_hr_baseline_30d_bpm：靜息心率 / 平時，單位 bpm
             - sleep_hours_last_night / deep_sleep_ratio：前一晚睡了幾小時 / 深睡占比
             - training_load_7d / training_load_weekly_avg_28d：近 7 天訓練負荷 / 近 4 週的每週平均
+            - steps_yesterday：昨天走了多少步。只作背景參考，不用它判斷恢復，也不要催使用者多走
             - self_reported_feeling：使用者自己說的體感（精神 / 一般 / 累），要當真
             - self_reported_mood：使用者自己說心情不太好時是「低落」；沒有這個欄位就是沒說，不要猜。它不影響天氣等級，只影響你怎麼說話
             - recent_condition：使用者自己說的最近這幾天的狀態（生病恢復中 / 肌肉痠痛 / 生理期 / 出差熬夜），過幾天自動失效；
@@ -160,6 +162,7 @@ enum Prompts {
             - resting_hr_bpm / resting_hr_baseline_30d_bpm: resting heart rate / 30-day usual (bpm)
             - sleep_hours_last_night / deep_sleep_ratio: last night's sleep hours / deep sleep ratio
             - training_load_7d / training_load_weekly_avg_28d: 7-day training load / 4-week weekly average
+            - steps_yesterday: steps walked yesterday. Background only — don't judge recovery from it or push the user to walk more
             - self_reported_feeling: user's self-reported feeling (Energized / Okay / Tired) — take it seriously
             - self_reported_mood: "Low" when the user says they're feeling down; omitted otherwise — never guess. Does not change weather, only tone.
             - recent_condition: user's ongoing note (Recovering from illness / Muscle soreness / Menstrual period / Late nights / travel), auto-expires in a few days; omitted otherwise — never guess. Affects advice and tone only; never diagnose or probe.
@@ -665,6 +668,7 @@ enum Prompts {
         let self_reported_feeling: String?
         let self_reported_mood: String?
         let recent_condition: String?
+        var steps_yesterday: Int?
         var main_sport: String?
         var user_goal: String?
         var user_limits: String?
@@ -693,9 +697,14 @@ enum Prompts {
     static func summaryJSON(
         for day: DailySummary,
         sportsDescription: String? = SharedStore.effectiveSportsDescription(demo: TodayPipeline.isDemo),
-        memory: UserMemory = SharedStore.loadMemory()
+        memory: UserMemory = SharedStore.loadMemory(),
+        stepsYesterday: Double? = nil
     ) throws -> String {
         var payload = payload(for: day)
+        // 昨天的步数记在今天的快照上，只有问的是今天时才带
+        let today = SharedStore.loadToday(demo: TodayPipeline.isDemo)
+        payload.steps_yesterday = (stepsYesterday ?? (today?.summary.date == day.date ? today?.yesterdaySteps : nil))
+            .map { Int($0.rounded()) }
         payload.main_sport = sportsDescription
         payload.user_goal = memory.goal
         payload.user_limits = memory.limits

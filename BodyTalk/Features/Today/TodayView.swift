@@ -333,9 +333,9 @@ struct TodayView: View {
                     en: "Hi, I'm Dollman — let me get to know your body"
                 ),
                 message: L10n.pick(
-                    zhHans: "我读你的心率、睡眠和训练记录，在手机上算出今天适合做什么。原始数据不离开手机。\n\n没有手表也能用。",
-                    zhHant: "我讀取你的心率、睡眠和訓練記錄，在手機上算出今天適合做什麼。原始資料不離開手機。\n\n沒有手錶也能用。",
-                    en: "I read your heart rate, sleep, and workouts on your iPhone to figure out what fits your body today. Raw data never leaves your phone.\n\nWorks even without a watch."
+                    zhHans: "每天告诉我一句感觉怎么样，我帮你定今天适合做什么。戴着手表的话，我还会看心率和睡眠。\n\n原始数据不离开手机。",
+                    zhHant: "每天告訴我一句感覺怎麼樣，我幫你定今天適合做什麼。戴著手錶的話，我還會看心率和睡眠。\n\n原始資料不離開手機。",
+                    en: "Tell me how you feel each day, and I'll figure out what fits your body today. If you wear a watch, I'll also read your heart rate and sleep.\n\nRaw data never leaves your phone."
                 ),
                 hint: L10n.pick(
                     zhHans: "下一页可以选择让我读取哪些数据。",
@@ -378,6 +378,7 @@ struct TodayView: View {
                                 snapshot: snapshot,
                                 isDemo: model.isDemo,
                                 isThinking: model.isAskingAI,
+                                isGettingStarted: model.isGettingStarted,
                                 onDemo: { model.selectDemoScenario(.sunny) }
                             ) { feeling in
                                 askingWhy = shouldAskWhy(after: feeling, snapshot: snapshot)
@@ -553,12 +554,12 @@ struct TodayView: View {
                     .opacity(0.9)
             }
 
-            // 三个数字都是空的（没授权或没有设备）就不摆一张空卡片；
-            // 非演示模式下留一条轻入口，避免用户误关「健康」权限后永远找不到检查路径。
+            // 什么都读不到（没授权或没有设备）就不摆一张空卡片。
+            // 刚开始用的几天留一条轻入口，免得误关了「健康」权限找不到检查的地方；之后收进设置里的「健康数据」，首页不再提。
             // 「健康」不告诉 App 读权限是不是被拒了，分不清「没授权」和「没设备」，所以措辞和问体感那页一样留条件
             if !snapshot.lacksHealthData {
-                MetricsCard(snapshot: snapshot) { sheet = .detail }
-            } else if !model.isDemo {
+                MetricsCard(snapshot: snapshot, trainingDays: model.recentTraining?.activeDays) { sheet = .detail }
+            } else if !model.isDemo, model.isGettingStarted {
                 // 两条出路并排放在一张紧凑轻条里：新装无数据时保持直接可见（满足 5.1.1(iv)），同时给偶人留出垂直空间
                 HStack(spacing: 0) {
                     Button {

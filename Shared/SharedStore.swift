@@ -86,6 +86,7 @@ enum SharedStore {
         _ snapshots: [TodaySnapshot],
         today: Date,
         workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:],
+        steps: [Date: Int] = [:],
         in window: Set<Date> = [],
         demo: Bool = false
     ) -> [DayRecord] {
@@ -107,6 +108,8 @@ enum SharedStore {
                         days[index].workoutSports = sports
                         days[index].workoutLabel = label
                     }
+                    // 步数随数据更新，不动那天的天气和那句话；这次没读到（锁屏时读不了「健康」）就保留上次的
+                    if let count = steps[day], days[index].steps != count { days[index].steps = count }
                 }
             }
             if days != existing { saveDays(days, demo: demo) }
