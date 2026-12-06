@@ -88,6 +88,8 @@ struct TodayView: View {
             // 天空和天气动画由 HomePager 画在最底层，三页共用，滑到别的页时天空不跟着走
             content
         }
+        // 铺满整页：加载时内容只有一个小转圈，不撑开的话顶栏会跟着它一起落到屏幕中间
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .foregroundStyle(.white)
         .skyEdgeFade(bottom: showsAskBar)

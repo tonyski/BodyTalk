@@ -45,7 +45,9 @@ struct DemoMenuButton: View {
             .opacity(0.9)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(.black.opacity(isOpen ? 0.3 : 0.18), in: Capsule())
+            .skyChip(in: Capsule())
+            // 面板展开时再压深一点，和训练页「⋯」一样
+            .background(.black.opacity(isOpen ? 0.08 : 0), in: Capsule())
             .animation(openAnimation, value: shown)
             .frame(minHeight: 44)
             .contentShape(Rectangle())

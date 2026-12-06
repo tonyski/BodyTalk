@@ -289,7 +289,7 @@ struct SettingsView: View {
         ) {
             HStack(spacing: 10) {
                 SettingsLabel(icon: "sun.horizon", title: "早上提醒")
-                    // 右边还有时间和开关：英文「Morning Reminder」会折成两行，宁可略缩字号
+                    // 右边还有时间和开关：英文用短的「Morning Note」才放得下；万一还挤（字号调大时），宁可略缩也不折行
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
