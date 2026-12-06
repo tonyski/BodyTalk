@@ -143,14 +143,23 @@ struct SettingsView: View {
                 title: LocalizedStringKey(L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Membership")),
                 detail: membership.isPro
                     ? L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
-                    : L10n.pick(zhHans: "多问多排", zhHant: "多問多排", en: "More questions & plans"),
+                     : membership.trialNote != nil
+                        // 有免费试用就说一句，最能让人点进去看；没有就只留箭头，好处交给付费墙讲
+                        ? L10n.pick(zhHans: "可免费试用", zhHant: "可免費試用", en: "Free Trial")
+                        : nil,
                 accessory: .chevron
             )
         }
         .buttonStyle(PressScaleButtonStyle())
     }
 
-    // MARK: - 身份卡：页首放偶人，告诉人这是偶人的设置；档位小签挂在名字旁，入口在「偶人 AI」里
+    // MARK: - 身份卡：两行字，白卡上透一层很淡的今天天色，右边半身偶人随天气换姿势（取景照桌面小组件）。
+    // 有画面，但颜色压得很低，字还是石墨黑，和下面的设置是一家人
+
+    private var todayWeather: Weather? { model.snapshot?.summary.weather }
+
+    /// 出过天气的天数：「已陪你 N 天」
+    private var companionDays: Int { model.days.filter { $0.summary.weather != nil }.count }
 
     private var identityCard: some View {
         identityCardContent
@@ -160,34 +169,97 @@ struct SettingsView: View {
     }
 
     private var identityCardContent: some View {
-        HStack(spacing: 14) {
-            DollAvatar(
-                pose: .waving,
-                expression: membership.isPro ? .happy : .normal,
-                framing: .full,
-                size: 56
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text("偶人")
-                        .font(.title3.weight(.semibold))
-                    // 档位挂在名字旁：会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
-                    if showsMembership {
-                        PlanTag(isMember: membership.isPro)
-                            .transition(.opacity)
-                    }
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let tint = todayWeather?.skyColors ?? SkyBackground.neutral
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman"))
+                    .font(.system(.title3, design: .rounded).weight(.bold))
+                if showsMembership {
+                    PlanTag(isMember: membership.isPro)
+                        .transition(.opacity)
                 }
-                // 副标题只讲偶人是谁，档位交给小签
-                Text(L10n.pick(zhHans: "陪你看身体天气", zhHant: "陪你看身體天氣", en: "Your body weather"))
-                    .font(.subheadline)
-                    .opacity(0.55)
-                    .lineLimit(1)
             }
-            Spacer(minLength: 8)
+            // 第二行：今天的天气 + 陪了多久，天气图标和首页同一个
+            HStack(spacing: 5) {
+                if let weather = todayWeather {
+                    Image(systemName: weather.symbol)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.footnote)
+                        .accessibilityHidden(true)  // 后面的字已经说了今天什么天
+                }
+                Text(companionLine)
+                    .opacity(0.55)
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .settingsCard()
+        .padding(.leading, 20)
+        .padding(.trailing, Self.dollViewport.width)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: Self.dollViewport.height, alignment: .leading)
+        .background {
+            ZStack(alignment: .bottomTrailing) {
+                Color.white
+                // 今天的天色只透一层：晴偏暖、雨偏灰，看得出是哪天，又不抢下面的设置
+                LinearGradient(colors: tint, startPoint: .topTrailing, endPoint: .bottomLeading)
+                    .opacity(0.16)
+                halfBodyDoll(tint: tint)
+            }
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(tint[0].opacity(0.12), lineWidth: 0.5) }
+    }
+
+    /// 右边留给偶人的一块
+    private static let dollViewport = CGSize(width: 112, height: 78)
+
+    /// 半身偶人，取景照桌面小组件：放大后从卡片底边探出来，伞、举起的手、躺姿各从不同的边进画面
+    private func halfBodyDoll(tint: [Color]) -> some View {
+        let viewport = Self.dollViewport
+        let pose = DollView.Pose(weather: todayWeather)
+        let (scale, centerX, top, limit): (CGFloat, CGFloat, CGFloat, CGFloat) = switch pose {
+        case .umbrella: (1.22, 0.42, -0.036, 1.72)
+        case .resting: (1.50, 0.66, -0.29, 2.60)
+        default: (1.50, 0.54, -0.24, 2.45)
+        }
+        let width = min(viewport.width * scale, viewport.height * limit)
+        let height = width * DollView.heightRatio(pose)
+        return ZStack {
+            // 偶人身后一团淡淡的天色，像小组件里托着偶人的那片光
+            Ellipse()
+                .fill(tint[tint.count - 1].opacity(0.22))
+                .frame(width: viewport.width * 1.5, height: viewport.height * 1.0)
+                .rotationEffect(.degrees(-14))
+                .position(x: viewport.width * 0.55, y: viewport.height * 1.0)
+            DollView(
+                pose: pose,
+                size: width,
+                expression: membership.isPro ? .happy : .normal,
+                drawsShadow: false,
+                drawsZzz: false,
+                drawsHangingLoop: false
+            )
+            .position(x: viewport.width * centerX, y: height / 2 + width * top)
+        }
+        .frame(width: viewport.width, height: viewport.height)
+        .accessibilityHidden(true)
+    }
+
+    /// 名字下面一句：陪了多久。头几天还没什么可数的，就说偶人是做什么的
+    private var companionLine: String {
+        let days = companionDays
+        guard days >= 2 else {
+            let intro = L10n.pick(zhHans: "每天陪你看身体天气", zhHant: "每天陪你看身體天氣", en: "Your daily body weather")
+            guard let weather = todayWeather else { return intro }
+            return L10n.pick(zhHans: "今天\(weather.name) · \(intro)", zhHant: "今天\(weather.name) · \(intro)",
+                             en: "\(weather.name) today · \(intro)")
+        }
+        let together = L10n.pick(zhHans: "已陪你 \(days) 天", zhHant: "已陪你 \(days) 天", en: "\(days) days together")
+        guard let weather = todayWeather else { return together }
+        return L10n.pick(zhHans: "今天\(weather.name) · \(together)", zhHant: "今天\(weather.name) · \(together)",
+                         en: "\(weather.name) today · \(together)")
     }
 
     // MARK: - 通知：早上提醒和周日来信各一个开关，打开任意一个时才要系统权限；说明写清楚会推什么
@@ -207,10 +279,17 @@ struct SettingsView: View {
 
     private var notifySection: some View {
         SettingsSection(
-            footer: "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。"
+            footer: LocalizedStringKey(L10n.pick(
+                zhHans: "早上看身体天气，周日晚上看信。",
+                zhHant: "早上看身體天氣，週日晚上看信。",
+                en: "Body weather each morning, your letter Sunday night."
+            ))
         ) {
             HStack(spacing: 10) {
                 SettingsLabel(icon: "sun.horizon", title: "早上提醒")
+                    // 右边还有时间和开关：英文「Morning Reminder」会折成两行，宁可略缩字号
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 if morningOn {
                     DatePicker("早上提醒", selection: $notifyTime, in: Self.morningRange, displayedComponents: .hourAndMinute)
@@ -275,7 +354,11 @@ struct SettingsView: View {
 
     // 免责跟着「依据与参考」走：说清建议从哪来，也说清它不是什么
     private var aboutSection: some View {
-        SettingsSection(footer: "偶人不是医疗产品，身体不舒服请去看医生。") {
+        SettingsSection(footer: LocalizedStringKey(L10n.pick(
+            zhHans: "偶人不能代替医生，不舒服请去看医生。",
+            zhHant: "偶人不能代替醫生，不舒服請去看醫生。",
+            en: "Dollman isn't a doctor. If you feel unwell, see one."
+        ))) {
             if !aiAvailable {
                 privacyRow
                 SettingsHairline().padding(.leading, 46)
@@ -466,6 +549,7 @@ private struct PlanTag: View {
         Text(isMember
              ? L10n.pick(zhHans: "会员", zhHant: "會員", en: "Member")
              : L10n.pick(zhHans: "免费", zhHant: "免費", en: "Free"))
+            // 会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
             .font(.caption2.weight(.bold))
             .foregroundStyle(isMember ? Color.white : Color.settingsInk.opacity(0.6))
             .padding(.horizontal, 7)

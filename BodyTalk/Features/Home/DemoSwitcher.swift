@@ -27,9 +27,12 @@ struct DemoMenuButton: View {
             withAnimation(openAnimation) { isOpen.toggle() }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: shown.switcherSymbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .contentTransition(.symbolEffect(.replace))
+                // 英文三个标签更宽，带图标的胶囊会压到「Records」：英文只留字和箭头，场景展开面板再看
+                if !L10n.isEnglish {
+                    Image(systemName: shown.switcherSymbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .contentTransition(.symbolEffect(.replace))
+                }
                 // 胶囊只说「演示」：它是「你在看演示」的标记，三页顶栏一直在。具体哪个场景看图标、展开面板再看。
                 // 写场景名（「雷雨」）时紧挨着首页大标题像个天气筛选器，「只有手机」还会顶到「记录」
                 Text(L10n.pick(zhHans: "演示", zhHant: "演示", en: "Demo"))

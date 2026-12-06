@@ -51,9 +51,9 @@ enum AIConsent: String, Sendable {
     /// 设置里「偶人 AI」开关下面那句：人已经在设置里，不用再说「去设置里关」
     static var settingsNote: String {
         L10n.pick(
-            zhHans: "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。",
-            zhHant: "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。",
-            en: "When enabled, Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone."
+            zhHans: "打开后，健康摘要会发给在线 AI。原始健康数据只留在手机上。",
+            zhHant: "打開後，健康摘要會傳給線上 AI。原始健康資料只留在手機上。",
+            en: "When on, health summaries go to an online AI. Raw health data stays on your iPhone."
         )
     }
 }
