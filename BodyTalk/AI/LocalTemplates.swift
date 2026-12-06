@@ -278,7 +278,7 @@ enum LocalTemplates {
                     en: "HRV is a little below usual — train as normal, just don't redline."
                 )
             case .restingHR:
-                if let hr = s.restingHR, let base = s.restingHRBaseline {
+                if let hr = s.judgedRestingHR, let base = s.restingHRBaseline {
                     let delta = Fmt.int(hr - base)
                     return L10n.pick(
                         zhHans: "静息心率比平时高 \(delta) 下，今天收着点练。",

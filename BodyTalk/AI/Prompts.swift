@@ -681,7 +681,7 @@ enum Prompts {
             weather_cn: day.weather?.name,
             hrv_3d_avg_ms: round1(day.hrv3d),
             hrv_baseline_30d_ms: round1(day.hrvBaseline),
-            resting_hr_bpm: round1(day.restingHR),
+            resting_hr_bpm: round1(day.judgedRestingHR),
             resting_hr_baseline_30d_bpm: round1(day.restingHRBaseline),
             sleep_hours_last_night: round1(day.sleepHours),
             deep_sleep_ratio: round2(day.deepSleepRatio),

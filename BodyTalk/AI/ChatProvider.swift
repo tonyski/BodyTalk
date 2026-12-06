@@ -240,7 +240,9 @@ struct ChatProvider: AIProvider {
                     var cachedRaw: RawHealthData?
                     var turnKey: String?
                     for round in 0 ..< 4 {
-                        let usage = round > 0 ? (turnKey == nil ? "chat-followup" : "tool-followup") : "ask"
+                        // 后续轮次必须带首轮的 turn 令牌：后台不认没令牌的追问，与其多扣次数，不如直接说出错
+                        if round > 0, turnKey == nil { throw AIError.badResponse(status: 0) }
+                        let usage = round > 0 ? "tool-followup" : "ask"
                         let result = try await stream(
                             messages, allowTools: round < 3, usage: usage, turnKey: turnKey
                         ) { continuation.yield($0) }

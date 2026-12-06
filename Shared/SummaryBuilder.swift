@@ -40,9 +40,12 @@ enum SummaryBuilder {
 
         let rhrBaseline = Baseline.mean(
             Baseline.window(raw.restingHRDaily, before: today, days: window, calendar: calendar))
-        // 今天的静息心率常常要到下午才有，没有就用昨天的
+        // 判定用昨天一整天的静息心率：今天的要到下午才有，换上去会让同一天的天气中途变卦。
+        // 昨天没戴表才用今天的。记下来给记录页画的仍是这天自己的值
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today)
-        let restingHR = raw.restingHRDaily[today] ?? yesterday.flatMap { raw.restingHRDaily[$0] }
+        let yesterdayRHR = yesterday.flatMap { raw.restingHRDaily[$0] }
+        let restingHR = yesterdayRHR ?? raw.restingHRDaily[today]
+        let dayRestingHR = raw.restingHRDaily[today] ?? yesterdayRHR
 
         let lastNight = raw.sleepNights[today]
         let sleepBaselineValues = Baseline.window(
@@ -72,7 +75,7 @@ enum SummaryBuilder {
             date: today,
             hrv3d: input.hrv3d,
             hrvBaseline: input.hrvBaseline,
-            restingHR: input.restingHR,
+            restingHR: dayRestingHR,
             restingHRBaseline: input.restingHRBaseline,
             sleepHours: input.sleepHours,
             deepSleepRatio: lastNight?.deepRatio,
@@ -81,7 +84,8 @@ enum SummaryBuilder {
             weather: assessment.weather,
             feeling: feeling,
             mood: mood,
-            condition: condition
+            condition: condition,
+            weatherRestingHR: restingHR
         )
         return TodaySnapshot(
             summary: summary,
@@ -370,14 +374,15 @@ enum SummaryBuilder {
     }
 
     private static func workoutCount(_ workouts: [WorkoutEntry], lastDays: Int, today: Date, calendar: Calendar) -> Int {
-        guard let start = calendar.date(byAdding: .day, value: -(lastDays - 1), to: today) else { return 0 }
-        return workouts.filter { $0.date >= start }.count
+        guard let start = calendar.date(byAdding: .day, value: -lastDays, to: today) else { return 0 }
+        return workouts.filter { $0.date >= start && $0.date < today }.count
     }
 
-    /// 最近 `lastDays` 天（含今天）的训练负荷之和；窗口内没有训练返回 nil。
+    /// 今天之前 `lastDays` 天（不含今天）的训练负荷之和；窗口内没有训练返回 nil。
+    /// 今天练的只算进明天：照建议练完，今天的天气不该因此变差
     private static func load(_ workouts: [WorkoutEntry], lastDays: Int, today: Date, calendar: Calendar) -> Double? {
-        guard let start = calendar.date(byAdding: .day, value: -(lastDays - 1), to: today) else { return nil }
-        let inWindow = workouts.filter { $0.date >= start }
+        guard let start = calendar.date(byAdding: .day, value: -lastDays, to: today) else { return nil }
+        let inWindow = workouts.filter { $0.date >= start && $0.date < today }
         return inWindow.isEmpty ? nil : inWindow.reduce(0) { $0 + $1.load }
     }
 }

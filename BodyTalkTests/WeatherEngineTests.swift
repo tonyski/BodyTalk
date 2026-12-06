@@ -30,6 +30,12 @@ struct WeatherEngineTests {
         #expect(result.abnormalCount == 0)
     }
 
+    @Test func sunnyWhenHRVWithinDailyWobbleOfBaseline() {
+        var input = healthy()
+        input.hrv3d = 51 // 只低基线 2%：日常波动，仍算晴
+        #expect(WeatherEngine.assess(input).weather == .sunny)
+    }
+
     @Test func cloudyWithOneAbnormalSignal() {
         var input = healthy()
         input.sleepHours = 5.5
@@ -220,6 +226,22 @@ struct SummaryBuilderTests {
         #expect(s.load7d == 60)
         #expect(s.load28dAvg == 60)
         #expect(s.weather == .sunny)
+
+        // 今天练的、今天才出的静息心率都不改今天的天气：照建议练完，下午打开还是那个结论
+        var later = raw
+        later.workouts.append(WorkoutEntry(date: now.addingTimeInterval(3600), minutes: 120, intensity: 2.5))
+        later.restingHRDaily[today] = 70
+        let afternoon = SummaryBuilder.build(from: later, now: now.addingTimeInterval(8 * 3600), calendar: calendar)
+        #expect(afternoon.summary.load7d == 60)
+        #expect(afternoon.summary.judgedRestingHR == 55) // 判定仍用昨天的
+        #expect(afternoon.summary.restingHR == 70)       // 记录页画这天自己的
+        #expect(afternoon.summary.weather == .sunny)
+
+        // 昨天没戴表：判定用今天的
+        var noYesterday = raw
+        noYesterday.restingHRDaily[day(-1, from: today)] = nil
+        noYesterday.restingHRDaily[today] = 57
+        #expect(SummaryBuilder.build(from: noYesterday, now: now, calendar: calendar).summary.judgedRestingHR == 57)
     }
 
     @Test func accumulatingWithFewDaysOfData() {
@@ -253,15 +275,15 @@ struct SummaryBuilderTests {
         #expect(SummaryBuilder.build(from: raw, now: now, calendar: calendar).summary.weather != .sunny)
     }
 
-    @Test func mergeFreezesPastDaysAndDiscardsTodaysCopy() {
+    @Test func mergeFreezesPastDaysAndDiscardsTodaysCopyWhenWeatherChanges() {
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8))!
         let today = calendar.startOfDay(for: now)
         let yesterday = day(-1, from: today)
 
-        func snapshot(on date: Date, hrv: Double) -> TodaySnapshot {
+        func snapshot(on date: Date, hrv: Double, recent: Double? = nil) -> TodaySnapshot {
             var raw = RawHealthData()
             for offset in -30 ... 0 {
-                raw.hrvDaily[calendar.date(byAdding: .day, value: offset, to: date)!] = hrv
+                raw.hrvDaily[calendar.date(byAdding: .day, value: offset, to: date)!] = offset > -3 ? recent ?? hrv : hrv
             }
             return SummaryBuilder.build(from: raw, now: date.addingTimeInterval(3600), calendar: calendar)
         }
@@ -281,13 +303,27 @@ struct SummaryBuilderTests {
 
         // 昨天：原样保留
         #expect(merged[0] == stored[0])
-        // 今天：摘要更新、文案作废
+        // 今天：摘要更新；天气没变，只是数值波动，那句话留着
         #expect(merged[1].summary.hrv3d == 40)
-        #expect(merged[1].copy == nil)
-        #expect(merged[1].copyIsAI == false)
+        #expect(merged[1].copy == copy)
+        #expect(merged[1].copyIsAI == true)
 
         // 摘要没变时什么都不动
         #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today) == merged)
+
+        // 天气没变、但 HRV 跌破了门槛：原因换了，那句话也作废
+        var slightlyLow = SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40, recent: 38)], today: today)
+        #expect(slightlyLow[1].summary.weather == .cloudy) // 0 项偏离，HRV 只是略低
+        slightlyLow[1].copy = copy
+        let reason = SharedStore.merged(slightlyLow, with: [snapshot(on: today, hrv: 40, recent: 34)], today: today)
+        #expect(reason[1].summary.weather == .cloudy)     // HRV 偏离一项，仍是多云
+        #expect(reason[1].copy == nil)
+
+        // 天气变了：那句话作废
+        let changed = SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40, recent: 20)], today: today)
+        #expect(changed[1].summary.weather != merged[1].summary.weather)
+        #expect(changed[1].copy == nil)
+        #expect(changed[1].copyIsAI == false)
     }
 
     @Test func staleRecomputeDoesNotOverwriteWhatUserJustTapped() {

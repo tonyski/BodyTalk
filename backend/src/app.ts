@@ -300,19 +300,21 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const day = quotaDay(startedAt);
     const scope = scopeFor(device, pro);
     const purpose = request.headers.get("x-bodytalk-purpose");
-    const turn = purpose === "tool-followup" ? turnClaims(request, deviceId) : null;
-    if (purpose === "tool-followup" && !turn) return json(400, { error: "invalid_turn" });
+    // 追问只认首轮签发的 turn 令牌（每轮最多 3 次），不能用来绕开每天的提问次数
+    const isFollowup = purpose === "tool-followup" || purpose === "chat-followup";
+    const turn = isFollowup ? turnClaims(request, deviceId) : null;
+    if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
     const kind: UsageKind = purpose === "chat" || purpose === "ask"
       ? "chat"
       : purpose === "plan"
         ? "plan"
-        : purpose === "chat-followup" || purpose === "tool-followup"
+        : isFollowup
           ? "followup"
           : purpose === "suggestions" ? "suggestions" : "system";
     const limits = {
       chat: chatLimit,
       plan: pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS,
-      followup: turn ? 3 : Math.max(chatLimit, 20) * 3,
+      followup: 3,
       suggestions: Math.max(chatLimit, 20),
       system: config.dailySystemLimit,
     };

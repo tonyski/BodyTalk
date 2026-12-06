@@ -46,8 +46,8 @@ struct MetricsCard: View {
             if coverage.restingHR {
                 list.append(Item(
                     title: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR"),
-                    value: summary.restingHR.map(Fmt.int), unit: "bpm",
-                    delta: delta(summary.restingHR, summary.restingHRBaseline, 1),
+                    value: summary.judgedRestingHR.map(Fmt.int), unit: "bpm",
+                    delta: delta(summary.judgedRestingHR, summary.restingHRBaseline, 1),
                     alert: alert(.restingHR, L10n.pick(zhHans: "偏高", zhHant: "偏高", en: "High")),
                     spokenUnit: L10n.pick(zhHans: "次每分", zhHant: "次每分", en: "bpm")))
             }

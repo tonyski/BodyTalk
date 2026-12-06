@@ -22,6 +22,8 @@ struct WeatherConfig: Sendable, Equatable {
     var minBaselineDays = 14
     /// 基线窗口长度
     var baselineWindowDays = 30
+    /// 各项都正常时，HRV 不低于基线这个比例以内就算晴：正好落在均值下面一点点是日常波动，不该一半日子都判多云
+    var sunnyHRVTolerance = 0.03
 
     static let standard = WeatherConfig()
 }
@@ -82,8 +84,8 @@ enum WeatherEngine {
         let weather: Weather
         switch abnormal {
         case 0:
-            // 晴天要求 HRV 确实不低于基线；HRV 缺数据时保守给多云
-            if let hrv = input.hrv3d, let base = input.hrvBaseline, hrv >= base {
+            // 晴天要求 HRV 不低于基线（留一点日常波动的余量）；HRV 缺数据时保守给多云
+            if let hrv = input.hrv3d, let base = input.hrvBaseline, hrv >= base * (1 - config.sunnyHRVTolerance) {
                 weather = .sunny
             } else {
                 weather = .cloudy

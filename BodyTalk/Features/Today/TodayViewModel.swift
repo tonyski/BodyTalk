@@ -815,10 +815,13 @@ final class TodayViewModel {
 
         guard days.contains(where: \.didTrain) || !recentWorkouts.isEmpty else { return nil }
 
-        // 与「为什么是这个天气」保持同一口径：训练记录还不够判断负荷时不展示容易误导的倍数
+        // 与「为什么是这个天气」保持同一口径：训练记录还不够判断负荷时不展示容易误导的倍数。
+        // 判定用的负荷不含今天（今天练的算进明天）；这张卡画了今天的柱子，说的量也把今天算上
         let loadSignal = snapshot.assessment.signals.first { $0.kind == .load }
+        let load = active
+            .filter { calendar.startOfDay(for: $0.date) >= startOfWindow && calendar.startOfDay(for: $0.date) <= today }
+            .reduce(0) { $0 + $1.load }
         let loadText: String? = if loadSignal?.hasData == true,
-                                   let load = snapshot.summary.load7d,
                                    let avg = snapshot.summary.load28dAvg,
                                    avg > 0 {
             if load / avg >= 1.5 {
@@ -840,7 +843,8 @@ final class TodayViewModel {
         } else {
             nil
         }
-        let loadIsHigh = loadSignal?.isAbnormal == true
+        let loadIsHigh = loadText != nil
+            && snapshot.summary.load28dAvg.map { load > $0 * (1 + WeatherConfig.standard.loadSpikeRatio) } == true
         return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh, workouts: recentWorkouts, language: L10n.code)
     }
 
@@ -901,7 +905,7 @@ final class TodayViewModel {
         let summary = snapshot.summary
         let waitingCheckIn = summary.feeling == nil && !skippedCheckInToday
         let recentlyTried = lastAIAttempt.map {
-            $0.summary == summary && $0.language == language && Date().timeIntervalSince($0.at) < 600
+            $0.summary.hasSameCopyBasis(as: summary) && $0.language == language && Date().timeIntervalSince($0.at) < 600
         } ?? false
         guard !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !reloadRequested,
               requestedDemoScenario == nil, todayRecord?.summary == summary, L10n.code == language

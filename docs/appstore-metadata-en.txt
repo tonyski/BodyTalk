@@ -31,7 +31,10 @@ More than a forecast:
 · Everywhere - Home Screen widgets, Apple Watch and a morning reminder
 
 Privacy & simplicity:
-Dollman only reads Apple Health and never writes to it. All Body Weather calculations happen on your iPhone; raw health data never leaves it. No account needed. The optional Dollman AI feature can be turned off and the app still works fully.
+Dollman reads Apple Health to work out your Body Weather. It only writes a workout when you choose to record one with Apple Health on Apple Watch. All Body Weather calculations happen on your iPhone; raw health data never leaves it. No account needed. The optional Dollman AI feature can be turned off and the app still works fully.
+
+Dollman Membership (optional, auto-renewing monthly or yearly subscription):
+Body Weather, daily plan adjustments, Sunday Letters and planning without AI are always free, plus one free AI plan or adjustment a week and 5 Ask Dollman questions a day. Members can have Dollman rework the week anytime, plan the next session after each workout, and ask without counting. Subscriptions renew automatically within 24 hours before the period ends unless cancelled in your App Store account settings.
 
 Disclaimer:
 Dollman is not a medical device and does not provide medical diagnosis or advice. If you feel unwell, consult a doctor.

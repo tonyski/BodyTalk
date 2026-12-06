@@ -581,7 +581,7 @@ private struct SignalReading {
             }
         case .restingHR:
             name = L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR")
-            if signal.hasData, let hr = s.restingHR, let base = s.restingHRBaseline {
+            if signal.hasData, let hr = s.judgedRestingHR, let base = s.restingHRBaseline {
                 value = Fmt.int(hr)
                 unit = "bpm"
                 caption = L10n.pick(zhHans: "平时 \(Fmt.int(base))", zhHant: "平時 \(Fmt.int(base))", en: "Usual \(Fmt.int(base))")
@@ -621,7 +621,7 @@ private struct SignalReading {
                 value = percent == 0
                     ? L10n.pick(zhHans: "持平", zhHant: "持平", en: "Even")
                     : (percent > 0 ? "+" : "−") + "\(abs(percent))%"
-                caption = L10n.pick(zhHans: "近 7 天比平时一周", zhHant: "近 7 天比平時一週", en: "Last 7 days vs usual week")
+                caption = L10n.pick(zhHans: "今天之前 7 天比平时一周", zhHant: "今天之前 7 天比平時一週", en: "7 days before today vs usual week")
                 gauge = GaugeModel(delta: ratio - 1, limit: c.loadSpikeRatio, offIsLow: false)
             } else {
                 caption = L10n.pick(zhHans: "训练记录还不够，先不判断", zhHant: "訓練記錄還不夠，先不判斷", en: "Not enough workouts to judge yet")

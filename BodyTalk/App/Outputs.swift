@@ -125,7 +125,10 @@ enum MorningNotifier {
     private static let enabledKey = "notify.enabled"
     private static let hourKey = "notify.hour"
     private static let minuteKey = "notify.minute"
-    private static let morningIDs = (0 ..< 7).map { "morning-\($0)" }
+    /// 早安推送预排的天数。只能靠打开 App 或「健康」后台唤醒来续排，只用手机的人很少被唤醒：
+    /// 排两周，几天没打开也照常提醒；两周都没打开就不再打扰
+    static let scheduledDays = 14
+    private static let morningIDs = (0 ..< scheduledDays).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
     private static let seenKey = "notify.lastSeen"
     /// 还没说体感的早安推送带这组按钮：长按直接选
@@ -264,7 +267,7 @@ enum MorningNotifier {
         await reschedule()
     }
 
-    /// 重新排未来 7 天的早安推送。今天这条如果已经算出天气，就直接把结论写进去；
+    /// 重新排未来两周的早安推送。今天这条如果已经算出天气，就直接把结论写进去；
     /// 之后几天先放一条通用的，等那天早上后台算出结果再替换。
     @MainActor
     static func reschedule() async {
@@ -299,7 +302,7 @@ enum MorningNotifier {
         // 没戴表的人每天要先说体感才出天气：推送直接问这一句，长按就能答
         let asksFeeling = !isDemo && SharedStore.loadToday(demo: isDemo)?.dataProfile != .wearable
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
-        for offset in 0 ..< 7 {
+        for offset in 0 ..< scheduledDays {
             guard !Task.isCancelled else { return }
             guard let day = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
             var components = calendar.dateComponents([.year, .month, .day], from: day)

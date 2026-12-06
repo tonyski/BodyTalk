@@ -33,6 +33,35 @@ struct DailySummary: Codable, Sendable, Equatable {
     var mood: Mood? = nil
     /// 这天落在用户说的「最近这阵子」里（生病、酸痛……）；没说是 nil。和心情一样不改天气，只改建议和语气
     var condition: Condition? = nil
+    /// 天气判定用的静息心率：昨天一整天的值（昨天没有才用今天的），同一天里不会中途变。
+    /// `restingHR` 仍是这天自己的值（还没出来时是昨天的），记录页和规律照它画。旧记录没有这一项
+    var weatherRestingHR: Double? = nil
+
+    /// 判定、「为什么」和那句话用的静息心率；旧记录判定时用的就是 `restingHR`
+    var judgedRestingHR: Double? { weatherRestingHR ?? restingHR }
+
+    /// 那句话依据的东西一样：天气、用户自己说的、各项数据有没有到。
+    /// 数值的小幅波动（手表一天进好几次 HRV）不算，同一天的话不该因此被反复重写
+    /// 天气没变、但原因换了（比如 HRV 跌破了门槛、睡眠晚同步过来多了几小时）也要重写
+    func hasSameCopyBasis(as other: DailySummary, config: WeatherConfig = .standard) -> Bool {
+        date == other.date && weather == other.weather
+            && feeling == other.feeling && mood == other.mood && condition == other.condition
+            && hrvOff(config) == other.hrvOff(config)
+            && restingHROff(config) == other.restingHROff(config)
+            && sleepHours.map { ($0 * 2).rounded() } == other.sleepHours.map { ($0 * 2).rounded() }
+            && load7d == other.load7d
+    }
+
+    /// HRV 有没有数据、有没有跌破门槛：nil 是没数据
+    private func hrvOff(_ c: WeatherConfig) -> Bool? {
+        guard let hrv = hrv3d, let base = hrvBaseline, base > 0 else { return nil }
+        return hrv < base * (1 - c.hrvDropRatio)
+    }
+
+    private func restingHROff(_ c: WeatherConfig) -> Bool? {
+        guard let hr = judgedRestingHR, let base = restingHRBaseline else { return nil }
+        return hr > base + c.restingHRRise
+    }
 }
 
 /// 用户自己报的心情。身体数据看不出心情，所以只认用户自己说的。

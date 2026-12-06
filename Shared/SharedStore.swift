@@ -136,10 +136,12 @@ enum SharedStore {
                 continue
             }
             if canRefresh, record.summary != snapshot.summary || record.awaitingHealthSummary == true {
-                // 摘要变了，原来的文案作废
+                // 结论或数据有没有到变了，原来的文案作废；只是数值小幅波动就留着那句话
+                if record.awaitingHealthSummary == true || !record.summary.hasSameCopyBasis(as: snapshot.summary) {
+                    record.discardCopy()
+                }
                 record.summary = snapshot.summary
                 record.awaitingHealthSummary = nil
-                record.discardCopy()
                 byDate[date] = record
             } else if date == today, record.copy != nil,
                       (record.copyLanguage ?? AppLanguage.zhHans.rawValue) != L10n.code {

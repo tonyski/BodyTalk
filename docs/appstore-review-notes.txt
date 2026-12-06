@@ -1,8 +1,11 @@
 BodyTalk (偶人) - review notes.
 
 1. SCREEN RECORDING
-Provided with the 1.0 submission (physical iPhone, build 1.0 (8)). It shows a fresh install, the Health explanation screen with its single "继续" (Continue) button, the system permission sheet, the home screen, "问问偶人" (Ask the doll) and the "依据与参考" (Sources) page. Onboarding and permissions are unchanged in 1.3.
-No account/login, no shared user-generated content, no paid content or in-app purchases.
+Provided with the 1.0 submission (physical iPhone, build 1.0 (8)). It shows a fresh install, the Health explanation screen with its single "继续" (Continue) button, the system permission sheet, the home screen, "问问偶人" (Ask the doll) and the "依据与参考" (Sources) page. Onboarding and Health read permissions are unchanged since 1.3. The Apple Watch app asks separately for permission to save workouts, only when the user chooses to record a workout with Apple Health.
+No account/login, no shared user-generated content.
+
+IN-APP PURCHASES
+Optional auto-renewing subscription "偶人会员" (Dollman Membership): com.bodytalk.app.pro.monthly and com.bodytalk.app.pro.yearly. Open it from the Dollman card at the top of Settings, or when the free AI limit is reached in "问问偶人" or when adjusting the plan. Free: Body Weather, on-device plan adjustments, Sunday Letters, planning without AI, 1 AI plan or adjustment per week, 5 questions per day. Members: up to 5 AI plans or adjustments and 200 questions per day. Membership benefits run on the optional Dollman AI feature, so the membership entry only appears once Dollman AI is on. "恢复购买" (Restore Purchases) is at the top of the paywall; Terms of Use (Apple standard EULA) and Privacy Policy links are on the purchase screen.
 
 2. PURPOSE AND TARGET AUDIENCE
 A wellness and fitness app for people who exercise and wear an Apple Watch (or similar). It compares today's metrics against the user's own recent baseline on-device and translates them into a simple "body weather" (sunny / cloudy / showers / storm) plus one actionable suggestion. It also adapts a weekly plan and sends a Sunday recap letter.
@@ -21,15 +24,15 @@ It is not a medical device and provides no medical advice.
 - Settings > "删除全部数据" (Delete all data) removes the anonymous device record from our server and clears all local data.
 
 4. EXTERNAL SERVICES
-- Apple HealthKit: read-only. All weather calculations run on-device; raw Health data never leaves the phone.
+- Apple HealthKit: the iPhone app only reads. The Apple Watch app saves a workout only when the user chooses to record it with Apple Health. All weather calculations run on-device; raw Health data never leaves the phone.
 - Apple App Attest: anonymously verifies requests come from a genuine copy of the app.
 - Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional Dollman AI requests and enforces per-device daily limits. Stores only an anonymous device ID and daily count; never stores health summaries or messages.
 - Dollman uses the DeepSeek API to write daily messages, answer questions in "问问偶人", plan workouts, and write Sunday Letters. After the user opts in, our backend forwards health summaries and information the user provides, such as training preferences and selected questions, to DeepSeek. Raw Health records stay on the phone. With Dollman AI off, the app works fully using built-in local text.
 - Local notifications for the optional morning reminder.
-No payment processors, analytics SDKs, ad SDKs, or third-party logins.
+Payments go through Apple In-App Purchase only. No other payment processors, analytics SDKs, ad SDKs, or third-party logins.
 
 5. REGIONAL DIFFERENCES
-Identical across all available regions. Interface is in Simplified Chinese.
+Identical across all available regions. Interface is available in Simplified Chinese, Traditional Chinese and English, following the device language.
 
 6. REGULATED INDUSTRY
 General wellness and fitness app, not a medical device. It does not diagnose, treat, or prevent any condition, advises users to consult a doctor if unwell, and uses no protected third-party content.

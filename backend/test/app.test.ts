@@ -468,9 +468,8 @@ test("请求次数：提问、后续轮次、天气文案分开计数", async ()
   assert.equal((await post("/chat", chatBody, chat)).status, 200);
   assert.equal((await post("/chat", chatBody, chat)).status, 429);
 
-  // 后续轮次至少按 20 次提问的 3 倍留，不占提问次数
-  for (let i = 0; i < 60; i++) assert.equal((await post("/chat", chatBody, followUp)).status, 200);
-  assert.equal((await post("/chat", chatBody, followUp)).status, 429);
+  // 追问必须带首轮签发的 turn 令牌，不带的直接拒收，不扣也不放行
+  assert.equal((await post("/chat", chatBody, followUp)).status, 400);
 
   // 提问用完了，天气文案照常
   assert.equal((await post("/chat", chatBody, auth)).status, 200);
@@ -665,7 +664,7 @@ test("排课草案违反雷雨或阵雨的强度限制时返还体验", async ()
 });
 
 test("提问工具后续轮次与原始会话绑定，每次提问最多三轮", async () => {
-  const { post, signIn } = setup();
+  const { post, signIn, app } = setup();
   const first = await signIn();
   const second = await signIn();
   const response = await post("/chat", chatBody, { ...first.auth, "x-bodytalk-purpose": "ask" });
@@ -678,6 +677,11 @@ test("提问工具后续轮次与原始会话绑定，每次提问最多三轮",
     assert.equal((await post("/chat", chatBody, { ...first.auth, ...followup })).status, 200);
   }
   assert.equal((await post("/chat", chatBody, { ...first.auth, ...followup })).status, 429);
+  // 三轮追问都不占提问次数：只扣了首轮那一次
+  const quota = await (await app(new Request("http://localhost/usage", { headers: first.auth }))).json() as { questionsRemaining: number };
+  assert.equal(quota.questionsRemaining, 1);
+  // 不带令牌的「chat-followup」同样拒收
+  assert.equal((await post("/chat", chatBody, { ...first.auth, "x-bodytalk-purpose": "chat-followup" })).status, 400);
 });
 
 // ———— 其他 ————
