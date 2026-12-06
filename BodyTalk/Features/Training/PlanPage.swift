@@ -30,11 +30,7 @@ struct PlanPage: View {
     @State private var chosenAdjustment: AdjustChoice?
     /// 原地调用 AI 排课 / 调课中（不再跳去对话页绕一圈）；planTask 非空即生成中，唯一状态源
     @State private var planTask: Task<Void, Never>?
-    @State private var generatingLabel = L10n.pick(
-        zhHans: "正在按你近 4 周的训练排这周…",
-        zhHant: "正在按你近 4 週的訓練排這週…",
-        en: "Building your week from recent workouts…"
-    )
+    @State private var generatingLabel = Self.generatingText(adjusting: false)
     @State private var planNote: String?
     @State private var preview: (draft: PlanDraft, request: PlanRequest)?
     @State private var blockedRequest: PlanRequest?
@@ -118,16 +114,15 @@ struct PlanPage: View {
     private var today: Date { calendar.startOfDay(for: Date()) }
 
     private var weathersByDate: [Date: Weather] {
-        Dictionary(model.days.compactMap { day in day.summary.weather.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        model.days.byDate(\.summary.weather)
     }
 
     private var moodsByDate: [Date: Mood] {
-        Dictionary(model.days.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        model.days.byDate(\.summary.mood)
     }
 
     private var conditionsByDate: [Date: Condition] {
-        Dictionary(
-            model.days.compactMap { day in day.summary.condition.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        model.days.byDate(\.summary.condition)
     }
 
     var body: some View {
@@ -161,7 +156,7 @@ struct PlanPage: View {
                     AIConsent.current = .granted
                     if let instruction = pendingConsentAdjustment {
                         pendingConsentAdjustment = nil
-                        runAdjustment(instruction)
+                        generateAIPlan(adjustmentRequest(instruction))
                     }
                 }
                 Button("取消", role: .cancel) { pendingConsentAdjustment = nil }
@@ -181,16 +176,10 @@ struct PlanPage: View {
             .onChange(of: model.updatedAt) { reloadPreferences() }
             .onChange(of: model.demoScenarioRevision) {
                 cancelPlanGeneration()
-                preview = nil
-                blockedRequest = nil
-                planNote = nil
+                clearPendingResult()
                 reloadPreferences()
             }
-            .onChange(of: model.snapshot?.summary.date) {
-                preview = nil
-                blockedRequest = nil
-                planNote = nil
-            }
+            .onChange(of: model.snapshot?.summary.date) { clearPendingResult() }
             .onChange(of: page) { _, now in
                 // 点顶上导航翻走时「⋯」面板跟着收起，翻回来不会还挂着
                 showingMoreMenu = false
@@ -382,16 +371,9 @@ struct PlanPage: View {
                 context: recoveryContext,
                 allowsAI: allowsAI,
                 isDemo: model.isDemo,
-                onAskReview: { question in
-                    nextSheet = .ask(question)
-                    sheet = nil
-                },
-                onToggleIgnore: { id, ignored in
-                    Task { await model.setWorkoutIgnored(id, ignored: ignored) }
-                },
-                onDeleteManual: { id in
-                    Task { await model.deleteManualWorkout(id: id) }
-                },
+                onAskReview: askAboutWorkout,
+                onToggleIgnore: setWorkoutIgnored,
+                onDeleteManual: deleteManualWorkout,
                 onQuickLog: {
                     nextSheet = .quickLog(returnToRecentWorkouts: true)
                     sheet = nil
@@ -412,16 +394,9 @@ struct PlanPage: View {
                 workout: model.recentTraining?.workouts?.first { $0.id == workout.id } ?? workout,
                 context: recoveryContext,
                 allowsAI: allowsAI,
-                onAskReview: { question in
-                    nextSheet = .ask(question)
-                    sheet = nil
-                },
-                onToggleIgnore: { id, ignored in
-                    Task { await model.setWorkoutIgnored(id, ignored: ignored) }
-                },
-                onDeleteManual: { id in
-                    Task { await model.deleteManualWorkout(id: id) }
-                }
+                onAskReview: askAboutWorkout,
+                onToggleIgnore: setWorkoutIgnored,
+                onDeleteManual: deleteManualWorkout
             )
         case let .dayEditor(item):
             DayPlanEditorSheet(
@@ -479,11 +454,13 @@ struct PlanPage: View {
                             .font(.body.weight(.semibold))
                             .frame(width: 36, height: 36)
                             .background(.black.opacity(showingMoreMenu ? 0.32 : 0.22), in: Circle())
-                            .frame(width: 44, height: 44)
+                            // 圆贴右缘，和下面卡片、顶栏胶囊的右边对齐；热区仍是 44pt，往左多出来的 4pt 用负间距抵掉
+                            .frame(width: 44, height: 44, alignment: .trailing)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("更多")
+                    .padding(.leading, -4)
                     .skyDropdown(isPresented: $showingMoreMenu, alignment: .topTrailing, offsetY: 46) {
                         moreMenu
                     }
@@ -519,7 +496,8 @@ struct PlanPage: View {
                 .padding(.top, 8)
             }
         }
-        .padding(.horizontal, 4)
+        // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
+        .padding(.leading, 4)
     }
 
     /// 有安排时唯一的「改这周」入口：让偶人调、或重新选类型和天数都从这里进。
@@ -1247,12 +1225,8 @@ struct PlanPage: View {
         if AIConsent.current == .unknown {
             pendingConsentAdjustment = adjustment
         } else {
-            runAdjustment(adjustment)
+            generateAIPlan(adjustmentRequest(adjustment))
         }
-    }
-
-    private func runAdjustment(_ adjustment: Adjustment) {
-        generateAIPlan(adjustmentRequest(adjustment))
     }
 
     private func adjustmentRequest(_ adjustment: Adjustment) -> PlanRequest {
@@ -1260,6 +1234,34 @@ struct PlanPage: View {
             sports: builderInitialSports, customSports: profile?.custom ?? [],
             days: memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3, adjustment: adjustment
         )
+    }
+
+    /// 排课中那行字：调课和重新排说法不一样
+    private static func generatingText(adjusting: Bool) -> String {
+        adjusting
+            ? L10n.pick(zhHans: "正在帮你调这周的安排…", zhHant: "正在幫你調這週的安排…", en: "Adjusting this week's plan…")
+            : L10n.pick(zhHans: "正在按你近 4 周的训练排这周…", zhHant: "正在按你近 4 週的訓練排這週…", en: "Building your week from recent workouts…")
+    }
+
+    /// 收起还没处理的结果：待确认的草稿、被拦下的请求、排课失败的说明
+    private func clearPendingResult() {
+        preview = nil
+        blockedRequest = nil
+        planNote = nil
+    }
+
+    // 训练记录列表和单条详情共用的三个动作
+    private func askAboutWorkout(_ question: String) {
+        nextSheet = .ask(question)
+        sheet = nil
+    }
+
+    private func setWorkoutIgnored(_ id: String, ignored: Bool) {
+        Task { await model.setWorkoutIgnored(id, ignored: ignored) }
+    }
+
+    private func deleteManualWorkout(_ id: String) {
+        Task { await model.deleteManualWorkout(id: id) }
     }
 
     private func cancelPlanGeneration() {
@@ -1278,9 +1280,7 @@ struct PlanPage: View {
         generatingRequest = request.adjustment == nil ? request : nil
         offersLocalFallback = false
         generationID = UUID()
-        generatingLabel = request.adjustment != nil
-            ? L10n.pick(zhHans: "正在帮你调这周的安排…", zhHant: "正在幫你調這週的安排…", en: "Adjusting this week's plan…")
-            : L10n.pick(zhHans: "正在按你近 4 周的训练排这周…", zhHant: "正在按你近 4 週的訓練排這週…", en: "Building your week from recent workouts…")
+        generatingLabel = Self.generatingText(adjusting: request.adjustment != nil)
         let scenarioRevision = model.demoScenarioRevision
         let target = PlanService.draftTarget(
             trainingDays: request.adjustment == nil ? request.days : nil,
@@ -1432,10 +1432,8 @@ struct PlanPage: View {
     }
 
     private func deletePlan() {
-        preview = nil
-        blockedRequest = nil
         cancelPlanGeneration()
-        planNote = nil
+        clearPendingResult()
         preferencesChanged = false
         commitPlan(nil, discardTodayCopy: true)
     }

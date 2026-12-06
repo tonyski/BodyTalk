@@ -201,7 +201,8 @@ struct RecordsPage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
         }
-        .padding(.horizontal, 4)
+        // 只让文字往里缩 4pt；右侧切换贴齐 20pt 页边
+        .padding(.leading, 4)
     }
 
     private func rangePill(_ days: Int, title: LocalizedStringKey) -> some View {

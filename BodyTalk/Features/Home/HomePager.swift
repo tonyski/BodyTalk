@@ -375,6 +375,8 @@ private struct PagerTopBar: View {
             }
             .padding(.leading, 20)
             .padding(.trailing, 6)
+            // 三段导航文字底下留了 6pt 给小圆点，字的中线比栏高中线高 3pt；两侧按钮跟着上移，和标题对齐
+            .offset(y: -3)
             // 演示切换面板从左侧落下来，要盖在三段导航上面
             .zIndex(1)
 
@@ -414,8 +416,11 @@ private struct TopBarPillButton: View {
             HStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.caption.weight(.semibold))
-                Text(title)
-                    .font(.footnote.weight(.semibold))
+                // 英文三个标签更宽，「Letters」「Preferences」会压到「Training」：英文只留图标，名字交给旁白
+                if !L10n.isEnglish {
+                    Text(title)
+                        .font(.footnote.weight(.semibold))
+                }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -431,7 +436,8 @@ private struct TopBarPillButton: View {
                         .offset(x: 1, y: -1)
                 }
             }
-            .frame(minHeight: 44)
+            // 英文只剩图标时胶囊不到 44pt 宽，热区补够
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())

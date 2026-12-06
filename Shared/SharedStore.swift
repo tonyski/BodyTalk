@@ -144,7 +144,7 @@ enum SharedStore {
                 record.awaitingHealthSummary = nil
                 byDate[date] = record
             } else if date == today, record.copy != nil,
-                      (record.copyLanguage ?? AppLanguage.zhHans.rawValue) != L10n.code {
+                      !record.copyMatchesCurrentLanguage {
                 // 系统语言变了，今天的文案按新语言重写（兼容老版本 nil 视作简体中文）
                 record.discardCopy()
                 byDate[date] = record

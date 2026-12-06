@@ -51,6 +51,11 @@ struct UserMemory: Codable, Sendable, Equatable {
 
 // MARK: - 本周安排
 
+/// 生病那天的建议：按计划算的「今天」和首页文案共用
+private var sickRestAction: String {
+    L10n.pick(zhHans: "今天养病，歇着", zhHant: "今天養病，好好歇著", en: "Rest up and recover")
+}
+
 /// 一天安排的强度。按天气调整时只看它，不去理解标题里写了什么。
 enum PlanIntensity: String, Codable, Sendable, CaseIterable {
     case rest, easy, moderate, hard
@@ -586,7 +591,7 @@ enum PlanAdjuster {
         if restsOn(condition, intensity: item.intensity) {
             return Today(
                 planned: item,
-                action: L10n.pick(zhHans: "今天养病，歇着", zhHant: "今天養病，好好歇著", en: "Rest up and recover"),
+                action: sickRestAction,
                 adjustedMinutes: nil,
                 reason: .condition(.sick)
             )
@@ -647,7 +652,7 @@ enum PlanAdjuster {
         if condition == .sick, weather != .storm {
             return WeatherCopy(
                 headline: copy.headline,
-                action: L10n.pick(zhHans: "今天养病，歇着", zhHant: "今天養病，好好歇著", en: "Rest up and recover")
+                action: sickRestAction
             )
         }
         guard weather == .sunny else { return copy }

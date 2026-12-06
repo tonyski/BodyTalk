@@ -135,15 +135,11 @@ struct TodayView: View {
         }
         // 换了一天或切了演示，先清掉旧问题和临时气泡，再用新摘要决定偶人要说什么。
         .onChange(of: model.snapshot?.summary.date) { oldDate, _ in
-            askingWhy = false
-            editingCheckIn = false
-            askingRecovery = false
+            resetQuestions()
             if oldDate != nil { voice.resetTransient() }
         }
         .onChange(of: model.demoScenarioRevision) {
-            askingWhy = false
-            editingCheckIn = false
-            askingRecovery = false
+            resetQuestions()
             voice.resetTransient()
         }
         .onChange(of: model.snapshot?.summary) {
@@ -500,7 +496,8 @@ struct TodayView: View {
     }
 
     /// 偶人的话：只有 3 个清晰互斥态，每日一问 / 瞬态轻回应 / 稳态今日正文。
-    /// 说话和问问题的气泡都最宽到内容宽的 88%：说话时跟着字走，问问题也不铺满，问一句话不压成全页最大的一块
+    /// 说话和问问题的气泡都最宽到内容宽的 88%：说话时跟着字走，问问题也不铺满，问一句话不压成全页最大的一块。
+    /// 只有英文问问题时放到 96%：问题一行放得下，「Energized」这类按钮也不挤
     /// 轻回应和今日正文分成两个气泡：两者互换时是一个淡出、一个淡入，不是同一个气泡换字
     private func dollSpeech(_ snapshot: TodaySnapshot, asking: Bool, thinking: Bool) -> some View {
         // Group 上的修饰符分别作用到每个分支，三种气泡共用同一个最大宽度和淡入淡出
@@ -513,7 +510,7 @@ struct TodayView: View {
                 DollBubble(text: headline, isThinking: thinking)
             }
         }
-        .frame(maxWidth: contentWidth * 0.88)
+        .frame(maxWidth: contentWidth * (asking && L10n.isEnglish ? 0.96 : 0.88))
         .frame(maxWidth: .infinity)
         .transition(.opacity)
     }
@@ -569,47 +566,11 @@ struct TodayView: View {
             } else if showsHealthStrip {
                 // 两条出路并排放在一张紧凑轻条里：新装无数据时保持直接可见（满足 5.1.1(iv)），同时给偶人留出垂直空间
                 HStack(spacing: 0) {
-                    Button {
-                        HealthApp.open()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("检查健康权限")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.bold))
-                        }
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .opacity(0.85)
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("已经有设备？去「健康」里检查权限")
-
+                    healthStripButton("检查健康权限", label: "已经有设备？去「健康」里检查权限") { HealthApp.open() }
                     Rectangle()
                         .fill(.white.opacity(0.18))
                         .frame(width: 1, height: 18)
-
-                    Button {
-                        model.selectDemoScenario(.sunny)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("先看演示")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.bold))
-                        }
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .opacity(0.85)
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("还没有设备？先看演示")
+                    healthStripButton("先看演示", label: "还没有设备？先看演示") { model.selectDemoScenario(.sunny) }
                 }
                 .glassCard(cornerRadius: 16)
                 .padding(.top, 6)
@@ -658,28 +619,23 @@ struct TodayView: View {
     private func feelingQuestion(_ snapshot: TodaySnapshot) -> some View {
         let answered = snapshot.summary.feeling != nil
         return VStack(spacing: 12) {
-            Text("今天身体感觉怎么样？")
-                .font(.title3.weight(.medium))
-                .multilineTextAlignment(.center)
-                // 左右对称让出右上角关闭按钮宽度，标题始终居中且不撞图标
-                .padding(.horizontal, 30)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .trailing) {
-                    // 已说过体感（在改）时收起不改，其余为先不说；去掉底部孤立一行，与全站右上角关闭统一
-                    bubbleCornerButton(
-                        systemName: "xmark",
-                        label: answered
-                            ? L10n.pick(zhHans: "不改了", zhHant: "不改了", en: "Keep as is")
-                            : L10n.pick(zhHans: "先不说", zhHant: "先不說", en: "Skip for now")
-                    ) {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                            editingCheckIn = false
-                            if !answered { model.skipCheckIn() }
-                        }
-                        voice.discardHeld()
-                        speakUp()
+            questionTitle(Text(L10n.pick(zhHans: "今天身体感觉怎么样？", zhHant: "今天身體感覺怎麼樣？", en: "How's your body today?")),
+                          corner: .trailing) {
+                // 已说过体感（在改）时收起不改，其余为先不说；去掉底部孤立一行，与全站右上角关闭统一
+                bubbleCornerButton(
+                    systemName: "xmark",
+                    label: answered
+                        ? L10n.pick(zhHans: "不改了", zhHant: "不改了", en: "Keep as is")
+                        : L10n.pick(zhHans: "先不说", zhHant: "先不說", en: "Skip for now")
+                ) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        editingCheckIn = false
+                        if !answered { model.skipCheckIn() }
                     }
+                    voice.discardHeld()
+                    speakUp()
                 }
+            }
             FeelingPicker(selected: snapshot.summary.feeling) { feeling in
                 let askWhy = shouldAskWhy(after: feeling, snapshot: snapshot)
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -725,25 +681,59 @@ struct TodayView: View {
             speakUp()
         })
         return VStack(spacing: 12) {
-            Text("怎么了？")
-                .font(.title3.weight(.medium))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 30)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .leading) {
-                    bubbleCornerButton(
-                        systemName: "chevron.left",
-                        label: L10n.pick(zhHans: "返回重选体感", zhHant: "返回重選體感", en: "Back to feeling")
-                    ) {
-                        voice.discardHeld()
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                            askingWhy = false
-                            editingCheckIn = true
-                        }
+            questionTitle(Text("怎么了？"), corner: .leading) {
+                bubbleCornerButton(
+                    systemName: "chevron.left",
+                    label: L10n.pick(zhHans: "返回重选体感", zhHant: "返回重選體感", en: "Back to feeling")
+                ) {
+                    voice.discardHeld()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        askingWhy = false
+                        editingCheckIn = true
                     }
                 }
+            }
             AnswerGrid(options: options)
         }
+    }
+
+    /// 提问气泡的标题：左右对称让出角上按钮的宽度，标题始终居中且不撞图标
+    private func questionTitle(_ title: Text, corner: Alignment,
+                               @ViewBuilder button: () -> some View) -> some View {
+        title
+            .font(.title3.weight(.medium))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 30)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: corner, content: button)
+    }
+
+    /// 换了一天或切了演示：收起所有提问
+    private func resetQuestions() {
+        askingWhy = false
+        editingCheckIn = false
+        askingRecovery = false
+    }
+
+    /// 没有健康数据时那张轻条里的一颗按钮
+    private func healthStripButton(_ title: LocalizedStringKey, label: LocalizedStringKey,
+                                   action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+            }
+            .font(.footnote.weight(.medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .opacity(0.85)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel(label)
     }
 
     /// 提问气泡标题两侧的轻圆形角标按钮（关闭 / 返回）：视觉 26pt、点击区 44pt
@@ -769,18 +759,14 @@ struct TodayView: View {
         let fromSign = askingRecovery && !model.needsRecoveryAsk
         let done = { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { askingRecovery = false } }
         return VStack(spacing: 12) {
-            Text(question.title)
-                .font(.title3.weight(.medium))
-                .padding(.horizontal, 30)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .trailing) {
-                    if fromSign {
-                        bubbleCornerButton(
-                            systemName: "xmark",
-                            label: L10n.pick(zhHans: "先不说", zhHant: "先不說", en: "Skip for now")
-                        ) { done() }
-                    }
+            questionTitle(Text(question.title), corner: .trailing) {
+                if fromSign {
+                    bubbleCornerButton(
+                        systemName: "xmark",
+                        label: L10n.pick(zhHans: "先不说", zhHant: "先不說", en: "Skip for now")
+                    ) { done() }
                 }
+            }
             AnswerGrid(options: [
                 .init(title: question.better) {
                     voice.expect(.condition(nil), weather: model.snapshot?.summary.weather, action: model.action)

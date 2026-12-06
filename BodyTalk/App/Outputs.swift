@@ -89,9 +89,7 @@ enum Outputs {
                     workoutName: dominantWorkoutName, highlight: highlights.first),
                 action: LocalTemplates.tonightAction(for: snapshot, trainedHard: trainedHard))
         } else {
-            let reusableCopy = (todayRecord?.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code
-                ? todayRecord?.copy
-                : nil
+            let reusableCopy = todayRecord?.copyMatchesCurrentLanguage == true ? todayRecord?.copy : nil
             published = PlanService.applied(
                 reusableCopy ?? LocalTemplates.copy(for: snapshot, plan: planToday, highlights: highlights),
                 for: snapshot.summary)

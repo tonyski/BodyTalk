@@ -2251,6 +2251,7 @@
       }
     },
     "已经连着 %@ 天雷雨了。身体不舒服的话，去看看医生。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

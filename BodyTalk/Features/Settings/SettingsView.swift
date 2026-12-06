@@ -195,7 +195,7 @@ struct SettingsView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
         }
-        .padding(.leading, 20)
+        .padding(.leading, 16)  // 和下面列表的图标同一条左线
         .padding(.trailing, Self.dollViewport.width)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: Self.dollViewport.height, alignment: .leading)

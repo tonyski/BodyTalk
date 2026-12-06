@@ -310,10 +310,10 @@ struct WorkoutEntry: Sendable, Equatable {
         Self.intensityLabel(for: intensity)
     }
 
+    /// 和计划里的强度同一套说法
     static func intensityLabel(for intensity: Double) -> String {
-        if intensity < 0.85 { return L10n.pick(zhHans: "轻松", zhHant: "輕鬆", en: "Easy") }
-        if intensity < 1.35 { return L10n.pick(zhHans: "中等", zhHant: "中等", en: "Moderate") }
-        return L10n.pick(zhHans: "高强度", zhHant: "高強度", en: "Hard")
+        let level: PlanIntensity = intensity < 0.85 ? .easy : intensity < 1.35 ? .moderate : .hard
+        return level.title
     }
 }
 
@@ -388,6 +388,13 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
 
 // MARK: - 本地历史
 
+extension Sequence<DayRecord> {
+    /// 按日期取每天记录里的一项（体感、心情、天气、标记……）：没记的日子不进字典，同一天有两条取后一条
+    func byDate<Value>(_ value: KeyPath<DayRecord, Value?>) -> [Date: Value] {
+        Dictionary(compactMap { day in day[keyPath: value].map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+    }
+}
+
 /// 每天存一条：当天摘要和偶人说的那句话。
 struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var summary: DailySummary
@@ -395,6 +402,10 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var copyIsAI = false
     /// 生成当前 `copy` 时的语言标识（`zh-Hans` / `zh-Hant` / `en`）；切语言后当天的旧文案会自动重生成。可选：兼容旧数据
     var copyLanguage: String? = nil
+    /// 当前文案的语言；旧数据没记的都是简体
+    var copyLanguageCode: String { copyLanguage ?? AppLanguage.zhHans.rawValue }
+    /// 当前文案是不是用现在的界面语言写的：不是就得重写
+    var copyMatchesCurrentLanguage: Bool { copyLanguageCode == L10n.code }
     /// 用户自己长按标的练没练：true 是练完了，false 是没练（「健康」把散步算成了训练时改回来），
     /// nil 是没标、跟着「健康」。自己标的优先
     var markedDone: Bool?
@@ -626,10 +637,7 @@ struct Profile: Codable, Sendable, Equatable {
     }
 
     /// 兼容单运动视角：取第一项作为主要运动（含具体项目归到的大类），未选时为 .mixed
-    var sport: Sport {
-        get { categories.first ?? .mixed }
-        set { sports = Self.normalized([newValue]) }
-    }
+    var sport: Sport { categories.first ?? .mixed }
 
     init(sports: [Sport] = [], custom: [String] = []) {
         self.sports = Self.normalized(sports)
@@ -655,10 +663,6 @@ struct Profile: Codable, Sendable, Equatable {
             guard !canonical.isEmpty, seen.insert(canonical.lowercased()).inserted else { return nil }
             return canonical
         }
-    }
-
-    init(sport: Sport) {
-        self.sports = Self.normalized([sport])
     }
 
     static func normalized(_ raw: [Sport]) -> [Sport] {

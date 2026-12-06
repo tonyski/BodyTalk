@@ -169,7 +169,7 @@ final class TodayViewModel {
         isEvening = Self.isEveningNow(eveningTrainer: cache.eveningTrainer)
         applyPlan(cache.plan)
         if cache.snapshot.summary.weather != nil {
-            let usableCopy = (todayRecord?.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code ? todayRecord?.copy : nil
+            let usableCopy = todayRecord?.copyMatchesCurrentLanguage == true ? todayRecord?.copy : nil
             baseCopy = usableCopy ?? LocalTemplates.copy(
                 for: cache.snapshot, plan: planToday, highlights: Highlights.moments(days))
             copyIsAI = usableCopy != nil && todayRecord?.copyIsAI == true
@@ -218,7 +218,7 @@ final class TodayViewModel {
     var recentHeadlines: [String] {
         let today = snapshot?.summary.date
         return days
-            .filter { $0.id != today && ($0.copyLanguage ?? AppLanguage.zhHans.rawValue) == L10n.code }
+            .filter { $0.id != today && $0.copyMatchesCurrentLanguage }
             .suffix(3)
             .compactMap { $0.copy?.headline }
     }
@@ -312,6 +312,12 @@ final class TodayViewModel {
 
     func load() async {
         await queueLoad().value
+    }
+
+    /// 只是换了标记、体感这类本地改动：沿用刚读过的「健康」数据重算，不再读一遍
+    private func reloadReusingRaw() async {
+        reuseRawRequested = true
+        await load()
     }
 
     @discardableResult
@@ -458,8 +464,7 @@ final class TodayViewModel {
             }
             $0.discardCopy()
         }
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 今天自己长按标的练没练；nil 是没标，跟着「健康」
@@ -475,10 +480,10 @@ final class TodayViewModel {
     func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
         plan.updatingProgress(
             with: activeWorkouts,
-            marks: Dictionary(days.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
-            weathers: Dictionary(days.compactMap { day in day.summary.weather.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
-            moods: Dictionary(days.compactMap { day in day.summary.mood.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
-            conditions: Dictionary(days.compactMap { day in day.summary.condition.map { (day.id, $0) } }, uniquingKeysWith: { $1 }),
+            marks: days.byDate(\.markedDone),
+            weathers: days.byDate(\.summary.weather),
+            moods: days.byDate(\.summary.mood),
+            conditions: days.byDate(\.summary.condition),
             sport: SharedStore.effectiveSport(demo: isDemo),
             today: Date()
         )
@@ -543,8 +548,7 @@ final class TodayViewModel {
         guard let date = snapshot?.summary.date else { return }
         let done = !isDoneToday
         days = SharedStore.update(date, demo: isDemo) { $0.markedDone = done }
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 用户说今天的心情。不改天气，但那句话要重写：心情低落时偶人换个说法。
@@ -554,8 +558,7 @@ final class TodayViewModel {
             $0.summary.mood = mood
             $0.discardCopy()
         }
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 用户说最近这阵子的状态：从今天起算一段，到期自己失效；传 nil 是好了，今天起就不算。
@@ -569,8 +572,7 @@ final class TodayViewModel {
             $0.summary.condition = condition
             $0.discardCopy()
         }
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 问过「好点没」的那天：演示和真实分开记，免得演示里答过、当天真实数据就不问了
@@ -628,8 +630,7 @@ final class TodayViewModel {
     func setWorkoutIgnored(_ id: String, ignored: Bool) async {
         SharedStore.setWorkoutIgnored(id, ignored: ignored, demo: isDemo)
         if ignored { ignoredWorkoutIDs.insert(id) } else { ignoredWorkoutIDs.remove(id) }
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 手动补记一次刚完成的训练（无手表或没戴表时用），立刻刷新复盘卡、打卡、柱图与负荷。
@@ -639,15 +640,13 @@ final class TodayViewModel {
         if let today = snapshot?.summary.date, todayRecord?.markedDone == false {
             days = SharedStore.update(today, demo: isDemo) { $0.markedDone = nil }
         }
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 删除一条手动补记的训练，立刻重算。
     func deleteManualWorkout(id: String) async {
         SharedStore.deleteManualWorkout(id: id, demo: isDemo)
-        reuseRawRequested = true
-        await load()
+        await reloadReusingRaw()
     }
 
     /// 「删除全部数据」之后：磁盘和 UserDefaults 已经清空，内存里跟着它们的几样也要丢掉，
@@ -799,8 +798,7 @@ final class TodayViewModel {
         }
         // 问体感期间暂缓了当日 AI 文案请求；点「先不说」收起后补发一次，复用缓存的原始数据
         if AIAccess.isReady, !copyIsAI, !isEvening {
-            reuseRawRequested = true
-            Task { await load() }
+            Task { await reloadReusingRaw() }
         }
     }
 
@@ -836,8 +834,7 @@ final class TodayViewModel {
         for workout in active {
             minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
         }
-        let marksByDay = Dictionary(
-            records.compactMap { day in day.markedDone.map { (day.id, $0) } }, uniquingKeysWith: { $1 })
+        let marksByDay = records.byDate(\.markedDone)
         let days: [RecentTraining.Day] = (0 ..< 7).reversed().compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             // 用户主动标了「没练」（markedDone == false）时，与上方计划行保持一致，不画柱子、不计入活跃天数
@@ -848,8 +845,9 @@ final class TodayViewModel {
         }
 
         let startOfWindow = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+        let inWindow = { (workout: WorkoutEntry) in (startOfWindow ... today).contains(calendar.startOfDay(for: workout.date)) }
         let recentWorkouts: [RecentTraining.RecordedWorkout] = workouts
-            .filter { calendar.startOfDay(for: $0.date) >= startOfWindow && calendar.startOfDay(for: $0.date) <= today }
+            .filter(inWindow)
             .sorted { $0.date > $1.date }
             .map { RecentTraining.RecordedWorkout(entry: $0, isIgnored: ignored.contains($0.stableID)) }
 
@@ -859,7 +857,7 @@ final class TodayViewModel {
         // 判定用的负荷不含今天（今天练的算进明天）；这张卡画了今天的柱子，说的量也把今天算上
         let loadSignal = snapshot.assessment.signals.first { $0.kind == .load }
         let load = active
-            .filter { calendar.startOfDay(for: $0.date) >= startOfWindow && calendar.startOfDay(for: $0.date) <= today }
+            .filter(inWindow)
             .reduce(0) { $0 + $1.load }
         let loadText: String? = if loadSignal?.hasData == true,
                                    let avg = snapshot.summary.load28dAvg,
@@ -930,7 +928,7 @@ final class TodayViewModel {
 
         let language = L10n.code
         if let record = todayRecord, record.copyIsAI,
-           (record.copyLanguage ?? AppLanguage.zhHans.rawValue) == language,
+           record.copyLanguageCode == language,
            let stored = record.copy {
             baseCopy = stored
             copyIsAI = true

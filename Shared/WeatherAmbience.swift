@@ -29,12 +29,13 @@ struct WeatherAmbience: View {
         .accessibilityHidden(true)
     }
 
-    /// 雨丝下落快维持 30fps（手表 20fps）；晴天光晕和多云飘动极慢（每秒几 pt），降到 15fps 显著降低 GPU 与模糊开销
+    /// 手机上统一 30fps：15fps 时晴天光点、光芒外缘每帧要跳 1.5～3pt，看得出一顿一顿；30fps 已经顺，又比满帧省电。
+    /// 手表屏小、电池小：雨 20fps，晴天和多云飘得慢，12fps 就够
     private static func frameInterval(for weather: Weather) -> Double {
         #if os(watchOS)
         weather.isFair ? 1.0 / 12 : 1.0 / 20
         #else
-        weather.isFair ? 1.0 / 15 : 1.0 / 30
+        1.0 / 30
         #endif
     }
 

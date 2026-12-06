@@ -210,9 +210,7 @@ struct RhythmChartCard: View {
                 .accessibilityHidden(true)
                 Spacer()
                 if let last = records.last?.id {
-                    Text(calendar.isDate(last, inSameDayAs: today)
-                         ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
-                         : Fmt.date(last, "M/d"))
+                    Text(endDateLabel(last))
                         .font(.caption2.monospacedDigit())
                         .opacity(0.5)
                 }
@@ -385,6 +383,10 @@ struct RhythmChartCard: View {
                     ? horizontalInset + usableWidth * CGFloat(slot) / CGFloat(totalSlots - 1)
                     : width / 2
             }
+            /// 离手指最近的那天
+            let nearestEntry: (CGFloat) -> PlotEntry? = { x in
+                entries.min { abs(xForSlot($0.slot) - x) < abs(xForSlot($1.slot) - x) }
+            }
             let yAt: (Double) -> CGFloat = { val in
                 let ratio = (val - bounds.min) / max(bounds.max - bounds.min, 0.001)
                 let clamped = min(max(ratio, 0), 1)
@@ -499,9 +501,7 @@ struct RhythmChartCard: View {
             .gesture(
                 SpatialTapGesture()
                     .onEnded { value in
-                        guard let nearest = entries.min(by: {
-                            abs(xForSlot($0.slot) - value.location.x) < abs(xForSlot($1.slot) - value.location.x)
-                        }) else { return }
+                        guard let nearest = nearestEntry(value.location.x) else { return }
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
                             self.inspectedDate = self.inspectedDate == nearest.id ? nil : nearest.id
                         }
@@ -512,9 +512,7 @@ struct RhythmChartCard: View {
             // SwiftUI 的 DragGesture(minimumDistance: 0) 会从一开始就占住手指，从图表上起手翻不了页
             .gesture(
                 ChartScrubRecognizer { x in
-                    guard let nearest = entries.min(by: {
-                        abs(xForSlot($0.slot) - x) < abs(xForSlot($1.slot) - x)
-                    }) else { return }
+                    guard let nearest = nearestEntry(x) else { return }
                     if self.inspectedDate != nearest.id {
                         self.inspectedDate = nearest.id
                         scrubTick += 1
@@ -555,9 +553,7 @@ struct RhythmChartCard: View {
                 }
                 Spacer()
                 if let last = records.last?.id {
-                    Text(calendar.isDate(last, inSameDayAs: today)
-                         ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
-                         : Fmt.date(last, "M/d"))
+                    Text(endDateLabel(last))
                         .font(.caption2).opacity(0.55)
                 }
             }
@@ -578,6 +574,11 @@ struct RhythmChartCard: View {
     }
 
     // MARK: - 绘图辅助
+
+    /// 时间轴最右端：是今天就写「今天」
+    private func endDateLabel(_ date: Date) -> String {
+        calendar.isDate(date, inSameDayAs: today) ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today") : Fmt.date(date, "M/d")
+    }
 
     /// 与图内「平时」虚线同款的小样
     private var dashSwatch: some View {
