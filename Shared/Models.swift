@@ -459,6 +459,9 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var language: String? = nil
     var watchAction: WatchAction? = nil
     var watchRest: Bool? = nil
+    /// 这句话提到了用户自己说的近期状态（生病、生理期……）或低落的心情：锁屏推送不能原样显示。
+    /// 可选：兼容旧快照（旧快照算作不敏感）
+    var mentionsPrivate: Bool? = nil
 
     static func checkInHeadline(language: AppLanguage = L10n.language) -> String {
         language.pick(
@@ -496,6 +499,16 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var showsDemoTag: Bool { isDemo == true }
     var showsDone: Bool { isDone == true && isEvening != true }
     var showsEvening: Bool { isEvening == true }
+
+    /// 锁屏推送的正文：这句话提到了生病、生理期、心情这类私事时换成中性的一句，
+    /// 锁屏上旁人看得到，不能写「这几天在生理期」
+    func lockScreenHeadline(language: AppLanguage = L10n.language) -> String {
+        guard mentionsPrivate == true else { return headline }
+        return language.pick(
+            zhHans: "点开看看今天适合做什么。",
+            zhHant: "點開看看今天適合做什麼。",
+            en: "Tap to see what fits your body today.")
+    }
 }
 
 struct Profile: Codable, Sendable, Equatable {

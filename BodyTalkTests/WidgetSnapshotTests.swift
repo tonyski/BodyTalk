@@ -17,6 +17,26 @@ struct WidgetSnapshotTests {
         #expect(snapshot.forDisplay(on: snapshot.date, language: .en)?.action == "")
     }
 
+    @Test func privateHeadlineIsHiddenOnLockScreen() throws {
+        let day = Date(timeIntervalSinceReferenceDate: 0)
+        let personal = "这几天在生理期，今天放轻，不跳不冲。"
+        let sensitive = WidgetSnapshot(
+            date: day, weather: .cloudy, headline: personal, action: "散步 20 分钟",
+            updatedAt: day, language: AppLanguage.zhHans.rawValue, mentionsPrivate: true)
+        #expect(sensitive.lockScreenHeadline(language: .zhHans) != personal)
+        #expect(!sensitive.lockScreenHeadline(language: .zhHans).contains("生理期"))
+        // 换语言重写文案后仍记得是敏感的
+        #expect(sensitive.forDisplay(on: day, language: .en)?.mentionsPrivate == true)
+
+        let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(sensitive))
+        #expect(decoded.mentionsPrivate == true)
+
+        // 没提私事、以及旧快照（没有这一项）照常显示那句话
+        let ordinary = WidgetSnapshot(
+            date: day, weather: .sunny, headline: "状态不错。", action: "间歇跑 40 分钟", updatedAt: day)
+        #expect(ordinary.lockScreenHeadline(language: .zhHans) == "状态不错。")
+    }
+
     @Test func demoDoneAndEveningFlagsRoundTrip() throws {
         let snapshot = WidgetSnapshot(
             date: Date(timeIntervalSinceReferenceDate: 0), weather: .sunny, headline: "状态不错。",

@@ -26,7 +26,8 @@ enum Outputs {
             isEvening: isEvening,
             language: L10n.code,
             watchAction: rests || isDone || isEvening ? nil : watchAction(for: plan),
-            watchRest: rests
+            watchRest: rests,
+            mentionsPrivate: snapshot.summary.condition != nil || snapshot.summary.mood == .low
         )
         SharedStore.saveWidgetSnapshot(widget)
         WidgetCenter.shared.reloadAllTimelines()
@@ -380,7 +381,8 @@ enum MorningNotifier {
                 let demoPrefix = today.showsDemoTag
                     ? L10n.pick(zhHans: "（演示）", zhHant: "（演示）", en: "[Demo] ")
                     : ""
-                content.body = demoPrefix + today.headline
+                // 锁屏上旁人看得到：提到生病、生理期、心情的那句话换成中性的
+                content.body = demoPrefix + today.lockScreenHeadline()
             } else if asksFeeling, offset > 0 || !feltToday {
                 content.title = L10n.pick(
                     zhHans: "早，今天感觉怎么样？",
