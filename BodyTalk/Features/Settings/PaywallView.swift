@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-/// 偶人会员。顶部一小块晴天、偶人站在里面说一句话，下面只列会员多出来的两样，其余免费就有的收成一行；
+/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员多出来的两样 → 免费就有的一句脚注；
 /// 方案、付款、价格和续费说明交给系统订阅页，不会漏。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题，提问用完进来的把提问那行放最前
@@ -16,7 +16,7 @@ struct PaywallView: View {
     @State private var didUnlock = false
     @State private var feedback: String?
     @State private var showingManageSubscriptions = false
-    /// 顶部动画演到哪了：放在这儿而不是动画自己身上——底部冒出提示条、排版换一档时，动画接着演，不从头来
+    /// 顶部动画演到哪了：放在这儿而不是动画自己身上——排版换一档时，动画接着演，不从头来
     @State private var heroBeat = HeroBeat()
     private let membership = Membership.shared
 
@@ -47,10 +47,7 @@ struct PaywallView: View {
                                 feedback = unavailableMessage
                                 return
                             }
-                            isSyncing = true
-                            let activated = await membership.handle(verification)
-                            isSyncing = false
-                            if activated { unlocked() }
+                            if await syncing({ await membership.handle(verification) }) { unlocked() }
                         case .success(.pending):
                             feedback = L10n.pick(zhHans: "购买还在等待批准。", zhHant: "購買仍在等待批准。", en: "Your purchase is awaiting approval.")
                         case .failure:
@@ -59,15 +56,6 @@ struct PaywallView: View {
                             break
                         }
                     }
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let feedback {
-                    Text(feedback)
-                        .font(.footnote)
-                        .frame(maxWidth: .infinity)
-                        .padding(10)
-                        .background(.bar)
                 }
             }
             .sheetHeader(Text("偶人会员")) {
@@ -88,9 +76,16 @@ struct PaywallView: View {
         }
         .readingSheetBackground()
         .manageSubscriptionsSheet(isPresented: $showingManageSubscriptions)
-        // 顶部动画只在这里跑一个循环（系统订阅页会留好几份顶部内容，各跑各的会一下跳好几句）
-        .task(id: reduceMotion) {
-            await heroBeat.run(startsAtFirst: reason != .questions || membership.isPro, reduceMotion: reduceMotion)
+        // 恢复、购买的结果用系统弹窗说：和苹果自己的恢复购买一样，点「好」就收起；
+        // 不在底部挂提示条——那会把系统的方案按钮往上顶，价格被订阅按钮盖住，还一直不消失
+        .alert(feedback ?? "", isPresented: Binding(get: { feedback != nil }, set: { if !$0 { feedback = nil } })) {
+            Button(L10n.pick(zhHans: "好", zhHant: "好", en: "OK"), role: .cancel) {}
+        }
+        // 顶部动画只在这里跑一个循环（系统订阅页会留好几份顶部内容，各跑各的会一下跳好几句）；
+        // 会员页偶人只说一句、一直眯眼笑，不用跑（在这页买完变成会员时也跟着停）
+        .task(id: [reduceMotion, membership.isPro]) {
+            guard !membership.isPro else { return }
+            await heroBeat.run(reduceMotion: reduceMotion)
         }
         .task { await membership.loadUsage() }
         .onChange(of: membership.isActivated) { _, active in
@@ -102,7 +97,7 @@ struct PaywallView: View {
 
     // MARK: - 非会员
 
-    /// 整页要一屏放下、不用往下滑：先按最舒展的排，放不下就一档档收紧（偶人变小、行距变密，再去掉次要的几行）
+    /// 整页要一屏放下、不用往下滑：先按最舒展的排，放不下就一档档收紧（偶人变小、行距变密，再去掉脚注）
     private var offerContent: some View {
         ViewThatFits(in: .vertical) {
             offerLayout(.roomy)
@@ -111,102 +106,95 @@ struct PaywallView: View {
         }
         // 系统默认把这块上下居中，顶栏下会空出一截；贴着顶部排
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // 系统订阅页给顶部内容只留 16pt，补到和顶栏、订阅按钮一样的 20pt，左边缘对齐成一条线
+        .padding(.horizontal, 4)
     }
 
     /// 一屏放不下时收紧的档位
     enum Density {
         /// 默认
         case roomy
-        /// 偶人小一点、行距密一点，去掉「会员费用在哪儿」那行
+        /// 偶人小一点、行距密一点
         case snug
-        /// 再去掉「免费也一直有」那行
+        /// 再去掉「免费也一直有」那行脚注
         case tight
     }
 
+    /// 从上到下只有四层：一小块天（偶人说话）→ 一句标题 → 两行权益 → 一句脚注；价格和按钮交给系统
     private func offerLayout(_ density: Density) -> some View {
-        VStack(spacing: density == .roomy ? 16 : 12) {
-            hero(title: headline.title, subtitle: headline.subtitle, badge: membership.trialNote,
-                 opening: reason == .questions
-                    ? L10n.pick(zhHans: "还想问？我一直都在", zhHant: "還想問？我一直都在", en: "More questions? I'm here")
-                    : nil,
-                 expression: .normal, density: density)
-            benefits(density)
-            // 试用、省多少说的是价格，沉到底下贴着方案按钮
-            Spacer(minLength: 0)
-            footnotes(density)
+        let roomy = density == .roomy
+        // 外层不加间距：弹性空白两边要是各算一次间距，最小高度会平白多出一截，明明放得下也会退到紧凑档
+        return VStack(spacing: 0) {
+            VStack(spacing: roomy ? 24 : 14) {
+                VStack(spacing: roomy ? 20 : 12) {
+                    // 提问用完进来的：标题已经接住了「还想问」，偶人不再开场重复一遍，直接说它读到的
+                    hero(density: density)
+                    headlineBlock(title: headline, badge: membership.trialNote)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    // 提问用完进来的：提问那行放最前
+                    benefitCard { benefitRows(reason == .questions ? [.ask, .plan] : [.plan, .ask], showsFree: true, tight: !roomy) }
+                    if density != .tight { freeFootnote }
+                }
+            }
+            // 年付省多少说的是价格，沉到底下贴着方案按钮
+            Spacer(minLength: roomy ? 24 : 14)
+            if let savings = membership.yearlySavings {
+                Text(savings)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.top, 4)
     }
 
-    private var headline: (title: String, subtitle: String) {
+    private var headline: String {
         switch reason {
-        case .questions:
-            (L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?"),
-             L10n.pick(zhHans: "开通会员，不用省着问", zhHant: "開通會員，不用省著問", en: "Go Pro and ask as much as you like"))
-        case .general:
-            (L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman"),
-             L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"))
+        case .questions: L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?")
+        case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }
 
-    /// 顶部是一小块首页的天：晴天的天色和光，偶人站在中间看身边几颗健康数据，看一颗说一句，字写在偶人下面。
-    /// 别的半屏页顶卡都是淡彩，这里故意用首页那片饱和的天——这是想让人心动的地方；圆角和下面的白卡一样
-    /// badge：免费试用这种最打动人的一句，用胶囊挂在副标题下面；opening：偶人开场先说的一句（提问用完进来时）
-    private func hero(title: String, subtitle: String, badge: String?, opening: String?,
-                      expression: DollView.Expression, density: Density = .roomy) -> some View {
-        let shape = RoundedRectangle(cornerRadius: WhyStyle.cardRadius, style: .continuous)
-        return VStack(spacing: density == .roomy ? 14 : 10) {
-            HeroScene(beat: heroBeat, expression: expression, opening: opening, density: density)
-                .accessibilityHidden(true)
-            VStack(spacing: 4) {
-                Text(title)
-                    .font(.system(.title2, design: .rounded).weight(.bold))
-                if let badge {
-                    // 有试用时副标题让位给试用：「无限」下面的权益卡已经说了，省下一行，方案按钮不被挤到底栏后面
-                    Label(badge, systemImage: "gift.fill")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(Color.ink)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.white, in: Capsule())
-                        .padding(.top, 6)
-                } else {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .opacity(0.85)
+    /// 标题写在天外面的浅底上：和别的半屏页的标题一样用系统黑（ink 只给压在天上的白底胶囊用）。
+    /// badge：免费试用这种最打动人的一句，用淡色胶囊挂在标题下面
+    private func headlineBlock(title: String, badge: String? = nil) -> some View {
+        VStack(spacing: 8) {
+            Text(title)
+                .font(.system(.title2, design: .rounded).weight(.bold))
+                .foregroundStyle(WhyStyle.text)
+                .accessibilityAddTraits(.isHeader)
+            if let badge {
+                Label(badge, systemImage: "gift.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(WhyStyle.text)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(WhyStyle.track, in: Capsule())
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// 顶部是一小块首页的天：晴天的天色和光，偶人站在中间，头顶一句一句说它从健康数据里读到的话。
+    /// 别的半屏页顶卡都是淡彩，这里故意用首页那片饱和的天——这是想让人心动的地方；里面只放偶人和一句话，字都在外面
+    /// fixedLine：只说这一句、不轮换，偶人一直眯眼笑（会员页不再放示意数据）
+    private func hero(fixedLine: String? = nil, density: Density = .roomy) -> some View {
+        HeroScene(beat: heroBeat, fixedLine: fixedLine, density: density)
+            .accessibilityHidden(true)
+            .padding(.top, density == .roomy ? 24 : 16)
+            .padding(.bottom, density == .roomy ? 18 : 10)
+            .frame(maxWidth: .infinity)
+            .background {
+                ZStack {
+                    SkyBackground.gradient(.sunny)
+                    WeatherAmbience(weather: .sunny)
                 }
             }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            // 标题落在天色由蓝转暖的那一段，白字压一层很淡的影子，读起来不发虚
-            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-        }
-        .foregroundStyle(.white)
-        .padding(.top, density == .roomy ? 18 : 14)
-        .padding(.bottom, density == .roomy ? 20 : 16)
-        .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity)
-        .background {
-            ZStack {
-                SkyBackground.gradient(.sunny)
-                WeatherAmbience(weather: .sunny)
-            }
-        }
-        .clipShape(shape)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// 会员多出来的只有两样，各占一行；免费就有的收成底下一句，不再一格格打勾
-    private func benefits(_ density: Density) -> some View {
-        let tight = density != .roomy
-        return benefitCard {
-            // 提问用完进来的：提问那行放最前
-            benefitRows(reason == .questions ? [.ask, .plan] : [.plan, .ask], showsFree: true, tight: tight)
-            if density != .tight {
-                Divider()
-                freeLine(tight: tight)
-            }
-        }
+            .clipShape(RoundedRectangle(cornerRadius: WhyStyle.cardRadius, style: .continuous))
     }
 
     /// 权益卡的底：非会员和会员共用
@@ -233,18 +221,16 @@ struct PaywallView: View {
         }
     }
 
-    private func freeLine(tight: Bool) -> some View {
-        Label {
-            Text(L10n.pick(zhHans: "身体天气、周日来信、训练记录，免费也一直有",
-                           zhHant: "身體天氣、週日來信、訓練記錄，免費也一直有",
-                           en: "Body Weather, Sunday Letters and logs stay free"))
-        } icon: {
-            Image(systemName: "checkmark.circle")
-        }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, tight ? 10 : 12)
+    /// 免费就有的写在卡片下面，和设置页分组底下的说明一样
+    private var freeFootnote: some View {
+        Text(L10n.pick(zhHans: "身体天气、周日来信、训练记录，免费也一直有。",
+                       zhHant: "身體天氣、週日來信、訓練記錄，免費也一直有。",
+                       en: "Body Weather, Sunday Letters and logs stay free."))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
     }
 
     /// 和提问一样，后台每天的次数只是防滥用的上限，对外就是不限。免费次数以后台为准
@@ -288,6 +274,7 @@ struct PaywallView: View {
             Text(unlimited)
                 .font(.subheadline.weight(.bold))
         }
+        .multilineTextAlignment(.leading)
         .padding(.vertical, tight ? 10 : 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
@@ -296,32 +283,13 @@ struct PaywallView: View {
         } ?? unlimited))
     }
 
-    /// 年付省多少、会员费用在哪儿：两行小字贴着方案按钮（试用放在顶部卡片里）
-    private func footnotes(_ density: Density) -> some View {
-        VStack(spacing: 6) {
-            if let savings = membership.yearlySavings {
-                Text(savings)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            if density == .roomy {
-                Text(L10n.pick(zhHans: "会员费主要用来付联网 AI 的开销。",
-                               zhHant: "會員費主要用來付聯網 AI 的開銷。",
-                               en: "Dollman Pro mainly covers the online AI."))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 12)
-    }
-
     // MARK: - 会员
 
     private var memberContent: some View {
         VStack(spacing: 16) {
-            hero(title: memberHeadline.title, subtitle: memberHeadline.subtitle, badge: nil, opening: nil, expression: .happy)
+            hero(fixedLine: memberHeadline.line)
+            // 还在开通时顶栏已经写着「偶人会员」，下面那句说明也讲清了，不再另起标题
+            if let title = memberHeadline.title { headlineBlock(title: title) }
             if !AIAccess.isReady {
                 Text(L10n.pick(zhHans: "开启「偶人 AI」后即可使用会员权益。",
                                zhHant: "開啟「偶人 AI」後即可使用會員權益。",
@@ -349,13 +317,13 @@ struct PaywallView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var memberHeadline: (title: String, subtitle: String) {
+    /// 会员页：偶人头顶固定说的那句，和卡下的标题（还在开通时没有）
+    private var memberHeadline: (line: String, title: String?) {
         guard membership.isActivated else {
-            return (L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Dollman Pro"),
-                    L10n.pick(zhHans: "还差一步就好", zhHant: "還差一步就好", en: "Almost there"))
+            return (L10n.pick(zhHans: "还差一步就好", zhHant: "還差一步就好", en: "Almost there"), nil)
         }
-        return (L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Dollman Pro is active"),
-                L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"))
+        return (L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"),
+                L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Dollman Pro is active"))
     }
 
     // MARK: - 购买和恢复
@@ -365,12 +333,15 @@ struct PaywallView: View {
                   en: "Couldn't connect. Try again shortly.")
     }
 
-    private func sync() async {
+    /// 和后台确认期间顶栏转圈（同时挡住再点一次）
+    private func syncing<T>(_ work: () async -> T) async -> T {
         isSyncing = true
-        let activated = await membership.resync()
-        isSyncing = false
-        if activated {
-            feedback = nil
+        defer { isSyncing = false }
+        return await work()
+    }
+
+    private func sync() async {
+        if await syncing({ await membership.resync() }) {
             unlocked()
         } else {
             feedback = unavailableMessage
@@ -378,21 +349,15 @@ struct PaywallView: View {
     }
 
     private func restore() async {
-        isSyncing = true
-        let result = await membership.restore()
-        isSyncing = false
-        switch result {
+        switch await syncing({ await membership.restore() }) {
         case .restored:
-            feedback = nil
             unlocked()
-        case .activationPending:
-            feedback = nil
         case .notFound:
             feedback = L10n.pick(zhHans: "这个 Apple 账户下没有有效的订阅。", zhHant: "這個 Apple 帳戶下沒有有效的訂閱。",
                                  en: "There is no active subscription for this Apple Account.")
         case .unavailable:
             feedback = unavailableMessage
-        case .cancelled:
+        case .activationPending, .cancelled:
             break
         }
     }
@@ -405,60 +370,57 @@ struct PaywallView: View {
     }
 }
 
-/// 会员页顶部的小动画：偶人身边飘着几颗健康数据（睡眠、心率、HRV、训练），
-/// 每隔几秒亮起一颗：偶人一手扬着站在中间，先眨眼、慢慢看向它，稍后头顶才冒出由这颗数据得出的一句——先读数据，再开口。
-/// 数字是取整的示意，不是用户的真实数据。开了「减弱动态效果」就停在第一句，不飘不换。
-/// 只是装饰：字号最大跟到 xLarge，再大胶囊会挤到卡片边上、把下面的方案按钮挤出屏幕
-/// 顶部动画的进度和节拍，由 PaywallView 持有、只由它跑一个循环推进。
-/// 系统订阅页会同时留着好几份顶部内容（还有一屏放不下时换档的几份），
-/// 要是每份 HeroScene 各跑各的，几份一起往前推，一下就跳过好几句
+/// 会员页顶部的小动画：偶人一手扬着站在天里，每隔几秒眨眨眼、抬眼看看头顶，冒出一句它从健康数据里读到的话
+/// （睡眠、心率、HRV、训练各一句，数据写在句子里）。数字是取整的示意，不是用户的真实数据。
+/// 开了「减弱动态效果」就停在第一句，不换。
+/// 进度和节拍由 PaywallView 持有、只由它跑一个循环推进：
+/// 系统订阅页会同时留着好几份顶部内容（还有一屏放不下时换档的几份），要是每份 HeroScene 各跑各的，几份一起往前推，一下就跳过好几句
 @MainActor @Observable
 private final class HeroBeat {
-    /// 正在看的那颗；nil 是开场，看着你
-    var looking: Int?
-    /// 头顶说的是哪颗的那句；比 looking 晚一点换
-    var speaking: Int?
+    /// 头顶说的是第几句
+    var speaking = 0
     /// 眼珠往哪儿看：改的时候带着动画，由系统插值，不逐帧重算
     var gaze: CGPoint = .zero
     var blinking = false
-    /// 睡够了那颗：看过去后眯眼笑
+    /// 睡够了那句（第 0 句）：眯眼笑
     var smiling = false
+    /// 第一句已经说过：减弱动态效果开关一换、循环重新开始时，接着往下轮，不回到第一句
+    private var started = false
 
-    /// 换一颗的间隔：留足停顿，不让人觉得一直在动
+    /// 换一句的间隔：留足停顿，不让人觉得一直在动
     private static let interval: Double = 4.5
 
-    /// 一直轮下去：亮一颗 → 眨眼、慢慢看过去 → 开口说这颗那句 → 停一会儿 → 慢慢看回来 → 留白。
-    /// startsAtFirst：没有开场白就一打开先读第一颗；有开场白就先看着你说那句
-    func run(startsAtFirst: Bool, reduceMotion: Bool) async {
-        if looking == nil, startsAtFirst { (looking, speaking) = (0, 0) }
+    /// 一打开先说第一句，然后一直轮下去：眨眼 → 抬眼看一下头顶 → 换一句 → 停一会儿 → 看回来 → 留白。
+    func run(reduceMotion: Bool) async {
         guard !reduceMotion else {
             (gaze, blinking, smiling) = (.zero, false, false)
             return
         }
-        if let first = looking, !(await read(first)) { return }
+        if !started {
+            // 第一句一打开就在了：眯眼笑着停一拍再往下轮
+            started = true
+            smiling = true
+            guard await pause(Self.interval - 1.2) else { return }
+            smiling = false
+        }
         while !Task.isCancelled {
-            let next = looking.map { ($0 + 1) % HeroScene.chipOffsets.count } ?? 0
-            looking = next
-            guard await read(next) else { return }
+            guard await say((speaking + 1) % HeroScene.lineCount) else { return }
         }
     }
 
-    /// 读一颗，整轮 4.5 秒；被取消就返回 false
-    private func read(_ index: Int) async -> Bool {
-        let target = HeroScene.chipOffsets[index]
+    /// 说一句，整轮 4.5 秒；被取消就返回 false
+    private func say(_ index: Int) async -> Bool {
         blinking = true
         guard await pause(0.15) else { return false }
         blinking = false
-        withAnimation(.easeInOut(duration: 0.9)) {
-            gaze = CGPoint(x: target.width > 0 ? 1.4 : -1.4, y: target.height > 0 ? 0.6 : -0.6)
-        }
-        guard await pause(0.55) else { return false }
+        withAnimation(.easeInOut(duration: 0.6)) { gaze = CGPoint(x: 0, y: -0.8) }
+        guard await pause(0.45) else { return false }
         speaking = index
         smiling = index == 0
         guard await pause(1.9) else { return false }
         smiling = false
-        withAnimation(.easeInOut(duration: 0.9)) { gaze = .zero }
-        return await pause(Self.interval - 0.15 - 0.55 - 1.9)
+        withAnimation(.easeInOut(duration: 0.8)) { gaze = .zero }
+        return await pause(Self.interval - 0.15 - 0.45 - 1.9)
     }
 
     private func pause(_ seconds: Double) async -> Bool {
@@ -469,101 +431,50 @@ private final class HeroBeat {
 
 private struct HeroScene: View {
     let beat: HeroBeat
-    let expression: DollView.Expression
-    /// 开场先说的一句：这时没有数据亮着，偶人看着你说
-    var opening: String?
-    /// 一屏放不下时：偶人变小，数据往里收
+    /// 只说这一句、不跟着节拍换，偶人一直眯眼笑（会员页）
+    var fixedLine: String?
+    /// 一屏放不下时：偶人变小
     var density: PaywallView.Density = .roomy
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct Beat {
-        let icon: String
-        let value: String
-        let line: String
-    }
-
     private var dollSize: CGFloat {
         switch density {
-        case .roomy: 92
-        case .snug: 80
-        case .tight: 72
+        case .roomy: 116
+        case .snug: 92
+        case .tight: 80
         }
     }
-    /// 数据离偶人的远近跟着偶人大小一起缩
-    private var spread: CGFloat { density == .roomy ? 1 : 0.9 }
-    /// 几颗数据在偶人身边的位置（相对偶人中心），和 beats 一一对应
-    static let chipOffsets: [CGSize] = [
-        CGSize(width: -108, height: -26), CGSize(width: 108, height: -30),
-        CGSize(width: -102, height: 34), CGSize(width: 106, height: 30),
-    ]
 
-    private var beats: [Beat] {
+    static let lineCount = 4
+
+    /// 每句都把读到的数据带在前面：先读数据，再开口
+    private var lines: [String] {
         [
-            Beat(icon: "bed.double.fill", value: L10n.pick(zhHans: "8 小时", zhHant: "8 小時", en: "8 h"),
-                 line: L10n.pick(zhHans: "睡够了，今天可以练一练", zhHant: "睡夠了，今天可以練一練", en: "Slept well. Good day to train")),
-            Beat(icon: "heart.fill", value: "56 bpm",
-                 line: L10n.pick(zhHans: "心率很稳，状态在线", zhHant: "心率很穩，狀態在線", en: "Steady heart rate. You're on form")),
-            Beat(icon: "waveform.path.ecg", value: "HRV 60",
-                 line: L10n.pick(zhHans: "恢复得不错，试试节奏跑", zhHant: "恢復得不錯，試試節奏跑", en: "Well recovered. Try a tempo run")),
-            Beat(icon: "figure.run", value: L10n.pick(zhHans: "本周 3 次", zhHant: "本週 3 次", en: "3 this week"),
-                 line: L10n.pick(zhHans: "这周练得刚好，别加太多", zhHant: "這週練得剛好，別加太多", en: "Just right this week. Don't add more")),
+            L10n.pick(zhHans: "睡了 8 小时，今天可以练一练", zhHant: "睡了 8 小時，今天可以練一練", en: "8 h of sleep. Good day to train"),
+            L10n.pick(zhHans: "心率 56，很稳，状态在线", zhHant: "心率 56，很穩，狀態在線", en: "Heart rate 56. You're on form"),
+            L10n.pick(zhHans: "HRV 60，恢复得不错，试试节奏跑", zhHant: "HRV 60，恢復得不錯，試試節奏跑", en: "HRV 60. Try a tempo run"),
+            L10n.pick(zhHans: "这周练了 3 次，刚好，别加太多", zhHant: "這週練了 3 次，剛好，別加太多", en: "3 workouts this week. Just right"),
         ]
     }
 
-    /// 胶囊浮动：打开后一直来回的循环动画
-    @State private var drifting = false
-
     var body: some View {
-        let beats = beats
-        let line = beat.speaking.map { beats[$0].line } ?? opening ?? beats[0].line
-        VStack(spacing: 8) {
+        let line = fixedLine ?? lines[beat.speaking]
+        VStack(spacing: density == .roomy ? 12 : 8) {
             HeroBubble(line: line, reduceMotion: reduceMotion)
-            ZStack {
-                ForEach(beats.indices, id: \.self) { index in
-                    chip(beats[index], lit: index == beat.looking)
-                        .offset(x: Self.chipOffsets[index].width * spread, y: Self.chipOffsets[index].height * spread)
-                        // 各自错开节奏上下轻轻浮动：交给动画系统插值，不逐帧重建胶囊
-                        .offset(y: drifting ? 2 : -2)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 3.4 + Double(index) * 0.5)
-                            .repeatForever(autoreverses: true), value: drifting)
-                }
-                // 一只手扬起来打招呼、另一只手垂着：比双手高举安静，像站在那儿陪你看数据。
-                // 姿势不动，只有眼睛跟着亮起的那颗走；眼珠挪动由动画插值，平时不重画
-                HeroDoll(size: dollSize, expression: face, gazeX: beat.gaze.x, gazeY: beat.gaze.y)
-            }
-            .frame(maxWidth: .infinity)
+            // 一只手扬起来打招呼、另一只手垂着：比双手高举安静。姿势不动，只有眼睛和表情跟着说话走
+            HeroDoll(size: dollSize, expression: face, gazeX: beat.gaze.x, gazeY: beat.gaze.y)
         }
+        .padding(.horizontal, 16)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .animation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.9), value: beat.looking)
-        // 胶囊浮动跟着「减弱动态效果」开关走；偶人和那句话的节拍由 PaywallView 统一推进（见 HeroBeat）
-        .task(id: reduceMotion) { drifting = !reduceMotion }
     }
 
-    /// 会员的眯眼笑一直不变；平时眨眼、睡够了那颗眯眼笑
+    /// 会员页一直眯眼笑；减弱动态效果时不眨眼不换表情；平时眨眼、睡够了那句眯眼笑
     private var face: DollView.Expression {
-        if expression != .normal || reduceMotion { return expression }
+        if fixedLine != nil { return .happy }
+        if reduceMotion { return .normal }
         if beat.blinking { return .blink }
         return beat.smiling ? .happy : .normal
-    }
-
-    /// 一颗健康数据：平时是半透明的玻璃小胶囊，被偶人读到时亮成白底
-    private func chip(_ beat: Beat, lit: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: beat.icon)
-                .font(.caption2.weight(.bold))
-            Text(beat.value)
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-        }
-        .lineLimit(1)
-        .fixedSize()
-        .foregroundStyle(lit ? Color.ink : .white)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(.white.opacity(lit ? 1 : 0.2), in: Capsule())
-        .scaleEffect(lit ? 1.08 : 1)
-        .opacity(lit ? 1 : 0.8)
     }
 }
 
