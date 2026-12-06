@@ -287,7 +287,7 @@ final class AskViewModel {
                     if self.options.isEmpty {
                         self.note = limited
                             ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "这批货没送到，点换一批再试", zhHant: "這批貨沒送到，點換一批再試", en: "This batch didn't get delivered — tap Refresh to try again")
+                            : L10n.pick(zhHans: "这批问题没送到，点换一批再试", zhHant: "這批問題沒送到，點換一批再試", en: "This batch of questions didn't get delivered — tap Refresh to try again")
                     }
                 }
                 self.isSuggesting = false
@@ -453,12 +453,12 @@ final class AskViewModel {
         case .planMembershipRequired:
             return L10n.pick(zhHans: "这周的免费 AI 排课用过了，下周一可以再排一次；开通会员随时能让偶人排和调。",
                              zhHant: "這週的免費 AI 排課用過了，下週一可以再排一次；開通會員隨時能讓偶人排和調。",
-                             en: "You've used this week's free AI plan. You'll get another on Monday — or become a member to plan and adjust anytime.")
+                             en: "You've used this week's free AI plan. You'll get another on Monday — or go Pro to plan and adjust anytime.")
         case .rateLimited:
             if Membership.shared.isActivated {
                 return L10n.pick(
-                    zhHans: "今天忙了好多回，偶人要歇一歇，明天再来。",
-                    zhHant: "今天忙了好多回，偶人要歇一歇，明天再來。",
+                    zhHans: "今天陪你聊了好多回，我先歇一歇，明天再来。",
+                    zhHant: "今天陪你聊了好多回，我先歇一歇，明天再來。",
                     en: "We've done a lot today — let me rest, and let's pick this up tomorrow."
                 )
             }

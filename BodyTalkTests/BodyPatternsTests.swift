@@ -48,7 +48,7 @@ struct BodyPatternsTests {
     }
 
     @Test func detectsSleepShortageCautionPattern() {
-        // 2 晚睡不够导致下雨，6 晚睡够全晴
+        // 3 晚睡不够都下雨，其余睡够的晚上全晴或多云
         let records = [
             day(7, weather: .sunny, sleep: 7.6),
             day(6, weather: .sunny, sleep: 7.5),
@@ -56,14 +56,14 @@ struct BodyPatternsTests {
             day(4, weather: .sunny, sleep: 7.8),
             day(3, weather: .storm, sleep: 5.0),
             day(2, weather: .sunny, sleep: 7.4),
-            day(1, weather: .cloudy, sleep: 7.3),
+            day(1, weather: .showers, sleep: 5.4),
             day(0, weather: .sunny, sleep: 7.5),
         ]
         let patterns = BodyPatterns.patterns(in: records, calendar: calendar)
         let sleep = patterns.first { $0.kind == .sleep }
         #expect(sleep != nil)
         #expect(sleep?.isCaution == true)
-        #expect(sleep?.title.contains("报警") == true)
+        #expect(sleep?.title.contains("状态常跟着掉") == true)
         #expect(sleep?.title.contains("6 小时") == true)
         #expect(sleep?.title.contains("6.0") == false)
     }
@@ -78,8 +78,9 @@ struct BodyPatternsTests {
     }
 
     @Test func detectsConsecutiveTrainingFatiguePattern() {
-        // 连续 4 天训练，第 3、4 天之后转阵雨/雷雨
+        // 连续 5 天训练，第 3 天之后还多云，第 4、5 天之后转阵雨/雷雨
         let records = [
+            day(8, weather: .sunny, workoutMinutes: 45),
             day(7, weather: .sunny, workoutMinutes: 45),
             day(6, weather: .sunny, workoutMinutes: 45),
             day(5, weather: .cloudy, workoutMinutes: 50),
@@ -149,7 +150,7 @@ struct BodyPatternsTests {
         // 仅验证在满足总规律条件时能算出「熬夜后几天缓过来」（前 3 条放满时可能截断，此处无训练记录所以必定出现）
         let condition = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .condition }
         #expect(condition != nil)
-        #expect(condition?.title.contains("补觉") == true)
+        #expect(condition?.title.contains("熬夜") == true)
         #expect(condition?.title.contains("2 天") == true)
     }
 
@@ -200,11 +201,11 @@ struct BodyPatternsTests {
             day(4, weather: .sunny, sleep: 7.8),
             day(3, weather: .storm, sleep: 5.0),
             day(2, weather: .sunny, sleep: 7.4),
-            day(1, weather: .cloudy, sleep: 7.3),
+            day(1, weather: .showers, sleep: 5.4),
             day(0, weather: .sunny, sleep: 7.5),
         ]
         let patterns = BodyPatterns.patterns(in: records, calendar: calendar)
-        #expect(patterns.first?.promptLine.contains("报警") == true)
+        #expect(patterns.first?.promptLine.contains("状态常跟着掉") == true)
 
         let caution = patterns.first { $0.isCaution }!
         let patternQuestion = BodyPatterns.askQuestion(for: caution)

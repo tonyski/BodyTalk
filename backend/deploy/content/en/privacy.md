@@ -17,7 +17,7 @@ Daily summaries, history, letters, and settings are saved on your phone. Any rec
 Dollman sends the information below to DeepSeek, an online AI service, only after you explicitly agree. It uses DeepSeek to answer questions, plan workouts, and write daily notes and Sunday Letters.
 
 - Aggregated health summaries and patterns calculated on your phone, such as “3-day average HRV: 48 ms, baseline: 52 ms,” “6.5 hours of sleep last night, average bedtime: 23:40,” or a summary of sleep or workout patterns observed over the last 30 days.
-- How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights while traveling). A selected condition is shared only during the time period you chose.
+- How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights). A selected condition is shared only during the time period you chose.
 - The usual activities, goals, injuries, and limitations you entered in Training Preferences, plus the number of training days you chose and your current weekly plan.
 - Questions you select in Ask Dollman and earlier turns in the current conversation, so Dollman can answer in context and suggest follow-up questions.
 

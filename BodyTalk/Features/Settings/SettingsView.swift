@@ -140,7 +140,7 @@ struct SettingsView: View {
         } label: {
             SettingsRow(
                 icon: "crown",
-                title: LocalizedStringKey(L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Membership")),
+                title: LocalizedStringKey(L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Dollman Pro")),
                 detail: membership.isPro
                     ? L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
                      : membership.trialNote != nil
@@ -251,7 +251,7 @@ struct SettingsView: View {
     private var companionLine: String {
         let days = companionDays
         guard days >= 2 else {
-            let intro = L10n.pick(zhHans: "每天陪你看身体天气", zhHant: "每天陪你看身體天氣", en: "Your daily body weather")
+            let intro = L10n.pick(zhHans: "每天陪你看身体天气", zhHant: "每天陪你看身體天氣", en: "Your daily Body Weather")
             guard let weather = todayWeather else { return intro }
             return L10n.pick(zhHans: "今天\(weather.name) · \(intro)", zhHant: "今天\(weather.name) · \(intro)",
                              en: "\(weather.name) today · \(intro)")
@@ -282,7 +282,7 @@ struct SettingsView: View {
             footer: LocalizedStringKey(L10n.pick(
                 zhHans: "早上看身体天气，周日晚上看信。",
                 zhHant: "早上看身體天氣，週日晚上看信。",
-                en: "Body weather each morning, your letter Sunday night."
+                en: "Body Weather each morning, your Sunday Letter at night."
             ))
         ) {
             HStack(spacing: 10) {
@@ -547,7 +547,7 @@ private struct PlanTag: View {
 
     var body: some View {
         Text(isMember
-             ? L10n.pick(zhHans: "会员", zhHant: "會員", en: "Member")
+             ? L10n.pick(zhHans: "会员", zhHant: "會員", en: "Pro")
              : L10n.pick(zhHans: "免费", zhHant: "免費", en: "Free"))
             // 会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
             .font(.caption2.weight(.bold))

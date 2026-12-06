@@ -348,7 +348,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ignore"
+            "value" : "Exclude"
           }
         },
         "zh-Hans" : {
@@ -371,7 +371,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exclude Workout"
+            "value" : "Exclude"
           }
         },
         "zh-Hans" : {
@@ -555,7 +555,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Feel"
+            "value" : "Check-in"
           }
         },
         "zh-Hans" : {
@@ -2682,7 +2682,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restore"
+            "value" : "Include"
           }
         },
         "zh-Hans" : {
@@ -3671,7 +3671,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Missed"
+            "value" : "Not done"
           }
         },
         "zh-Hans" : {
@@ -4269,7 +4269,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mark Day Completed"
+            "value" : "Mark Done"
           }
         },
         "zh-Hans" : {
@@ -4384,7 +4384,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Training Preferences"
+            "value" : "Preferences"
           }
         },
         "zh-Hans" : {

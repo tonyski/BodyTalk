@@ -366,8 +366,8 @@ private struct FeelingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TileLabel(
-                text: L10n.pick(zhHans: "你的体感", zhHant: "你的體感", en: "How You Feel"),
-                offStatus: signal.isAbnormal ? L10n.pick(zhHans: "算一项", zhHant: "算一項", en: "Counts") : nil)
+                text: L10n.pick(zhHans: "你的体感", zhHant: "你的體感", en: "Check-in"),
+                offStatus: signal.isAbnormal ? L10n.pick(zhHans: "算一项", zhHant: "算一項", en: "+1 signal") : nil)
             Text(feeling?.title ?? L10n.pick(zhHans: "没说", zhHant: "沒說", en: "Not set"))
                 .font(.system(.title, design: .rounded).weight(.semibold))
                 .foregroundStyle(signal.isAbnormal ? Color.alert : feeling == nil ? WhyStyle.text3 : WhyStyle.text)
@@ -386,7 +386,7 @@ private struct FeelingCard: View {
 
     private var detail: String {
         guard feeling != nil else {
-            return L10n.pick(zhHans: "点首页天气旁边的「体感」告诉偶人", zhHant: "點首頁天氣旁邊的「體感」告訴偶人", en: "Tap \"Feel\" next to today's weather to tell Dollman")
+            return L10n.pick(zhHans: "点首页天气旁边的「体感」告诉偶人", zhHant: "點首頁天氣旁邊的「體感」告訴偶人", en: "Tap \"Check-in\" next to today's weather to tell Dollman")
         }
         if isSimplified {
             return L10n.pick(zhHans: "今天的天气从它算起", zhHant: "今天的天氣從它算起", en: "Today's weather starts from this")
@@ -613,7 +613,7 @@ private struct SignalReading {
                 caption = L10n.pick(zhHans: "训练记录还不够，先不判断", zhHant: "訓練記錄還不夠，先不判斷", en: "Not enough workouts to judge yet")
             }
         case .feeling:
-            name = L10n.pick(zhHans: "你的体感", zhHant: "你的體感", en: "How You Feel")
+            name = L10n.pick(zhHans: "你的体感", zhHant: "你的體感", en: "Check-in")
             value = snapshot.summary.feeling?.title ?? dash
         }
 

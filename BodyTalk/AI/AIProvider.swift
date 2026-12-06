@@ -26,6 +26,8 @@ enum AIError: Error, Equatable {
     case planMembershipRequired
     case badResponse(status: Int)
     case unparsable
+    /// 解析出来了，但不能上屏（太长、漏术语、没数据却提 HRV）。同一份摘要再问多半还是这样，不该反复重试
+    case unusable
 }
 
 /// 把健康摘要发给在线 AI 前，必须先取得用户同意。

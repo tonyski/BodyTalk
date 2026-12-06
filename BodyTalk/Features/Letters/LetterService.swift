@@ -62,8 +62,6 @@ enum LetterService {
         let summaries = week.compactMap { $0?.summary }
 
         let previousText = letters.first(where: { $0.weekEnd < weekEnd })?.text
-        var text = LetterTemplate.letter(for: summaries, previousLetter: previousText)
-        var isAI = false
         let weathers = Dictionary(summaries.compactMap { s in s.weather.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
         let conditions = Dictionary(
             summaries.compactMap { s in s.condition.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
@@ -75,6 +73,8 @@ enum LetterService {
             guard !inWeek.isEmpty else { return nil }
             return WeekPlan(items: inWeek, createdAt: plan.createdAt).progress(today: weekEnd, weathers: weathers, conditions: conditions)
         }
+        var text = LetterTemplate.letter(for: summaries, previousLetter: previousText, planProgress: planProgress)
+        var isAI = false
         if AIAccess.isReady,
            let written = try? await AIAccess.provider().weeklyLetter(
                for: summaries, previousLetter: previousText, planProgress: planProgress) {

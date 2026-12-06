@@ -489,7 +489,7 @@ enum BodyStress {
             add(loadName, nil, "")
         }
 
-        let feelName = L10n.pick(zhHans: "你说的体感", zhHant: "你說的體感", en: "Self check-in")
+        let feelName = L10n.pick(zhHans: "你说的体感", zhHant: "你說的體感", en: "Your check-in")
         if let feeling = s.feeling {
             add(feelName, feeling == .tired ? 2 : feeling == .ok ? 1 : 0,
                 L10n.pick(

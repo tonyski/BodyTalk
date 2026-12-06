@@ -872,7 +872,7 @@ struct RecentWorkoutsSheet: View {
     private func metaLine(for workout: RecentTraining.RecordedWorkout) -> String {
         var parts = [Fmt.workoutTime(workout.date, calendar: calendar)]
         if workout.isIgnored {
-            parts.insert(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Ignored"), at: 0)
+            parts.insert(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Excluded"), at: 0)
         }
         if let distance = workout.distanceText {
             parts.append(distance)

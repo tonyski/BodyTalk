@@ -166,7 +166,7 @@ struct TrainingView: View {
             Text(L10n.pick(
                 zhHans: "告诉我你平时怎么练。排训练、每天的话和周日来信，都会照着这里来。",
                 zhHant: "告訴我你平時怎麼練。排訓練、每天的話和週日來信，都會照著這裡來。",
-                en: "Tell me how you train. Plans, daily notes and Sunday letters all follow this."
+                en: "Tell me how you train. Plans, daily notes and Sunday Letters all follow this."
             ))
             .font(.footnote)
             .lineSpacing(2.5)

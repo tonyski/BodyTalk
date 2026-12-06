@@ -356,7 +356,8 @@ enum BodyPatterns {
         let shortNights = withSleep.filter { ($0.summary.sleepHours ?? 0) < shortCutoff }
 
         // 有明显的睡眠不足样本：直接对比「睡够 vs 睡少」的真实天色差
-        if shortNights.count >= 2, goodNights.count >= 3 {
+        // 至少 3 晚睡少才说：2 晚碰巧都下雨不算规律。睡少本身也算天气的一项，所以只说「常跟着掉」，不说成因果
+        if shortNights.count >= 3, goodNights.count >= 3 {
             let shortRainy = shortNights.filter { $0.summary.weather?.isFair == false }.count
             let goodFair = goodNights.filter { $0.summary.weather?.isFair == true }.count
             if shortRainy * 2 >= shortNights.count {
@@ -368,9 +369,9 @@ enum BodyPatterns {
                     topic: .sleepThreshold,
                     icon: "moon.stars.fill",
                     title: L10n.pick(
-                        zhHans: "睡少于 \(shortH) 小时，身体很容易报警",
-                        zhHant: "睡少於 \(shortH) 小時，身體很容易亮紅燈",
-                        en: "Under \(shortH)h of sleep often triggers a dip"
+                        zhHans: "睡不到 \(shortH) 小时的日子，状态常跟着掉",
+                        zhHant: "睡不到 \(shortH) 小時的日子，狀態常跟著掉",
+                        en: "Days under \(shortH)h of sleep often bring a dip"
                     ),
                     detail: L10n.pick(
                         zhHans: "最近 \(shortNights.count) 晚睡不够，有 \(shortRainy) 天掉了状态；睡够 \(goodH) 小时时好天气占 \(goodPct)%。",
@@ -458,7 +459,8 @@ enum BodyPatterns {
             }
             previousDate = record.id
         }
-        if streakChecked >= 2, streakRainy >= 2 {
+        // 连练之后至少看过 3 次、2 次以上掉状态才说，样本太少容易冤枉训练
+        if streakChecked >= 3, streakRainy >= 2 {
             return Pattern(
                 kind: .training,
                 topic: .trainingStreak,
@@ -665,8 +667,8 @@ enum BodyPatterns {
                 topic: .conditionRecovery,
                 icon: condition.symbol,
                 title: L10n.pick(
-                    zhHans: "上次「\(condition.tag)」后，\(days) 天缓了过来",
-                    zhHant: "上次「\(condition.tag)」後，\(days) 天緩了過來",
+                    zhHans: "上次「\(condition.summaryText)」后，\(days) 天缓了过来",
+                    zhHant: "上次「\(condition.summaryText)」後，\(days) 天緩了過來",
                     en: "Bounced back in \(days) \(days == 1 ? "day" : "days") after \(condition.summaryText.lowercased())"
                 ),
                 detail: L10n.pick(

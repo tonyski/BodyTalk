@@ -305,7 +305,7 @@ enum WorkoutRecovery {
                 : L10n.pick(
                     zhHans: "补够温水，睡前两小时别吃重餐。",
                     zhHant: "補夠溫水，睡前兩小時別吃大餐。",
-                    en: "Hydrate with warm water and skip heavy meals within 2 hours of bed."
+                    en: "Drink some water and skip heavy meals within 2 hours of bed."
                 )
         }
         if isHard || highBurn {
@@ -331,7 +331,7 @@ enum WorkoutRecovery {
         return L10n.pick(
             zhHans: "先补水，下一餐兼顾主食和蛋白，少油腻。",
             zhHant: "先補水，下一餐兼顧碳水和蛋白質，少油膩。",
-            en: "Rehydrate first, and keep your next meal balanced with carbs, protein, and light oil."
+            en: "Rehydrate first, and keep your next meal balanced with carbs and protein, and go easy on greasy food."
         )
     }
 

@@ -250,7 +250,7 @@ struct PlanBuilderSheet: View {
                         .frame(maxWidth: .infinity)
                     // 免费次数用完：本机照样排，只轻轻留一个会员入口，开通后回到这里就能联网排
                     if planQuotaUsedUp, !Membership.shared.isActivated {
-                        Button(L10n.pick(zhHans: "开通会员，随时用 AI 排", zhHant: "開通會員，隨時用 AI 排", en: "Plan with AI anytime as a member")) {
+                        Button(L10n.pick(zhHans: "开通会员，随时用 AI 排", zhHant: "開通會員，隨時用 AI 排", en: "Plan with AI anytime with Pro")) {
                             showingPaywall = true
                         }
                         .font(.caption.weight(.semibold))

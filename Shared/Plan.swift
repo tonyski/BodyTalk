@@ -694,6 +694,9 @@ enum PlanAdjuster {
 
 /// 首页「练完了」的规则：纯函数，首页用，单元测试也测这里。
 enum TrainingDone {
+    /// 用户自己标过一次练完（首页或训练页）就记下；之后训练页不再提示「长按标记练完」
+    static let usedKey = "training.markDoneUsed"
+
     /// 「健康」里一天的训练够不够算练完：有计划时长就要练到一半，没有就至少 15 分钟。
     /// Apple Watch 会把散步自动记成一次训练，走 10 分钟不该给「跑 40 分钟」打勾；不够的还能自己长按标
     static func counts(_ minutes: Double, planned: Int?) -> Bool {

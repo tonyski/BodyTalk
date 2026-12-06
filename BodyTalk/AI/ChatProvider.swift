@@ -41,7 +41,24 @@ struct ChatProvider: AIProvider {
               !copy.headline.trimmingCharacters(in: .whitespaces).isEmpty,
               !copy.action.trimmingCharacters(in: .whitespaces).isEmpty
         else { throw AIError.unparsable }
+        guard Self.isUsable(copy, hasHRV: day.hrv3d != nil) else { throw AIError.unusable }
         return copy
+    }
+
+    /// 模型偶尔写超长、漏出术语或把「天气」当真天气说：这种一句话不上屏，交给本地模板。
+    /// 长度留了余量（提示词要求 30 字 / 12 字、18 词 / 6 词），只拦明显撑破卡片的。
+    static func isUsable(_ copy: WeatherCopy, hasHRV: Bool) -> Bool {
+        let text = copy.headline + copy.action
+        let tooLong = L10n.isEnglish
+            ? copy.headline.count > 150 || copy.action.count > 40
+            : copy.headline.count > 40 || copy.action.count > 16
+        // 只查那一句话：建议动作照抄安排，「阈值跑」「Threshold Run」是正经训练名，不算术语
+        let banned = ["基线", "基線", "偏离", "偏離", "阈值", "閾值", "带伞", "帶傘", "雨伞", "雨傘",
+                      "baseline", "deviation", "threshold", "umbrella", "raincoat"]
+        let leaksJargon = banned.contains { copy.headline.localizedCaseInsensitiveContains($0) }
+        // 没戴能测心率的设备时，天气是按体感定的，不该提 HRV
+        let mentionsMissingHRV = !hasHRV && text.localizedCaseInsensitiveContains("HRV")
+        return !tooLong && !leaksJargon && !mentionsMissingHRV
     }
 
     func weeklyLetter(

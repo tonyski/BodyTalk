@@ -79,12 +79,12 @@ struct PastMarkSheet: View {
             }
             if isDone {
                 // 撤销不是这张卡的主推操作：用浅色胶囊，不用石墨实底
-                SecondarySheetButton(title: L10n.pick(zhHans: "取消练完", zhHant: "取消練完", en: "Mark Not Done")) {
+                SecondarySheetButton(title: L10n.pick(zhHans: "取消练完", zhHant: "取消練完", en: "Undo Done")) {
                     onConfirm()
                     dismiss()
                 }
             } else {
-                PrimarySheetButton(title: L10n.pick(zhHans: "补标这天练完了", zhHant: "補標這天練完了", en: "Mark This Day Done")) {
+                PrimarySheetButton(title: L10n.pick(zhHans: "补标这天练完了", zhHant: "補標這天練完了", en: "Mark Done")) {
                     onConfirm()
                     dismiss()
                 }

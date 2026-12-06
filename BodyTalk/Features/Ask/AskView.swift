@@ -310,7 +310,7 @@ struct AskView: View {
                     L10n.pick(
                         zhHans: "查看会员权益",
                         zhHant: "查看會員權益",
-                        en: "View membership"
+                        en: "See Dollman Pro"
                     ),
                     fullWidth: false
                 )

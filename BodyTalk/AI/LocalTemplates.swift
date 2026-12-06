@@ -330,19 +330,19 @@ enum LocalTemplates {
                 return phrases.prefix(2).joined(separator: "，") + "，" + tail
             }
             if phrases.isEmpty {
-                return L10n.pick(zhHans: "听我的，今天歇着。", zhHant: "聽我的，今天歇著。", en: "Trust me on this one — rest today.")
+                return L10n.pick(zhHans: "今天就歇着吧，我陪你。", zhHant: "今天就歇著吧，我陪你。", en: "Let's sit today out — I've got you.")
             }
             if L10n.isEnglish {
                 let lead = capitalizeFirst(phrases.prefix(2).joined(separator: " and "))
                 let tail = phrases.count > 2
                     ? "several signals hit at once — rest today."
-                    : "trust me, take a rest day."
+                    : "take today off — it's worth it."
                 return "\(lead) — \(tail)"
             }
             return phrases.prefix(2).joined(separator: "，")
                 + (phrases.count > 2
                     ? L10n.pick(zhHans: "，好几项一起来了，今天歇着。", zhHant: "，好幾項一起來了，今天歇著。", en: "")
-                    : L10n.pick(zhHans: "，听我的，今天歇着。", zhHant: "，聽我的，今天歇著。", en: ""))
+                    : L10n.pick(zhHans: "，今天先歇一天，不亏。", zhHant: "，今天先歇一天，不虧。", en: ""))
         }
     }
 
@@ -483,7 +483,7 @@ enum LocalTemplates {
             }
         }
         return switch weather {
-        case .sunny: L10n.pick(zhHans: "今天的路走完了，今晚好好歇，明天接着上路。", zhHant: "今天的路走完了，今晚好好歇，明天接著上路。", en: "Today's road is walked — rest up tonight, back on the road tomorrow.")
+        case .sunny: L10n.pick(zhHans: "今天的路走完了，今晚好好歇，明天接着上路。", zhHant: "今天的路走完了，今晚好好歇，明天接著上路。", en: "Today's stretch is done — rest up tonight, we head out again tomorrow.")
         case .cloudy: L10n.pick(zhHans: "今天就到这儿，按时睡，明早再看。", zhHant: "今天就到這兒，按時睡，明早再看。", en: "That's a wrap for today — sleep on time and check in tomorrow.")
         case .showers: L10n.pick(zhHans: "今晚睡好最要紧，明早我再看你。", zhHant: "今晚睡好最要緊，明早我再看你。", en: "Good sleep matters most tonight — I'll check in with you tomorrow.")
         case .storm: L10n.pick(zhHans: "辛苦了，早点睡，明早我再看你。", zhHant: "辛苦了，早點睡，明早我再看你。", en: "Take it easy and get to sleep early — see you in the morning.")

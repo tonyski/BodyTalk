@@ -72,7 +72,7 @@ struct PaywallView: View {
             }
             .sheetHeader(Text("偶人会员")) {
                 if isSyncing {
-                    ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm membership")))
+                    ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm Dollman Pro")))
                 } else if membership.isPro {
                     SheetHeaderButton(title: L10n.pick(zhHans: "管理订阅", zhHant: "管理訂閱", en: "Manage subscription")) {
                         showingManageSubscriptions = true
@@ -142,7 +142,7 @@ struct PaywallView: View {
         switch reason {
         case .questions:
             (L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?"),
-             L10n.pick(zhHans: "开通会员，偶人随时都在", zhHant: "開通會員，偶人隨時都在", en: "Go Pro and Dollman's always around"))
+             L10n.pick(zhHans: "开通会员，不用省着问", zhHant: "開通會員，不用省著問", en: "Go Pro and ask as much as you like"))
         case .general:
             (L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman"),
              L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"))
@@ -237,7 +237,7 @@ struct PaywallView: View {
         Label {
             Text(L10n.pick(zhHans: "身体天气、周日来信、训练记录，免费也一直有",
                            zhHant: "身體天氣、週日來信、訓練記錄，免費也一直有",
-                           en: "Body weather, Sunday letters and logs stay free"))
+                           en: "Body Weather, Sunday Letters and logs stay free"))
         } icon: {
             Image(systemName: "checkmark.circle")
         }
@@ -292,7 +292,7 @@ struct PaywallView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(free.map {
-            L10n.pick(zhHans: "会员\(unlimited)，\($0)", zhHant: "會員\(unlimited)，\($0)", en: "Pro \(unlimited). \($0)")
+            L10n.pick(zhHans: "会员\(unlimited)，\($0)", zhHant: "會員\(unlimited)，\($0)", en: "Pro: \(unlimited). \($0)")
         } ?? unlimited))
     }
 
@@ -307,7 +307,7 @@ struct PaywallView: View {
             if density == .roomy {
                 Text(L10n.pick(zhHans: "会员费主要用来付联网 AI 的开销。",
                                zhHant: "會員費主要用來付聯網 AI 的開銷。",
-                               en: "Membership mainly covers the online AI."))
+                               en: "Dollman Pro mainly covers the online AI."))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -325,17 +325,17 @@ struct PaywallView: View {
             if !AIAccess.isReady {
                 Text(L10n.pick(zhHans: "开启「偶人 AI」后即可使用会员权益。",
                                zhHant: "開啟「偶人 AI」後即可使用會員權益。",
-                               en: "Turn on Dollman AI to use your membership benefits."))
+                               en: "Turn on Dollman AI to use Dollman Pro."))
                     .font(.subheadline).foregroundStyle(.secondary)
             } else if !membership.isActivated {
                 if isSyncing || membership.isActivating {
-                    ProgressView(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming membership"))
+                    ProgressView(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming Dollman Pro"))
                         .font(.subheadline)
                 } else {
                     Text(L10n.pick(zhHans: "购买已确认，会员权益还在开通中。", zhHant: "購買已確認，會員權益還在開通中。",
-                                   en: "Purchase confirmed. Membership is still activating."))
+                                   en: "Purchase confirmed. Dollman Pro is still activating."))
                         .font(.subheadline).foregroundStyle(.secondary)
-                    PrimarySheetButton(title: L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm membership")) {
+                    PrimarySheetButton(title: L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm Dollman Pro")) {
                         Task { await sync() }
                     }
                 }
@@ -354,7 +354,7 @@ struct PaywallView: View {
             return (L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Dollman Pro"),
                     L10n.pick(zhHans: "还差一步就好", zhHant: "還差一步就好", en: "Almost there"))
         }
-        return (L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Membership active"),
+        return (L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Dollman Pro is active"),
                 L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"))
     }
 

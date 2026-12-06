@@ -20,6 +20,7 @@ struct PlanPage: View {
     @State private var preferencesChanged = false
     /// 「没有查到体能训练数据」提示被用户关掉后永久不再出现
     @AppStorage("training.workoutHintDismissed") private var workoutHintDismissed = false
+    @AppStorage(TrainingDone.usedKey) private var markDoneUsed = false
     @State private var lastSheet: PlanSheet?
     @State private var profileBeforeEdit: Profile?
     @State private var memoryBeforeEdit = UserMemory()
@@ -337,7 +338,7 @@ struct PlanPage: View {
             PlanQuotaSheet(
                 title: copy.title,
                 message: copy.message,
-                primary: copy.isMember ? nil : .init(title: L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "View membership")) {
+                primary: copy.isMember ? nil : .init(title: L10n.pick(zhHans: "查看会员", zhHant: "查看會員", en: "See Dollman Pro")) {
                     blockedChoice = .membership
                 },
                 secondary: copy.hasPlan ? nil : .init(title: L10n.pick(zhHans: "不用 AI，直接排", zhHant: "不用 AI，直接排", en: "Plan Without AI")) {
@@ -609,6 +610,14 @@ struct PlanPage: View {
                 zhHans: "这周练了 \(done) 次，还剩 \(left) 次。",
                 zhHant: "這週練了 \(done) 次，還剩 \(left) 次。",
                 en: "\(done) done, \(left) left this week."
+            ))
+        }
+        // 「长按标记练完」只靠首页提示过一次不好发现：这周有能标的日子、用户还没标过时，在这里多说一句
+        if !markDoneUsed, plan.items.contains(where: { canMark($0, weathers: weathersByDate) && !$0.isDone }) {
+            lines.append(L10n.pick(
+                zhHans: "没戴表练的，长按那一天，选「标记练完」就行。",
+                zhHant: "沒戴錶練的，長按那一天，選「標記練完」就行。",
+                en: "Trained without your watch? Press and hold that day, then choose Mark Done."
             ))
         }
         if lines.isEmpty {
@@ -1391,6 +1400,7 @@ struct PlanPage: View {
 
     private func toggleMarked(_ item: PlanItem) {
         let done = !item.isDone
+        markDoneUsed = true
         if done { markSuccessCount += 1 } else { markUnmarkCount += 1 }
         SharedStore.update(item.date, demo: model.isDemo) { $0.markedDone = done }
         guard let current = plan else { return }
@@ -1411,7 +1421,7 @@ struct PlanPage: View {
             } catch PlanDraft.ValidationError.stormNeedsRest {
                 planNote = L10n.pick(zhHans: "今天雷雨，先休息。可以少排一天训练。",
                                      zhHant: "今天雷雨，先休息。可以少排一天訓練。",
-                                     en: "Rest today due to stormy Body Weather. Try one fewer workout.")
+                                     en: "Today's a Storm day, so rest comes first. Try planning one fewer workout.")
             } catch PlanDraft.ValidationError.empty {
                 planNote = L10n.pick(zhHans: "原来的安排不用动。", zhHant: "原來的安排不用動。", en: "Your current plan can stay as is.")
             } catch {
@@ -1472,7 +1482,7 @@ private struct BlockedPlanCopy {
 
     var title: String {
         isMember
-            ? L10n.pick(zhHans: "今天排了好多回，偶人歇一歇", zhHant: "今天排了好多回，偶人歇一歇", en: "Lots of planning today — Dollman needs a breather")
+            ? L10n.pick(zhHans: "今天排了好多回，我先歇一歇", zhHant: "今天排了好多回，我先歇一歇", en: "Lots of planning today — I need a breather")
             : L10n.pick(zhHans: "这周的免费 AI 排课用过了", zhHant: "這週的免費 AI 排課用過了", en: "This week's free AI plan is used")
     }
 
@@ -1487,11 +1497,11 @@ private struct BlockedPlanCopy {
         case (false, true):
             L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能让偶人调。这周的安排先不动。",
                       zhHant: "下週一可以再免費排一次；開通會員隨時能讓偶人調。這週的安排先不動。",
-                      en: "You'll get another free AI plan on Monday, or become a member to adjust anytime. Your current plan stays as is.")
+                      en: "You'll get another free AI plan on Monday, or go Pro to adjust anytime. Your current plan stays as is.")
         case (false, false):
             L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能用 AI 排，也可以先在本机直接排。",
                       zhHant: "下週一可以再免費排一次；開通會員隨時能用 AI 排，也可以先在本機直接排。",
-                      en: "You'll get another free AI plan on Monday. Become a member to plan with AI anytime, or plan on this iPhone now.")
+                      en: "You'll get another free AI plan on Monday. Go Pro to plan with AI anytime, or plan on this iPhone now.")
         }
     }
 

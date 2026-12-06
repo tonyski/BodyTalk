@@ -295,6 +295,40 @@ enum MorningNotifier {
         await reschedule()
     }
 
+    /// 来信提醒的那句话：按这周到排程时为止的天气说个大概。
+    /// 只说「晴多还是雨多」，不报具体天数；信要点开 App 才写，也不说「信写好了」
+    static func letterTeaser(for weathers: [Weather]) -> String {
+        // 周六以前排的提醒，后面几天还可能变天：天数不到 6 天就只说信到了，不概括这周
+        guard weathers.count >= 6 else {
+            return L10n.pick(
+                zhHans: "这周的信到了，点开看看。",
+                zhHant: "這週的信到了，點開看看。",
+                en: "This week's letter is here — tap to read."
+            )
+        }
+        let fair = weathers.filter(\.isFair).count
+        let rainy = weathers.count - fair
+        if rainy == 0 {
+            return L10n.pick(
+                zhHans: "这周一路没怎么下雨。来看看我想跟你说什么。",
+                zhHant: "這週一路沒怎麼下雨。來看看我想跟你說什麼。",
+                en: "Hardly a drop of rain this week. Come see what I have to say."
+            )
+        }
+        if fair >= rainy {
+            return L10n.pick(
+                zhHans: "这周晴多雨少。来看看我想跟你说什么。",
+                zhHant: "這週晴多雨少。來看看我想跟你說什麼。",
+                en: "More sun than rain this week. Come see what I have to say."
+            )
+        }
+        return L10n.pick(
+            zhHans: "这周雨有点多，我有几句话想跟你说。",
+            zhHant: "這週雨有點多，我有幾句話想跟你說。",
+            en: "A rainy week. I've got a few words for you."
+        )
+    }
+
     /// 重新排未来两周的早安推送。今天这条如果已经算出天气，就直接把结论写进去；
     /// 之后几天先放一条通用的，等那天早上后台算出结果再替换。
     @MainActor
@@ -390,11 +424,7 @@ enum MorningNotifier {
         else { return }
         let letter = UNMutableNotificationContent()
         letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
-        letter.body = L10n.pick(
-            zhHans: "这周的信到了，点开看看。",
-            zhHant: "這週的信到了，點開看看。",
-            en: "This week's letter is here — tap to read."
-        )
+        letter.body = letterTeaser(for: LetterService.week(endingOn: sunday, from: days).compactMap { $0?.summary.weather })
         letter.sound = .default
         letter.userInfo = ["route": "week"]
         try? await center.add(UNNotificationRequest(

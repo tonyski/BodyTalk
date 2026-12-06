@@ -115,7 +115,7 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
     var ongoingTitle: String {
         switch self {
         case .sick: L10n.pick(zhHans: "养病中", zhHant: "養病中", en: "Recovering")
-        case .sore: L10n.pick(zhHans: "恢复中", zhHant: "恢復中", en: "Sore")
+        case .sore: L10n.pick(zhHans: "酸痛中", zhHant: "痠痛中", en: "Sore")
         case .period: L10n.pick(zhHans: "经期中", zhHant: "經期中", en: "Period")
         case .lateNights: L10n.pick(zhHans: "补觉中", zhHant: "補覺中", en: "Catching up")
         }
@@ -136,7 +136,7 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
         case .sick: L10n.pick(zhHans: "生病恢复中", zhHant: "生病恢復中", en: "Recovering from illness")
         case .sore: L10n.pick(zhHans: "肌肉酸痛", zhHant: "肌肉痠痛", en: "Muscle soreness")
         case .period: L10n.pick(zhHans: "生理期", zhHant: "生理期", en: "Menstrual period")
-        case .lateNights: L10n.pick(zhHans: "出差熬夜", zhHant: "出差熬夜", en: "Late nights / travel")
+        case .lateNights: L10n.pick(zhHans: "熬夜", zhHant: "熬夜", en: "Late nights")
         }
     }
 

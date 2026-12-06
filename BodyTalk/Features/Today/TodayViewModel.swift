@@ -100,6 +100,8 @@ final class TodayViewModel {
     private var copyTask: Task<WeatherCopy?, Never>?
     private var letterTask: Task<Void, Never>?
     private var lastAIAttempt: (summary: DailySummary, language: String, at: Date)?
+    /// AI 那句话被本地检查拦下过的摘要：同一份摘要不再问，免得每 10 分钟重试一次、耗掉当天的 AI 额度
+    private var rejectedAICopy: (summary: DailySummary, language: String)?
     private static let seenLettersKey = "letters.seenCount"
     /// 演示里看过几封信只记在这次打开里：和真实的计数分开，免得看过演示信后，第一封真实来信没有小点
     private var demoSeenLetters = 0
@@ -545,6 +547,7 @@ final class TodayViewModel {
     /// 长按建议：在练完和没练之间切换，记成自己标的（优先于「健康」）。
     /// 先改本地记录让首页马上变，再刷新一遍让本周安排的进度跟上。不作废那句话：练没练不改天气
     func toggleMarkedDone() async {
+        UserDefaults.standard.set(true, forKey: TrainingDone.usedKey)
         guard let date = snapshot?.summary.date else { return }
         let done = !isDoneToday
         days = SharedStore.update(date, demo: isDemo) { $0.markedDone = done }
@@ -945,7 +948,10 @@ final class TodayViewModel {
         let recentlyTried = lastAIAttempt.map {
             $0.summary.hasSameCopyBasis(as: summary) && $0.language == language && Date().timeIntervalSince($0.at) < 600
         } ?? false
-        guard !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !reloadRequested,
+        let wasRejected = rejectedAICopy.map {
+            $0.summary.hasSameCopyBasis(as: summary) && $0.language == language
+        } ?? false
+        guard !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !wasRejected, !reloadRequested,
               requestedDemoScenario == nil, todayRecord?.summary == summary, L10n.code == language
         else { return }
 
@@ -954,9 +960,16 @@ final class TodayViewModel {
         defer { isAskingAI = false }
         let recentHeadlines = recentHeadlines
         let highlights = highlights
-        let request = Task {
-            try? await AIAccess.provider().weatherCopy(
-                for: summary, recentHeadlines: recentHeadlines, highlights: highlights)
+        let request = Task { () -> WeatherCopy? in
+            do {
+                return try await AIAccess.provider().weatherCopy(
+                    for: summary, recentHeadlines: recentHeadlines, highlights: highlights)
+            } catch AIError.unusable {
+                rejectedAICopy = (summary, language)
+                return nil
+            } catch {
+                return nil
+            }
         }
         copyTask = request
         let aiCopy = await request.value

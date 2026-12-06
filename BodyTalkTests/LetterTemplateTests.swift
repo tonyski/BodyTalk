@@ -26,9 +26,27 @@ struct LetterTemplateTests {
         #expect(first.contains("状态好的时候最容易练过头"))
         let second = LetterTemplate.letter(for: calmWeek, previousLetter: first)
         #expect(!second.contains("状态好的时候最容易练过头"))
-        #expect(second.contains("提醒一句："))
+        #expect(second.contains("练得重的那天早点睡"))
         // 隔一周又能用回原来那句
         #expect(LetterTemplate.letter(for: calmWeek, previousLetter: second).contains("状态好的时候最容易练过头"))
+    }
+
+    @Test func letterReadsLikeALetterAndMentionsPlanProgress() {
+        let letter = LetterTemplate.letter(for: calmWeek, planProgress: (done: 3, due: 4))
+        #expect(!letter.contains("值得表扬的是"))
+        #expect(!letter.contains("提醒一句"))
+        #expect(letter.contains("安排了 4 次训练，练了 3 次。"))
+        #expect(LetterTemplate.letter(for: calmWeek, planProgress: (done: 4, due: 4)).contains("安排的 4 次训练，都练完了。"))
+        #expect(!LetterTemplate.letter(for: calmWeek).contains("次训练"))
+        #expect(letter.hasSuffix("—— 偶人"))
+    }
+
+    @Test func closingChangesWhenLastLetterUsedIt() {
+        let first = LetterTemplate.letter(for: calmWeek)
+        let closing = first.components(separatedBy: "\n\n").dropLast().last ?? ""
+        let second = LetterTemplate.letter(for: calmWeek, previousLetter: first)
+        #expect(!closing.isEmpty)
+        #expect(!second.contains(closing))
     }
 
     @Test func sickWeekIsNotToldToTrainMore() {

@@ -460,7 +460,7 @@ struct RecordsPage: View {
                     Text(recorded >= needed
                          ? L10n.pick(zhHans: "这周记够了，周日晚上偶人给你写一封信。",
                                      zhHant: "這週記夠了，週日晚上偶人給你寫一封信。",
-                                     en: "Enough this week — Dollman will write you a letter Sunday evening.")
+                                     en: "You've logged enough this week — Dollman will write you a letter Sunday evening.")
                          : L10n.pick(zhHans: "这周记满 \(needed) 天，周日晚上偶人给你写一封信。已记 \(recorded) 天。",
                                      zhHant: "這週記滿 \(needed) 天，週日晚上偶人給你寫一封信。已記 \(recorded) 天。",
                                      en: "Log \(needed) days this week and Dollman writes you a letter Sunday evening. \(recorded) so far."))
