@@ -1,15 +1,15 @@
 import SwiftUI
 
 /// 安排这周：贴合内容高度的轻量半屏卡，只做两件事——选想练的类型 + 选一周几天。
-/// 支持透传用户在「你的训练」里添加的自定义项目；首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
+/// 支持透传用户在「训练偏好」里添加的自定义项目；首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
 struct PlanBuilderSheet: View {
     let hasExistingPlan: Bool
     let allowsAI: Bool
     let inferredSports: [Profile.Sport]
-    /// 用户在「你的训练」里自己选过常练类型；没选过时预选的是按训练记录推断出的类型
+    /// 用户在「训练偏好」里自己选过常练类型；没选过时预选的是按训练记录推断出的类型
     let hasProfile: Bool
     let initialSports: [Profile.Sport]
-    /// 用户在「你的训练」里加过的自定义项目（如飞盘、攀岩），排课时保留并可点选
+    /// 用户在「训练偏好」里加过的自定义项目（如飞盘、攀岩），排课时保留并可点选
     var availableCustomSports: [String] = []
     let initialDays: Int
     /// 按近 4 周训练频率推断出的默认天数（仅用户还没自己选过天数时传入）

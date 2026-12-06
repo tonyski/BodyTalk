@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 你的训练：精简后的个人长期训练偏好（常练类型、目标、伤病与限制）。
+/// 训练偏好：精简后的个人长期训练偏好（常练类型、目标、伤病与限制）。
 /// 全程点选，改完立刻生效；不再混入排课/重排逻辑。
 /// 版式和设置页同一套：浅灰底、左对齐大标题加关闭、白卡，组标题和说明在卡片外。
 struct TrainingView: View {
@@ -141,7 +141,7 @@ struct TrainingView: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .sheetHeader(Text("你的训练"))
+            .sheetHeader(Text("训练偏好"))
         }
         .onSettingsPaper()
         .sensoryFeedback(.selection, trigger: chipTaps)

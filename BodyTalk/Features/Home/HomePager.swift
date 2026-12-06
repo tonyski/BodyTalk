@@ -33,7 +33,7 @@ struct HomePager: View {
     @State private var activeLetter: Letter?
     /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
     @State private var pendingLetterID: Letter.ID?
-    /// 点训练页顶栏右上角偏好胶囊时递增，交给 PlanPage 打开「你的训练」以保留偏好变更提示与动画暂停
+    /// 点训练页顶栏右上角偏好胶囊时递增，交给 PlanPage 打开「训练偏好」以保留偏好变更提示与动画暂停
     @State private var trainingProfileRequest = 0
     /// 打开周日来信前单向通知首页/训练页收起当前弹窗（避免 isSheetPresented 双向绑定打断 nextSheet 接力）
     @State private var dismissChildSheetsRequest = 0
@@ -364,7 +364,7 @@ private struct PagerTopBar: View {
                     TopBarPillButton(
                         icon: "slider.horizontal.3",
                         title: "偏好",
-                        accessibilityLabel: "你的训练偏好",
+                        accessibilityLabel: "训练偏好",
                         action: onOpenTrainingProfile
                     )
                     .pagedVisibility(trainingBarOpacity)

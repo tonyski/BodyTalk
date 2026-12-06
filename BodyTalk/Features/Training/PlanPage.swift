@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// 训练（未来）：这周的安排 + 近 7 天训练负荷与节奏 + 「你的训练」偏好。
+/// 训练（未来）：这周的安排 + 近 7 天训练负荷与节奏 + 训练偏好。
 struct PlanPage: View {
     @Bindable var model: TodayViewModel
     @Binding var page: HomePage
     @Binding var isSheetPresented: Bool
-    /// 顶栏右上角偏好胶囊点击触发，打开「你的训练」
+    /// 顶栏右上角偏好胶囊点击触发，打开「训练偏好」
     var openProfileRequest = 0
     /// HomePager 打开周日来信前递增，单向收起本页弹窗并清掉排队中的 nextSheet
     var dismissSheetRequest = 0
@@ -129,7 +129,7 @@ struct PlanPage: View {
         let moods = moodsByDate
         let conditions = conditionsByDate
         let sport = model.sport
-        // 把 .onSky() 留在内容层，不包住 .sheet：白字只给页面，弹出的半屏卡和「你的训练」「问问偶人」用默认深色字
+        // 把 .onSky() 留在内容层，不包住 .sheet：白字只给页面，弹出的半屏卡和「训练偏好」「问问偶人」用默认深色字
         stateSync(scrollContent(weathers: weathers, moods: moods, conditions: conditions, sport: sport))
             .sensoryFeedback(.success, trigger: markSuccessCount)
             .sensoryFeedback(.impact(weight: .light), trigger: markUnmarkCount)

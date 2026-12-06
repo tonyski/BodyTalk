@@ -36,7 +36,7 @@ final class AskViewModel {
     private var shownThisRound: [String] = []
     /// 选项旁边的一行提示：没换出来、今天换不了了
     private(set) var note: String?
-    /// 改完「你的训练」后钉在最前面的那一个：出新选项、换一批时都留着，直到用户问了下一个问题
+    /// 改完「训练偏好」后钉在最前面的那一个：出新选项、换一批时都留着，直到用户问了下一个问题
     private var pinned: String?
     /// 新出的一组选项：钉住的那个放最前面
     private func withPinned(_ list: [String]) -> [String] {
@@ -296,7 +296,7 @@ final class AskViewModel {
         }
     }
 
-    /// 改完「你的训练」回来：把「按刚改的重排」放到选项最前面，改了就能马上用上。
+    /// 改完「训练偏好」回来：把「按刚改的重排」放到选项最前面，改了就能马上用上。
     /// 这时选项可能还在出：记下来，出好时也放在最前面
     func pin(_ option: String) {
         // 今天的提问次数用完了：点了也答不了，不放

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 胶囊单选/多选按钮：统一用于「你的训练」「单日编辑」等界面，保持视觉和交互一致。
+/// 胶囊单选/多选按钮：统一用于「训练偏好」「单日编辑」等界面，保持视觉和交互一致。
 struct ChoiceChip: View {
     let title: String
     var icon: String? = nil

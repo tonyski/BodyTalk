@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 偶人记得的事
 
 /// 用户自己选择的训练偏好：目标、排课记住的一周天数、伤病和限制。
-/// 存在本机，在训练页「你的训练」里点选修改。
+/// 存在本机，在训练页「训练偏好」里点选修改。
 struct UserMemory: Codable, Sendable, Equatable {
     /// 例如「减脂」「备赛半马，明年 4 月」「保持状态」
     var goal: String?

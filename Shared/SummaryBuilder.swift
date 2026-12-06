@@ -296,6 +296,21 @@ enum SummaryBuilder {
         return minutes >= (eveningTrainer ? 22 * 60 + 30 : 21 * 60)
     }
 
+    /// 下一个可能切进晚间模式的时刻（21:00，习惯晚练的人 22:30）。
+    /// App 一直开在前台时到点重读一遍，首页才会换成「今晚……」；两个时刻都给，不用先知道是不是晚练党
+    static func nextEveningSwitch(after now: Date, calendar: Calendar = .current) -> Date? {
+        let start = calendar.startOfDay(for: now)
+        for offset in 0 ... 1 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: start) else { continue }
+            for (hour, minute) in [(21, 0), (22, 30)] {
+                if let time = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day), time > now {
+                    return time
+                }
+            }
+        }
+        return nil
+    }
+
     /// 按醒来日把睡眠区间聚合为每晚时长；过滤掉中午到傍晚（12:00–18:00）独立的小睡/午睡，
     /// 避免午睡被累加到「昨晚睡眠」里导致下午天气莫名变好。凌晨睡到中午 12 点多自然醒的尾段、
     /// 以及当天唯一的一觉（夜班下午睡）会保留。

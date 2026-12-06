@@ -345,6 +345,7 @@ struct SettingsView: View {
     private func eraseAll() async {
         isDeleting = true
         let serverErased = await AppData.eraseAll()
+        model.resetAfterErase()
         isDeleting = false
         if serverErased {
             dismiss()

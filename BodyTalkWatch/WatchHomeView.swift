@@ -197,7 +197,7 @@ struct WatchHomeView: View {
                     if model.canSave {
                         homeAction(action, advice: advice)
                     } else {
-                        Text(L10n.pick(zhHans: "在 iPhone 退出演示后可记录", zhHant: "在 iPhone 退出示範後可記錄", en: "Exit demo on iPhone to save"))
+                        Text(L10n.pick(zhHans: "在 iPhone 退出演示后可记录", zhHant: "在 iPhone 退出演示後可記錄", en: "Exit demo on iPhone to save"))
                     }
                 }
             }

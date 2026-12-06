@@ -397,6 +397,7 @@ final class TodayViewModel {
             updatedAt = Date()
             isEvening = Self.isEveningNow(eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
             phase = .ready
+            resetSkipStreakIfAnswered()
             // 老用户补弹一次新增的读取类型（步数）。不戴表的人最用得上步数，在首页就问；戴表的人等打开训练明细时再问
             if !isDemo, snapshot.dataProfile != .wearable {
                 Task { await requestAddedHealthTypesIfNeeded() }
@@ -649,6 +650,21 @@ final class TodayViewModel {
         await load()
     }
 
+    /// 「删除全部数据」之后：磁盘和 UserDefaults 已经清空，内存里跟着它们的几样也要丢掉，
+    /// 不然当天点过「先不说」的人删完数据偶人也不再问体感，AI 文案也要等 10 分钟才重写。
+    /// 历史、安排、来信这些在关掉设置后的那次加载里重新读
+    func resetAfterErase() {
+        skippedCheckInDay = nil
+        demoSkippedCheckInDay = nil
+        checkInSkipStreak = 0
+        lastRaw = nil
+        lastAIAttempt = nil
+        reuseRawRequested = false
+        demoSeenLetters = 0
+        nudge = nil
+        withMutation(keyPath: \.recoveryAskedStamp) { recoveryAskedStamp += 1 }
+    }
+
     /// 退出演示时清空界面，等真实数据或授权状态准备好再显示。
     private func resetAfterDemo() {
         demoScenario = .off
@@ -743,10 +759,24 @@ final class TodayViewModel {
     private var skippedCheckInDay = UserDefaults.standard.object(forKey: skippedCheckInKey) as? Date
     private var demoSkippedCheckInDay: Date?
 
-    /// 今天点过「先不说」：偶人今天不再追着问，点右上角的「体感」可以随时补
+    private static let skipStreakKey = "checkIn.skipStreak"
+    /// 连着几天点了「先不说」、中间一次体感也没说过。说了一次体感就清零
+    private var checkInSkipStreak = UserDefaults.standard.integer(forKey: skipStreakKey)
+    /// 连着这么多天不想说，就不再每天在气泡里问（问题会盖住今天那句话）；右上角的「体感」照样能点
+    private static let quietAfterSkips = 3
+
+    /// 今天不主动问体感：今天点过「先不说」，或者已经连着几天都不想说。点右上角的「体感」可以随时补
     var skippedCheckInToday: Bool {
         guard let date = snapshot?.summary.date else { return false }
-        return (isDemo ? demoSkippedCheckInDay : skippedCheckInDay) == date
+        if isDemo { return demoSkippedCheckInDay == date }
+        return skippedCheckInDay == date || checkInSkipStreak >= Self.quietAfterSkips
+    }
+
+    /// 今天说了体感（首页、推送、手表都算）：又愿意说了，第二天起照常问
+    private func resetSkipStreakIfAnswered() {
+        guard !isDemo, checkInSkipStreak > 0, snapshot?.summary.feeling != nil else { return }
+        checkInSkipStreak = 0
+        UserDefaults.standard.set(0, forKey: Self.skipStreakKey)
     }
 
     func skipCheckIn() {
@@ -754,6 +784,10 @@ final class TodayViewModel {
         if isDemo {
             demoSkippedCheckInDay = date
         } else {
+            if skippedCheckInDay != date {
+                checkInSkipStreak += 1
+                UserDefaults.standard.set(checkInSkipStreak, forKey: Self.skipStreakKey)
+            }
             UserDefaults.standard.set(date, forKey: Self.skippedCheckInKey)
             skippedCheckInDay = date
         }

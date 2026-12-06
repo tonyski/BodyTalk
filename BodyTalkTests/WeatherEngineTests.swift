@@ -464,6 +464,15 @@ struct SummaryBuilderTests {
         #expect(SummaryBuilder.isEvening(at: time(22, 30), eveningTrainer: true, calendar: calendar))
     }
 
+    @Test func nextEveningSwitchIsTheNextThreshold() {
+        func time(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
+        }
+        #expect(SummaryBuilder.nextEveningSwitch(after: time(12, 9, 0), calendar: calendar) == time(12, 21, 0))
+        #expect(SummaryBuilder.nextEveningSwitch(after: time(12, 21, 0), calendar: calendar) == time(12, 22, 30))
+        #expect(SummaryBuilder.nextEveningSwitch(after: time(12, 23, 0), calendar: calendar) == time(13, 21, 0))
+    }
+
     @Test func deduplicatesOverlappingWorkoutsPreferringWatchAndEffortScore() {
         let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 7, minute: 30))!
         let keepRun = WorkoutEntry(
