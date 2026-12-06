@@ -156,37 +156,23 @@ struct DetailView: View {
                 )
         }
         let signals = snapshot.assessment.signals
-        if snapshot.isSimplified, !wearable {
-            let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
-            if L10n.isEnglish {
-                let feeling = snapshot.summary.feeling.map { "\"\($0.title)\"" } ?? "your check-in"
-                let extra = others > 0 ? ", with \(others) other \(others == 1 ? "signal" : "signals") off usual" : ""
-                return "Today is based on \(feeling)\(extra) — making it \(weather.name)."
-            }
-            let feeling = snapshot.summary.feeling.map { "「\($0.title)」" } ?? L10n.pick(zhHans: "体感", zhHant: "體感", en: "")
-            let extra = others > 0
-                ? L10n.pick(zhHans: "，另有 \(others) 项不在平时水平", zhHant: "，另有 \(others) 項不在平時水準", en: "")
-                : ""
-            return L10n.pick(
-                zhHans: "今天按你说的\(feeling)来定\(extra)，所以是\(weather.name)。",
-                zhHant: "今天按你說的\(feeling)來定\(extra)，所以是\(weather.name)。",
-                en: ""
-            )
-        }
+        // 简化判定：戴表的人多一句「HRV 还不够」，说明为什么这回按体感定；只有手机的人本来就按体感，不提 HRV
         if snapshot.isSimplified {
             let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
             if L10n.isEnglish {
                 let feeling = snapshot.summary.feeling.map { "\"\($0.title)\"" } ?? "your check-in"
                 let extra = others > 0 ? ", with \(others) other \(others == 1 ? "signal" : "signals") off usual" : ""
-                return "HRV baseline is still building, so today is based on \(feeling)\(extra) — making it \(weather.name)."
+                let basis = wearable ? "HRV baseline is still building, so today is based on" : "Today is based on"
+                return "\(basis) \(feeling)\(extra) — making it \(weather.name)."
             }
             let feeling = snapshot.summary.feeling.map { "「\($0.title)」" } ?? L10n.pick(zhHans: "体感", zhHant: "體感", en: "")
             let extra = others > 0
                 ? L10n.pick(zhHans: "，另有 \(others) 项不在平时水平", zhHant: "，另有 \(others) 項不在平時水準", en: "")
                 : ""
+            let prefix = wearable ? L10n.pick(zhHans: "HRV 数据还不够，", zhHant: "HRV 資料還不夠，", en: "") : ""
             return L10n.pick(
-                zhHans: "HRV 数据还不够，今天按你说的\(feeling)来定\(extra)，所以是\(weather.name)。",
-                zhHant: "HRV 資料還不夠，今天按你說的\(feeling)來定\(extra)，所以是\(weather.name)。",
+                zhHans: "\(prefix)今天按你说的\(feeling)来定\(extra)，所以是\(weather.name)。",
+                zhHant: "\(prefix)今天按你說的\(feeling)來定\(extra)，所以是\(weather.name)。",
                 en: ""
             )
         }

@@ -116,7 +116,8 @@ struct PlanBuilderSheet: View {
         )
         // 免费用户先知道这周只有一次，别随手用掉、周中真要调时没了
         guard Membership.shared.hasFreeAIPlan else { return hint }
-        return hint + L10n.pick(zhHans: " · 这周免费 1 次", zhHant: " · 這週免費 1 次", en: " · 1 free this week")
+        let free = Membership.shared.freeWeeklyPlans
+        return hint + L10n.pick(zhHans: " · 这周免费 \(free) 次", zhHant: " · 這週免費 \(free) 次", en: " · \(free) free this week")
     }
 
     private var sportsHint: String {
@@ -210,7 +211,7 @@ struct PlanBuilderSheet: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("开启偶人 AI，结合近 4 周记录帮你排")
                         .font(.subheadline.weight(.semibold))
-                    Text("偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
+                    Text(AIConsent.disclosure)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -321,7 +322,7 @@ private struct PlanDraftChangeRow: View {
     }
 }
 
-/// 训练页「让偶人调整」排好后弹出的确认半屏卡：和改单日、补一条训练同一种弹窗。
+/// 训练页「调整」里让偶人调好后弹出的确认半屏卡：和改单日、补一条训练同一种弹窗。
 /// 右上角「取消」或下滑收起都算不用这次的调整；只有点「应用安排」才改动这周。
 struct PlanDraftSheet: View {
     let draft: PlanDraft

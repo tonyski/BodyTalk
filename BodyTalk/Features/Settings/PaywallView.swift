@@ -177,12 +177,13 @@ struct PaywallView: View {
     }
 
     private var planRow: some View {
-        // 和提问一样，后台每天的次数只是防滥用的上限，对外就是不限
-        row(
+        // 和提问一样，后台每天的次数只是防滥用的上限，对外就是不限。免费次数以后台为准
+        let freePlans = membership.freeWeeklyPlans
+        return row(
             L10n.pick(zhHans: "AI 排课", zhHant: "AI 排課", en: "AI plans"),
             icon: "calendar",
             detail: L10n.pick(zhHans: "排一周，或按状态重排", zhHant: "排一週，或按狀態重排", en: "Plan or rework your week"),
-            free: L10n.pick(zhHans: "每周 1 次", zhHant: "每週 1 次", en: "1 a week"),
+            free: L10n.pick(zhHans: "每周 \(freePlans) 次", zhHant: "每週 \(freePlans) 次", en: "\(freePlans) a week"),
             member: L10n.pick(zhHans: "无限", zhHant: "無限", en: "Unlimited")
         )
     }

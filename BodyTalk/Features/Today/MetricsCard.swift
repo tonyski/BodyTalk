@@ -79,7 +79,7 @@ struct MetricsCard: View {
 
     @ViewBuilder
     private func card(_ items: [Item]) -> some View {
-        let loadAlert = alert(.load, L10n.pick(zhHans: "偏多", zhHant: "偏多", en: "High"))
+        let extraFlags = extraFlags
 
         Button(action: onTap) {
             VStack(spacing: 10) {
@@ -90,10 +90,9 @@ struct MetricsCard: View {
                     }
                 }
                 // 写明能点开看什么：只放一个箭头时，很少有人发现这张卡片能点
-                // 几个数字里没放训练量：如果正是训练量偏多拉低了天气，在这里补一句提示，免得白数字配雨天让人摸不着头脑
                 HStack(spacing: 4) {
-                    if loadAlert != nil {
-                        Text("训练量偏多")
+                    ForEach(extraFlags, id: \.self) { flag in
+                        Text(flag)
                             .foregroundStyle(Color.alertOnSky)
                         Text("·")
                             .opacity(0.6)
@@ -117,7 +116,7 @@ struct MetricsCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityLabel(accessibilitySummary(items, loadHigh: loadAlert != nil))
+        .accessibilityLabel(accessibilitySummary(items, extraFlags: extraFlags))
         .accessibilityHint("查看为什么是这个天气")
     }
 
@@ -127,9 +126,26 @@ struct MetricsCard: View {
             .frame(width: 1, height: 34)
     }
 
+    /// 几个数字里没有的、却拉低了天气的项，补在「为什么」前面，免得白数字配雨天让人摸不着头脑。
+    /// 体感「累」只在戴表时补：简化判定时天气就是按体感定的，右上角已经写着
+    private var extraFlags: [String] {
+        var flags: [String] = []
+        if !snapshot.isSimplified, isAbnormal(.feeling) {
+            flags.append(L10n.pick(zhHans: "体感累", zhHant: "體感累", en: "Feeling tired"))
+        }
+        if isAbnormal(.load) {
+            flags.append(L10n.pick(zhHans: "训练量偏多", zhHant: "訓練量偏多", en: "High load"))
+        }
+        return flags
+    }
+
+    private func isAbnormal(_ kind: SignalKind) -> Bool {
+        snapshot.assessment.signals.first { $0.kind == kind }?.isAbnormal == true
+    }
+
     /// 这一项不在平时水平时返回要读出来的词（「偏低」等），否则 nil。
     private func alert(_ kind: SignalKind, _ word: String) -> String? {
-        snapshot.assessment.signals.first { $0.kind == kind }?.isAbnormal == true ? word : nil
+        isAbnormal(kind) ? word : nil
     }
 
     /// 箭头只说往哪边变；不在平时水平的那一项，箭头染成橙色，和详情页的「偏低／偏高」同一个色系。
@@ -173,7 +189,7 @@ struct MetricsCard: View {
         alert != nil || !snapshot.isSimplified ? delta : nil
     }
 
-    private func accessibilitySummary(_ items: [Item], loadHigh: Bool) -> String {
+    private func accessibilitySummary(_ items: [Item], extraFlags: [String]) -> String {
         var parts = items.map { item -> String in
             guard let value = item.value else {
                 return L10n.pick(zhHans: "\(item.title)暂无数据", zhHant: "\(item.title)暫無資料", en: "\(item.title), no data")
@@ -183,9 +199,7 @@ struct MetricsCard: View {
             let valueText = unit.isEmpty ? value : (L10n.isEnglish ? "\(value) \(unit)" : "\(value)\(unit)")
             return L10n.clauseJoin([item.title, valueText, note].compactMap { $0 })
         }
-        if loadHigh {
-            parts.append(L10n.pick(zhHans: "训练量偏多", zhHant: "訓練量偏多", en: "High training load"))
-        }
+        parts += extraFlags
         return parts.joined(separator: L10n.isEnglish ? "; " : "；")
     }
 

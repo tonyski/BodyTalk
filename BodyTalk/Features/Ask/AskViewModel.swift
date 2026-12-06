@@ -149,6 +149,8 @@ final class AskViewModel {
             self?.answering = nil
             self?.saveSession()
             self?.loadOptions()
+            // 问完刷新剩余次数：选项下面那句「今天还能问 N 次」跟着变
+            await Membership.shared.loadUsage()
         }
     }
 

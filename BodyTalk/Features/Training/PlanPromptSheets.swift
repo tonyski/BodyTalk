@@ -4,16 +4,19 @@ import SwiftUI
 /// 系统灰框在天空上很突兀，按钮又只能是一排字；半屏卡能放图标、说明和偶人，和 App 其他弹窗一个样子。
 
 /// 「想怎么调？」：每种调法一行，带图标；会用掉免费次数时在上面说一句
-struct AdjustChoiceSheet: View {
+/// 每一行带着它代表的选择，点了原样传回去
+struct AdjustChoiceSheet<Choice>: View {
     struct Option: Identifiable {
-        let id: Int
         let title: String
         let icon: String
+        let choice: Choice
+
+        var id: String { title }
     }
 
     let options: [Option]
     let note: String?
-    let onSelect: (Int) -> Void
+    let onSelect: (Choice) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -25,7 +28,7 @@ struct AdjustChoiceSheet: View {
             VStack(spacing: 8) {
                 ForEach(options) { option in
                     Button {
-                        onSelect(option.id)
+                        onSelect(option.choice)
                         dismiss()
                     } label: {
                         HStack(spacing: 12) {

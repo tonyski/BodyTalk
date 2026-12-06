@@ -103,7 +103,7 @@ struct DayRecordDetailSheet: View {
                         metricRow(
                             L10n.pick(zhHans: "昨晚睡眠", zhHant: "昨晚睡眠", en: "Sleep"),
                             value: L10n.pick(zhHans: "\(Fmt.one(sleep)) 小时", zhHant: "\(Fmt.one(sleep)) 小時", en: "\(Fmt.one(sleep)) hrs"),
-                            baseline: sleepBaseline.map {
+                            baseline: (summary.sleepBaseline ?? sleepBaseline).map {
                                 L10n.pick(zhHans: "平时 \(Fmt.one($0)) 小时", zhHant: "平時 \(Fmt.one($0)) 小時", en: "Usual \(Fmt.one($0)) hrs")
                             },
                             alert: flags.sleepShort ? L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short") : nil

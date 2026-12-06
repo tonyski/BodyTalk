@@ -721,6 +721,12 @@ final class TodayViewModel {
         nudge = wantsNotify ? .notify : nil
     }
 
+    /// 在设置里自己开关过提醒：等于回答过了，首页不再问「要不要每天早上提醒你」
+    func notifyChosenInSettings() {
+        UserDefaults.standard.set(true, forKey: Nudge.notify.dismissedKey)
+        if nudge == .notify { nudge = nil }
+    }
+
     func dismissNudge() {
         guard let nudge else { return }
         UserDefaults.standard.set(true, forKey: nudge.dismissedKey)

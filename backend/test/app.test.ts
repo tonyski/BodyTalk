@@ -652,9 +652,12 @@ test("免费 AI 排课每周一次、独立于提问次数，上游拒绝时返�
   assert.equal(repeated.status, 429);
   assert.equal(repeated.headers.get("x-bodytalk-error"), "plan_membership_required");
   const quota = await app(new Request("http://localhost/usage", { headers: auth }));
-  const snapshot = await quota.json() as { questionsRemaining: number; plansRemaining: number; resetAt: number; plansResetAt: number };
+  const snapshot = await quota.json() as {
+    questionsRemaining: number; plansRemaining: number; freePlansLimit: number; resetAt: number; plansResetAt: number;
+  };
   assert.equal(snapshot.questionsRemaining, 2);
   assert.equal(snapshot.plansRemaining, 0);
+  assert.equal(snapshot.freePlansLimit, 1);
   assert.ok(snapshot.resetAt > Date.now());
   // 下周一北京时间零点重置：周一零点在北京是 UTC 前一天 16:00，且离现在不超过 7 天
   const reset = new Date(snapshot.plansResetAt + 8 * 3600_000);

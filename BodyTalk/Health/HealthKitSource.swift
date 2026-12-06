@@ -28,6 +28,9 @@ struct HealthKitSource: HealthDataSource {
     /// 弹过一次系统授权框就记下，不管用户选了什么
     private static let promptedKey = "health.authorizationPrompted"
 
+    /// 弹过「健康」授权框（不管点了允许还是不允许）。没弹过却在演示里的，是从引导页「先看演示」进来的新用户
+    static var hasPrompted: Bool { UserDefaults.standard.bool(forKey: promptedKey) }
+
     /// 还没弹过授权框时返回 true。HealthKit 不透露「读」权限是否被拒，
     /// 所以被拒只能靠「读不到任何数据」来推断。
     /// 在系统授权页点「不允许」时，系统不记任何选择，状态还是 .shouldRequest。只看系统状态的话，
@@ -35,7 +38,12 @@ struct HealthKitSource: HealthDataSource {
     /// 往下走到首页，由首页告诉用户读不到数据、去「健康」里打开或先看演示。
     func shouldRequestAuthorization() async -> Bool {
         if UserDefaults.standard.bool(forKey: Self.promptedKey) { return false }
-        let status = try? await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)
+        guard let status = try? await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes) else {
+            return false
+        }
+        // 删了重装的老用户：「健康」还记得当初的选择，不会再弹框。这时也记成弹过，
+        // 不然 hasPrompted 一直是 false，进演示会被当成还没授权的新用户（「用我的数据开始」、不推小组件）
+        if status != .shouldRequest { UserDefaults.standard.set(true, forKey: Self.promptedKey) }
         return status == .shouldRequest
     }
 

@@ -344,6 +344,8 @@ struct TodayView: View {
                 ),
                 actions: [
                     .init(title: L10n.pick(zhHans: "继续", zhHant: "繼續", en: "Continue")) { await model.requestAuthorization() },
+                    // 还没决定要不要给「健康」权限的人：先看看偶人长什么样、会说什么。随时从左上角退出演示回到这里
+                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try Demo")) { model.selectDemoScenario(.sunny) },
                 ]
             )
         case .unavailable:
@@ -538,7 +540,9 @@ struct TodayView: View {
                         isDone: model.isDoneToday,
                         showsDone: showsDone,
                         celebrations: celebrations,
-                        onToggleDone: markDoneAction
+                        onToggleDone: markDoneAction,
+                        // 偶人在气泡里问问题时先别冒提示，免得一屏两件事
+                        isActive: bubbleVisible && !showsQuestion(snapshot)
                     )
                     if showsBreathing {
                         BreatheShortcut { sheet = .breathe }
@@ -547,8 +551,11 @@ struct TodayView: View {
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsBreathing)
             }
-            if model.stormStreak >= 3 {
-                Text("已经连着 \(model.stormStreak) 天雷雨了。身体不舒服的话，去看看医生。")
+            // 底部提示一次最多一条，按要紧程度：连续雷雨 > 检查健康权限 > 早安推送
+            let showsStormNote = model.stormStreak >= 3
+            let showsHealthStrip = snapshot.lacksHealthData && !model.isDemo && model.isGettingStarted
+            if showsStormNote {
+                Text(stormNote(streak: model.stormStreak, isSimplified: snapshot.isSimplified))
                     .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
                     .opacity(0.9)
@@ -559,7 +566,7 @@ struct TodayView: View {
             // 「健康」不告诉 App 读权限是不是被拒了，分不清「没授权」和「没设备」，所以措辞和问体感那页一样留条件
             if !snapshot.lacksHealthData {
                 MetricsCard(snapshot: snapshot, trainingDays: model.recentTraining?.activeDays) { sheet = .detail }
-            } else if !model.isDemo, model.isGettingStarted {
+            } else if showsHealthStrip {
                 // 两条出路并排放在一张紧凑轻条里：新装无数据时保持直接可见（满足 5.1.1(iv)），同时给偶人留出垂直空间
                 HStack(spacing: 0) {
                     Button {
@@ -607,7 +614,7 @@ struct TodayView: View {
                 .glassCard(cornerRadius: 16)
                 .padding(.top, 6)
             }
-            if let nudge = model.nudge {
+            if let nudge = model.nudge, !showsStormNote, !showsHealthStrip {
                 NotifyBanner(nudge: nudge) {
                     Task { await model.acceptNudge() }
                 } onDismiss: {
@@ -787,6 +794,18 @@ struct TodayView: View {
                 },
             ], columns: 2)
         }
+    }
+
+    /// 连着几天雷雨时的一句。简化判定（没有 HRV 基线）时雷雨来自自己说的体感、睡眠和训练量，
+    /// 用户不一定说过累：不说「雷雨」，说「状态不太好」。「不舒服就去看医生」两种都留着——连着几天都差，该提这一句
+    private func stormNote(streak: Int, isSimplified: Bool) -> String {
+        let streakText = isSimplified
+            ? L10n.pick(zhHans: "已经连着 \(streak) 天状态不太好了", zhHant: "已經連著 \(streak) 天狀態不太好了",
+                        en: "\(streak) rough days in a row")
+            : L10n.pick(zhHans: "已经连着 \(streak) 天雷雨了", zhHant: "已經連著 \(streak) 天雷雨了",
+                        en: "\(streak) Storm days in a row")
+        return streakText + L10n.pick(zhHans: "。身体不舒服的话，去看看医生。", zhHant: "。身體不舒服的話，去看看醫生。",
+                                      en: ". If you're feeling unwell, please see a doctor.")
     }
 
     private func subtitle(_ weather: Weather) -> String {

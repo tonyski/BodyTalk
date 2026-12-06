@@ -5,6 +5,7 @@ import SwiftUI
 /// - 主角：身体节奏曲线卡（见 `RhythmChartCard`）
 /// - 灵魂：偶人观察到的规律（本地真实数据算出的睡眠、训练、基线与恢复规律）
 /// - 底部：值得回看的日子（自动拎出雨天归因与高光日，并保留「全部记录」完整档案入口）
+/// - 最后：还没收到过周日来信时，一张卡说这周记了几天、够不够写信
 struct RecordsPage: View {
     @Bindable var model: TodayViewModel
     @Binding var page: HomePage
@@ -85,6 +86,7 @@ struct RecordsPage: View {
                         } else if allDays.count > 1 {
                             allRecordsRowButton(allCount: allDays.count)
                         }
+                        letterCard(today: today)
                     } else {
                         emptyHeader
                     }
@@ -176,7 +178,6 @@ struct RecordsPage: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .contentTransition(.opacity)
-                if model.isDemo { DemoDataLabel() }
                 Spacer(minLength: 8)
                 if showsRangeToggle {
                     HStack(spacing: 2) {
@@ -226,11 +227,8 @@ struct RecordsPage: View {
 
     private var emptyHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("正在认识你的身体")
-                    .font(.system(.title2, design: .rounded).weight(.bold))
-                if model.isDemo { DemoDataLabel() }
-            }
+            Text("正在认识你的身体")
+                .font(.system(.title2, design: .rounded).weight(.bold))
             Text("每天出了身体天气，这里会帮你看出长期的恢复规律。")
                 .font(.subheadline)
                 .opacity(0.85)
@@ -438,6 +436,45 @@ struct RecordsPage: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .glassCard(cornerRadius: 20)
+    }
+
+    // MARK: - 周日来信
+
+    /// 还没收到过信时，顶栏没有「来信」，新用户不知道有这回事：说这周记了几天、记满几天周日会收到。
+    /// 收到第一封以后交给顶栏「来信」（有新信带红点）和首页偶人旁的信封，这里不再重复放入口
+    @ViewBuilder private func letterCard(today: Date) -> some View {
+        if model.letters.isEmpty {
+            let needed = LetterService.minDaysForLetter
+            let recorded = LetterService.upcomingWeekEnd(now: today)
+                .map { LetterService.recordedDays(endingOn: $0, in: model.days) } ?? 0
+            HStack(spacing: 12) {
+                Image(systemName: "envelope")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .background(.white.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("周日来信")
+                        .font(.subheadline.weight(.semibold))
+                    Text(recorded >= needed
+                         ? L10n.pick(zhHans: "这周记够了，周日晚上偶人给你写一封信。",
+                                     zhHant: "這週記夠了，週日晚上偶人給你寫一封信。",
+                                     en: "Enough this week — Dollman will write you a letter Sunday evening.")
+                         : L10n.pick(zhHans: "这周记满 \(needed) 天，周日晚上偶人给你写一封信。已记 \(recorded) 天。",
+                                     zhHant: "這週記滿 \(needed) 天，週日晚上偶人給你寫一封信。已記 \(recorded) 天。",
+                                     en: "Log \(needed) days this week and Dollman writes you a letter Sunday evening. \(recorded) so far."))
+                        .font(.footnote)
+                        .opacity(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 20)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func weatherOrb(_ weather: Weather?, size: CGFloat) -> some View {

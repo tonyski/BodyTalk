@@ -1,29 +1,6 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "本机数据已清空" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Data on This iPhone Deleted"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机数据已清空"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本機資料已清空"
-          }
-        }
-      }
-    },
     "·" : {
       "shouldTranslate" : false
     },
@@ -94,6 +71,9 @@
           }
         }
       }
+    },
+    "%@%%" : {
+
     },
     "%@走势图，共 %lld 天" : {
       "extractionState" : "manual",
@@ -638,29 +618,6 @@
         }
       }
     },
-    "训练偏好" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Training Preferences"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "训练偏好"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "訓練偏好"
-          }
-        }
-      }
-    },
     "你自己说的" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -841,6 +798,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停下"
+          }
+        }
+      }
+    },
+    "健康数据" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health Data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "健康数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "健康資料"
           }
         }
       }
@@ -3132,29 +3112,6 @@
         }
       }
     },
-    "通知" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知"
-          }
-        }
-      }
-    },
     "早上提醒" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3243,6 +3200,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新於 %@"
+          }
+        }
+      }
+    },
+    "服务器上的设备记录这次没删成，下次联网时会自动删除。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The device record on our server couldn't be deleted this time. It will be deleted automatically next time you're online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器上的设备记录这次没删成，下次联网时会自动删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器上的裝置記錄這次沒刪成，下次連網時會自動刪除。"
+          }
+        }
+      }
+    },
+    "本机数据已清空" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data on This iPhone Deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机数据已清空"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機資料已清空"
           }
         }
       }
@@ -3580,29 +3583,6 @@
         }
       }
     },
-    "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A morning nudge to check Body Weather. If the week has enough data for a letter, a Sunday 8 PM reminder to read it too."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天早上提醒你看身體天氣。這週記錄夠寫信的話，週日晚上 8 點也提醒你來看信。"
-          }
-        }
-      }
-    },
     "每天早上提醒你看身体天气？" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3622,6 +3602,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每天早上提醒你看身體天氣？"
+          }
+        }
+      }
+    },
+    "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A morning nudge to check Body Weather. If the week has enough data for a letter, a Sunday 8 PM reminder to read it too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天早上提醒你看身體天氣。這週記錄夠寫信的話，週日晚上 8 點也提醒你來看信。"
           }
         }
       }
@@ -3657,29 +3660,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每天能問 %lld 次"
-          }
-        }
-      }
-    },
-    "服务器上的设备记录这次没删成，下次联网时会自动删除。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The device record on our server couldn't be deleted this time. It will be deleted automatically next time you're online."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务器上的设备记录这次没删成，下次联网时会自动删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "伺服器上的裝置記錄這次沒刪成，下次連網時會自動刪除。"
           }
         }
       }
@@ -4397,6 +4377,29 @@
         }
       }
     },
+    "训练偏好" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Training Preferences"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "训练偏好"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訓練偏好"
+          }
+        }
+      }
+    },
     "训练偏好已更新" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4926,6 +4929,29 @@
         }
       }
     },
+    "这段时间状态挺平稳，没看出明显的规律。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Things have been steady lately — no clear patterns yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这段时间状态挺平稳，没看出明显的规律。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這段時間狀態挺平穩，沒看出明顯的規律。"
+          }
+        }
+      }
+    },
     "连点几下会说话，或使用操作菜单抱它一下" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4968,6 +4994,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出演示"
+          }
+        }
+      }
+    },
+    "通知" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
           }
         }
       }
@@ -5152,52 +5201,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隨時可關可刪"
-          }
-        }
-      }
-    },
-    "健康数据" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Health Data"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "健康数据"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "健康資料"
-          }
-        }
-      }
-    },
-    "这段时间状态挺平稳，没看出明显的规律。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Things have been steady lately — no clear patterns yet."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这段时间状态挺平稳，没看出明显的规律。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這段時間狀態挺平穩，沒看出明顯的規律。"
           }
         }
       }

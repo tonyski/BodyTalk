@@ -16,8 +16,8 @@ struct PlanPage: View {
     @State private var sheet: PlanSheet?
     /// 当前面板关掉后接力弹出的下一个面板（如排课/复盘跳对话、补记完直接看简报），避免叠双层弹窗
     @State private var nextSheet: PlanSheet?
-    /// 在已有计划时改过偏好，返回后给出一条轻量提示条
-    @State private var showPreferenceChangedBanner = false
+    /// 在已有计划时改过偏好：「调整」上挂一个小点，「想怎么调」里把「按新偏好重排」放第一个
+    @State private var preferencesChanged = false
     /// 「没有查到体能训练数据」提示被用户关掉后永久不再出现
     @AppStorage("training.workoutHintDismissed") private var workoutHintDismissed = false
     @State private var lastSheet: PlanSheet?
@@ -27,7 +27,7 @@ struct PlanPage: View {
     /// 标题旁「⋯」展开的下拉面板
     @State private var showingMoreMenu = false
     /// 在「想怎么调」里选好的调法：等半屏卡收起再接着走（可能还要问联网同意或说明次数用完）
-    @State private var chosenAdjustment: Adjustment?
+    @State private var chosenAdjustment: AdjustChoice?
     /// 原地调用 AI 排课 / 调课中（不再跳去对话页绕一圈）；planTask 非空即生成中，唯一状态源
     @State private var planTask: Task<Void, Never>?
     @State private var generatingLabel = L10n.pick(
@@ -53,6 +53,12 @@ struct PlanPage: View {
         var workoutDayChange: Int? = nil
     }
 
+    /// 「想怎么调」里的选择：让偶人按某种调法改，或者回到「安排这周」重新选类型和天数
+    private enum AdjustChoice {
+        case ai(Adjustment)
+        case rebuild
+    }
+
     private enum BlockedChoice { case membership, planLocally }
 
     private struct PlanRequest {
@@ -61,7 +67,7 @@ struct PlanPage: View {
         let days: Int
         var adjustment: Adjustment?
     }
-    /// 点击「让偶人调整」但还没开启联网时，就地弹轻量确认
+    /// 在「调整」里选了让偶人调、但还没开启联网时，就地弹轻量确认
     @State private var pendingConsentAdjustment: Adjustment?
 
     private var isGeneratingPlan: Bool { planTask != nil }
@@ -160,7 +166,7 @@ struct PlanPage: View {
                 }
                 Button("取消", role: .cancel) { pendingConsentAdjustment = nil }
             } message: {
-                Text("偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
+                Text(AIConsent.disclosure)
             }
     }
 
@@ -225,8 +231,35 @@ struct PlanPage: View {
 
     private var adjustNote: String? {
         guard AIConsent.current == .granted, Membership.shared.hasFreeAIPlan else { return nil }
-        return L10n.pick(zhHans: "会用掉这周的 1 次免费 AI 排课。", zhHant: "會用掉這週的 1 次免費 AI 排課。",
-                         en: "This uses your free AI plan for this week.")
+        let free = Membership.shared.freeWeeklyPlans
+        // 每周只有 1 次时不说「共 1 次」
+        let total = free == 1 ? "" : L10n.pick(zhHans: "（共 \(free) 次）", zhHant: "（共 \(free) 次）", en: "")
+        return L10n.pick(zhHans: "让偶人调会用掉这周的 1 次免费 AI 排课\(total)。",
+                         zhHant: "讓偶人調會用掉這週的 1 次免費 AI 排課\(total)。",
+                         en: free == 1 ? "Asking Dollman to adjust uses your free AI plan for this week."
+                             : "Asking Dollman to adjust uses 1 of your \(free) free AI plans this week.")
+    }
+
+    /// 「想怎么调」的选项：能用 AI 时是几种调法，最后一项回到「安排这周」重新选类型和天数；
+    /// 刚改过训练偏好时，这一项改叫「按新偏好重排」并放到最前面
+    private var adjustOptions: [AdjustChoiceSheet<AdjustChoice>.Option] {
+        let rebuild = AdjustChoiceSheet<AdjustChoice>.Option(
+            title: preferencesChanged
+                ? L10n.pick(zhHans: "按新偏好重排", zhHant: "按新偏好重排", en: "Rebuild with new preferences")
+                : L10n.pick(zhHans: "重新选类型和天数", zhHant: "重新選類型和天數", en: "Change workouts & days"),
+            icon: "slider.horizontal.3",
+            choice: .rebuild
+        )
+        let ai = allowsAI
+            ? Self.adjustments.map { AdjustChoiceSheet<AdjustChoice>.Option(title: $0.title, icon: $0.icon, choice: .ai($0)) }
+            : []
+        return preferencesChanged ? [rebuild] + ai : ai + [rebuild]
+    }
+
+    /// 「调整」：能用 AI 时先问想怎么调；用不了 AI 只剩重新排一种，直接打开「安排这周」
+    private func openAdjust() {
+        showingMoreMenu = false
+        sheet = allowsAI ? .adjust : .builder
     }
 
     private func scrollContent(
@@ -240,10 +273,6 @@ struct PlanPage: View {
                 header(weathers: weathers)
                     // 「⋯」的下拉面板要盖在下面的卡片上
                     .zIndex(showingMoreMenu ? 1 : 0)
-                if showPreferenceChangedBanner, plan != nil {
-                    preferenceUpdatedBanner
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                }
                 // 刚练完最想看的就是这一练，放在最上面；没有安排时多留一点距离，
                 // 免得看起来像是「安排这周」按钮的一部分
                 latestWorkoutSection
@@ -275,7 +304,6 @@ struct PlanPage: View {
             .padding(.horizontal, 20)
             .padding(.top, 14)
             .padding(.bottom, 20)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showPreferenceChangedBanner)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
@@ -287,15 +315,10 @@ struct PlanPage: View {
         }
     }
 
-    /// 标题旁「⋯」展开的操作：先收起面板再做事，弹窗不会和面板的收起动画打架
+    /// 标题旁「⋯」展开的操作：只放不常用的两件事（调整安排统一走「调整」按钮）。
+    /// 先收起面板再做事，弹窗不会和面板的收起动画打架
     private var moreMenu: some View {
         VStack(spacing: 0) {
-            if allowsAI {
-                SkyMenuRow(title: L10n.pick(zhHans: "让偶人调整", zhHant: "讓偶人調整", en: "Ask Dollman to Adjust"),
-                           icon: "bubble.left.and.text.bubble.right") { closeMoreMenu { sheet = .adjust } }
-            }
-            SkyMenuRow(title: L10n.pick(zhHans: "重新安排这周", zhHant: "重新安排這週", en: "Replan This Week"),
-                       icon: "slider.horizontal.3") { closeMoreMenu { sheet = .builder } }
             SkyMenuRow(title: L10n.pick(zhHans: "补记一次训练", zhHant: "補記一次訓練", en: "Log a Workout"),
                        icon: "plus.circle") { closeMoreMenu { sheet = .quickLog(returnToRecentWorkouts: false) } }
             SkyMenuDivider()
@@ -315,14 +338,7 @@ struct PlanPage: View {
     private func sheetContent(_ activeSheet: PlanSheet, weathers: [Date: Weather], sport: Profile.Sport) -> some View {
         switch activeSheet {
         case .adjust:
-            AdjustChoiceSheet(
-                options: Self.adjustments.enumerated().map { index, item in
-                    .init(id: index, title: item.title, icon: item.icon)
-                },
-                note: adjustNote
-            ) { index in
-                chosenAdjustment = Self.adjustments[index]
-            }
+            AdjustChoiceSheet(options: adjustOptions, note: adjustNote) { chosenAdjustment = $0 }
         case let .pastMark(item):
             PastMarkSheet(title: pastMarkTitle(item), message: pastMarkMessage(item), isDone: item.isDone) {
                 toggleMarked(item)
@@ -448,11 +464,14 @@ struct PlanPage: View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
-                Text(plan != nil ? "这周的安排" : (lastFinished != nil ? "上一周的安排过完了" : "这周还没有安排"))
+                // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
+                Text(plan != nil ? "这周的安排" : "这周还没有安排")
                     .font(.system(.title2, design: .rounded).weight(.bold))
-                if model.isDemo { DemoDataLabel() }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 if plan != nil {
+                    adjustButton
                     Button {
                         withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
                     } label: {
@@ -503,40 +522,37 @@ struct PlanPage: View {
         .padding(.horizontal, 4)
     }
 
-    private var preferenceUpdatedBanner: some View {
-        HStack(spacing: 10) {
-            Text("训练偏好已更新")
-                .font(.footnote.weight(.medium))
-                .opacity(0.9)
-            Spacer(minLength: 4)
-            Button {
-                showPreferenceChangedBanner = false
-                sheet = .builder
-            } label: {
-                Text("按新偏好重排")
+    /// 有安排时唯一的「改这周」入口：让偶人调、或重新选类型和天数都从这里进。
+    /// 和「⋯」同一种深色半透明底；刚改过训练偏好时右上角挂一个小橙点
+    private var adjustButton: some View {
+        Button(action: openAdjust) {
+            HStack(spacing: 4) {
+                Image(systemName: "wand.and.stars")
+                    .font(.caption.weight(.semibold))
+                Text(L10n.pick(zhHans: "调整", zhHant: "調整", en: "Adjust"))
                     .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .foregroundStyle(Color.ink)
-                    .background(.white, in: Capsule())
-                    .contentShape(Capsule())
             }
-            .buttonStyle(PressScaleButtonStyle())
-
-            Button { showPreferenceChangedBanner = false } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.bold))
-                    .opacity(0.6)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(.black.opacity(0.22), in: Capsule())
+            .overlay(alignment: .topTrailing) {
+                if preferencesChanged {
+                    Circle()
+                        .fill(Color.alert)
+                        .frame(width: 7, height: 7)
+                        .offset(x: 1, y: 1)
+                }
             }
-            .buttonStyle(PressScaleButtonStyle())
-            .padding(-10)
-            .accessibilityLabel("关闭提示")
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .glassCard(cornerRadius: 16)
+        .buttonStyle(PressScaleButtonStyle())
+        .disabled(isGeneratingPlan)
+        .opacity(isGeneratingPlan ? 0.5 : 1)
+        .accessibilityLabel(L10n.pick(zhHans: "调整这周安排", zhHant: "調整這週安排", en: "Adjust this week"))
+        .accessibilityValue(preferencesChanged
+            ? L10n.pick(zhHans: "训练偏好已更新", zhHant: "訓練偏好已更新", en: "Preferences updated") : "")
     }
 
     private func dollText(weathers: [Date: Weather], lastFinished: WeekPlan? = nil) -> String {
@@ -1134,9 +1150,12 @@ struct PlanPage: View {
         if case .preview = dismissed { preview = nil }
 
         // 「想怎么调」选好了：卡片收起后再走（可能还要问联网同意，或说明次数用完）
-        if case .adjust = dismissed, let adjustment = chosenAdjustment {
+        if case .adjust = dismissed, let choice = chosenAdjustment {
             chosenAdjustment = nil
-            requestAdjustment(adjustment)
+            switch choice {
+            case let .ai(adjustment): requestAdjustment(adjustment)
+            case .rebuild: sheet = .builder
+            }
             return
         }
         // 次数用完的卡片收起：去开会员、先在本机排，或者这次不排了
@@ -1168,7 +1187,7 @@ struct PlanPage: View {
         }
 
         if plan != nil, preferenceChanged {
-            showPreferenceChangedBanner = true
+            preferencesChanged = true
         }
         // builder / dayEditor / recentWorkouts 在保存或切换时已各自触发刷新，取消或只读浏览不再重复查 HealthKit
         if wasAsk || preferenceChanged {
@@ -1189,7 +1208,7 @@ struct PlanPage: View {
         }
         SharedStore.saveMemory(SharedStore.loadMemory().merging(goal: nil, daysPerWeek: days, limits: nil))
         reloadPreferences()
-        showPreferenceChangedBanner = false
+        preferencesChanged = false
     }
 
     private static let reworkURL = URL(string: "bodytalk-action://rework-week")!
@@ -1208,7 +1227,7 @@ struct PlanPage: View {
     }
 
     /// 今天被身体天气改了、这周后面还有要练的日子：顶部那句话末尾接一个「让偶人重排剩下几天」。
-    /// 免费次数这周已用完就不挂，免得每个坏天气都在推会员（菜单里的「让偶人调整」照常能点到说明）
+    /// 免费次数这周已用完就不挂，免得每个坏天气都在推会员（「调整」里照常能点到说明）
     private var showsReworkLink: Bool {
         guard allowsAI, let plan, model.planToday?.changed == true,
               plan.item(on: today)?.isDone != true,
@@ -1317,7 +1336,7 @@ struct PlanPage: View {
         }
         plan = applied
         planNote = draft.note
-        showPreferenceChangedBanner = false
+        preferencesChanged = false
         Task { await model.load() }
     }
 
@@ -1417,7 +1436,7 @@ struct PlanPage: View {
         blockedRequest = nil
         cancelPlanGeneration()
         planNote = nil
-        showPreferenceChangedBanner = false
+        preferencesChanged = false
         commitPlan(nil, discardTodayCopy: true)
     }
 

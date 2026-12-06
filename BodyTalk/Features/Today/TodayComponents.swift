@@ -576,6 +576,8 @@ struct ActionPill: View {
     var celebrations = 0
     /// 这时能不能长按；nil 表示不能（还没练、建议又是休息）
     let onToggleDone: (() -> Void)?
+    /// 首页正在前台可见：第一次能长按时自动提示一次「长按标记练完」，只在看得见时提示
+    var isActive = true
 
     /// 按住铺满要多久：比系统长按稍长一点，滑动页面时手指停一下不会误标
     private static let holdDuration = 0.6
@@ -591,6 +593,9 @@ struct ActionPill: View {
     /// 短按松手时在按钮上方浮出一行轻提示，不占布局高度
     @State private var showHoldHint = false
     @State private var holdHints = 0
+    /// 「长按标记练完」主动提示过一次（或用户已经自己长按标过）：之后只在轻点时提示。
+    /// 长按是全 App 标记练完的统一手势（训练页某一天也是长按），首页这一次提示就是唯一的教学
+    @AppStorage("hint.markDone.shown") private var markHintShown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Ripple {
@@ -720,6 +725,18 @@ struct ActionPill: View {
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.25)) { showHoldHint = false }
             }
+            // 第一次能长按、还没练、首页看得见：等偶人说完话再自己冒一次提示，停久一点
+            .task(id: wantsMarkHint) {
+                guard wantsMarkHint else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { showHoldHint = true }
+                // 中途翻走或弹出页面（任务被取消）也照样收起，算提示过了。
+                // 记成「提示过」要放在最后：它是任务 id 的一部分，先改会立刻取消本次、提示一闪就没
+                try? await Task.sleep(for: .seconds(3.5))
+                withAnimation(.easeOut(duration: 0.25)) { showHoldHint = false }
+                markHintShown = true
+            }
             .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: pressStarts)
             .sensoryFeedback(.success, trigger: celebrations)
             .sensoryFeedback(.impact(weight: .light), trigger: unmarks)
@@ -739,8 +756,12 @@ struct ActionPill: View {
     }
 
     /// 取消：轻震一下；标上时的庆祝由首页加 celebrations
+    /// 该自己冒一次「长按标记练完」了：能长按、还没练、首页看得见、之前没提示过
+    private var wantsMarkHint: Bool { onToggleDone != nil && isActive && !isDone && !markHintShown }
+
     private func toggle() {
         guard let onToggleDone else { return }
+        markHintShown = true
         if isDone { unmarks += 1 }
         onToggleDone()
     }

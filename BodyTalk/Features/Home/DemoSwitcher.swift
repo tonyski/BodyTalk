@@ -30,8 +30,9 @@ struct DemoMenuButton: View {
                 Image(systemName: shown.switcherSymbol)
                     .font(.system(size: 11, weight: .semibold))
                     .contentTransition(.symbolEffect(.replace))
-                Text(shown.switcherTitle)
-                    .contentTransition(.opacity)
+                // 胶囊只说「演示」：它是「你在看演示」的标记，三页顶栏一直在。具体哪个场景看图标、展开面板再看。
+                // 写场景名（「雷雨」）时紧挨着首页大标题像个天气筛选器，「只有手机」还会顶到「记录」
+                Text(L10n.pick(zhHans: "演示", zhHant: "演示", en: "Demo"))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(isOpen ? -180 : 0))
@@ -53,7 +54,7 @@ struct DemoMenuButton: View {
             ? L10n.pick(zhHans: "收起", zhHant: "收起", en: "Collapse")
             : L10n.pick(zhHans: "展开", zhHant: "展開", en: "Expand"))
         .skyDropdown(isPresented: $isOpen) {
-            DemoSwitcherPanel(selected: model.displayedDemoScenario) { scenario in
+            DemoSwitcherPanel(selected: model.displayedDemoScenario, isTrial: HealthKitSource.isAvailable && !HealthKitSource.hasPrompted) { scenario in
                 select(scenario)
             }
         }
@@ -89,6 +90,8 @@ struct DemoMenuButton: View {
 /// 落下来的面板：四种天气一排，下面是「只有手机」和「退出演示」。
 private struct DemoSwitcherPanel: View {
     let selected: DemoScenario
+    /// 从引导页「先看演示」进来、还没授权「健康」的新用户：最后一行是「用我的数据开始」，不是「退出演示」
+    let isTrial: Bool
     let onSelect: (DemoScenario) -> Void
     @Namespace private var highlight
 
@@ -151,15 +154,18 @@ private struct DemoSwitcherPanel: View {
             Button {
                 onSelect(.off)
             } label: {
+                // 新用户离开演示是开始正式用：普通颜色、往前走的箭头，不用「退出」加警示色，免得像要删东西
                 HStack(spacing: 10) {
-                    Image(systemName: "xmark.circle")
+                    Image(systemName: isTrial ? "arrow.right.circle" : "xmark.circle")
                         .font(.system(size: 16, weight: .medium))
                         .frame(width: 26)
-                    Text("退出演示")
-                        .font(.subheadline.weight(.medium))
+                    Text(isTrial
+                         ? L10n.pick(zhHans: "用我的数据开始", zhHant: "用我的資料開始", en: "Start with My Data")
+                         : L10n.pick(zhHans: "退出演示", zhHant: "退出演示", en: "Exit Demo"))
+                        .font(.subheadline.weight(isTrial ? .semibold : .medium))
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(Color.alertOnSky)
+                .foregroundStyle(isTrial ? Color.white : Color.alertOnSky)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 40)
                 .contentShape(Rectangle())
@@ -203,14 +209,6 @@ private extension DemoScenario {
         case .phoneOnly: "iphone"
         case .noData: "tray"
         case .off, .accumulating: "sparkles"
-        }
-    }
-
-    /// 胶囊上的短名字
-    var switcherTitle: String {
-        switch self {
-        case .accumulating: L10n.pick(zhHans: "演示", zhHant: "演示", en: "Demo")
-        default: title
         }
     }
 }

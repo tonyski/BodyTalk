@@ -226,4 +226,46 @@ struct BodyPatternsTests {
         #expect(Set(summaries).count == 1)
         #expect(summaries[0].contains("HRV 偏低"))
     }
+
+    // MARK: - 回看某天睡得偏不偏少：跟那天的平时比
+
+    @Test func pastDaySleepUsesThatDaysOwnBaseline() {
+        // 那天平时只睡 6 小时（门槛 5 小时），5.5 小时不算偏少；拿今天的平时 8 小时（门槛 6 小时）去套才会算偏少
+        var record = day(10, sleep: 5.5)
+        record.summary.sleepBaseline = 6
+        #expect(!BodyPatterns.flags(for: record, sleepBaseline: 8).sleepShort)
+
+        // 旧记录没有那天的平时：退回用传进来的今天的
+        let legacy = day(10, sleep: 5.5)
+        #expect(BodyPatterns.flags(for: legacy, sleepBaseline: 8).sleepShort)
+    }
+
+    @Test func summaryRecordsSleepBaselineOnlyOnceEnoughNights() {
+        let now = calendar.date(byAdding: .hour, value: 9, to: today)!
+        var raw = RawHealthData()
+        raw.sleepNights[today] = SleepNight(asleepHours: 6, deepHours: 1)
+        for offset in 1 ... 6 {
+            raw.sleepNights[calendar.date(byAdding: .day, value: -offset, to: today)!] = SleepNight(asleepHours: 7, deepHours: 1.5)
+        }
+        // 只有 6 夜：判定不用个人平时，摘要里也不记
+        #expect(SummaryBuilder.build(from: raw, now: now, calendar: calendar).summary.sleepBaseline == nil)
+
+        raw.sleepNights[calendar.date(byAdding: .day, value: -7, to: today)!] = SleepNight(asleepHours: 7, deepHours: 1.5)
+        // 够 7 夜：记下判定用的平时，和 snapshot 给首页的一致
+        let snapshot = SummaryBuilder.build(from: raw, now: now, calendar: calendar)
+        #expect(snapshot.summary.sleepBaseline == 7)
+        #expect(snapshot.sleepBaselineHours == 7)
+    }
+
+    @Test func dailySummaryWithoutSleepBaselineStillDecodes() throws {
+        // 升级前存下的记录没有这一项
+        var record = day(3)
+        record.summary.sleepBaseline = 6.5
+        let data = try JSONEncoder().encode(record.summary)
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "sleepBaseline")
+        let legacy = try JSONDecoder().decode(DailySummary.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(legacy.sleepBaseline == nil)
+        #expect(legacy.sleepHours == record.summary.sleepHours)
+    }
 }

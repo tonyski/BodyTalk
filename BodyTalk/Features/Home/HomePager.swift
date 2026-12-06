@@ -162,13 +162,7 @@ struct HomePager: View {
                     onSelectPage: { pageBinding.wrappedValue = $0 },
                     onOpenSettings: { showSettings = true },
                     onOpenTrainingProfile: { trainingProfileRequest += 1 },
-                    onOpenLetters: {
-                        if model.letters.count > 1 {
-                            showLettersArchive = true
-                        } else {
-                            openLatestLetter()
-                        }
-                    }
+                    onOpenLetters: openLetters
                 )
                 .transition(.opacity)
             }
@@ -246,6 +240,15 @@ struct HomePager: View {
     private static func route(for url: URL) -> HomePage? {
         guard url.scheme == "bodytalk" else { return nil }
         return url.host == "week" ? .records : .today
+    }
+
+    /// 顶栏「来信」：多封先列出来挑，只有一封直接展开
+    private func openLetters() {
+        if model.letters.count > 1 {
+            showLettersArchive = true
+        } else {
+            openLatestLetter()
+        }
     }
 
     /// 打开最新一封周日来信
@@ -444,18 +447,6 @@ private extension View {
         self.opacity(opacity)
             .allowsHitTesting(opacity > 0.5)
             .accessibilityHidden(opacity <= 0.5)
-    }
-}
-
-/// 记录和训练标题旁的数据来源标识。
-struct DemoDataLabel: View {
-    var body: some View {
-        Text("演示数据")
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.white.opacity(0.88))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(.white.opacity(0.12), in: Capsule())
     }
 }
 

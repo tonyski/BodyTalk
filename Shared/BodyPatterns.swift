@@ -129,7 +129,8 @@ enum BodyPatterns {
         } else {
             false
         }
-        let sleepThreshold = WeatherEngine.sleepThreshold(baseline: sleepBaseline, config)
+        // 先用这天自己记下的平时（和当天判定一致）；旧记录没有才用传进来的今天的
+        let sleepThreshold = WeatherEngine.sleepThreshold(baseline: s.sleepBaseline ?? sleepBaseline, config)
         let sleepShort = s.sleepHours.map { $0 < sleepThreshold } ?? false
         let loadHigh = if let load = s.load7d, let avg = s.load28dAvg, avg > 0, avg * 4 - load > 0.001 {
             load > avg * (1 + config.loadSpikeRatio)

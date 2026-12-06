@@ -9,6 +9,8 @@ enum Outputs {
     static func publish(
         snapshot: TodaySnapshot, copy: WeatherCopy?, isDone: Bool = false, isEvening: Bool = false
     ) async {
+        // 还没给「健康」权限、从引导页进来先看演示的人：演示只在 App 里看，别让小组件和手表也显示演示天气
+        guard !isTrialDemo else { return }
         let plan = PlanService.today(for: snapshot.summary)
         let rests = snapshot.summary.weather == .storm
             || PlanAdjuster.effectiveIntensity(plan: plan, condition: snapshot.summary.condition) == .rest
@@ -97,6 +99,11 @@ enum Outputs {
         await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)
     }
 
+    @MainActor
+    private static var isTrialDemo: Bool {
+        TodayPipeline.isDemo && HealthKitSource.isAvailable && !HealthKitSource.hasPrompted
+    }
+
     /// 撤掉已经发到小组件、手表和推送里的内容（退出演示时用），不动用户的推送开关。
     @MainActor
     static func clearPublished() async {
@@ -178,9 +185,32 @@ enum MorningNotifier {
         UNUserNotificationCenter.current().delegate = delegate
     }
 
+    /// 要不要通知（系统权限跟着它走）：设置里早上提醒、周日来信开着任意一个就是开。具体推哪几种看下面两项
     static var isEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
-        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: enabledKey)
+            // 两种都关过、再从首页的提示打开通知：总不能开了却什么也不推，两种都恢复
+            if newValue, !morningEnabled, !letterEnabled {
+                morningEnabled = true
+                letterEnabled = true
+            }
+        }
+    }
+
+    private static let morningKey = "notify.morning"
+    private static let letterKey = "notify.letter"
+
+    /// 早安推送。没设过算开（老用户只有总开关，升级后照旧两种都推）
+    static var morningEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: morningKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: morningKey) }
+    }
+
+    /// 周日来信提醒。没设过算开
+    static var letterEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: letterKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: letterKey) }
     }
 
     /// 「早上提醒」能选的时间：推送说的是「你今天的身体天气」，太晚响就不对了
@@ -302,7 +332,7 @@ enum MorningNotifier {
         // 没戴表的人每天要先说体感才出天气：推送直接问这一句，长按就能答
         let asksFeeling = !isDemo && SharedStore.loadToday(demo: isDemo)?.dataProfile != .wearable
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
-        for offset in 0 ..< scheduledDays {
+        for offset in 0 ..< (morningEnabled ? scheduledDays : 0) {
             guard !Task.isCancelled else { return }
             guard let day = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
             var components = calendar.dateComponents([.year, .month, .day], from: day)
@@ -355,7 +385,7 @@ enum MorningNotifier {
 
         // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
-        guard !Task.isCancelled, let sunday = LetterService.upcomingWeekEnd(now: now),
+        guard !Task.isCancelled, letterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
               let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
               LetterService.hasEnoughDays(
                   endingOn: sunday, in: days)

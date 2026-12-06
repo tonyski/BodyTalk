@@ -1,12 +1,27 @@
 import Foundation
 
 /// 演示数据场景。模拟器里没有健康数据，用它来看四种天气的界面。
-/// 也可以用启动参数指定：`-debug.demoScenario sunny`
+/// 也可以用启动参数指定一开始进哪个：`-debug.demoScenario sunny`，之后照样能在面板里切
 /// `phoneOnly`（只有 iPhone：步数和几次训练）和 `noData`（什么都读不到）用来看没戴表的人看到什么
 enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
     case off, sunny, cloudy, showers, storm, accumulating, phoneOnly, noData
 
-    static let defaultsKey = "debug.demoScenario"
+    /// 启动参数的名字。参数在 UserDefaults 的参数域里，优先级最高，
+    /// 直接用它存的话启动参数会一直盖住面板里选的场景，切了也没反应：所以只在启动时读一次，存到下面的 key
+    static let launchArgumentKey = "debug.demoScenario"
+    private static let storeKey = "demo.scenario"
+
+    /// 每次启动只做一次：旧版本存在 launchArgumentKey 下的场景搬过来；有启动参数就用它作为这次的起点
+    private static let prepared: Void = {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: storeKey) == nil,
+           let old = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?[launchArgumentKey] as? String {
+            defaults.set(old, forKey: storeKey)
+        }
+        if let argument = defaults.volatileDomain(forName: UserDefaults.argumentDomain)[launchArgumentKey] as? String {
+            defaults.set(argument, forKey: storeKey)
+        }
+    }()
 
     var id: String { rawValue }
 
@@ -24,8 +39,14 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
     }
 
     static var current: DemoScenario {
-        get { UserDefaults.standard.string(forKey: defaultsKey).flatMap(DemoScenario.init) ?? .off }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey) }
+        get {
+            _ = prepared
+            return UserDefaults.standard.string(forKey: storeKey).flatMap(DemoScenario.init) ?? .off
+        }
+        set {
+            _ = prepared
+            UserDefaults.standard.set(newValue.rawValue, forKey: storeKey)
+        }
     }
 }
 

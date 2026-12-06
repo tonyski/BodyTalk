@@ -131,7 +131,8 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       pro, questionsLimit, questionsRemaining: Math.max(0, questionsLimit - questions),
       plansLimit, plansRemaining: Math.max(0, plansLimit - plans),
       freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
-      memberPlansLimit: config.dailyPlanLimitPro,
+      // 免费每周几次 AI 排课：App 上「这周免费 N 次」照这个写，不在客户端写死
+      freePlansLimit: FREE_WEEKLY_PLANS, memberPlansLimit: config.dailyPlanLimitPro,
       resetAt,
       // 免费的 AI 排课每周一重置，会员的每天重置（都按用户本地时间）
       plansResetAt: pro ? resetAt : week.resetAt,

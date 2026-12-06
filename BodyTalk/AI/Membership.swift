@@ -10,6 +10,8 @@ final class Membership {
     static let productIDs = ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"]
     /// 后台没回额度时的兜底；以后台 `freeQuestionsLimit` 为准
     static let freeDailyQuestions = 5
+    /// 免费每周几次 AI 排课：以后台 `freePlansLimit` 为准，没取到时按 1 次
+    var freeWeeklyPlans: Int { usage?.freePlansLimit ?? 1 }
 
     struct Usage: Decodable, Equatable {
         let questionsRemaining: Int
@@ -17,6 +19,7 @@ final class Membership {
         let memberQuestionsLimit: Int
         let memberPlansLimit: Int
         let freeQuestionsLimit: Int?
+        let freePlansLimit: Int?
         let resetAt: Double
         /// AI 排课次数的重置时间：免费的每周一、会员的每天。旧后台没有这一项时按每天算
         let plansResetAt: Double?

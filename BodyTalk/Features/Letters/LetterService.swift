@@ -26,11 +26,16 @@ enum LetterService {
 
     /// 一周里至少有 3 天出了天气才值得写；数据还在积累的时候不寄一封没内容的信
     static func hasEnoughDays(endingOn weekEnd: Date, in days: [DayRecord], calendar: Calendar = .current) -> Bool {
-        hasEnoughDays(week(endingOn: weekEnd, from: days, calendar: calendar))
+        recordedDays(endingOn: weekEnd, in: days, calendar: calendar) >= minDaysForLetter
     }
 
-    private static func hasEnoughDays(_ week: [DayRecord?]) -> Bool {
-        week.filter { $0?.summary.weather != nil }.count >= minDaysForLetter
+    /// 以 `weekEnd` 结尾的这一周里出了天气的天数：够不够写信、记录页来信卡上的「已记 N 天」都按它数
+    static func recordedDays(endingOn weekEnd: Date, in days: [DayRecord], calendar: Calendar = .current) -> Int {
+        recordedDays(week(endingOn: weekEnd, from: days, calendar: calendar))
+    }
+
+    private static func recordedDays(_ week: [DayRecord?]) -> Int {
+        week.filter { $0?.summary.weather != nil }.count
     }
 
     /// 以 `weekEnd` 结尾的 7 天，从周一到周日；没有记录的天是 nil。
@@ -53,7 +58,7 @@ enum LetterService {
         guard let weekEnd, force || !letters.contains(where: { $0.weekEnd == weekEnd }) else { return nil }
 
         let week = week(endingOn: weekEnd, from: days)
-        guard hasEnoughDays(week) else { return nil }
+        guard recordedDays(week) >= minDaysForLetter else { return nil }
         let summaries = week.compactMap { $0?.summary }
 
         let previousText = letters.first(where: { $0.weekEnd < weekEnd })?.text

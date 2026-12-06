@@ -129,6 +129,7 @@ struct AskView: View {
         .task {
             model.fallback = suggestions
             start()
+            if gate == .open { await Membership.shared.loadUsage() }
         }
         // 在这一页里点了「同意并打开」：若是老会员，先把凭证报给后台再发问题，避免首次撞 429
         .onChange(of: gate) { _, new in
@@ -140,7 +141,11 @@ struct AskView: View {
                 }
             } else {
                 start()
-                Task { await Membership.shared.refresh() }
+                Task {
+                    await Membership.shared.refresh()
+                    // 刚同意：把「今天还能问 N 次」先取回来，不用等答完第一个问题
+                    await Membership.shared.loadUsage()
+                }
             }
         }
 
@@ -323,6 +328,18 @@ struct AskView: View {
         }
     }
 
+    /// 免费用户今天快问完了（剩 2 次以内）：点之前心里有数，不用等撞上限才知道。
+    /// 次数还多时不说，免得一打开就像在提醒人省着问；会员、额度不明、已过重置时间也不说
+    private var questionsLeftNote: String? {
+        let membership = Membership.shared
+        guard !membership.isActivated, let usage = membership.usage, (1 ... 2).contains(usage.questionsRemaining),
+              Date(timeIntervalSince1970: usage.resetAt / 1000) > Date()
+        else { return nil }
+        let count = usage.questionsRemaining
+        return L10n.pick(zhHans: "今天还能问 \(count) 次", zhHant: "今天還能問 \(count) 次",
+                         en: count == 1 ? "1 question left today" : "\(count) questions left today")
+    }
+
     /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
     private func placeholderCount(total: Int) -> Int {
         guard model.isSuggesting, !model.isRefreshing else { return 0 }
@@ -336,6 +353,12 @@ struct AskView: View {
                 Text(note)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+            }
+            if let remaining = questionsLeftNote {
+                Text(remaining)
+                    .font(.footnote)
+                    .foregroundStyle(.tertiary)
                     .padding(.top, 4)
             }
             // 出选项时先灰着占位，出好就能点
@@ -526,7 +549,7 @@ struct AskView: View {
             case .consent:
                 Text("开启偶人 AI 后，我才能回答你")
                     .font(.subheadline.weight(.semibold))
-                Text("开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。")
+                Text(AIConsent.disclosure)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 PrimarySheetButton(title: L10n.pick(zhHans: "同意并打开", zhHant: "同意並開啟", en: "Agree & Enable")) {

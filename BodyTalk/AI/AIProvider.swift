@@ -38,6 +38,24 @@ enum AIConsent: String, Sendable {
         get { UserDefaults.standard.string(forKey: storageKey).flatMap(AIConsent.init) ?? .unknown }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: storageKey) }
     }
+
+    /// 请用户同意时的说明：问问偶人、训练页、排课弹窗都用这一句，发什么、用来做什么、怎么关，说法一致
+    static var disclosure: String {
+        L10n.pick(
+            zhHans: "偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。",
+            zhHant: "偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。",
+            en: "Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
+        )
+    }
+
+    /// 设置里「偶人 AI」开关下面那句：人已经在设置里，不用再说「去设置里关」
+    static var settingsNote: String {
+        L10n.pick(
+            zhHans: "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。",
+            zhHant: "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。",
+            en: "When enabled, Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone."
+        )
+    }
 }
 
 /// 后台地址和超时从配置读取，不写死在调用处。模型和 DeepSeek Key 都只在后台。

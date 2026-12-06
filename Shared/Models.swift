@@ -36,6 +36,9 @@ struct DailySummary: Codable, Sendable, Equatable {
     /// 天气判定用的静息心率：昨天一整天的值（昨天没有才用今天的），同一天里不会中途变。
     /// `restingHR` 仍是这天自己的值（还没出来时是昨天的），记录页和规律照它画。旧记录没有这一项
     var weatherRestingHR: Double? = nil
+    /// 这天判定时的「平时睡多久」（夜数不够时是 nil）。回看过去某天的睡眠偏不偏少要跟那天的平时比，
+    /// 不能拿今天的平时去套。旧记录没有这一项，回看时退回用今天的
+    var sleepBaseline: Double? = nil
 
     /// 判定、「为什么」和那句话用的静息心率；旧记录判定时用的就是 `restingHR`
     var judgedRestingHR: Double? { weatherRestingHR ?? restingHR }
