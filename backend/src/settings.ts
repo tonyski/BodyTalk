@@ -82,7 +82,7 @@ export function configFromEnv(env: Env): AppConfig {
     dailyTokensReservedPro,
     dailySystemLimit: number("DAILY_SYSTEM_LIMIT", 20),
     dailyTokensPerDevice: number("DAILY_TOKENS_PER_DEVICE", 150_000),
-    dailyTokensPerDevicePro: number("DAILY_TOKENS_PER_DEVICE_PRO", 400_000),
+    dailyTokensPerDevicePro: number("DAILY_TOKENS_PER_DEVICE_PRO", 800_000),
     dailyTokensGlobal,
     dailyNewDevices: number("DAILY_NEW_DEVICES", 500),
     maxTokens: 1000,
