@@ -199,6 +199,7 @@ final class Membership {
             var request = URLRequest(url: baseURL.appendingPathComponent(path))
             request.timeoutInterval = AIConfig.requestTimeout
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setLocalTimeZone()
             if let transaction {
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

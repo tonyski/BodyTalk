@@ -7,6 +7,10 @@ export interface Device {
   createdAt: string;
   proUntil?: number;
   subscriptionId?: string;
+  /** App 报上来的本地时区（分钟，东八区是 480）：每天、每周的次数按用户自己的零点和周一重置 */
+  utcOffset?: number;
+  /** 上次改时区的时间：限制改的频率，来回改系统时区刷不出额外次数 */
+  utcOffsetAt?: number;
 }
 
 export interface Subscription {
@@ -82,6 +86,7 @@ export interface Store {
   linkSubscription(deviceId: string, subscription: Subscription): Promise<number>;
   updateSubscription(subscription: Subscription): Promise<void>;
   advanceCounter(id: string, counter: number): Promise<boolean>;
+  setUtcOffset(id: string, offset: number, at: number): Promise<void>;
   countNewDevice(day: string): Promise<number>;
   getUsage(day: string, scope: string, kind: UsageKind): Promise<number>;
   reserveRequest(request: Reservation): Promise<ReservationFailure | undefined>;
@@ -145,6 +150,11 @@ export class MemoryStore implements Store {
     if (!device || counter <= device.counter) return false;
     device.counter = counter;
     return true;
+  }
+
+  async setUtcOffset(id: string, offset: number, at: number) {
+    const device = this.devices.get(id);
+    if (device) Object.assign(device, { utcOffset: offset, utcOffsetAt: at });
   }
 
   async deleteDevice(id: string) {

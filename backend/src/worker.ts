@@ -43,6 +43,13 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
     if (!columns.some((column) => column.name === "subscription_id")) {
       this.sql.exec("ALTER TABLE devices ADD COLUMN subscription_id TEXT");
     }
+    // 1.5 加的本地时区：老库里没有这两列，没有的设备按东八区算
+    if (!columns.some((column) => column.name === "utc_offset")) {
+      this.sql.exec("ALTER TABLE devices ADD COLUMN utc_offset INTEGER");
+    }
+    if (!columns.some((column) => column.name === "utc_offset_at")) {
+      this.sql.exec("ALTER TABLE devices ADD COLUMN utc_offset_at INTEGER");
+    }
     const subscriptionColumns = this.sql.exec<{ name: string }>("PRAGMA table_info(subscriptions)").toArray();
     if (!subscriptionColumns.some((column) => column.name === "revoked")) {
       this.sql.exec("ALTER TABLE subscriptions ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0");
@@ -76,8 +83,11 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
 
   async getDevice(id: string): Promise<Device | undefined> {
     const row = this.sql
-      .exec<{ id: string; public_key: string | null; counter: number; created_at: string; pro_until: number | null; subscription_id: string | null }>(
-        `SELECT d.id, d.public_key, d.counter, d.created_at, d.subscription_id,
+      .exec<{
+        id: string; public_key: string | null; counter: number; created_at: string; pro_until: number | null;
+        subscription_id: string | null; utc_offset: number | null; utc_offset_at: number | null;
+      }>(
+        `SELECT d.id, d.public_key, d.counter, d.created_at, d.subscription_id, d.utc_offset, d.utc_offset_at,
          CASE WHEN d.subscription_id IS NULL THEN d.pro_until ELSE s.until END AS pro_until
          FROM devices d LEFT JOIN subscriptions s ON d.subscription_id = s.id WHERE d.id = ?`, id,
       )
@@ -90,6 +100,8 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
       createdAt: row.created_at,
       proUntil: row.pro_until ?? undefined,
       subscriptionId: row.subscription_id ?? undefined,
+      utcOffset: row.utc_offset ?? undefined,
+      utcOffsetAt: row.utc_offset_at ?? undefined,
     };
   }
 
@@ -141,6 +153,10 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
 
   async advanceCounter(id: string, counter: number) {
     return this.sql.exec("UPDATE devices SET counter = ? WHERE id = ? AND counter < ? RETURNING id", counter, id, counter).toArray().length === 1;
+  }
+
+  async setUtcOffset(id: string, offset: number, at: number) {
+    this.sql.exec("UPDATE devices SET utc_offset = ?, utc_offset_at = ? WHERE id = ?", offset, at, id);
   }
 
   async deleteDevice(id: string) {

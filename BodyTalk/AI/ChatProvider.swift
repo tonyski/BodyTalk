@@ -393,6 +393,7 @@ struct ChatProvider: AIProvider {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(usage, forHTTPHeaderField: "X-BodyTalk-Purpose")
             request.setValue(turnKey, forHTTPHeaderField: "X-BodyTalk-Turn")
+            request.setLocalTimeZone()
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body

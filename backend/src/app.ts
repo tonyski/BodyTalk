@@ -59,26 +59,50 @@ const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
 const FREE_WEEKLY_PLANS = 1;
+/** 两次改时区至少隔这么久：出差换了时区照常跟上，来回拨系统时区刷不出额外的次数 */
+const OFFSET_CHANGE_MIN_MS = 20 * 60 * 60 * 1000;
+
+/** App 报上来的本地时区（相对 UTC 的分钟数）。只认真实存在的时区范围，且是 15 分钟的整数倍 */
+function reportedOffset(request: Request): number | undefined {
+  const raw = request.headers.get("x-bodytalk-utc-offset");
+  if (raw === null || !/^-?\d{1,3}$/.test(raw)) return undefined;
+  const minutes = Number(raw);
+  return minutes >= -720 && minutes <= 840 && minutes % 15 === 0 ? minutes : undefined;
+}
 
 export function createApp(deps: AppDeps): (request: Request) => Promise<Response> {
   const { config, store } = deps;
   const fetchImpl = deps.fetch ?? fetch;
   const now = deps.now ?? Date.now;
-  const quotaDay = (time: number) => new Date(time + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
+  /** 某个时区里的日期。全局和单设备的 token 预算按北京时间（运营的一天）算；用户看得到的次数按用户自己的零点算 */
+  const quotaDay = (time: number, offsetMs = BEIJING_OFFSET_MS) => new Date(time + offsetMs).toISOString().slice(0, 10);
   const today = () => quotaDay(now());
-  /** 免费 AI 排课按北京时间的周（周一起）计一次：返回计数键和下周一零点 */
-  const freePlanWeek = (time: number) => {
-    const dayIndex = Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS);
+  /** 设备的本地时区；老版本 App 没报过的按东八区 */
+  const offsetOf = (device: Device) => (device.utcOffset ?? 480) * 60_000;
+  /** 免费 AI 排课按用户本地的周（周一起）计一次：返回计数键和下周一零点 */
+  const freePlanWeek = (time: number, offsetMs: number) => {
+    const dayIndex = Math.floor((time + offsetMs) / DAY_MS);
     const monday = dayIndex - ((dayIndex + 3) % 7);
     return {
       key: `week:${new Date(monday * DAY_MS).toISOString().slice(0, 10)}`,
-      resetAt: (monday + 7) * DAY_MS - BEIJING_OFFSET_MS,
+      resetAt: (monday + 7) * DAY_MS - offsetMs,
     };
   };
+  /** 记下 App 这次报的时区；刚改过就先不改，返回这次计数要用的设备记录 */
+  async function syncOffset(device: Device, request: Request): Promise<Device> {
+    const reported = reportedOffset(request);
+    if (reported === undefined || reported === device.utcOffset) return device;
+    const time = now();
+    if (device.utcOffset !== undefined && device.utcOffsetAt !== undefined && time - device.utcOffsetAt < OFFSET_CHANGE_MIN_MS) {
+      return device;
+    }
+    await store.setUtcOffset(device.id, reported, time);
+    return { ...device, utcOffset: reported, utcOffsetAt: time };
+  }
   const scopeFor = (device: Device, pro: boolean) => pro && device.subscriptionId ? `pro:${device.subscriptionId}` : device.id;
   const turnSecret = `${config.sessionSecret}:turn`;
 
-  function turnClaims(request: Request, deviceId: string) {
+  function turnClaims(request: Request, deviceId: string, offsetMs: number) {
     const token = request.headers.get("x-bodytalk-turn");
     if (!token || token.length > 1024) return null;
     const claims = verifySession(token, turnSecret, now());
@@ -86,18 +110,19 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const [owner, turnId, started] = claims.split("\n");
     const startedAt = Number(started);
     if (owner !== deviceId || !turnId || !Number.isFinite(startedAt) || now() - startedAt > TURN_TTL_MS) return null;
-    return { turnId, day: quotaDay(startedAt) };
+    return { turnId, day: quotaDay(startedAt, offsetMs) };
   }
 
   async function quota(device: Device) {
     const time = now();
-    const day = quotaDay(time);
+    const offsetMs = offsetOf(device);
+    const day = quotaDay(time, offsetMs);
     const pro = (device.proUntil ?? 0) > time;
     const scope = scopeFor(device, pro);
     const questionsLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
     const plansLimit = pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS;
-    const week = freePlanWeek(time);
-    const resetAt = (Math.floor((time + BEIJING_OFFSET_MS) / DAY_MS) + 1) * DAY_MS - BEIJING_OFFSET_MS;
+    const week = freePlanWeek(time, offsetMs);
+    const resetAt = (Math.floor((time + offsetMs) / DAY_MS) + 1) * DAY_MS - offsetMs;
     const [questions, plans] = await Promise.all([
       store.getUsage(day, scope, "chat"),
       store.getUsage(pro ? day : week.key, scope, "plan"),
@@ -108,7 +133,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
       memberPlansLimit: config.dailyPlanLimitPro,
       resetAt,
-      // 免费的 AI 排课每周一重置，会员的每天重置
+      // 免费的 AI 排课每周一重置，会员的每天重置（都按用户本地时间）
       plansResetAt: pro ? resetAt : week.resetAt,
     };
   }
@@ -267,7 +292,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const until = await store.linkSubscription(deviceId, entitlement);
     const device = await store.getDevice(deviceId);
     if (!device) return json(401, { error: "unauthorized" });
-    return json(200, { ...(await quota(device)), until });
+    return json(200, { ...(await quota(await syncOffset(device, request))), until });
   }
 
   async function subscriptionNotification(request: Request): Promise<Response> {
@@ -285,8 +310,9 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
 
   async function chat(request: Request): Promise<Response> {
     const deviceId = authenticate(request);
-    const device = deviceId ? await store.getDevice(deviceId) : undefined;
-    if (!deviceId || !device) return json(401, { error: "unauthorized" });
+    const stored = deviceId ? await store.getDevice(deviceId) : undefined;
+    if (!deviceId || !stored) return json(401, { error: "unauthorized" });
+    const device = await syncOffset(stored, request);
     const startedAt = now();
     const pro = (device.proUntil ?? 0) > startedAt;
     const chatLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
@@ -297,12 +323,15 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       return json(400, { error: "invalid_body" });
     }
 
+    // token 预算按北京时间的一天；次数按用户本地的一天
     const day = quotaDay(startedAt);
+    const localOffset = offsetOf(device);
+    const localDay = quotaDay(startedAt, localOffset);
     const scope = scopeFor(device, pro);
     const purpose = request.headers.get("x-bodytalk-purpose");
     // 追问只认首轮签发的 turn 令牌（每轮最多 3 次），不能用来绕开每天的提问次数
     const isFollowup = purpose === "tool-followup" || purpose === "chat-followup";
-    const turn = isFollowup ? turnClaims(request, deviceId) : null;
+    const turn = isFollowup ? turnClaims(request, deviceId, localOffset) : null;
     if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
     const kind: UsageKind = purpose === "chat" || purpose === "ask"
       ? "chat"
@@ -344,7 +373,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const tokens = Buffer.byteLength(payload) + body.messages.length * 16 + 64 + maxTokens;
     const reservation: Reservation = {
       day, scope, kind, tokens, limit: limits[kind],
-      countDay: turn?.day ?? (kind === "plan" && !pro ? freePlanWeek(startedAt).key : day),
+      countDay: turn?.day ?? (kind === "plan" && !pro ? freePlanWeek(startedAt, localOffset).key : localDay),
       countScope: turn ? `turn:${deviceId}:${turn.turnId}` : scope,
       globalLimit: config.dailyTokensGlobal - (pro ? 0 : config.dailyTokensReservedPro),
       deviceLimit: kind === "system" ? undefined : tokensPerDevice,
@@ -492,7 +521,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       if (request.method === "GET" && pathname === "/usage") {
         const deviceId = authenticate(request);
         const device = deviceId ? await store.getDevice(deviceId) : undefined;
-        return device ? json(200, await quota(device)) : json(401, { error: "unauthorized" });
+        return device ? json(200, await quota(await syncOffset(device, request))) : json(401, { error: "unauthorized" });
       }
       if (request.method === "DELETE" && pathname === "/device") return await deleteDevice(request);
       if (request.method === "GET" && pathname === "/health") return json(200, { ok: true });

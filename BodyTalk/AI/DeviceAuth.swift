@@ -198,6 +198,13 @@ actor DeviceAuth {
     }
 }
 
+extension URLRequest {
+    /// 告诉后台这台手机现在的时区：每天的提问次数、每周的免费排课按用户自己的零点和周一重置
+    mutating func setLocalTimeZone(_ timeZone: TimeZone = .current) {
+        setValue(String(timeZone.secondsFromGMT() / 60), forHTTPHeaderField: "X-BodyTalk-UTC-Offset")
+    }
+}
+
 /// 设置里的「删除全部数据」：后台的设备记录、本机的历史、信件、设置一起清空。
 /// 本机这边不依赖网络：后台没删成也照样清，后台记录等下次联网自动补删。
 enum AppData {

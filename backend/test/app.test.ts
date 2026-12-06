@@ -490,6 +490,51 @@ test("请求次数：按北京时间零点重置", async () => {
   assert.equal((await post("/chat", chatBody, chat)).status, 200);
 });
 
+test("请求次数：报了本地时区的设备按自己的零点重置", async () => {
+  const { post, signIn, clock } = setup();
+  const { auth } = await signIn();
+  // 伦敦冬令时（UTC+0）
+  const chat = { ...auth, ...asChat, "x-bodytalk-utc-offset": "0" };
+  const nextUTCMidnight = Math.ceil(Date.now() / 86_400_000) * 86_400_000;
+  clock.offset = nextUTCMidnight - 1000 - Date.now();
+
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 429);
+  clock.offset += 2000;
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+});
+
+test("本地时区：重置时间按用户零点给，来回改时区刷不出额外次数", async () => {
+  const { app, post, signIn, clock } = setup();
+  const { auth } = await signIn();
+  const usage = async (offset: string) => {
+    const response = await app(new Request("http://localhost/usage", { headers: { ...auth, "x-bodytalk-utc-offset": offset } }));
+    return await response.json() as { questionsRemaining: number; resetAt: number; plansResetAt: number };
+  };
+  // 纽约（UTC-5）：每天零点在 UTC 05:00，每周一零点也是
+  const ny = await usage("-300");
+  assert.equal(new Date(ny.resetAt - 5 * 3600_000).getUTCHours(), 0);
+  const week = new Date(ny.plansResetAt - 5 * 3600_000);
+  assert.equal(week.getUTCDay(), 1);
+  assert.equal(week.getUTCHours(), 0);
+
+  // 不合法的时区不认，仍按刚才记下的
+  assert.equal((await usage("999")).resetAt, ny.resetAt);
+  assert.equal((await usage("abc")).resetAt, ny.resetAt);
+
+  // 刚改过时区，马上改回去不生效；隔够 20 小时才跟上
+  const chat = { ...auth, ...asChat, "x-bodytalk-utc-offset": "-300" };
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 200);
+  assert.equal((await post("/chat", chatBody, chat)).status, 429);
+  assert.equal((await post("/chat", chatBody, { ...chat, "x-bodytalk-utc-offset": "840" })).status, 429);
+  assert.equal((await usage("840")).resetAt, ny.resetAt);
+  clock.offset += 21 * 3600_000;
+  const moved = await usage("840");
+  assert.equal(new Date(moved.resetAt + 14 * 3600_000).getUTCHours(), 0);
+});
+
 test("token 预算：先按保守上限预留，再按上游的实际用量结算", async () => {
   const { post, signIn, store, upstream, upstreamCalls } = setup({ dailyTokensPerDevice: 430, dailyChatLimit: 100 });
   const { device, auth } = await signIn();
