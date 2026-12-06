@@ -76,7 +76,7 @@ export function configFromEnv(env: Env): AppConfig {
       allowXcode: allowDevAttestation,
       productIds: ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"],
     },
-    dailyChatLimit: number("DAILY_CHAT_LIMIT", 5),
+    dailyChatLimit: number("DAILY_CHAT_LIMIT", 1),
     dailyChatLimitPro: number("DAILY_CHAT_LIMIT_PRO", 200),
     dailyPlanLimitPro: number("DAILY_PLAN_LIMIT_PRO", 20),
     dailyTokensReservedPro,

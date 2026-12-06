@@ -637,6 +637,60 @@ test("跨日流式结算保留新一天计数", async () => {
   assert.equal((await post("/chat", chatBody, chat)).status, 429);
 });
 
+test("免费的练完复盘不占每天的提问次数，自己另有上限；会员的算在提问里", async () => {
+  const { post, signIn, app } = setup({ dailyChatLimit: 1, dailyChatLimitPro: 2 });
+  const { auth } = await signIn();
+  const review = { ...auth, "x-bodytalk-purpose": "review" };
+  const ask = { ...auth, "x-bodytalk-purpose": "ask" };
+  const remaining = async (headers: Record<string, string>) =>
+    (await (await app(new Request("http://localhost/usage", { headers }))).json() as { questionsRemaining: number }).questionsRemaining;
+  // 复盘也拿得到续轮令牌，查数据的后续轮次照常走
+  const first = await post("/chat", chatBody, review);
+  assert.equal(first.status, 200);
+  const turn = first.headers.get("x-bodytalk-turn");
+  assert.ok(turn);
+  await first.text();
+  assert.equal((await post("/chat", chatBody, { ...auth, "x-bodytalk-purpose": "tool-followup", "x-bodytalk-turn": turn })).status, 200);
+  assert.equal(await remaining(auth), 1);
+  assert.equal((await post("/chat", chatBody, ask)).status, 200);
+  assert.equal((await post("/chat", chatBody, ask)).status, 429);
+  // 那一问用掉了，复盘还能做，做到上限为止
+  for (let index = 1; index < 5; index++) {
+    assert.equal((await post("/chat", chatBody, review)).status, 200);
+  }
+  assert.equal((await post("/chat", chatBody, review)).status, 429);
+
+  const member = await signIn();
+  assert.equal((await post("/subscription", { transaction: transaction() }, member.auth)).status, 200);
+  assert.equal((await post("/chat", chatBody, { ...member.auth, "x-bodytalk-purpose": "review" })).status, 200);
+  assert.equal(await remaining(member.auth), 1);
+});
+
+test("没答完的那一问当天可以重问两次，不另算；换个问题或换台设备不认", async () => {
+  const { post, signIn } = setup({ dailyChatLimit: 1 });
+  const { auth } = await signIn();
+  const other = await signIn();
+  const ask = { ...auth, "x-bodytalk-purpose": "ask" };
+  const first = await post("/chat", chatBody, ask);
+  const token = first.headers.get("x-bodytalk-turn");
+  assert.ok(token);
+  await first.text();
+  assert.equal((await post("/chat", chatBody, ask)).status, 429);
+  const different = { ...chatBody, messages: [{ role: "user", content: "another question" }] };
+  assert.equal((await post("/chat", different, { ...ask, "x-bodytalk-retry": token })).status, 429);
+  assert.equal((await post("/chat", chatBody, { ...other.auth, "x-bodytalk-purpose": "ask", "x-bodytalk-retry": token })).status, 200);
+  assert.equal((await post("/chat", chatBody, { ...other.auth, "x-bodytalk-purpose": "ask", "x-bodytalk-retry": token })).status, 429);
+  // 重问拿到的新令牌沿用同一个根：一共只能重问两次
+  const second = await post("/chat", chatBody, { ...ask, "x-bodytalk-retry": token });
+  assert.equal(second.status, 200);
+  const renewed = second.headers.get("x-bodytalk-turn");
+  assert.ok(renewed);
+  await second.text();
+  assert.equal((await post("/chat", chatBody, { ...ask, "x-bodytalk-retry": renewed })).status, 200);
+  assert.equal((await post("/chat", chatBody, { ...ask, "x-bodytalk-retry": renewed })).status, 429);
+  assert.equal((await post("/chat", chatBody, { ...ask, "x-bodytalk-retry": token })).status, 429);
+});
+
 test("免费 AI 排课每周一次、独立于提问次数，上游拒绝时返还", async () => {
   const { app, post, signIn, upstream, clock } = setup();
   const { auth } = await signIn();

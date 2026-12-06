@@ -44,7 +44,7 @@ struct AskView: View {
         self.isEvening = isEvening
         self.onViewPlan = onViewPlan
         self.planProgress = planProgress
-        _model = State(initialValue: AskViewModel(persistsSession: !isWorkoutReview))
+        _model = State(initialValue: AskViewModel(isWorkoutReview: isWorkoutReview))
     }
 
     /// 提问之前要过的关：有可用的 AI 通道，并且用户同意过。
@@ -308,8 +308,8 @@ struct AskView: View {
             } label: {
                 optionLabel(
                     L10n.pick(
-                        zhHans: "查看会员权益",
-                        zhHant: "查看會員權益",
+                        zhHans: "查看会员",
+                        zhHant: "查看會員",
                         en: "See Dollman Pro"
                     ),
                     fullWidth: false
@@ -328,16 +328,23 @@ struct AskView: View {
         }
     }
 
-    /// 免费用户今天快问完了（剩 2 次以内）：点之前心里有数，不用等撞上限才知道。
-    /// 次数还多时不说，免得一打开就像在提醒人省着问；会员、额度不明、已过重置时间也不说
+    /// 免费用户每天一问：点之前就说「今天还能问 1 次」，好挑最想问的那个，不用等问完才知道。
+    /// 问过之后选项还在（顺着回答往下问的那几个）：在下面说一声今天问过了，不让人点了才知道。
+    /// （后台把免费额度调大时，只在剩 2 次以内说。）会员、额度不明、已过重置时间不说
     private var questionsLeftNote: String? {
         let membership = Membership.shared
-        guard !membership.isActivated, let usage = membership.usage, (1 ... 2).contains(usage.questionsRemaining),
+        guard !membership.isActivated, let usage = membership.usage, (0 ... 2).contains(usage.questionsRemaining),
               Date(timeIntervalSince1970: usage.resetAt / 1000) > Date()
         else { return nil }
         let count = usage.questionsRemaining
-        return L10n.pick(zhHans: "今天还能问 \(count) 次", zhHant: "今天還能問 \(count) 次",
-                         en: count == 1 ? "1 question left today" : "\(count) questions left today")
+        guard count == 0 else {
+            return L10n.pick(zhHans: "今天还能问 \(count) 次", zhHant: "今天還能問 \(count) 次",
+                             en: count == 1 ? "1 question left today" : "\(count) questions left today")
+        }
+        // 没有选项可点、或者回答里刚说过「明天再聊」时不重复
+        guard !model.options.isEmpty, model.turns.last?.rateLimited != true else { return nil }
+        return L10n.pick(zhHans: "今天问过了，会员可以接着问", zhHant: "今天問過了，會員可以接著問",
+                         en: "You've asked today. Dollman Pro can keep going")
     }
 
     /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行

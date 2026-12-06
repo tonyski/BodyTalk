@@ -212,10 +212,12 @@ struct PaywallView: View {
             if index > 0 { Divider().padding(.leading, 48) }
             switch benefit {
             case .plan:
-                benefitRow(L10n.pick(zhHans: "AI 排课", zhHant: "AI 排課", en: "AI plans"), icon: "calendar",
+                benefitRow(L10n.pick(zhHans: "偶人排课", zhHant: "偶人排課", en: "Dollman plans"), icon: "calendar",
+                           member: L10n.pick(zhHans: "想排就排", zhHant: "想排就排", en: "Anytime"),
                            free: showsFree ? freePlansNote : nil, tight: tight)
             case .ask:
                 benefitRow(L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"), icon: "bubble.left.and.text.bubble.right",
+                           member: L10n.pick(zhHans: "想问就问", zhHant: "想問就問", en: "Anytime"),
                            free: showsFree ? freeQuestionsNote : nil, tight: tight)
             }
         }
@@ -233,7 +235,7 @@ struct PaywallView: View {
             .padding(.horizontal, 16)
     }
 
-    /// 和提问一样，后台每天的次数只是防滥用的上限，对外就是不限。免费次数以后台为准
+    /// 和提问一样，后台每天的次数只是防滥用的上限，对外不说次数。免费次数以后台为准
     private var freePlansNote: String {
         let freePlans = membership.freeWeeklyPlans
         return L10n.pick(zhHans: "免费每周 \(freePlans) 次", zhHant: "免費每週 \(freePlans) 次", en: "Free: \(freePlans) a week")
@@ -250,11 +252,11 @@ struct PaywallView: View {
         return L10n.pick(zhHans: "免费每天 \(freeQuestions) 次", zhHant: "免費每天 \(freeQuestions) 次", en: "Free: \(freeQuestions) a day")
     }
 
-    /// 一样权益：左边图标和名字，名字下面一行小字是免费版的额度；右边是会员的「无限」
-    private func benefitRow(_ title: String, icon: String, free: String?, tight: Bool = false) -> some View {
-        // 后台每天的次数只是防滥用的上限，对外就是不限
-        let unlimited = L10n.pick(zhHans: "无限", zhHant: "無限", en: "Unlimited")
-        return HStack(spacing: 12) {
+    /// 一样权益：左边图标和名字，名字下面一行小字是免费版的额度；右边是会员的用法（「想问就问」）。
+    /// 说用法不说「无限」：免费是一天一问、一周一排，会员是想问就问、想排就排；后台每天的次数只是防滥用的上限。
+    /// 会员自己看时（free 为 nil）右边只打个勾：偶人头顶已经说了「想问就问，想排就排」，不再各写一遍
+    private func benefitRow(_ title: String, icon: String, member: String, free: String?, tight: Bool = false) -> some View {
+        HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.ink)
@@ -271,16 +273,21 @@ struct PaywallView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(unlimited)
-                .font(.subheadline.weight(.bold))
+            if free != nil {
+                Text(member)
+                    .font(.subheadline.weight(.bold))
+            } else {
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.bold))
+            }
         }
         .multilineTextAlignment(.leading)
         .padding(.vertical, tight ? 10 : 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(free.map {
-            L10n.pick(zhHans: "会员\(unlimited)，\($0)", zhHant: "會員\(unlimited)，\($0)", en: "Pro: \(unlimited). \($0)")
-        } ?? unlimited))
+            L10n.pick(zhHans: "会员\(member)，\($0)", zhHant: "會員\(member)，\($0)", en: "Pro: \(member). \($0)")
+        } ?? member))
     }
 
     // MARK: - 会员
@@ -308,7 +315,7 @@ struct PaywallView: View {
                     }
                 }
             } else {
-                // 会员两项对外都是不限，不显示剩余次数
+                // 会员两项对外都不说次数，不显示剩余次数
                 benefitCard { benefitRows([.ask, .plan], showsFree: false) }
             }
         }

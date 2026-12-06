@@ -24,6 +24,8 @@ final class AskViewModel {
     private(set) var turns: [Turn] = []
     private var answering: Task<Void, Never>?
     private let persistsSession: Bool
+    /// 练完复盘的对话：带进来的第一问是复盘，不占每天那一问；之后再点的问题照常算
+    private let isWorkoutReview: Bool
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
     private(set) var options: [String] = []
@@ -82,8 +84,10 @@ final class AskViewModel {
         return "\(Fmt.isoDate(Date()))|\(L10n.code)|\(mode)"
     }
 
-    init(persistsSession: Bool = true) {
-        self.persistsSession = persistsSession
+    init(isWorkoutReview: Bool = false) {
+        self.isWorkoutReview = isWorkoutReview
+        // 复盘是针对某一次训练的，不接着当天的对话，也不留给下次
+        persistsSession = !isWorkoutReview
         if persistsSession, let cached = Self.sessionCache, cached.key == Self.sessionKey {
             turns = cached.turns
             options = cached.options
@@ -338,6 +342,8 @@ final class AskViewModel {
 
     private func send(_ question: String, planIntent: PlanIntent?) async {
         let history = self.history
+        // 复盘还没答成过（第一次问，或失败后重试）才算复盘
+        let isReview = isWorkoutReview && !turns.contains { $0.role == .assistant && !$0.failed }
         turns.append(Turn(role: .user, text: question, planIntent: planIntent))
         let answer = Turn(role: .assistant, text: "")
         let id = answer.id
@@ -369,7 +375,7 @@ final class AskViewModel {
             }
         }
         do {
-            for try await piece in provider.ask(question, history: history) {
+            for try await piece in provider.ask(question, history: history, isWorkoutReview: isReview) {
                 // 页面关掉后 cancel() 已经收拾过这条回答，不再往里写
                 guard !Task.isCancelled else { return }
                 update(id) { $0.text += piece }
@@ -391,11 +397,15 @@ final class AskViewModel {
                 $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
                 $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
                 $0.cannotRetryToday = $0.rateLimited || (error as? AIError) == .registrationPaused
+                // 免费的复盘另有每天的上限，撞上的是它，不是「今天这一问」
+                let err = isReview && $0.waitingForMembership
+                    ? L10n.pick(zhHans: "今天复盘了好多回，我先歇一歇，明天再来。", zhHant: "今天複盤了好多回，我先歇一歇，明天再來。",
+                                en: "That's a lot of reviews today — let me rest, and let's pick this up tomorrow.")
+                    : message(for: error)
                 // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
                 if $0.text.isEmpty {
-                    $0.text = message(for: error)
+                    $0.text = err
                 } else {
-                    let err = message(for: error)
                     $0.text += L10n.isEnglish ? "\n\n(\(err))" : "\n\n（\(err)）"
                 }
                 $0.failed = true
@@ -455,9 +465,9 @@ final class AskViewModel {
     private func message(for error: Error) -> String {
         switch error as? AIError {
         case .planMembershipRequired:
-            return L10n.pick(zhHans: "这周的免费 AI 排课用过了，下周一可以再排一次；开通会员随时能让偶人排和调。",
-                             zhHant: "這週的免費 AI 排課用過了，下週一可以再排一次；開通會員隨時能讓偶人排和調。",
-                             en: "You've used this week's free AI plan. You'll get another on Monday — or go Pro to plan and adjust anytime.")
+            return L10n.pick(zhHans: "这周让偶人排过了，下周一可以再排一次；开通会员随时能让偶人排和调。",
+                             zhHant: "這週讓偶人排過了，下週一可以再排一次；開通會員隨時能讓偶人排和調。",
+                             en: "You've used this week's free Dollman plan. You'll get another on Monday — or go Pro to plan and adjust anytime.")
         case .rateLimited:
             if Membership.shared.isActivated {
                 return L10n.pick(
@@ -467,6 +477,14 @@ final class AskViewModel {
                 )
             }
             let limit = Membership.shared.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
+            // 免费每天一问是偶人自己的规矩，不说「用完了」
+            if limit == 1 {
+                return L10n.pick(
+                    zhHans: "今天这一问问过了，明天再聊。",
+                    zhHant: "今天這一問問過了，明天再聊。",
+                    en: "That was today's question — let's chat tomorrow."
+                )
+            }
             return L10n.pick(
                 zhHans: "今天的 \(limit) 次提问用完了，明天再聊。",
                 zhHant: "今天的 \(limit) 次提問用完了，明天再聊。",

@@ -18,6 +18,14 @@ With your permission, Dollman sends health summaries and the information you pro
 
 In Settings, select Delete All Data. This clears the history, letters, and settings on your iPhone and deletes this device's anonymous record from our servers. Your Apple Health data stays intact.
 
+### What is Dollman Pro? Can I use Dollman without it?
+
+Yes. Body Weather, Sunday Letters, and workout logs are free. You can also ask Dollman one question a day and have Dollman plan your week once a week. Planning on your own has no limit, and post-workout reviews don't use up your daily question. With Dollman Pro, you can ask and plan anytime.
+
+### How do I cancel or restore Dollman Pro?
+
+Dollman Pro is an Apple subscription. To cancel, go to Settings → your name → Subscriptions → Dollman on your iPhone. You keep access until the end of the period. After switching phones or reinstalling, open Dollman → Settings → Dollman Pro and tap Restore Purchases. Apple handles refunds at reportaproblem.apple.com.
+
 ### Can Dollman replace a doctor?
 
 Dollman does not provide medical diagnoses. If you feel unwell, consult a healthcare professional.

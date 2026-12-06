@@ -242,7 +242,7 @@ struct ChatProvider: AIProvider {
         return try target.draft(from: plan, note: note)
     }
 
-    func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
+    func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -256,14 +256,25 @@ struct ChatProvider: AIProvider {
                     // 模型可能连续几轮调工具；最多 4 轮，防止绕圈。单次问答内复用同一份原始健康数据，避免重复查 HealthKit
                     var cachedRaw: RawHealthData?
                     var turnKey: String?
+                    // 上次这个问题没答完（断网、中途关掉、答了个空）：带上那次的凭据重问，后台不另算一问
+                    let retryKey = UnfinishedQuestion.shared.key(for: question)
+                    var answered = false
                     for round in 0 ..< 4 {
                         // 后续轮次必须带首轮的 turn 令牌：后台不认没令牌的追问，与其多扣次数，不如直接说出错
                         if round > 0, turnKey == nil { throw AIError.badResponse(status: 0) }
-                        let usage = round > 0 ? "tool-followup" : "ask"
+                        let usage = round > 0 ? "tool-followup" : isWorkoutReview ? "review" : "ask"
                         let result = try await stream(
-                            messages, allowTools: round < 3, usage: usage, turnKey: turnKey
-                        ) { continuation.yield($0) }
-                        if round == 0 { turnKey = result.turnKey }
+                            messages, allowTools: round < 3, usage: usage, turnKey: turnKey,
+                            retryKey: round == 0 ? retryKey : nil
+                        ) {
+                            if !$0.isEmpty { answered = true }
+                            continuation.yield($0)
+                        }
+                        if round == 0 {
+                            turnKey = result.turnKey
+                            // 后台已经算了这一问：先记下凭据，答完整了再清
+                            if let turnKey { UnfinishedQuestion.shared.remember(question, key: turnKey) }
+                        }
                         let calls = result.calls
                         guard !calls.isEmpty else { break }
                         messages.append(Message(role: "assistant", content: "", tool_calls: calls))
@@ -277,6 +288,7 @@ struct ChatProvider: AIProvider {
                             messages.append(Message(role: "tool", content: output.json, tool_call_id: call.id))
                         }
                     }
+                    if answered { UnfinishedQuestion.shared.forget(question) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -395,7 +407,7 @@ struct ChatProvider: AIProvider {
     /// 会话过期（401）时，重新验证设备后自动再试一次。
     /// 提问被拦（429）而这台设备明明是会员时，多半是之前凭证没报到后台：重报一次再试一次。
     private func perform<T>(
-        _ body: Data, usage: String = "system", turnKey: String? = nil,
+        _ body: Data, usage: String = "system", turnKey: String? = nil, retryKey: String? = nil,
         _ send: (URLRequest) async throws -> (T, URLResponse)
     ) async throws -> T {
         guard AIConsent.current == .granted, let baseURL = AIAccess.backendURL else {
@@ -410,6 +422,7 @@ struct ChatProvider: AIProvider {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(usage, forHTTPHeaderField: "X-BodyTalk-Purpose")
             request.setValue(turnKey, forHTTPHeaderField: "X-BodyTalk-Turn")
+            request.setValue(retryKey, forHTTPHeaderField: "X-BodyTalk-Retry")
             request.setLocalTimeZone()
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -491,12 +504,12 @@ struct ChatProvider: AIProvider {
 
     /// 流式读一轮回答：文字增量交给 `onText`，返回这一轮模型要求的工具调用（没有就是空数组）。
     private func stream(
-        _ messages: [Message], allowTools: Bool, usage: String, turnKey: String?,
+        _ messages: [Message], allowTools: Bool, usage: String, turnKey: String?, retryKey: String? = nil,
         onText: (String) -> Void
     ) async throws -> (calls: [ToolCall], turnKey: String?) {
         // 一周计划按天分行，要比日常回答长；后台的上限是 1000
         let data = try body(messages, jsonMode: false, maxTokens: 900, stream: true, tools: allowTools)
-        let (bytes, nextTurn) = try await perform(data, usage: usage, turnKey: turnKey) {
+        let (bytes, nextTurn) = try await perform(data, usage: usage, turnKey: turnKey, retryKey: retryKey) {
             let (bytes, response) = try await Self.session.bytes(for: $0)
             let nextTurn = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-BodyTalk-Turn")
             return ((bytes, nextTurn), response)
@@ -524,5 +537,27 @@ struct ChatProvider: AIProvider {
         }
         let ordered = calls.sorted { $0.key < $1.key }.map(\.value).filter { !$0.function.name.isEmpty }
         return (ordered, nextTurn)
+    }
+}
+
+/// 没答完的那一问：后台在首轮就算了次数，免费每天只有一问，断网或中途关掉不该白白用掉。
+/// 记下那次首轮拿到的凭据，同一个问题再问时带上；后台只认当天、同一个问题，最多重问两次。
+/// 只留在内存里：App 重启后就按新的一问算
+final class UnfinishedQuestion: @unchecked Sendable {
+    static let shared = UnfinishedQuestion()
+
+    private let lock = NSLock()
+    private var pending: (question: String, key: String)?
+
+    func key(for question: String) -> String? {
+        lock.withLock { pending?.question == question ? pending?.key : nil }
+    }
+
+    func remember(_ question: String, key: String) {
+        lock.withLock { pending = (question, key) }
+    }
+
+    func forget(_ question: String) {
+        lock.withLock { if pending?.question == question { pending = nil } }
     }
 }

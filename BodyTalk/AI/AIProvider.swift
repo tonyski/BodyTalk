@@ -4,7 +4,8 @@ import Security
 protocol AIProvider: Sendable {
     /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
-    func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error>
+    /// `isWorkoutReview`：练完复盘的第一问，不占免费用户每天那一问
+    func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error>
     /// `previousLetter`：上一封周日来信（用于跨周呼应，没有时 nil）；`planProgress`：本周计划进度（有计划时传入）。
     func weeklyLetter(
         for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
@@ -197,7 +198,7 @@ struct FakeAskProvider: AIProvider {
         return try PlanTemplate.draft(for: target, sports: sports, daysPerWeek: daysPerWeek, note: note)
     }
 
-    func ask(_ question: String, history: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
+    func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {

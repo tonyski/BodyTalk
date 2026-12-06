@@ -1,6 +1,6 @@
 // 只做四件事：确认请求来自真实设备上的本 App、认订阅、按设备限额、带上 DeepSeek Key 转发并流式返回。
 // 没有账号。不存也不记录请求正文。
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyAssertion, verifyAttestation } from "./attest.ts";
 import type { AttestConfig } from "./attest.ts";
 import { planValidation, usablePlan } from "./plan.ts";
@@ -59,6 +59,10 @@ const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
 const FREE_WEEKLY_PLANS = 1;
+// 免费的练完复盘不占每天那一问，单独计数；给个上限，防止拿它当提问用
+const FREE_DAILY_REVIEWS = 5;
+// 没答完的那一问（断网、中途关掉、答了个空）当天可以重问几次，不另算一问
+const RETRIES_PER_QUESTION = 2;
 /** 两次改时区至少隔这么久：出差换了时区照常跟上，来回拨系统时区刷不出额外的次数 */
 const OFFSET_CHANGE_MIN_MS = 20 * 60 * 60 * 1000;
 
@@ -111,6 +115,25 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const startedAt = Number(started);
     if (owner !== deviceId || !turnId || !Number.isFinite(startedAt) || now() - startedAt > TURN_TTL_MS) return null;
     return { turnId, day: quotaDay(startedAt, offsetMs) };
+  }
+
+  /** 这次问的是哪个问题：只取最后一条用户消息，重问时用来确认还是同一个问题 */
+  function questionHash(messages: unknown[]): string {
+    const last = messages.findLast((message) => (message as { role?: unknown } | null)?.role === "user") as { content?: unknown } | undefined;
+    return createHash("sha256").update(typeof last?.content === "string" ? last.content : "").digest("base64url").slice(0, 22);
+  }
+
+  /** 重问凭据：就是那一问首轮拿到的 turn 令牌。只认本机、当天、同一个问题 */
+  function retryClaims(request: Request, deviceId: string, offsetMs: number, messages: unknown[]) {
+    const token = request.headers.get("x-bodytalk-retry");
+    if (!token || token.length > 1024) return null;
+    const claims = verifySession(token, turnSecret, now());
+    if (!claims) return null;
+    const [owner, , started, rootId, hash] = claims.split("\n");
+    const startedAt = Number(started);
+    if (owner !== deviceId || !rootId || !hash || !Number.isFinite(startedAt)) return null;
+    if (quotaDay(startedAt, offsetMs) !== quotaDay(now(), offsetMs) || hash !== questionHash(messages)) return null;
+    return { rootId };
   }
 
   async function quota(device: Device) {
@@ -334,15 +357,21 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const isFollowup = purpose === "tool-followup" || purpose === "chat-followup";
     const turn = isFollowup ? turnClaims(request, deviceId, localOffset) : null;
     if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
-    const kind: UsageKind = purpose === "chat" || purpose === "ask"
+    // 练完复盘：免费的单独计数，不占每天那一问；会员的本来就不限，照常算在提问里
+    const kind: UsageKind = purpose === "chat" || purpose === "ask" || (purpose === "review" && pro)
       ? "chat"
-      : purpose === "plan"
+      : purpose === "review"
+        ? "review"
+        : purpose === "plan"
         ? "plan"
         : isFollowup
           ? "followup"
           : purpose === "suggestions" ? "suggestions" : "system";
+    // 没答完的那一问带着首轮的令牌重问：不占每天的次数，按那一问单独计
+    const retry = kind === "chat" || kind === "review" ? retryClaims(request, deviceId, localOffset, body.messages) : null;
     const limits = {
       chat: chatLimit,
+      review: FREE_DAILY_REVIEWS,
       plan: pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS,
       followup: 3,
       suggestions: Math.max(chatLimit, 20),
@@ -373,9 +402,9 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const payload = JSON.stringify(upstreamBody);
     const tokens = Buffer.byteLength(payload) + body.messages.length * 16 + 64 + maxTokens;
     const reservation: Reservation = {
-      day, scope, kind, tokens, limit: limits[kind],
+      day, scope, kind, tokens, limit: retry ? RETRIES_PER_QUESTION : limits[kind],
       countDay: turn?.day ?? (kind === "plan" && !pro ? freePlanWeek(startedAt, localOffset).key : localDay),
-      countScope: turn ? `turn:${deviceId}:${turn.turnId}` : scope,
+      countScope: turn ? `turn:${deviceId}:${turn.turnId}` : retry ? `retry:${deviceId}:${retry.rootId}` : scope,
       globalLimit: config.dailyTokensGlobal - (pro ? 0 : config.dailyTokensReservedPro),
       deviceLimit: kind === "system" ? undefined : tokensPerDevice,
     };
@@ -489,8 +518,10 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       },
     });
 
-    const nextTurn = (kind === "chat" || kind === "plan") && isStream
-      ? signSession(`${deviceId}\n${randomBytes(16).toString("hex")}\n${startedAt}`, turnSecret, startedAt)
+    // 令牌里带上这一问的根 id 和问题指纹：没答完时凭它重问；重问沿用同一个根，重问次数不会越续越多
+    const turnId = randomBytes(16).toString("hex");
+    const nextTurn = (kind === "chat" || kind === "review" || kind === "plan") && isStream
+      ? signSession(`${deviceId}\n${turnId}\n${startedAt}\n${retry?.rootId ?? turnId}\n${questionHash(body.messages)}`, turnSecret, startedAt)
       : undefined;
     return new Response(stream, {
       status: 200,

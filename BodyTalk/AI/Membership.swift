@@ -9,7 +9,7 @@ final class Membership {
 
     static let productIDs = ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"]
     /// 后台没回额度时的兜底；以后台 `freeQuestionsLimit` 为准
-    static let freeDailyQuestions = 5
+    static let freeDailyQuestions = 1
     /// 免费每周几次 AI 排课：以后台 `freePlansLimit` 为准，没取到时按 1 次
     var freeWeeklyPlans: Int { usage?.freePlansLimit ?? 1 }
 

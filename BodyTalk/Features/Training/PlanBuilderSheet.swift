@@ -97,9 +97,9 @@ struct PlanBuilderSheet: View {
                     en: "Dollman's planned a lot today · Plans from your picks"
                 )
                 : L10n.pick(
-                    zhHans: "这周的免费 AI 排课用过了，这次按你选的直接排",
-                    zhHant: "這週的免費 AI 排課用過了，這次按你選的直接排",
-                    en: "This week's free AI plan is used · Plans from your picks"
+                    zhHans: "这周让偶人排过了，这次按你选的直接排",
+                    zhHant: "這週讓偶人排過了，這次按你選的直接排",
+                    en: "This week's free Dollman plan is used · Plans from your picks"
                 )
         }
         if AIConsent.current == .unknown {
@@ -250,7 +250,7 @@ struct PlanBuilderSheet: View {
                         .frame(maxWidth: .infinity)
                     // 免费次数用完：本机照样排，只轻轻留一个会员入口，开通后回到这里就能联网排
                     if planQuotaUsedUp, !Membership.shared.isActivated {
-                        Button(L10n.pick(zhHans: "开通会员，随时用 AI 排", zhHant: "開通會員，隨時用 AI 排", en: "Plan with AI anytime with Pro")) {
+                        Button(L10n.pick(zhHans: "开通会员，随时让偶人排", zhHant: "開通會員，隨時讓偶人排", en: "Have Dollman plan anytime with Pro")) {
                             showingPaywall = true
                         }
                         .font(.caption.weight(.semibold))

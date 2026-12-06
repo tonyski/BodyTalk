@@ -224,10 +224,10 @@ struct PlanPage: View {
         let free = Membership.shared.freeWeeklyPlans
         // 每周只有 1 次时不说「共 1 次」
         let total = free == 1 ? "" : L10n.pick(zhHans: "（共 \(free) 次）", zhHant: "（共 \(free) 次）", en: "")
-        return L10n.pick(zhHans: "让偶人调会用掉这周的 1 次免费 AI 排课\(total)。",
-                         zhHant: "讓偶人調會用掉這週的 1 次免費 AI 排課\(total)。",
-                         en: free == 1 ? "Asking Dollman to adjust uses your free AI plan for this week."
-                             : "Asking Dollman to adjust uses 1 of your \(free) free AI plans this week.")
+        return L10n.pick(zhHans: "让偶人调会用掉这周免费的 1 次\(total)。",
+                         zhHant: "讓偶人調會用掉這週免費的 1 次\(total)。",
+                         en: free == 1 ? "Asking Dollman to adjust uses your free Dollman plan for this week."
+                             : "Asking Dollman to adjust uses 1 of your \(free) free Dollman plans this week.")
     }
 
     /// 「想怎么调」的选项：能用 AI 时是几种调法，最后一项回到「安排这周」重新选类型和天数；
@@ -1562,7 +1562,7 @@ private struct BlockedPlanCopy {
     var title: String {
         isMember
             ? L10n.pick(zhHans: "今天排了好多回，我先歇一歇", zhHant: "今天排了好多回，我先歇一歇", en: "Lots of planning today — I need a breather")
-            : L10n.pick(zhHans: "这周的免费 AI 排课用过了", zhHant: "這週的免費 AI 排課用過了", en: "This week's free AI plan is used")
+            : L10n.pick(zhHans: "这周让偶人排过了", zhHant: "這週讓偶人排過了", en: "This week's free Dollman plan is used")
     }
 
     var message: String {
@@ -1576,11 +1576,11 @@ private struct BlockedPlanCopy {
         case (false, true):
             L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能让偶人调。这周的安排先不动。",
                       zhHant: "下週一可以再免費排一次；開通會員隨時能讓偶人調。這週的安排先不動。",
-                      en: "You'll get another free AI plan on Monday, or go Pro to adjust anytime. Your current plan stays as is.")
+                      en: "You'll get another free Dollman plan on Monday, or go Pro to adjust anytime. Your current plan stays as is.")
         case (false, false):
-            L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能用 AI 排，也可以先在本机直接排。",
-                      zhHant: "下週一可以再免費排一次；開通會員隨時能用 AI 排，也可以先在本機直接排。",
-                      en: "You'll get another free AI plan on Monday. Go Pro to plan with AI anytime, or plan on this iPhone now.")
+            L10n.pick(zhHans: "下周一可以再免费排一次；开通会员随时能让偶人排，也可以先在本机直接排。",
+                      zhHant: "下週一可以再免費排一次；開通會員隨時能讓偶人排，也可以先在本機直接排。",
+                      en: "You'll get another free Dollman plan on Monday. Go Pro to have Dollman plan anytime, or plan on this iPhone now.")
         }
     }
 
