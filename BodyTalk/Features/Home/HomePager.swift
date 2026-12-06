@@ -384,6 +384,8 @@ private struct PagerTopBar: View {
         }
         .frame(height: 44)
         .foregroundStyle(.white)
+        // 栏高、导航宽度都是定死的，字号不跟系统放大，免得大字时互相压住
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 
