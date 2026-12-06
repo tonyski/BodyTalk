@@ -55,7 +55,9 @@ struct DetailView: View {
         .sheetHeader(Text(title))
         .presentationDetents([.large])
         .readingSheetBackground()
-        .sheet(isPresented: $showingWeatherRules) { WeatherRulesView() }
+        .sheet(isPresented: $showingWeatherRules) {
+            WeatherRulesView(today: weather, todayFeeling: snapshot.summary.feeling, isSimplified: snapshot.isSimplified)
+        }
     }
 
     // MARK: 依据
@@ -607,7 +609,7 @@ private struct SignalReading {
                 value = percent == 0
                     ? L10n.pick(zhHans: "持平", zhHant: "持平", en: "Even")
                     : (percent > 0 ? "+" : "−") + "\(abs(percent))%"
-                caption = L10n.pick(zhHans: "今天之前 7 天比平时一周", zhHant: "今天之前 7 天比平時一週", en: "7 days before today vs usual week")
+                caption = L10n.pick(zhHans: "今天之前 7 天比前 4 周周均", zhHant: "今天之前 7 天比前 4 週週均", en: "7 days before today vs 4-week avg")
                 gauge = GaugeModel(delta: ratio - 1, limit: c.loadSpikeRatio, offIsLow: false)
             } else {
                 caption = L10n.pick(zhHans: "训练记录还不够，先不判断", zhHant: "訓練記錄還不夠，先不判斷", en: "Not enough workouts to judge yet")
