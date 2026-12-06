@@ -64,7 +64,7 @@ struct DesktopWeatherView: View {
                 .font(.caption.weight(.semibold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.78)
-                .opacity(0.93)
+                .opacity(0.9)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .privacySensitive()

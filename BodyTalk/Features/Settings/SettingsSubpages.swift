@@ -48,8 +48,8 @@ struct SettingsHairline: View {
 }
 
 extension Color {
-    /// 设置页的底色：iOS 分组列表的浅灰，白卡才浮得出来
-    static let settingsPaper = Color(red: 0.949, green: 0.949, blue: 0.969)
+    /// 设置页的底色：就是 iOS 分组列表的浅灰（和阅读弹窗的 `readingSheetBackground` 同一个色），白卡才浮得出来
+    static let settingsPaper = Color(uiColor: .systemGroupedBackground)
     /// 设置页正文：石墨黑，次要文字用它加透明度
     static let settingsInk = Color(red: 0.11, green: 0.12, blue: 0.14)
     /// 偶人头像的底：上深下浅的淡天蓝，冷色衬米白
@@ -58,7 +58,7 @@ extension Color {
 
 extension View {
     /// 设置页的白卡：不加描边和阴影，靠底色差分出层次
-    func settingsCard(cornerRadius: CGFloat = 20) -> some View {
+    func settingsCard(cornerRadius: CGFloat = SkyCard.radius) -> some View {
         background(.white, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
@@ -88,7 +88,7 @@ struct SettingsSection<Content: View>: View {
             if let footer {
                 Text(footer)
                     .font(.footnote)
-                    .opacity(0.68)
+                    .opacity(0.7)
                     .lineSpacing(2.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
@@ -173,7 +173,7 @@ struct HealthDataView: View {
 
                 Text(note)
                     .font(.footnote)
-                    .opacity(0.68)
+                    .opacity(0.7)
                     .lineSpacing(2.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
@@ -328,7 +328,7 @@ struct PrivacyView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(entry.body)
                                 .font(.footnote)
-                                .opacity(0.74)
+                                .opacity(0.75)
                                 .lineSpacing(2.5)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

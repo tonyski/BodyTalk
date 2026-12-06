@@ -410,7 +410,7 @@ enum WhyStyle {
     static let text2 = Color.secondary
     static let text3 = Color(uiColor: .tertiaryLabel)
 
-    static let cardRadius: CGFloat = 22
+    static let cardRadius: CGFloat = SkyCard.radius
     static let inset: CGFloat = 16
     static let gap: CGFloat = 12
 

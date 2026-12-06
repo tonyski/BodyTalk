@@ -269,7 +269,7 @@ struct DayPlanEditorSheet: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
-                    .foregroundStyle(.primary.opacity(0.88))
+                    .foregroundStyle(.primary.opacity(0.85))
                     .padding(.horizontal, 16)
                     .frame(minHeight: 46)
                     .contentShape(Rectangle())

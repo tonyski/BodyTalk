@@ -273,6 +273,8 @@ struct PlanPage: View {
                 }
                 if let plan {
                     scheduleCard(plan, weathers: weathers, moods: moods, conditions: conditions, sport: sport)
+                } else if !isGeneratingPlan, preview == nil, blockedRequest == nil {
+                    emptyWeekCard(weathers: weathers)
                 }
                 if let recent = model.recentTraining {
                     let hasRecords = recent.workouts?.isEmpty == false
@@ -454,7 +456,9 @@ struct PlanPage: View {
                         Image(systemName: "ellipsis")
                             .font(.body.weight(.semibold))
                             .frame(width: 36, height: 36)
-                            .background(.black.opacity(showingMoreMenu ? 0.32 : 0.22), in: Circle())
+                            .skyChip(in: Circle())
+                            // 面板展开时再压深一点，看得出是它打开的
+                            .background(.black.opacity(showingMoreMenu ? 0.08 : 0), in: Circle())
                             // 圆贴右缘，和下面卡片、顶栏胶囊的右边对齐；热区仍是 44pt，往左多出来的 4pt 用负间距抵掉
                             .frame(width: 44, height: 44, alignment: .trailing)
                             .contentShape(Rectangle())
@@ -514,7 +518,7 @@ struct PlanPage: View {
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(.black.opacity(0.22), in: Capsule())
+            .skyChip(in: Capsule())
             .overlay(alignment: .topTrailing) {
                 if preferencesChanged {
                     Circle()
@@ -649,7 +653,7 @@ struct PlanPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(generatingLabel)
                     .font(.subheadline.weight(.medium))
-                    .opacity(0.92)
+                    .opacity(0.9)
                     .fixedSize(horizontal: false, vertical: true)
                 if offersLocalFallback, let request = generatingRequest {
                     Button(L10n.pick(zhHans: "不等了，直接排", zhHant: "不等了，直接排", en: "Skip the Wait")) {
@@ -676,9 +680,9 @@ struct PlanPage: View {
             .contentShape(Rectangle())
             .padding(.vertical, -12)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .glassCard(cornerRadius: 18)
+        .padding(.horizontal, SkyCard.paddingH)
+        .padding(.vertical, SkyCard.paddingV)
+        .glassCard()
         .task(id: generationID) {
             offersLocalFallback = false
             guard generatingRequest != nil else { return }
@@ -730,6 +734,81 @@ struct PlanPage: View {
     }
 
     // MARK: - 7 天安排
+
+    /// 还没排时的空周卡：和排好后的那张同样 7 行、同样的日期列，每天一条淡虚线占着位，
+    /// 让人一眼知道排完这里会是什么样，训练页也不会大半屏只剩天空。点哪都是去「安排这周」
+    private func emptyWeekCard(weathers: [Date: Weather]) -> some View {
+        let dates = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+        return Button { sheet = .builder } label: {
+            VStack(spacing: 0) {
+                ForEach(Array(dates.enumerated()), id: \.offset) { index, date in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(.white.opacity(0.08))
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 14)
+                    }
+                    emptyRow(date: date, weather: index == 0 ? weathers[date] : nil)
+                }
+            }
+            .padding(.vertical, 4)
+            .glassCard()
+            .contentShape(RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        // 和上面的「安排这周」按钮是同一件事：读屏只读按钮，不再念一遍
+        .accessibilityHidden(true)
+    }
+
+    private func emptyRow(date: Date, weather: Weather?) -> some View {
+        let isToday = date == today
+        return HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(isToday ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today") : Fmt.date(date, "EEE"))
+                    .font(.subheadline.weight(isToday ? .semibold : .regular))
+                Text(Fmt.date(date, "M/d"))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .opacity(0.55)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(width: L10n.isEnglish ? max(dateColumnWidth, 84) : dateColumnWidth, alignment: .leading)
+            .opacity(isToday ? 1 : 0.75)
+
+            // 空位：一条淡淡的虚线，排好后这里换成练什么、多久
+            Line()
+                .stroke(.white.opacity(0.22), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [3, 5]))
+                .frame(height: 1)
+
+            if let weather {
+                Image(systemName: weather.symbol)
+                    .symbolRenderingMode(.multicolor)
+                    .font(.footnote)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 46)
+        .foregroundStyle(.white)
+        .background {
+            if isToday {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.white.opacity(0.08))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            }
+        }
+    }
 
     private func scheduleCard(
         _ plan: WeekPlan,
@@ -830,7 +909,7 @@ struct PlanPage: View {
                             .layoutPriority(1)
                         Text(meta(item))
                             .font(.footnote)
-                            .opacity(0.68)
+                            .opacity(0.7)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
@@ -842,7 +921,7 @@ struct PlanPage: View {
                     } else if let actualNote {
                         Text(actualNote)
                             .font(.caption)
-                            .opacity(0.68)
+                            .opacity(0.7)
                             .lineLimit(1)
                     }
                 }
@@ -856,7 +935,7 @@ struct PlanPage: View {
                     if let actualNote {
                         Text(actualNote)
                             .font(.caption)
-                            .opacity(0.68)
+                            .opacity(0.7)
                             .lineLimit(1)
                     }
                 }
@@ -1061,7 +1140,7 @@ struct PlanPage: View {
             .accessibilityLabel("不再提示")
         }
         .padding(.trailing, 2)
-        .glassCard(cornerRadius: 16)
+        .glassCard(cornerRadius: SkyCard.stripRadius)
         .transition(.opacity)
     }
 

@@ -197,7 +197,7 @@ struct RecordsPage: View {
             Text(verdict.summary)
                 .font(.subheadline)
                 .lineSpacing(3)
-                .opacity(0.86)
+                .opacity(0.85)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
         }
@@ -244,7 +244,7 @@ struct RecordsPage: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("偶人观察到的规律")
                 .font(.caption.weight(.semibold))
-                .opacity(0.72)
+                .opacity(0.75)
 
             if patterns.isEmpty {
                 let target = 7
@@ -256,7 +256,7 @@ struct RecordsPage: View {
                          ? LocalizedStringKey("这段时间波动不大，继续记录会看到更细的个人规律。")
                          : LocalizedStringKey("这段时间状态挺平稳，没看出明显的规律。"))
                         .font(.subheadline.weight(.medium))
-                        .opacity(0.88)
+                        .opacity(0.85)
                     if sampleDays < target {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
@@ -293,10 +293,10 @@ struct RecordsPage: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 15)
+        .padding(.horizontal, SkyCard.paddingH)
+        .padding(.vertical, SkyCard.paddingV)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 22)
+        .glassCard()
     }
 
     private func patternRow(_ pattern: BodyPatterns.Pattern, tappable: Bool) -> some View {
@@ -343,7 +343,7 @@ struct RecordsPage: View {
             HStack {
                 Text("值得回看的日子")
                     .font(.caption.weight(.semibold))
-                    .opacity(0.72)
+                    .opacity(0.75)
                 Spacer()
                 Button {
                     sheet = .allRecords
@@ -394,7 +394,7 @@ struct RecordsPage: View {
                                 }
                                 Text(item.subtitle)
                                     .font(.caption)
-                                    .opacity(0.72)
+                                    .opacity(0.75)
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 4)
@@ -411,10 +411,10 @@ struct RecordsPage: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 15)
+        .padding(.top, SkyCard.paddingV)
         .padding(.bottom, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 22)
+        .glassCard()
     }
 
     /// 刚用前几天还没有关键日时，只给一行紧凑的「查看全部记录」入口，避免出现空标题卡
@@ -430,13 +430,13 @@ struct RecordsPage: View {
                     .font(.caption.weight(.semibold))
                     .opacity(0.45)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
-        .glassCard(cornerRadius: 20)
+        .glassCard()
     }
 
     // MARK: - 周日来信
@@ -470,10 +470,10 @@ struct RecordsPage: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(cornerRadius: 20)
+            .glassCard()
             .accessibilityElement(children: .combine)
         }
     }

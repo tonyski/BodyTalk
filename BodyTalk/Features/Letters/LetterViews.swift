@@ -215,10 +215,12 @@ struct LetterPaperOverlay: View {
                                     }
                                     .font(.caption2)
                                     .foregroundStyle(inkColor.opacity(0.36))
-                                    .frame(minHeight: 36)
+                                    .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(PressScaleButtonStyle())
+                                // 点击区 44pt，排版仍按 36pt 算
+                                .padding(.vertical, -4)
                                 Spacer()
                             }
                             .padding(.top, 6)
@@ -308,7 +310,7 @@ struct LetterPaperOverlay: View {
             Button(action: dismiss) {
                 Text("收起")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 22)
                     .frame(height: 42)
                     .contentShape(Rectangle())
@@ -327,7 +329,7 @@ struct LetterPaperOverlay: View {
     private var shareLabel: some View {
         Label("分享", systemImage: "square.and.arrow.up")
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(.white.opacity(0.92))
+            .foregroundStyle(.white.opacity(0.9))
             .padding(.horizontal, 20)
             .frame(height: 42)
             .contentShape(Rectangle())

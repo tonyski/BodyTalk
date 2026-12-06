@@ -94,6 +94,8 @@ extension Color {
     static let alertOnSky = Color(red: 1, green: 0.63, blue: 0.47)
     /// 练完了的对勾（白底上用）。绿色只用在对勾这一小块上，大面积的绿和天空不搭
     static let done = Color(red: 0.18, green: 0.64, blue: 0.35)
+    /// 暖米白：首页信封的纸、按住偶人时的心跳波纹，天空上同一种暖白
+    static let cream = Color(red: 0.98, green: 0.95, blue: 0.88)
     /// 天空与深色卡片上的清透翠绿，搭纯白实心对勾，清晰但不抢偶人的戏
     static let doneBright = Color(red: 0.26, green: 0.80, blue: 0.48)
     #if os(iOS)

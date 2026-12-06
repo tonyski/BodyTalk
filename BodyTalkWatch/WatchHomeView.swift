@@ -233,7 +233,7 @@ struct WatchHomeView: View {
                 summary
             }
         }
-        .foregroundStyle(.white.opacity(0.90))
+        .foregroundStyle(.white.opacity(0.9))
     }
 
     private func activitySummary(_ action: WatchAction) -> String {

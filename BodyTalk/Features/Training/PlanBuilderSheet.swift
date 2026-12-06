@@ -276,7 +276,7 @@ struct PlanBuilderSheet: View {
 }
 
 
-/// 「问问偶人」对话里的安排确认卡：对话是浅色弹窗，卡片直接跟在回答后面。
+/// 「问问偶人」对话里的安排确认卡：对话是浅色弹窗，卡片直接跟在回答后面，底色和圆角同偶人的回答气泡。
 /// 训练页不用它（那里铺在天空上），改弹 PlanDraftSheet。
 struct PlanDraftCard: View {
     let draft: PlanDraft
@@ -299,7 +299,7 @@ struct PlanDraftCard: View {
         .padding(16)
         .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 

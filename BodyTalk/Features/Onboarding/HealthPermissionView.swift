@@ -70,9 +70,9 @@ struct HealthPermissionView: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .background(.white, in: Capsule())
                                 .foregroundStyle(Color.ink)
-                                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .contentShape(Capsule())
                         } else {
                             Text(action.title)
                                 .font(.callout.weight(.medium))

@@ -154,12 +154,14 @@ struct RhythmChartCard: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
-                                .foregroundStyle(isOn ? Color.ink : .white.opacity(0.82))
+                                .foregroundStyle(isOn ? Color.ink : .white.opacity(0.85))
                                 .background(isOn ? .white : .white.opacity(0.1), in: Capsule())
-                                .frame(minHeight: 34)
-                                .contentShape(Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(PressScaleButtonStyle())
+                        // 点击区 44pt，排版仍按 34pt 算
+                        .padding(.vertical, -5)
                         .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                     Spacer()
@@ -216,9 +218,9 @@ struct RhythmChartCard: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 15)
-        .glassCard(cornerRadius: 22)
+        .padding(.horizontal, SkyCard.paddingH)
+        .padding(.vertical, SkyCard.paddingV)
+        .glassCard()
     }
 
     // MARK: - 顶部固定两行读数（防抖动）
@@ -250,7 +252,7 @@ struct RhythmChartCard: View {
                         }
                         Text(dateTitle)
                             .font(.caption.weight(.semibold))
-                            .opacity(0.88)
+                            .opacity(0.85)
                             .lineLimit(1)
                         if let weather = record.summary.weather {
                             Text(weather.name)
@@ -268,7 +270,7 @@ struct RhythmChartCard: View {
                                     .font(.system(size: 9, weight: .bold))
                             }
                             .font(.caption.weight(.semibold))
-                            .opacity(0.86)
+                            .opacity(0.85)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
                             .background(.white.opacity(0.14), in: Capsule())
@@ -298,7 +300,7 @@ struct RhythmChartCard: View {
                         if let workout = RecordsFormat.workoutText(record) {
                             Text("· \(workout)")
                                 .font(.caption)
-                                .opacity(0.74)
+                                .opacity(0.75)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -539,7 +541,7 @@ struct RhythmChartCard: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("天色节奏")
                 .font(.caption.weight(.semibold))
-                .opacity(0.72)
+                .opacity(0.75)
             HStack(spacing: 3) {
                 ForEach(records) { record in
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -568,9 +570,9 @@ struct RhythmChartCard: View {
             .font(.caption.weight(.medium))
             .opacity(0.8)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 15)
-        .glassCard(cornerRadius: 22)
+        .padding(.horizontal, SkyCard.paddingH)
+        .padding(.vertical, SkyCard.paddingV)
+        .glassCard()
     }
 
     // MARK: - 绘图辅助

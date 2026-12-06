@@ -424,10 +424,10 @@ private struct TopBarPillButton: View {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .opacity(0.92)
+            .opacity(0.9)
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(.black.opacity(0.22), in: Capsule())
+            .skyChip(in: Capsule())
             .overlay(alignment: .topTrailing) {
                 if unread {
                     Circle()
@@ -505,6 +505,17 @@ struct TimeTabs: View {
 
 // MARK: - 三页共用的天空样式
 
+/// 天空上卡片的尺寸：三页并排看得到，各页不再各写各的数字
+enum SkyCard {
+    /// 内容卡（数字卡、记录卡、训练卡、计划卡）
+    static let radius: CGFloat = 20
+    /// 一行高的提示条、轻入口
+    static let stripRadius: CGFloat = 16
+    /// 内容卡的内边距
+    static let paddingH: CGFloat = 16
+    static let paddingV: CGFloat = 14
+}
+
 extension View {
     /// 首页三页的内容滑到顶栏（和提问栏）下面时淡出：只裁内容本身，栏后面不垫任何色块，
     /// 天空渐变和天气动画一直完整透出来，没有色带接缝。须挂在 safeAreaInset 之前，才量得到栏的位置
@@ -523,13 +534,21 @@ extension View {
         }
     }
 
-    /// 天空上的半透明深色卡片：和首页的数字卡片同一种，字多的地方垫上它就看得清
-    func glassCard(cornerRadius: CGFloat = 20) -> some View {
+    /// 天空上的半透明深色卡片：和首页的数字卡片同一种，字多的地方垫上它就看得清。
+    /// 圆角只用两档：内容卡 `SkyCard.radius`，一行高的提示条 `SkyCard.stripRadius`
+    func glassCard(cornerRadius: CGFloat = SkyCard.radius) -> some View {
         background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(.white.opacity(0.1), lineWidth: 1)
             }
+    }
+
+    /// 天空上浮着的小按钮、小胶囊（顶栏按钮、呼吸、信封、不能打勾的建议、心跳标签）：
+    /// 比卡片浅一档（卡片垫的是字，要更深），描一圈淡白边，各处同一种深浅
+    func skyChip<S: InsettableShape>(in shape: S) -> some View {
+        background(shape.fill(.black.opacity(0.24)))
+            .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
     }
 
     /// 记录、训练两页铺在天空上：一律白字（次要文字用 .secondary 按白字降透明度）。

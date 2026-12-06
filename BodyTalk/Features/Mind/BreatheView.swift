@@ -66,7 +66,7 @@ struct BreatheView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(phase == .ready || phase == .done ? .white.opacity(0.95) : .black.opacity(0.22), in: Capsule())
+                        .background(phase == .ready || phase == .done ? .white.opacity(0.95) : .black.opacity(0.24), in: Capsule())
                         .foregroundStyle(phase == .ready || phase == .done ? Color.ink : .white)
                 }
                 .buttonStyle(PressScaleButtonStyle())
@@ -86,7 +86,7 @@ struct BreatheView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.85))
                             .frame(width: 34, height: 34)
-                            .background(.black.opacity(0.18), in: Circle())
+                            .skyChip(in: Circle())
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }

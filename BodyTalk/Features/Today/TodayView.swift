@@ -595,7 +595,7 @@ struct TodayView: View {
                         .frame(width: 1, height: 18)
                     healthStripButton("先看演示", label: "还没有设备？先看演示") { model.selectDemoScenario(.sunny) }
                 }
-                .glassCard(cornerRadius: 16)
+                .glassCard(cornerRadius: SkyCard.stripRadius)
                 .padding(.top, 6)
             }
             if let nudge = model.nudge, !showsStormNote, !showsHealthStrip {

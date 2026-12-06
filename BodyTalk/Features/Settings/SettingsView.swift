@@ -169,7 +169,7 @@ struct SettingsView: View {
     }
 
     private var identityCardContent: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous)
         let tint = todayWeather?.skyColors ?? SkyBackground.neutral
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {

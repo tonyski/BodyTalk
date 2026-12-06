@@ -43,7 +43,7 @@ struct AdjustChoiceSheet<Choice>: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
-                        .foregroundStyle(.primary.opacity(0.88))
+                        .foregroundStyle(.primary.opacity(0.85))
                         .padding(.horizontal, 16)
                         .frame(minHeight: 54)
                         .sheetSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))

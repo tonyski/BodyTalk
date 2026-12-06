@@ -234,10 +234,10 @@ private struct SourcesSheet: View {
                 SourceRow(source: source)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 15)
+        .padding(.horizontal, WhyStyle.inset)
+        .padding(.vertical, SkyCard.paddingV)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .background(WhyStyle.card, in: RoundedRectangle(cornerRadius: WhyStyle.cardRadius, style: .continuous))
     }
 
     private var disclaimer: some View {

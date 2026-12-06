@@ -112,8 +112,8 @@ struct MetricsCard: View {
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity)
-            .glassCard(cornerRadius: 20)
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .glassCard()
+            .contentShape(RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(accessibilitySummary(items, extraFlags: extraFlags))

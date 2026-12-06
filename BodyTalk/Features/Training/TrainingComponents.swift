@@ -553,10 +553,10 @@ struct TwoLineCardButton: View {
                     .font(.footnote.weight(.semibold))
                     .opacity(0.5)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
             .glassCard()
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(L10n.clauseJoin([title, subtitle]))
@@ -635,8 +635,8 @@ struct RecentTrainingCard: View {
 
     var body: some View {
         let card = cardContent
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
             .glassCard()
 
         if let onTap {

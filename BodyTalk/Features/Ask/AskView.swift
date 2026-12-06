@@ -445,7 +445,10 @@ struct AskView: View {
     private func followUpLink(
         icon: String, title: LocalizedStringKey, color: Color, topPadding: CGFloat, action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        // 点击区 44pt，排版仍按 36pt 算。往上贴紧前一个按钮的（topPadding 为负）只往下扩，
+        // 免得热区盖住上面按钮的底边
+        let reachUp: CGFloat = topPadding < 0 ? 0 : 4
+        return Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.caption.weight(.semibold))
@@ -457,9 +460,13 @@ struct AskView: View {
             }
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .padding(.top, reachUp)
+            .padding(.bottom, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
+        .padding(.top, -reachUp)
+        .padding(.bottom, -4)
         // 和偶人的回答左边对齐（让开小头像）
         .padding(.leading, 40)
         .padding(.top, topPadding)

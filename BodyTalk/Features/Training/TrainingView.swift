@@ -170,7 +170,7 @@ struct TrainingView: View {
             ))
             .font(.footnote)
             .lineSpacing(2.5)
-            .opacity(0.68)
+            .opacity(0.7)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -579,10 +579,11 @@ private struct InlineEntryField: View {
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Color.settingsInk.opacity(0.6))
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 34)
-                        .contentShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
+                .padding(.vertical, -5)
                 Button(action: onSubmit) {
                     Text(submitTitle)
                         .font(.footnote.weight(.semibold))
@@ -591,8 +592,12 @@ private struct InlineEntryField: View {
                         .frame(minHeight: 34)
                         .background(Color.accentColor, in: Capsule())
                         .opacity(canSubmit ? 1 : 0.4)
+                        // 点击区 44pt，排版仍按 34pt 算
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
+                .padding(.vertical, -5)
                 .disabled(!canSubmit)
             }
         }

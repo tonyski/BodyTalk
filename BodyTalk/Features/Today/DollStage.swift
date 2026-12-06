@@ -406,8 +406,6 @@ private struct HeartbeatHalo: View {
         var opacity = 0.0
     }
 
-    private static let cream = Color(red: 0.99, green: 0.95, blue: 0.88)
-
     var body: some View {
         let still = reduceMotion
         ZStack {
@@ -435,7 +433,7 @@ private struct HeartbeatHalo: View {
                       width: CGFloat, duration: Double) -> some View {
         let still = reduceMotion
         return Circle()
-            .stroke(Self.cream, lineWidth: max(1.5, size * width))
+            .stroke(Color.cream, lineWidth: max(1.5, size * width))
             .frame(width: size, height: size)
             .keyframeAnimator(initialValue: Wave(), trigger: trigger) { ring, wave in
                 ring.scaleEffect(wave.scale).opacity(still ? 0 : wave.opacity)
@@ -486,7 +484,7 @@ struct HeartbeatTag: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.black.opacity(0.22), in: Capsule())
+        .skyChip(in: Capsule())
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

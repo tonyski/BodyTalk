@@ -264,8 +264,7 @@ struct BreatheShortcut: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.9))
                 .frame(width: Self.size, height: Self.size)
-                .background(Circle().fill(.black.opacity(0.24)))
-                .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                .skyChip(in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressScaleButtonStyle())
@@ -333,8 +332,7 @@ struct DollLetterBubble: View {
                 .rotationEffect(.degrees(isLifted ? -2 : -7))
                 .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
                 .frame(width: 48, height: 48)
-                .background(.black.opacity(0.22), in: Circle())
-                .overlay { Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.75) }
+                .skyChip(in: Circle())
                 .frame(width: Self.buttonSize, height: Self.buttonSize)
                 .contentShape(Circle())
         }
@@ -356,7 +354,7 @@ struct DollLetterBubble: View {
 
 /// 偶人画风手绘小信封：暖米白信纸 + 圆润封口折线 + 红围巾同色火漆小印
 private struct MiniEnvelopeIcon: View {
-    private static let paper = Color(red: 0.98, green: 0.95, blue: 0.88)
+    private static let paper = Color.cream
     private static let paperShade = Color(red: 0.92, green: 0.86, blue: 0.76)
     private static let flapLight = Color(red: 0.99, green: 0.97, blue: 0.92)
     private static let crease = Color(red: 0.73, green: 0.65, blue: 0.54)
@@ -461,7 +459,7 @@ struct FeelingTile: View {
                     }
                 }
                 .font(.subheadline.weight(.medium))
-                .opacity(0.78)
+                .opacity(0.75)
                 // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论；没说体感时用淡横杠占位
                 Text(summary.feeling?.title ?? "—")
                     .font(.system(.title2, design: .rounded).weight(.bold))
@@ -537,7 +535,7 @@ struct ConditionSign: View {
                 Text(title)
                     .font(.system(.caption, design: .rounded).weight(.semibold))
             }
-            .foregroundStyle(.white.opacity(0.92))
+            .foregroundStyle(.white.opacity(0.9))
             .lineLimit(1)
             .padding(.horizontal, 9)
             .frame(height: 26)
@@ -637,8 +635,7 @@ struct ActionPill: View {
                         .clipShape(Capsule())
                 } else {
                     // 休息日、雷雨天、晚间早睡建议不能打勾：用半透明深底，不再画成高对比白按钮让人误以为点不动
-                    Capsule().fill(.black.opacity(0.24))
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                    Color.clear.skyChip(in: Capsule())
                 }
             }
             // 标上的那一下：一圈绿色从按钮边上往外荡开、淡掉
@@ -823,7 +820,7 @@ struct NotifyBanner: View {
         .padding(.leading, 14)
         .padding(.trailing, 8)
         .padding(.vertical, 6)
-        .glassCard(cornerRadius: 16)
+        .glassCard(cornerRadius: SkyCard.stripRadius)
     }
 }
 
