@@ -5,6 +5,8 @@ struct DesktopWeatherView: View {
     let today: WidgetSnapshot?
     let title: String
     let headline: String
+    /// 这一条小组件内容那天戴的帽子（按条目日期，不按画的那一刻）
+    var outfit: Outfit? = .today
 
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.widgetContentMargins) private var margins
@@ -113,7 +115,10 @@ struct DesktopWeatherView: View {
 
     private func scene(in viewport: CGSize) -> some View {
         let framing = framing
-        let width = min(viewport.width * framing.scale, viewport.height * framing.widthToHeightLimit)
+        // 节日戴帽子时缩一点、往下让，帽顶留在画面里
+        let (width, top) = DollView.halfBody(
+            width: min(viewport.width * framing.scale, viewport.height * framing.widthToHeightLimit),
+            top: framing.top, pose: pose, outfit: outfit)
         let height = width * DollView.heightRatio(pose)
         return ZStack {
             if isFullColor {
@@ -125,10 +130,11 @@ struct DesktopWeatherView: View {
                 expression: isDone ? .happy : .normal,
                 drawsShadow: false,
                 drawsZzz: false,
-                drawsHangingLoop: false
+                drawsHangingLoop: false,
+                outfit: outfit
             )
             .rotationEffect(.degrees(framing.rotation), anchor: UnitPoint(x: 0.5, y: 0.40))
-            .position(x: viewport.width * framing.centerX, y: height / 2 + width * framing.top)
+            .position(x: viewport.width * framing.centerX, y: height / 2 + width * top)
             .widgetAccentable()
         }
         .frame(width: viewport.width, height: viewport.height)

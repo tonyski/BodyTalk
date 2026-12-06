@@ -68,4 +68,37 @@ struct HighlightsTests {
         let line = Highlights.bestOfWeek(week)
         #expect(line?.contains("8.2 小时") == true)
     }
+
+    // MARK: - 昨天的回响
+
+    private func day(_ offset: Int, minutes: Int? = nil, marked: Bool? = nil) -> DayRecord {
+        var r = record(offset)
+        r.workoutMinutes = minutes
+        r.markedDone = marked
+        return r
+    }
+
+    @Test func restedYesterdayNeedsEvidenceThatTrainingIsRecorded() {
+        // 近两周记到过训练，昨天没有：算歇着
+        #expect(Highlights.restedYesterday([day(5, minutes: 40), day(1), day(0)], calendar: calendar))
+        // 从来没记到过训练：没记到不等于没练，不说
+        #expect(!Highlights.restedYesterday([day(5), day(1), day(0)], calendar: calendar))
+        // 训练是 15 天前的：太久了，不作数
+        #expect(!Highlights.restedYesterday([day(15, minutes: 40), day(1), day(0)], calendar: calendar))
+        // 今天的训练不能拿来证明昨天歇着
+        #expect(!Highlights.restedYesterday([day(1), day(0, minutes: 40)], calendar: calendar))
+    }
+
+    @Test func restedYesterdayFollowsWhatWasRecorded() {
+        // 昨天「健康」里练够了：不算歇
+        #expect(!Highlights.restedYesterday([day(5, minutes: 40), day(1, minutes: 30), day(0)], calendar: calendar))
+        // 昨天只走了 10 分钟：不够算练，算歇着
+        #expect(Highlights.restedYesterday([day(5, minutes: 40), day(1, minutes: 10), day(0)], calendar: calendar))
+        // 自己标的优先：标了没练就是歇着，哪怕从来不记训练
+        #expect(Highlights.restedYesterday([day(1, minutes: 40, marked: false), day(0)], calendar: calendar))
+        // 标了练完：不算歇
+        #expect(!Highlights.restedYesterday([day(5, minutes: 40), day(1, marked: true), day(0)], calendar: calendar))
+        // 昨天没有记录（断了一天）：不说
+        #expect(!Highlights.restedYesterday([day(5, minutes: 40), day(2), day(0)], calendar: calendar))
+    }
 }

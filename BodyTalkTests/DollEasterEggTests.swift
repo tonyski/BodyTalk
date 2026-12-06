@@ -134,4 +134,77 @@ struct DollEasterEggTests {
         #expect(DollEasterEgg.specialDay(springFestival)?.contains("过年好") == true)
         #expect(DollEasterEgg.specialDay(midAutumn)?.contains("月饼") == true)
     }
+
+    @Test func heartbeatComparesWithUsual() {
+        typealias Beat = DollEasterEgg.Heartbeat
+        #expect(Beat(bpm: 58, baseline: 58).line == "这是你安静时的心跳，和平时一样稳。")
+        #expect(Beat(bpm: 55, baseline: 58).line.hasSuffix("比平时还稳。"))
+        #expect(Beat(bpm: 64, baseline: 58).line.hasSuffix("比平时快一些。"))
+        // 高 5 下还在门槛内：不说快
+        #expect(Beat(bpm: 63, baseline: 58).line.hasSuffix("和平时一样稳。"))
+        #expect(Beat(bpm: 58, baseline: nil).line == "这是你安静时的心跳。")
+        #expect(abs(Beat(bpm: 60, baseline: nil).interval - 1) < 0.001)
+    }
+
+    @Test func heartbeatNeedsARestingHeartRate() {
+        func summary(_ hr: Double?) -> DailySummary {
+            DailySummary(date: noon, hrv3d: nil, hrvBaseline: nil, restingHR: hr, restingHRBaseline: 60,
+                         sleepHours: 7, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: .cloudy)
+        }
+        #expect(DollEasterEgg.Heartbeat(summary: summary(nil)) == nil)
+        #expect(DollEasterEgg.Heartbeat(summary: summary(57.6)) == DollEasterEgg.Heartbeat(bpm: 58, baseline: 60))
+        // 读错的数不拿来震
+        #expect(DollEasterEgg.Heartbeat(summary: summary(12)) == nil)
+    }
+
+    @Test func outfitsOnlyOnHolidays() {
+        func on(_ y: Int, _ m: Int, _ d: Int) -> Outfit? {
+            Outfit.on(calendar.date(from: DateComponents(year: y, month: m, day: d, hour: 9))!, calendar: calendar)
+        }
+        #expect(on(2026, 12, 24) == .beanie)
+        #expect(on(2026, 12, 25) == .beanie)
+        #expect(on(2026, 12, 26) == nil)
+        #expect(on(2026, 10, 31) == .witch)
+        #expect(on(2027, 1, 1) == .party(lunar: false))
+        // 春节：2026 年 2 月 17 日、2027 年 2 月 6 日
+        #expect(on(2026, 2, 17) == .party(lunar: true))
+        #expect(on(2027, 2, 6) == .party(lunar: true))
+        #expect(on(2026, 3, 10) == nil)
+        // 有台词的节日都戴帽子之外，只有这几个：中秋、4 月 1 日这些只说话不换装
+        #expect(on(2026, 4, 1) == nil)
+    }
+
+    @Test func newsSkipsWhatTheHeadlineAlreadySaid() {
+        let headline = "HRV 回到平时了，身体归队，今天可以放开练。"
+        let news = DollEasterEgg.news([.hrvBack(52), .sleepStreak(3)], firstMet: nil, headline: headline, today: noon)
+        #expect(news == [DollEasterEgg.line(for: .sleepStreak(3))])
+        // 回响已经写进那句话：好消息里不再说第二遍
+        #expect(DollEasterEgg.news([.clearedUp], firstMet: nil,
+                                   headline: "昨天歇了一天，今天就放晴了，可以上强度。", today: noon).isEmpty)
+        #expect(DollEasterEgg.headlineCovers(.clearedUp, "Rainy yesterday, bounced right back today"))
+        // 晴天的话里有「晴」「clear」不等于说了雨停
+        #expect(!DollEasterEgg.headlineCovers(.clearedUp, "今天晴空万里，放开练。"))
+        #expect(!DollEasterEgg.headlineCovers(.clearedUp, "You're clearly ready to push."))
+    }
+
+    @MainActor @Test func demoDoesNotUseUpTodaysOnceOnlyMoments() {
+        let defaults = UserDefaults(suiteName: "DollEasterEggTests.once")!
+        defaults.removePersistentDomain(forName: "DollEasterEggTests.once")
+        let key = "test.once.\(UUID().uuidString)"
+        #expect(DollEasterEgg.firstTimeToday(key, isDemo: true, defaults: defaults))
+        #expect(!DollEasterEgg.firstTimeToday(key, isDemo: true, defaults: defaults))
+        // 演示里演过，真实数据那天照样第一次
+        #expect(DollEasterEgg.firstTimeToday(key, isDemo: false, defaults: defaults))
+        #expect(!DollEasterEgg.firstTimeToday(key, isDemo: false, defaults: defaults))
+    }
+
+    @Test func hatsLeaveRoomInHalfBodyFramings() {
+        // 站着戴帽子：推出去 24% 的取景要往下让到帽顶露出来
+        #expect(DollView.keepingHat(top: -0.24, pose: .cheer, outfit: .beanie) > -0.07)
+        // 不是节日：取景不动
+        #expect(DollView.keepingHat(top: -0.24, pose: .cheer, outfit: nil) == -0.24)
+        // 打伞不戴帽子，取景不动
+        #expect(DollView.keepingHat(top: -0.036, pose: .umbrella, outfit: .beanie) == -0.036)
+        #expect(DollView.hatTop(.relaxed, outfit: nil) == nil)
+    }
 }

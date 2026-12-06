@@ -39,6 +39,12 @@ struct DollView: View {
     var drawsZzz = true
     /// 桌面插画裁到上半身时可以省略挂绳，避免顶边留下半截线。
     var drawsHangingLoop = true
+    /// 节日装扮（帽子）：默认按今天的日子来，小组件、表盘、首页一起戴；nil = 不戴
+    var outfit: Outfit? = .today
+    /// 帽子蹦起来的高度（单位坐标，往上为负）：点一下偶人帽子蹦一下、第一次戴上时从上面落下来，见 AnimatedDoll
+    var hatLift: CGFloat = 0
+    /// 帽子在头上晃的角度（度）：点一下偶人，帽子戴在头上左右晃两下，绒球、帽尖反着甩，帽子不离开头
+    var hatWobble: Double = 0
 
     /// 锁屏、表盘、着色主屏上系统会把颜色换掉，只留透明度（或亮度）：
     /// 直接画的话五官和身体同色，偶人成了一块没脸的剪影。这时按亮度转成白色的透明度，五官就是镂空的
@@ -53,6 +59,9 @@ struct DollView: View {
     private static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
     /// 围巾和提醒用同一种橙
     private static let scarf = Color.alert
+    /// 围巾橙、深蓝线在帽子上做毛毡渐变用的深一档、浅一档
+    private static let scarfShade = Color(red: 0.84, green: 0.36, blue: 0.24)
+    private static let inkSoft = Color(red: 0.25, green: 0.29, blue: 0.41)
 
     var body: some View {
         if mono {
@@ -104,8 +113,16 @@ struct DollView: View {
     /// 能碰到偶人的范围（单位坐标：画布宽 100，含顶上留的 12，躺着时已减掉裁掉的 38）：只框头和身体。
     /// 站着、打伞从头顶到胯（腿、手臂、伞、挂环都不算），躺着框住头和身子（脚不算）。
     /// 挨着画法放：偶人的样子改了，这里跟着改（见 drawStanding、drawResting）
-    static func hitRect(_ pose: Pose) -> CGRect {
-        switch pose {
+    static func hitRect(_ pose: Pose, hat: Bool = false) -> CGRect {
+        if hat {
+            // 戴着节日帽子：帽子是最显眼、最想点的地方，往上框到帽顶（见 hatTop）
+            switch pose {
+            case .resting: return CGRect(x: 6, y: 18, width: 70, height: 52)
+            case .cheer, .relaxed, .waving: return CGRect(x: 28, y: 6, width: 44, height: 87)
+            case .umbrella: break
+            }
+        }
+        return switch pose {
         case .resting:
             // 头 x 12…44、身体 x 40…74，画法里 y 62…94 → 画布里 36…68，四周各放宽 2
             CGRect(x: 10, y: 34, width: 66, height: 36)
@@ -113,6 +130,32 @@ struct DollView: View {
             // 头 x 33…67、y 15…49，身体到 y 79 → 画布里 y 27…91，四周各放宽 2
             CGRect(x: 31, y: 25, width: 38, height: 68)
         }
+    }
+
+    /// 戴着帽子时帽顶在画布里的高度（单位坐标，画布宽 100，含顶上留的 12，躺着时已减掉裁掉的 38）；
+    /// 今天不戴、或打伞不戴时 nil。挨着帽子的画法放：帽子改高了，这里跟着改（站着最高是小尖帽的绒球，躺着是毛线帽的帽顶）
+    static func hatTop(_ pose: Pose, outfit: Outfit? = .today) -> CGFloat? {
+        guard outfit != nil, pose != .umbrella else { return nil }
+        return pose == .resting ? 20 : 7
+    }
+
+    /// 只画上半身、把偶人往上推出画面的取景（桌面小组件、设置名片、手表首页）：戴帽子时往下让一点，帽顶留在画面里。
+    /// `top` 是画布顶离取景顶多远，按偶人宽的比例，负数是推出去了
+    static func keepingHat(top: CGFloat, pose: Pose, outfit: Outfit? = .today) -> CGFloat {
+        guard let hatTop = hatTop(pose, outfit: outfit) else { return top }
+        return max(top, -hatTop / 100 + 0.02)
+    }
+
+    /// 半身取景（桌面小组件、设置名片）一次算好偶人多宽、画布顶往上推多少（按偶人宽的比例）。
+    /// 戴帽子时缩一点再往下让：只往下让会把脸挤到底边，缩一点画面里正好是帽子、脸和围巾
+    static func halfBody(width: CGFloat, top: CGFloat, pose: Pose, outfit: Outfit? = .today) -> (width: CGFloat, top: CGFloat) {
+        let scale: CGFloat = hatTop(pose, outfit: outfit) == nil ? 1 : 0.82
+        return (width * scale, keepingHat(top: top, pose: pose, outfit: outfit))
+    }
+
+    /// 胸口：抱着摸心跳时，身后的光晕和波纹从这里荡开（单位坐标，同 floatSpots）
+    static func chest(_ pose: Pose) -> CGPoint {
+        pose == .resting ? CGPoint(x: 56, y: 52) : CGPoint(x: 50, y: 64)
     }
 
     /// 挂环圆心在整个画布里的位置：荡起来时的支点
@@ -209,8 +252,8 @@ struct DollView: View {
     // MARK: - 站姿
 
     private func drawStanding(_ ctx: inout GraphicsContext) {
-        // 头顶的挂绳
-        if drawsHangingLoop, pose != .umbrella {
+        // 头顶的挂绳：戴着节日帽子时摘掉，帽子就是头顶
+        if drawsHangingLoop, pose != .umbrella, outfit == nil {
             limb(&ctx, from: CGPoint(x: 50, y: 15), to: CGPoint(x: 50, y: 6), width: 1.6, color: lineInk.opacity(0.7))
             ctx.stroke(
                 Path(ellipseIn: CGRect(x: 47, y: 0, width: 6, height: 6)),
@@ -257,9 +300,13 @@ struct DollView: View {
         let scarfAngle = (74.7 + scarfSway) * .pi / 180
         let scarfTip = CGPoint(x: scarfRoot.x + 11.4 * cos(scarfAngle), y: scarfRoot.y + 11.4 * sin(scarfAngle))
         limb(&ctx, from: scarfRoot, to: scarfTip, width: 5, color: Self.scarf)
+        scarfStripes(&ctx, root: scarfRoot, angle: scarfAngle, length: 11.4)
 
         if pose == .umbrella {
             drawUmbrella(&ctx)
+        } else if let outfit {
+            // 打伞时伞面就压在头顶上，没地方戴帽子
+            drawHat(&ctx, outfit, headCenter: CGPoint(x: 50, y: 32), radius: 17, tilt: outfit.standingTilt)
         }
     }
 
@@ -310,6 +357,7 @@ struct DollView: View {
         ctx.fill(
             Path(roundedRect: CGRect(x: 39, y: 72, width: 7, height: 20), cornerRadius: 3.5),
             with: .color(Self.scarf))
+        scarfStripes(&ctx, root: CGPoint(x: 42.5, y: 72), angle: .pi / 2, length: 20)
         // 闭着的眼睛和嘴：被抱或轻拍时嘴角微微上扬并带一点腮红，不睁眼不打扰休息
         for x in [22.0, 33.0] {
             var eye = Path()
@@ -333,6 +381,10 @@ struct DollView: View {
             }
             ctx.stroke(mouth, with: .color(Self.ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
         }
+        if let outfit {
+            // 躺着：帽子往左歪，让开右上方的「z」
+            drawHat(&ctx, outfit, headCenter: CGPoint(x: 28, y: 78), radius: 16, tilt: -24)
+        }
         // Zzz（动态偶人里用轻柔起伏的独立文字代替，小组件与手表保留静态画布）
         if drawsZzz {
             for spec in Self.zzzSpecs {
@@ -342,6 +394,170 @@ struct DollView: View {
                     at: CGPoint(x: spec.x, y: spec.y))
             }
         }
+    }
+
+    // MARK: - 节日帽子
+
+    /// 帽子和偶人是同一块布做的：只用偶人身上已有的颜色（米白布、深蓝线、围巾橙），
+    /// 和身上那道缝线一样用虚线针脚收边，不另起一套节日红绿。
+    ///
+    /// 坐标以头心为原点、头半径 17，帽檐落在头顶（y ≈ -14），再按 tilt（度，正数往右歪）转过去。
+    /// 戴帽子时不画挂环，尖顶最高到 y ≈ -36，站着时基本收在首页裁掉的画布顶（anchors 的 topInset）之下。
+    /// `hatLift` 是第一次戴上时帽子从上面落下来的高度（往上为负），落的时候顺势多歪一点；
+    /// `hatWobble` 是点一下时帽子绕着帽檐中间晃的角度，帽子始终贴着头；
+    /// 帽尖、绒球跟着 `scarfSway` 甩（和围巾尾巴同一个惯性），荡秋千时一起飘
+    private func drawHat(_ ctx: inout GraphicsContext, _ outfit: Outfit, headCenter: CGPoint, radius: CGFloat, tilt: Double) {
+        var hat = ctx
+        hat.translateBy(x: headCenter.x, y: headCenter.y + hatLift)
+        hat.rotate(by: .degrees(tilt - Double(hatLift) * 0.8))
+        hat.scaleBy(x: radius / 17, y: radius / 17)
+        // 绕帽檐中间晃：帽檐贴着头顶，只有帽身左右摆
+        hat.translateBy(x: 0, y: -14)
+        hat.rotate(by: .degrees(hatWobble))
+        hat.translateBy(x: 0, y: 14)
+        // 帽尖、绒球比帽身慢半拍：帽子往一边晃，它们往另一边甩
+        let sway = Angle.degrees(scarfSway * 1.4 - hatWobble * 1.6)
+
+        /// 帽尖、绒球这种挂在帽子上的小件：绕着根部跟着惯性甩
+        func dangling(around root: CGPoint, _ draw: (inout GraphicsContext) -> Void) {
+            var part = hat
+            part.translateBy(x: root.x, y: root.y)
+            part.rotate(by: sway)
+            part.translateBy(x: -root.x, y: -root.y)
+            draw(&part)
+        }
+
+        switch outfit {
+        case .beanie:
+            // 圣诞：和围巾一套的橙色毛线帽，帽尖往右垂，米白翻边、米白绒球
+            var cap = Path()
+            cap.move(to: CGPoint(x: -13.5, y: -13))
+            cap.addQuadCurve(to: CGPoint(x: 1, y: -29), control: CGPoint(x: -12.5, y: -28.5))
+            cap.addQuadCurve(to: CGPoint(x: 12.5, y: -21), control: CGPoint(x: 10.5, y: -29.5))
+            cap.addQuadCurve(to: CGPoint(x: 13.5, y: -13), control: CGPoint(x: 14.5, y: -16.5))
+            cap.closeSubpath()
+            piece(&hat, cap, feltFill(Self.scarf, Self.scarfShade, from: CGPoint(x: -6, y: -29), to: CGPoint(x: 6, y: -13)))
+            // 毛线的纹路：两道竖着的针脚
+            var knit = Path()
+            for x in [-5.0, 3.5] {
+                knit.move(to: CGPoint(x: x, y: -26))
+                knit.addQuadCurve(to: CGPoint(x: x * 1.2, y: -17), control: CGPoint(x: x * 0.85, y: -21.5))
+            }
+            hat.stroke(knit, with: .color(Self.ink.opacity(0.18)), style: Self.stitch)
+            dangling(around: CGPoint(x: 10, y: -25)) { tip in
+                var tail = Path()
+                tail.move(to: CGPoint(x: 7.5, y: -28.5))
+                tail.addQuadCurve(to: CGPoint(x: 19, y: -17.5), control: CGPoint(x: 17.5, y: -27.5))
+                tail.addLine(to: CGPoint(x: 16, y: -16.5))
+                tail.addQuadCurve(to: CGPoint(x: 11.5, y: -22), control: CGPoint(x: 14, y: -21.5))
+                tail.closeSubpath()
+                piece(&tip, tail, .color(Self.scarf))
+                piece(&tip, Path(ellipseIn: CGRect(x: 14.8, y: -21.6, width: 7.6, height: 7.6)), clothFill(from: CGPoint(x: 17, y: -21.6), to: CGPoint(x: 20, y: -14)))
+            }
+            // 翻边：米白罗纹，一道道短竖线
+            let brim = CGRect(x: -15.5, y: -17.2, width: 31, height: 6.6)
+            piece(&hat, Path(roundedRect: brim, cornerRadius: 3.3), clothFill(from: CGPoint(x: 0, y: brim.minY), to: CGPoint(x: 0, y: brim.maxY)))
+            var ribs = Path()
+            for x in stride(from: -12.0, through: 12.0, by: 3) {
+                ribs.move(to: CGPoint(x: x, y: brim.minY + 1.6))
+                ribs.addLine(to: CGPoint(x: x, y: brim.maxY - 1.6))
+            }
+            hat.stroke(ribs, with: .color(Self.ink.opacity(0.14)), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+        case .witch:
+            // 万圣节：深蓝毛毡巫师帽（和眼睛、线同一种蓝），高高的尖顶往左弯下来，
+            // 橙色帽带缝一道米白针脚
+            piece(&hat, Path(ellipseIn: CGRect(x: -20.5, y: -17.8, width: 41, height: 7.8)), feltFill(Self.inkSoft, Self.ink, from: CGPoint(x: 0, y: -17.8), to: CGPoint(x: 0, y: -10)))
+            var cone = Path()
+            cone.move(to: CGPoint(x: -10.5, y: -14.5))
+            cone.addQuadCurve(to: CGPoint(x: -3.2, y: -29), control: CGPoint(x: -6.5, y: -21))
+            cone.addQuadCurve(to: CGPoint(x: 2.6, y: -27.5), control: CGPoint(x: 0, y: -31))
+            cone.addQuadCurve(to: CGPoint(x: 10.5, y: -14.5), control: CGPoint(x: 5, y: -20))
+            cone.closeSubpath()
+            piece(&hat, cone, feltFill(Self.inkSoft, Self.ink, from: CGPoint(x: -4, y: -29), to: CGPoint(x: 4, y: -14)))
+            dangling(around: CGPoint(x: -1.5, y: -28.5)) { tip in
+                // 弯下来的尖：从帽顶往左上一挑再垂下
+                var bend = Path()
+                bend.move(to: CGPoint(x: -3.8, y: -27.5))
+                bend.addQuadCurve(to: CGPoint(x: -11, y: -33.5), control: CGPoint(x: -5.5, y: -34.5))
+                bend.addQuadCurve(to: CGPoint(x: -15.5, y: -29), control: CGPoint(x: -14.5, y: -33))
+                bend.addQuadCurve(to: CGPoint(x: -10, y: -31.2), control: CGPoint(x: -12.5, y: -31.5))
+                bend.addQuadCurve(to: CGPoint(x: 2.4, y: -28), control: CGPoint(x: -3, y: -29))
+                bend.closeSubpath()
+                piece(&tip, bend, .color(Self.inkSoft))
+            }
+            let band = CGRect(x: -10, y: -19.6, width: 20, height: 4)
+            piece(&hat, Path(roundedRect: band, cornerRadius: 1.2), .color(Self.scarf))
+            var seam = Path()
+            seam.move(to: CGPoint(x: band.minX + 1.6, y: band.midY))
+            seam.addLine(to: CGPoint(x: band.maxX - 1.6, y: band.midY))
+            hat.stroke(seam, with: .color(Self.cloth.opacity(0.85)), style: Self.stitch)
+            // 帽檐上沿一道浅光，深色天空里也看得出轮廓
+            var rim = Path()
+            rim.move(to: CGPoint(x: -17.5, y: -15.6))
+            rim.addQuadCurve(to: CGPoint(x: 17.5, y: -15.6), control: CGPoint(x: 0, y: -19.4))
+            hat.stroke(rim, with: .color(Self.cloth.opacity(0.28)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+        case let .party(lunar):
+            // 新年小尖帽：元旦米白帽身、春节橙色帽身。帽底一圈对比色的帽带把帽子和头分开
+            //（米白帽子直接压在米白的头上，会连成一颗水滴），帽身两圈针脚，顶上一个绒球
+            let (base, shade, accent) = lunar
+                ? (Self.scarf, Self.scarfShade, Self.cloth)
+                : (Self.cloth, Self.clothShade, Self.scarf)
+            var cone = Path()
+            cone.move(to: CGPoint(x: -12, y: -15))
+            cone.addQuadCurve(to: CGPoint(x: 0, y: -32), control: CGPoint(x: -5, y: -22))
+            cone.addQuadCurve(to: CGPoint(x: 12, y: -15), control: CGPoint(x: 5, y: -22))
+            cone.closeSubpath()
+            piece(&hat, cone, feltFill(base, shade, from: CGPoint(x: -4, y: -31), to: CGPoint(x: 4, y: -15)))
+            var rings = Path()
+            for (y, half) in [(-21.5, 6.0), (-26.5, 3.0)] {
+                rings.move(to: CGPoint(x: -half, y: y))
+                rings.addQuadCurve(to: CGPoint(x: half, y: y), control: CGPoint(x: 0, y: y + 1.4))
+            }
+            hat.stroke(rings, with: .color(accent.opacity(0.9)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [1.8, 1.6]))
+            // 帽带：元旦橙、春节深一档的橙，缝一道米白针脚
+            let band = CGRect(x: -13.5, y: -17.6, width: 27, height: 4.6)
+            piece(&hat, Path(roundedRect: band, cornerRadius: 2.3), .color(lunar ? Self.scarfShade : Self.scarf))
+            var seam = Path()
+            seam.move(to: CGPoint(x: band.minX + 2, y: band.midY))
+            seam.addLine(to: CGPoint(x: band.maxX - 2, y: band.midY))
+            hat.stroke(seam, with: .color(Self.cloth.opacity(0.85)), style: Self.stitch)
+            dangling(around: CGPoint(x: 0, y: -31)) { tip in
+                piece(&tip, Path(ellipseIn: CGRect(x: -3.4, y: -36.2, width: 6.8, height: 6.8)), .color(lunar ? Self.cloth : Self.scarf))
+            }
+        }
+    }
+
+    /// 帽子的一块布。单色（锁屏、表盘、着色主屏）时按亮度变透明：深蓝的巫师帽会整顶消失、只剩帽带浮着，
+    /// 所以单色时每块都画成和身体一样的米白，先描一圈黑（黑 = 透明）把它和头、和前一块分开，像五官一样镂空出轮廓
+    private func piece(_ ctx: inout GraphicsContext, _ path: Path, _ shading: GraphicsContext.Shading) {
+        if mono {
+            ctx.stroke(path, with: .color(.black), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
+            ctx.fill(path, with: .color(Self.cloth))
+        } else {
+            ctx.fill(path, with: shading)
+        }
+    }
+
+    /// 帽子的毛毡渐变：和 clothFill 一样，单色小组件只用一种颜色，免得透明度不均
+    private func feltFill(_ light: Color, _ dark: Color, from start: CGPoint, to end: CGPoint) -> GraphicsContext.Shading {
+        if mono { return .color(light) }
+        return .linearGradient(Gradient(colors: [light, dark]), startPoint: start, endPoint: end)
+    }
+
+    /// 帽子上的针脚：和身上的缝线同一种虚线
+    private static let stitch = StrokeStyle(lineWidth: 0.9, lineCap: .round, dash: [1.8, 1.8])
+
+    /// 围巾在圣诞节织上两道米白条纹，和毛线帽成一套。`root`、`angle` 是围巾尾巴的根和方向（弧度）
+    private func scarfStripes(_ ctx: inout GraphicsContext, root: CGPoint, angle: Double, length: CGFloat) {
+        guard outfit == .beanie else { return }
+        var stripes = Path()
+        let normal = CGPoint(x: -sin(angle), y: cos(angle))
+        for t in [0.42, 0.68] {
+            let c = CGPoint(x: root.x + length * t * cos(angle), y: root.y + length * t * sin(angle))
+            stripes.move(to: CGPoint(x: c.x - normal.x * 2.2, y: c.y - normal.y * 2.2))
+            stripes.addLine(to: CGPoint(x: c.x + normal.x * 2.2, y: c.y + normal.y * 2.2))
+        }
+        ctx.stroke(stripes, with: .color(Self.cloth), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
     }
 
     /// 彩色模式下给布料加极轻的暖白→亚麻渐变，单色小组件保持纯白避免透明不均
@@ -439,6 +655,99 @@ struct DollView: View {
     }
 }
 
+/// 偶人的节日装扮：只在几个有节日台词的日子戴（见 DollEasterEgg.specialDay），不攒、不解锁，过了那天就摘
+enum Outfit: Equatable, Sendable {
+    /// 圣诞：和围巾一套的毛线帽（围巾也织上条纹），12 月 24、25 日
+    case beanie
+    /// 巫师帽：10 月 31 日
+    case witch
+    /// 新年小尖帽：元旦米白配橙、农历正月初一橙配米白
+    case party(lunar: Bool)
+
+    /// 这一天戴什么帽子；不是节日 nil
+    static func on(_ date: Date, calendar: Calendar = .current) -> Outfit? {
+        let day = calendar.dateComponents([.month, .day], from: date)
+        switch (day.month, day.day) {
+        case (12, 24), (12, 25): return .beanie
+        case (10, 31): return .witch
+        case (1, 1): return .party(lunar: false)
+        default: break
+        }
+        // 春节（避开闰月，和 DollEasterEgg 里春节那句同一套判断）
+        var lunarCalendar = Calendar(identifier: .chinese)
+        lunarCalendar.timeZone = calendar.timeZone
+        let lunar = lunarCalendar.dateComponents([.month, .day, .isLeapMonth], from: date)
+        if lunar.isLeapMonth != true, lunar.month == 1, lunar.day == 1 { return .party(lunar: true) }
+        return nil
+    }
+
+    /// 今天戴什么。Debug 构建可以用启动参数 `-debug.outfit beanie|witch|party|lunar` 直接看
+    static var today: Outfit? { onDay(of: .now) }
+
+    /// 某天戴什么（小组件按条目的日期取，零点那条提前画好也戴对帽子）。和 `today` 一样认 Debug 启动参数
+    static func onDay(of date: Date) -> Outfit? {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "debug.outfit") {
+        case "beanie": return .beanie
+        case "witch": return .witch
+        case "party": return .party(lunar: false)
+        case "lunar": return .party(lunar: true)
+        default: break
+        }
+        #endif
+        let day = Calendar.current.startOfDay(for: date)
+        return cache.value(for: day) { on(day) }
+    }
+
+    /// 动着的偶人每帧都重画：农历一天只算一次
+    private static let cache = DayCache()
+
+    private final class DayCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var day: Date?
+        private var outfit: Outfit?
+
+        func value(for day: Date, compute: () -> Outfit?) -> Outfit? {
+            lock.withLock {
+                if self.day != day {
+                    self.day = day
+                    outfit = compute()
+                }
+                return outfit
+            }
+        }
+    }
+
+    /// 读屏念的装扮
+    var accessibilityDescription: String {
+        switch self {
+        case .beanie: L10n.pick(zhHans: "戴着圣诞毛线帽", zhHant: "戴著聖誕毛線帽", en: "wearing a Christmas knit hat")
+        case .witch: L10n.pick(zhHans: "戴着万圣节巫师帽", zhHant: "戴著萬聖節巫師帽", en: "wearing a Halloween witch hat")
+        case .party(lunar: false): L10n.pick(zhHans: "戴着新年小尖帽", zhHant: "戴著新年小尖帽", en: "wearing a New Year's party hat")
+        case .party(lunar: true): L10n.pick(zhHans: "戴着过年的小尖帽", zhHant: "戴著過年的小尖帽", en: "wearing a Lunar New Year hat")
+        }
+    }
+
+    /// 节日里点偶人冒出来的小图标（代替点赞）
+    var floatSymbol: String {
+        switch self {
+        case .beanie: "snowflake"
+        case .witch: "moon.stars.fill"
+        case .party(lunar: false): "party.popper.fill"
+        case .party(lunar: true): "fireworks"
+        }
+    }
+
+    /// 站着时帽子往哪边歪（度）：戴帽子时不画挂环，只为好看歪一点。毛线帽的尖往右垂、巫师帽的尖往左弯，帽身反着歪一点才平衡
+    var standingTilt: Double {
+        switch self {
+        case .beanie: 4
+        case .witch: 7
+        case .party: 9
+        }
+    }
+}
+
 extension DollView.Pose {
     init(weather: Weather?) {
         self = switch weather {
@@ -497,19 +806,22 @@ private struct MovingDoll: View, @preconcurrency Animatable {
     var gazeX: Double
     var gazeY: Double
     var scarfSway: Double
+    var hatLift: Double
+    var hatWobble: Double
 
     var animatableData: AnimatablePair<
-        AnimatablePair<Double, Double>,
-        AnimatablePair<Double, AnimatablePair<Double, Double>>
+        AnimatablePair<AnimatablePair<Double, Double>, Double>,
+        AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>>
     > {
         get {
             AnimatablePair(
-                AnimatablePair(leftArm, rightArm),
-                AnimatablePair(scarfSway, AnimatablePair(gazeX, gazeY)))
+                AnimatablePair(AnimatablePair(leftArm, rightArm), hatWobble),
+                AnimatablePair(AnimatablePair(scarfSway, hatLift), AnimatablePair(gazeX, gazeY)))
         }
         set {
-            (leftArm, rightArm) = (newValue.first.first, newValue.first.second)
-            scarfSway = newValue.second.first
+            (leftArm, rightArm) = (newValue.first.first.first, newValue.first.first.second)
+            hatWobble = newValue.first.second
+            (scarfSway, hatLift) = (newValue.second.first.first, newValue.second.first.second)
             (gazeX, gazeY) = (newValue.second.second.first, newValue.second.second.second)
         }
     }
@@ -517,7 +829,8 @@ private struct MovingDoll: View, @preconcurrency Animatable {
     var body: some View {
         DollView(
             pose: pose, size: size, expression: expression, leftArm: leftArm, rightArm: rightArm,
-            gaze: CGPoint(x: gazeX, y: gazeY), scarfSway: scarfSway, drawsShadow: false, drawsZzz: false)
+            gaze: CGPoint(x: gazeX, y: gazeY), scarfSway: scarfSway, drawsShadow: false, drawsZzz: false,
+            hatLift: hatLift, hatWobble: hatWobble)
     }
 }
 
@@ -541,10 +854,17 @@ struct DollShadow: View {
 /// 只有头和身体的偶人点击范围（见 DollView.hitRect），按画布的宽缩放
 struct DollHitShape: Shape {
     let pose: DollView.Pose
+    /// 戴着节日帽子：连帽子一起能点、能抓着荡
+    let hat: Bool
+
+    init(pose: DollView.Pose) {
+        self.pose = pose
+        hat = DollView.hatTop(pose) != nil
+    }
 
     func path(in rect: CGRect) -> Path {
         let s = rect.width / 100
-        let unit = DollView.hitRect(pose)
+        let unit = DollView.hitRect(pose, hat: hat)
         let r = CGRect(x: rect.minX + unit.minX * s, y: rect.minY + unit.minY * s,
                        width: unit.width * s, height: unit.height * s)
         return Path(roundedRect: r, cornerRadius: min(r.width, r.height) * 0.4)
@@ -567,6 +887,9 @@ struct AnimatedDoll: View {
     /// 递增触发：晕了转两圈、完成训练庆祝蹦两下（挂在影子内侧，地面影子留在地上不动/同步缩淡）
     var spins = 0
     var jumps = 0
+    /// 递增触发：节日帽子在头上晃两下（点偶人）、从上面落下来戴上（当天第一次见面）
+    var hatHops = 0
+    var hatDrops = 0
     /// 在想怎么说（等 AI 写那句话）：眼珠往右上看，不做小动作
     var thinking = false
     /// 开始拖着荡
@@ -592,6 +915,11 @@ struct AnimatedDoll: View {
     @State private var rightArm: Double?
     @State private var gaze: CGPoint = .zero
     @State private var hop: CGFloat = 0
+    /// 帽子离头顶多高（单位坐标，往上为负），见 DollView.hatLift
+    @State private var hatLift: Double = 0
+    @State private var hatWobble: Double = 0
+    @State private var wobbleTask: Task<Void, Never>?
+    @State private var hatTask: Task<Void, Never>?
     /// 看向一边时身子跟着歪一点（度），光挪眼珠太不明显
     @State private var lean: Double = 0
     /// 外面正给偶人换表情（被点赞、晕了……）：这时不做小动作。expression 是传进来的值，
@@ -624,7 +952,8 @@ struct AnimatedDoll: View {
         MovingDoll(
             pose: pose, size: size, expression: expression ?? (blinking ? .blink : .normal),
             leftArm: leftArm ?? arms.left, rightArm: rightArm ?? arms.right,
-            gazeX: gaze.x, gazeY: gaze.y, scarfSway: -totalSwing * 0.35)
+            gazeX: gaze.x, gazeY: gaze.y, scarfSway: -totalSwing * 0.35, hatLift: hatLift,
+            hatWobble: hatWobble)
             // 呼吸缩放在影子之前、摆动之前：不把地上的影子一起拉长，也不在歪着荡时把偶人竖向压扁
             .scaleEffect(x: breathing ? 0.99 : 1.01, y: breathing ? 1.025 : 0.99, anchor: .bottom)
             .overlay {
@@ -682,6 +1011,10 @@ struct AnimatedDoll: View {
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: swingReleases)
+            .onChange(of: hatHops) { wobbleHat() }
+            // 戴帽子：从画布外落下来，啪嗒落在头上弹两下
+            .onChange(of: hatDrops) { hatBounce(from: -46, delay: 0.35) }
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: hatLanded)
             .onChange(of: running, initial: true) { _, active in
                 if active {
                     withAnimation(.easeInOut(duration: pose == .resting ? 2.6 : 1.8).repeatForever(autoreverses: true)) {
@@ -735,6 +1068,39 @@ struct AnimatedDoll: View {
         case .resting: []
         }
         return canSwing && (pose == .cheer || pose == .relaxed) ? base + [.sway] : base
+    }
+
+    /// 落地的那一下给个轻触感
+    @State private var hatLanded = 0
+
+    /// 帽子先藏到 `from`（往上为负），等页面站稳后落到头上弹两下。减弱动态效果时不动
+    private func hatBounce(from lift: Double, delay: Double) {
+        guard !reduceMotion else { return }
+        hatTask?.cancel()
+        hatTask = Task {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { hatLift = lift }
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.5)) { hatLift = 0 }
+            try? await Task.sleep(for: .seconds(0.28))
+            if !Task.isCancelled { hatLanded += 1 }
+        }
+    }
+
+    /// 点一下：帽子戴在头上左右晃两下，越晃越小，最后弹回正位
+    private func wobbleHat() {
+        guard !reduceMotion else { return }
+        wobbleTask?.cancel()
+        wobbleTask = Task {
+            for (angle, seconds) in [(-12.0, 0.09), (9.0, 0.15), (-5.0, 0.13)] {
+                withAnimation(.easeInOut(duration: seconds)) { hatWobble = angle }
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+            }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { hatWobble = 0 }
+        }
     }
 
     private var idle: Bool { !busy && !thinking && !didStartSwing && swing == 0 }

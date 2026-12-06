@@ -458,11 +458,13 @@ private struct WatchWeatherScene: View {
     }
 
     private func topOffset(in viewport: CGSize, dollWidth: CGFloat) -> CGFloat {
-        switch pose {
+        let offset: CGFloat = switch pose {
         case .umbrella: -1
         case .resting: viewport.height * 0.92 - dollWidth * 0.68
         default: -dollWidth * 0.12
         }
+        // 节日戴帽子时往下让一点，帽顶不被裁掉
+        return DollView.keepingHat(top: offset / dollWidth, pose: pose) * dollWidth
     }
 
     @ViewBuilder private func scenery(in viewport: CGSize) -> some View {

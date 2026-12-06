@@ -6,10 +6,12 @@ enum LocalTemplates {
         for snapshot: TodaySnapshot,
         sport: Profile.Sport = SharedStore.effectiveSport(demo: TodayPipeline.isDemo),
         plan: PlanAdjuster.Today? = nil,
-        highlights: [Highlights.Moment] = []
+        highlights: [Highlights.Moment] = [],
+        restedYesterday: Bool = false
     ) -> WeatherCopy? {
         guard let weather = snapshot.summary.weather else { return nil }
-        var headline = headline(for: weather, in: snapshot, plan: plan, highlights: highlights)
+        var headline = headline(
+            for: weather, in: snapshot, plan: plan, highlights: highlights, restedYesterday: restedYesterday)
         // 最近这阵子：先顺着用户说的那件事说，不夸、不催练
         if let condition = snapshot.summary.condition {
             headline = conditionHeadline(condition, weather: weather, plan: plan, moodLow: snapshot.summary.mood == .low)
@@ -121,13 +123,42 @@ enum LocalTemplates {
         return L10n.sentenceJoin([prefix, base])
     }
 
+    /// 昨天的回响写进那句话：昨天歇着（见 Highlights.restedYesterday）、今天缓过来时，把两件事实并排说，再给今天的建议。
+    /// 只摆事实，不说「因为」「多亏」「所以」：身体为什么好起来，偶人不替人下结论。
+    /// 只有晴天的雨过天晴、晴和多云的 HRV 回到平时有回响版本，其余 nil
+    static func echoHeadline(for moment: Highlights.Moment, weather: Weather) -> String? {
+        switch (moment, weather) {
+        case (.clearedUp, .sunny):
+            L10n.pick(
+                zhHans: "昨天歇了一天，今天就放晴了，可以上强度。",
+                zhHant: "昨天歇了一天，今天就放晴了，可以上強度。",
+                en: "You rested yesterday, and today the sky's clear — good to push."
+            )
+        case (.hrvBack, .sunny):
+            L10n.pick(
+                zhHans: "昨天歇了一天，HRV 回到平时了，今天可以放开练。",
+                zhHant: "昨天歇了一天，HRV 回到平時了，今天可以放開練。",
+                en: "You rested yesterday, and your HRV is back to usual — ready to push today."
+            )
+        case (.hrvBack, .cloudy):
+            L10n.pick(
+                zhHans: "昨天歇了一天，HRV 回到平时了，按平时的节奏来。",
+                zhHant: "昨天歇了一天，HRV 回到平時了，按平時的節奏來。",
+                en: "You rested yesterday, and your HRV is back to usual — train as normal."
+            )
+        default:
+            nil
+        }
+    }
+
     /// 一句话按当天具体偏离了什么来写，而不是每种天气固定一句：
     /// 这样不开 AI 的人每天看到的话也跟着自己的数据变。
     static func headline(
         for weather: Weather,
         in snapshot: TodaySnapshot,
         plan: PlanAdjuster.Today? = nil,
-        highlights: [Highlights.Moment] = []
+        highlights: [Highlights.Moment] = [],
+        restedYesterday: Bool = false
     ) -> String {
         let s = snapshot.summary
         let abnormal = snapshot.assessment.signals.filter(\.isAbnormal).map(\.kind)
@@ -174,6 +205,7 @@ enum LocalTemplates {
                 )
             }
             if highlights.contains(.clearedUp) {
+                if restedYesterday, let echo = echoHeadline(for: .clearedUp, weather: weather) { return echo }
                 return L10n.pick(
                     zhHans: "昨天还有雨，今天就缓过来了，可以上强度。",
                     zhHant: "昨天還有雨，今天就緩過來了，可以上強度。",
@@ -191,6 +223,7 @@ enum LocalTemplates {
             if let moment = highlights.first {
                 switch moment {
                 case .hrvBack:
+                    if restedYesterday, let echo = echoHeadline(for: .hrvBack(0), weather: weather) { return echo }
                     return L10n.pick(
                         zhHans: "HRV 回到平时了，身体归队，今天可以放开练。",
                         zhHant: "HRV 回到平時了，身體歸隊，今天可以放開練。",
@@ -230,6 +263,7 @@ enum LocalTemplates {
                 if let moment = highlights.first {
                     switch moment {
                     case .hrvBack:
+                        if restedYesterday, let echo = echoHeadline(for: .hrvBack(0), weather: weather) { return echo }
                         return L10n.pick(
                             zhHans: "HRV 回到平时了，身体归位，按平时的节奏来。",
                             zhHant: "HRV 回到平時了，身體歸位，按平時的節奏來。",

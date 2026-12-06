@@ -112,6 +112,27 @@ enum Highlights {
         return result
     }
 
+    /// 往前看几天，判断这个人平时记不记训练
+    static let trainingEvidenceDays = 14
+
+    /// 最后一天的前一天是不是歇着的：偶人说「昨天歇了一天，今天……」时用。
+    /// 只认看得见的事实：自己标了没练；或「健康」里那天没有够数的训练，而且近两周里记到过训练
+    /// （从来不记训练的人，没记到不等于没练，不说）。自己标了练完、或「健康」里有够数的训练，都不算歇着。
+    static func restedYesterday(_ days: [DayRecord], calendar: Calendar = .current) -> Bool {
+        guard let last = days.last,
+              let yesterdayDate = calendar.date(byAdding: .day, value: -1, to: last.id),
+              let yesterday = days.last(where: { $0.id == yesterdayDate })
+        else { return false }
+        func trained(_ day: DayRecord) -> Bool? {
+            if let marked = day.markedDone { return marked }
+            return day.workoutMinutes.map { TrainingDone.counts(Double($0), planned: nil) }
+        }
+        if let marked = yesterday.markedDone { return !marked }
+        if trained(yesterday) == true { return false }
+        guard let since = calendar.date(byAdding: .day, value: -trainingEvidenceDays, to: last.id) else { return false }
+        return days.contains { $0.id >= since && $0.id < last.id && trained($0) == true }
+    }
+
     /// 周日来信末尾的「本周之最」：一条确定的事实，本地算好，不交给 AI 写。
     /// 几类事实轮着来：和上一封信的「本周之最」不选同一类，免得每周都是「睡得最久的一觉」
     static func bestOfWeek(_ week: [DailySummary], previousLetter: String? = nil) -> String? {

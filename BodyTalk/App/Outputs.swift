@@ -92,7 +92,9 @@ enum Outputs {
         } else {
             let reusableCopy = todayRecord?.copyMatchesCurrentLanguage == true ? todayRecord?.copy : nil
             published = PlanService.applied(
-                reusableCopy ?? LocalTemplates.copy(for: snapshot, plan: planToday, highlights: highlights),
+                reusableCopy ?? LocalTemplates.copy(
+                    for: snapshot, plan: planToday, highlights: highlights,
+                    restedYesterday: Highlights.restedYesterday(days)),
                 for: snapshot.summary)
         }
         await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)

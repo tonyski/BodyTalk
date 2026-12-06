@@ -19,6 +19,109 @@ enum DollEasterEgg {
         case dizzy(String)
     }
 
+    /// 抱一下时让人摸到的心跳：用天气判定的那个静息心率（昨天一整天的），和平时比一比
+    struct Heartbeat: Equatable, Sendable {
+        /// 读屏「抱一下」（没有按住）时震几下：够感觉到节奏，又不会长到烦。手指按着时一直跳，见 DollStage.beat
+        static let beats = 4
+        let bpm: Int
+        let baseline: Double?
+
+        init(bpm: Int, baseline: Double?) {
+            self.bpm = bpm
+            self.baseline = baseline
+        }
+
+        /// 没有静息心率（只有手机、什么都读不到）时 nil：抱一下照旧
+        init?(summary: DailySummary) {
+            guard let hr = summary.judgedRestingHR, hr >= 30, hr <= 140 else { return nil }
+            self.init(bpm: Int(hr.rounded()), baseline: summary.restingHRBaseline)
+        }
+
+        /// 读屏念的心率：标签对读屏隐藏，数字靠这句
+        var spokenRate: String {
+            L10n.pick(
+                zhHans: "你的心跳，每分钟 \(bpm) 下",
+                zhHant: "你的心跳，每分鐘 \(bpm) 下",
+                en: "Your heart, \(bpm) beats per minute"
+            )
+        }
+
+        /// 两下之间隔几秒
+        var interval: Double { 60 / Double(bpm) }
+
+        /// 偶人说的那句。和平时比：高过判定门槛（同 WeatherConfig.restingHRRise）说快一些，
+        /// 低 2 下以上说更稳，其余说和平时一样；没有平时就只报数
+        var line: String {
+            // 每分钟几下写在按着时的「你的心跳」标签上，这里只说是什么、和平时比怎样，气泡里两行放得下
+            let head = L10n.pick(
+                zhHans: "这是你安静时的心跳",
+                zhHant: "這是你安靜時的心跳",
+                en: "Your resting heartbeat"
+            )
+            guard let baseline else { return head + L10n.pick(zhHans: "。", zhHant: "。", en: ".") }
+            let diff = Double(bpm) - baseline
+            let tail: String
+            if diff > WeatherConfig.standard.restingHRRise {
+                tail = L10n.pick(zhHans: "，比平时快一些。", zhHant: "，比平時快一些。", en: ", a bit faster than usual.")
+            } else if diff <= -2 {
+                tail = L10n.pick(zhHans: "，比平时还稳。", zhHant: "，比平時還穩。", en: ", even steadier than usual.")
+            } else {
+                tail = L10n.pick(zhHans: "，和平时一样稳。", zhHant: "，和平時一樣穩。", en: ", steady as usual.")
+            }
+            return head + tail
+        }
+    }
+
+    /// 心跳那句「今天说过」的记号（见 toldToday）
+    static let heartbeatKey = "hug.heartbeat"
+    /// 摸到过心跳（永久）：之后不再邀请「按住我」
+    static let heartbeatFeltKey = "doll.heartbeatFelt"
+    /// 邀请过一次「按住我」（永久）
+    static let heartbeatInvitedKey = "doll.heartbeatInvited"
+
+    /// 有静息心率、还没摸过心跳的人，偶人邀请一次：抱一下这个手势从来没人教过，不说就没人知道
+    static var heartbeatInvite: String {
+        L10n.pick(
+            zhHans: "按住我一会儿，给你感受个东西。",
+            zhHant: "按住我一會兒，給你感受個東西。",
+            en: "Press and hold me for a moment — I want you to feel something."
+        )
+    }
+
+    /// 演示里演过、说过的只记在这次打开里：换成真实数据后，当天该演的照样演
+    @MainActor private static var demoTold: Set<String> = []
+
+    /// 今天第一次：是就记下并返回 true（演示只记在内存里）
+    @MainActor static func firstTimeToday(_ key: String, isDemo: Bool, defaults: UserDefaults = .standard) -> Bool {
+        guard !isToldToday(key, isDemo: isDemo, defaults: defaults) else { return false }
+        markToldToday(key, isDemo: isDemo, defaults: defaults)
+        return true
+    }
+
+    /// 今天说过、演过没有：真实数据记在本机（按天），演示只记在这次打开里
+    @MainActor static func isToldToday(_ key: String, isDemo: Bool, today: Date = .now,
+                                       defaults: UserDefaults = .standard) -> Bool {
+        isDemo ? demoTold.contains("today." + key) : toldToday(today, defaults: defaults).contains(key)
+    }
+
+    @MainActor static func markToldToday(_ key: String, isDemo: Bool, today: Date = .now,
+                                         defaults: UserDefaults = .standard) {
+        if isDemo { demoTold.insert("today." + key) } else { markTold(key, today, defaults: defaults) }
+    }
+
+    /// 有没有发生过（永久）；`mark` 时顺手记下。演示只记在内存里
+    @MainActor static func everHappened(_ key: String, isDemo: Bool, mark: Bool = false,
+                                        defaults: UserDefaults = .standard) -> Bool {
+        if isDemo {
+            let happened = demoTold.contains(key)
+            if mark { demoTold.insert(key) }
+            return happened
+        }
+        let happened = defaults.bool(forKey: key)
+        if mark { defaults.set(true, forKey: key) }
+        return happened
+    }
+
     struct NewsItem: Equatable, Sendable {
         let key: String
         let text: String
@@ -84,19 +187,44 @@ enum DollEasterEgg {
 
     // MARK: - 今天值得说的事
 
-    /// 今天值得说的事（带稳定去重 key），按先后排：特别的日子、纪念日、身体数据
-    static func newsItems(_ highlights: [Highlights.Moment], firstMet: Date?, today: Date = .now) -> [NewsItem] {
+    /// 今天值得说的事（带稳定去重 key），按先后排：特别的日子、纪念日、身体数据。
+    /// 「昨天歇了一天」那种回响只写在气泡里那句话里（见 LocalTemplates.echoHeadline），这里不再说一遍
+    /// - `headline`：偶人这会儿气泡里那句话。那句话已经说了的好消息（HRV 回到平时、雨过天晴）不再说第二遍
+    static func newsItems(
+        _ highlights: [Highlights.Moment], firstMet: Date?, headline: String? = nil, today: Date = .now
+    ) -> [NewsItem] {
         var items: [NewsItem] = []
         if let special = specialDayItem(today) { items.append(special) }
         if let firstMet, let anniv = anniversaryItem(since: firstMet, today: today) { items.append(anniv) }
-        items += highlights.map { NewsItem(key: $0.stableKey, text: line(for: $0)) }
+        for moment in highlights {
+            if let headline, headlineCovers(moment, headline) { continue }
+            items.append(NewsItem(key: moment.stableKey, text: line(for: moment)))
+        }
         return items
     }
 
     /// 今天值得说的事，偶人的口吻，按先后排：特别的日子、纪念日、身体数据
-    static func news(_ highlights: [Highlights.Moment], firstMet: Date?, today: Date = .now) -> [String] {
-        newsItems(highlights, firstMet: firstMet, today: today).map(\.text)
+    static func news(
+        _ highlights: [Highlights.Moment], firstMet: Date?, headline: String? = nil, today: Date = .now
+    ) -> [String] {
+        newsItems(highlights, firstMet: firstMet, headline: headline, today: today).map(\.text)
     }
+
+    /// 那句话里已经说了这件好消息：本地模板和 AI 写的都按字面认（HRV 回到平时会提 HRV）。
+    /// 雨过天晴只认「缓过来、放晴、雨停」这类说法，不认单个「晴」「雨」：晴天的话里常有「晴」，不等于说了雨停
+    static func headlineCovers(_ moment: Highlights.Moment, _ headline: String) -> Bool {
+        let text = headline.lowercased()
+        switch moment {
+        case .hrvBack: return text.contains("hrv")
+        case .clearedUp: return clearedUpPhrases.contains { text.contains($0) }
+        case .sleepStreak, .steady, .hrvBest: return false
+        }
+    }
+
+    static let clearedUpPhrases = [
+        "缓过来", "緩過來", "放晴", "雨停", "雨过", "雨過",
+        "bounced", "bounce back", "sky's clear", "sky cleared", "skies cleared", "cleared up",
+    ]
 
     static func line(for moment: Highlights.Moment) -> String {
         let hours = Int(Highlights.enoughSleepHours)

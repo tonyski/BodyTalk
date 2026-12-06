@@ -173,7 +173,8 @@ final class TodayViewModel {
         if cache.snapshot.summary.weather != nil {
             let usableCopy = todayRecord?.copyMatchesCurrentLanguage == true ? todayRecord?.copy : nil
             baseCopy = usableCopy ?? LocalTemplates.copy(
-                for: cache.snapshot, plan: planToday, highlights: Highlights.moments(days))
+                for: cache.snapshot, plan: planToday, highlights: Highlights.moments(days),
+                restedYesterday: Highlights.restedYesterday(days))
             copyIsAI = usableCopy != nil && todayRecord?.copyIsAI == true
         }
         applyLetters(cache.letters)
@@ -939,7 +940,9 @@ final class TodayViewModel {
             return
         }
 
-        baseCopy = LocalTemplates.copy(for: snapshot, plan: planToday, highlights: Highlights.moments(days))
+        baseCopy = LocalTemplates.copy(
+            for: snapshot, plan: planToday, highlights: Highlights.moments(days),
+            restedYesterday: Highlights.restedYesterday(days))
         copyIsAI = false
         await saveAndPublishCopy(for: snapshot, language: language)
 

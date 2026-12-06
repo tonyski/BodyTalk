@@ -219,12 +219,14 @@ struct SettingsView: View {
     private func halfBodyDoll(tint: [Color]) -> some View {
         let viewport = Self.dollViewport
         let pose = DollView.Pose(weather: todayWeather)
-        let (scale, centerX, top, limit): (CGFloat, CGFloat, CGFloat, CGFloat) = switch pose {
+        let (scale, centerX, baseTop, limit): (CGFloat, CGFloat, CGFloat, CGFloat) = switch pose {
         case .umbrella: (1.22, 0.42, -0.036, 1.72)
         case .resting: (1.50, 0.66, -0.29, 2.60)
         default: (1.50, 0.54, -0.24, 2.45)
         }
-        let width = min(viewport.width * scale, viewport.height * limit)
+        // 节日戴帽子时缩一点、往下让，帽顶不被卡片上沿切掉（同桌面小组件）
+        let (width, top) = DollView.halfBody(
+            width: min(viewport.width * scale, viewport.height * limit), top: baseTop, pose: pose)
         let height = width * DollView.heightRatio(pose)
         return ZStack {
             // 偶人身后一团淡淡的天色，像小组件里托着偶人的那片光

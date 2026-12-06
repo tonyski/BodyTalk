@@ -22,8 +22,6 @@ final class DollVoice {
 
     @ObservationIgnored private var reset: Task<Void, Never>?
     @ObservationIgnored private var pendingCheckIn: PendingCheckIn?
-    /// 演示里说过的今天的事只记在这次打开里：不写进本机，免得换成真实数据后当天同样的话不说了
-    @ObservationIgnored private var newsToldInDemo: Set<String> = []
     @ObservationIgnored private let defaults: UserDefaults
 
     /// 第一次见到偶人的那天，用来说「认识第几天」
@@ -81,17 +79,31 @@ final class DollVoice {
     }
 
     /// 特别的日子、纪念日、身体数据里的好消息（见 DollEasterEgg.newsItems）。
-    /// 每件事一天只说一遍，按稳定语义 key 去重（同时兼容旧版存下的原文）。
+    /// 每件事一天只说一遍，按稳定语义 key 去重（和偶人其它「一天一次」的事同一份记录，见 DollEasterEgg.isToldToday）。
     @discardableResult
-    func tellNews(_ highlights: [Highlights.Moment], isDemo: Bool, today: Date = .now) -> Bool {
+    func tellNews(
+        _ highlights: [Highlights.Moment], headline: String? = nil, isDemo: Bool, today: Date = .now
+    ) -> Bool {
         guard line == nil else { return false }
         let firstMet = isDemo ? nil : defaults.object(forKey: Self.firstMetKey) as? Date
-        let told = isDemo ? newsToldInDemo : DollEasterEgg.toldToday(today, defaults: defaults)
-        guard let item = DollEasterEgg.newsItems(highlights, firstMet: firstMet, today: today)
-            .first(where: { !told.contains($0.key) && !told.contains($0.text) })
+        guard let item = DollEasterEgg.newsItems(
+            highlights, firstMet: firstMet, headline: headline, today: today)
+            .first(where: { !DollEasterEgg.isToldToday($0.key, isDemo: isDemo, today: today, defaults: defaults) })
         else { return false }
         say(item.text, seconds: Self.readingTime(item.text))
-        if isDemo { newsToldInDemo.insert(item.key) } else { DollEasterEgg.markTold(item.key, today, defaults: defaults) }
+        DollEasterEgg.markToldToday(item.key, isDemo: isDemo, today: today, defaults: defaults)
+        return true
+    }
+
+    /// 邀请一次「按住我」：没在说别的、没邀请过、也没摸过心跳时说，一辈子一次
+    @discardableResult
+    func inviteHeartbeat(isDemo: Bool) -> Bool {
+        guard line == nil,
+              !DollEasterEgg.everHappened(DollEasterEgg.heartbeatFeltKey, isDemo: isDemo),
+              !DollEasterEgg.everHappened(DollEasterEgg.heartbeatInvitedKey, isDemo: isDemo, mark: true)
+        else { return false }
+        let text = DollEasterEgg.heartbeatInvite
+        say(text, seconds: Self.readingTime(text))
         return true
     }
 

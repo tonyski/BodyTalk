@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 首页上可以玩的偶人：点一下点赞、连点说话或晕、按住抱一下、拖着荡（AnimatedDoll 里）。
+/// 首页上可以玩的偶人：点一下点赞、连点说话或晕、按住抱一下（有静息心率时按着就按你的心跳一直跳，松手就停）、拖着荡（AnimatedDoll 里）。
 /// 偶人的互动状态都在这里，首页只告诉它现在能不能开口，听它要说的话（见 DollEasterEgg）。
 /// 互动只牵动这个视图，不会让整个首页跟着刷新。
 struct DollStage: View {
@@ -18,6 +18,12 @@ struct DollStage: View {
     var speech: String? = nil
     /// 在等 AI 写那句话：偶人抬眼往上想
     var thinking = false
+    /// 抱一下时让人「摸到」的心跳：按这个速度震几下，偶人跟着一下一下地鼓。没有静息心率时 nil，抱一下照旧
+    var heartbeat: DollEasterEgg.Heartbeat? = nil
+    /// 心跳开始、停下时告诉首页：首页在气泡下面放「你的心跳」标签（见 HeartbeatTag）
+    var onHeartShown: (Bool) -> Void = { _ in }
+    /// 演示：一天一次的事只记在这次打开里，不占真实数据那天的份
+    private var isDemo: Bool { TodayPipeline.isDemo }
     /// 偶人要说一句彩蛋的话
     let say: (String) -> Void
 
@@ -27,6 +33,19 @@ struct DollStage: View {
     @State private var spins = 0
     @State private var hugs = 0
     @State private var jumps = 0
+    /// 节日帽子：点一下蹦一下；当天第一次见面时从上面落下来戴上（见 AnimatedDoll.hatBounce）
+    @State private var hatHops = 0
+    @State private var hatDrops = 0
+    /// 心跳的「咚」和紧跟着的「哒」：各自往上加，触发一次震动；偶人跟着「咚」鼓一下
+    @State private var lubs = 0
+    @State private var dubs = 0
+    @State private var heartTask: Task<Void, Never>?
+    /// 手指还按在偶人身上：心跳跟着手指，按着就一直跳，松手、挪开就停
+    @State private var holdingHeart = false
+    /// 胸口那颗小心露没露出来：跳第一下时出现，停了淡掉
+    @State private var heartShown = false
+    /// 按着最多跳多少下（约一分半钟），免得手机放在桌上压着一直震
+    private static let maxHeldBeats = 90
     /// 一时的表情（被点赞眯眼笑、晕了 × ×、深夜打哈欠），nil = 平时，自己眨眼
     @State private var face: DollView.Expression?
     @State private var faceReset: Task<Void, Never>?
@@ -48,6 +67,11 @@ struct DollStage: View {
     private static let pressDelay = 0.1
 
     private var pose: DollView.Pose { .init(weather: weather) }
+    /// 今天的节日装扮。打伞时伞面压在头上不戴帽子，但点一下照样冒节日的小东西
+    private var outfit: Outfit? { Outfit.today }
+    private var wearsHat: Bool { outfit != nil && pose != .umbrella }
+    /// 当天「戴上帽子」那一下演过了的记号（见 DollEasterEgg.toldToday）
+    private static let hatOnKey = "outfit.putOn"
     /// 晕脸与深夜打哈欠期间不被轻点或荡秋千立刻冲回笑脸
     private var locksFace: Bool { face == .dizzy || face == .yawn }
 
@@ -61,6 +85,8 @@ struct DollStage: View {
             isActive: isActive,
             spins: spins,
             jumps: jumps,
+            hatHops: hatHops,
+            hatDrops: hatDrops,
             thinking: thinking,
             onSwingStart: {
                 if face == nil {
@@ -103,6 +129,19 @@ struct DollStage: View {
                     anchor: .bottom
                 )
             }
+            // 心跳：每「咚」一下整个偶人跟着轻轻一鼓
+            .keyframeAnimator(initialValue: 1.0, trigger: lubs) { doll, scale in
+                doll.scaleEffect(still ? 1 : scale, anchor: .bottom)
+            } keyframes: { _ in
+                SpringKeyframe(1.03, duration: 0.09)
+                SpringKeyframe(1.0, duration: 0.3)
+            }
+            // 心跳的光晕画在偶人身后、往外荡：手指按在偶人身上，挡不住它
+            .background {
+                let chest = DollView.chest(pose)
+                HeartbeatHalo(lubs: lubs, isShown: heartShown, size: size)
+                    .position(x: chest.x * size / 100, y: chest.y * size / 100)
+            }
             .overlay(alignment: .top) {
                 ZStack {
                     ForEach(floaters) { FloatingIcon(floater: $0, iconSize: max(18, size * 0.13)) }
@@ -121,19 +160,32 @@ struct DollStage: View {
             .sensoryFeedback(.impact(weight: .light), trigger: taps)
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
+            .sensoryFeedback(.impact(weight: .medium, intensity: 0.9), trigger: lubs)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: dubs)
+            .onChange(of: heartShown) { _, shown in onHeartShown(shown) }
             .onChange(of: celebrations) { celebrate() }
             .onChange(of: speech, initial: true) { _, line in talk(line) }
-            .onChange(of: isActive) { _, active in
-                if !active { stopInteraction(resetFace: false) }
+            .onChange(of: isActive, initial: true) { _, active in
+                if active { putOnHat() } else { stopInteraction(resetFace: false) }
             }
             .onDisappear { stopInteraction(resetFace: true) }
             // 偶人的画对旁白是隐藏的，这里给它一个能摸到的元素：点一下点赞，「抱一下」是自定义操作
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("偶人")
-            .accessibilityHint("连点几下会说话，或使用操作菜单抱它一下")
+            .accessibilityLabel(accessibilityName)
+            .accessibilityHint(L10n.pick(
+                zhHans: "连点几下会说话，或使用操作菜单抱它一下",
+                zhHant: "連點幾下會說話，或使用操作選單抱它一下",
+                en: "Tap a few times to hear it talk, or use the actions menu to give it a hug."))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { tap() }
-            .accessibilityAction(named: "抱一下") { hug() }
+            .accessibilityAction(named: L10n.pick(zhHans: "抱一下", zhHant: "抱一下", en: "Hug")) { hug() }
+    }
+
+    /// 读屏念的名字：节日里带上戴着的帽子
+    private var accessibilityName: String {
+        let name = L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman")
+        guard wearsHat, let outfit else { return name }
+        return name + L10n.pick(zhHans: "，", zhHant: "，", en: ", ") + outfit.accessibilityDescription
     }
 
     // MARK: - 点、抱、庆祝
@@ -147,6 +199,8 @@ struct DollStage: View {
     private func tap() {
         taps += 1
         if !locksFace { showFace(.happy, for: 0.5) }
+        if wearsHat { hatHops += 1 }
+        // 节日冒节日的小东西（雪花、月亮、礼花、烟花），平时点赞
         float(.thumbsUp)
         switch bag.tap(weather: weather, canSpeak: canSpeak) {
         case let .line(line):
@@ -162,13 +216,55 @@ struct DollStage: View {
         }
     }
 
-    private func hug() {
+    /// `held`：手指还按着（按出来的抱抱）；读屏「抱一下」没有按住，心跳固定跳几下
+    private func hug(held: Bool = false) {
         bag.resetTaps()
         hugs += 1
         showFace(.happy, for: 1.5)
-        float(.hearts)
+        if let heartbeat {
+            // 有心跳时不飘心：身后荡波纹、头边的标签写着这是你的心跳，看到的和摸到的是同一个节奏
+            beat(heartbeat, held: held)
+            // 标签是画给眼睛看的（对读屏隐藏），读屏用「抱一下」时把每分钟几下念出来
+            if UIAccessibility.isVoiceOverRunning {
+                AccessibilityNotification.Announcement(heartbeat.spokenRate).post()
+            }
+            _ = DollEasterEgg.everHappened(DollEasterEgg.heartbeatFeltKey, isDemo: isDemo, mark: true)
+            // 心跳那句（带和平时比）一天只说一次；之后再抱，标签已经说明白了，不再插一句平常抱抱的话抢它
+            if canSpeak, DollEasterEgg.firstTimeToday(DollEasterEgg.heartbeatKey, isDemo: isDemo) {
+                say(heartbeat.line)
+            }
+            return
+        } else {
+            float(.hearts)
+        }
         if let line = bag.hug(for: weather, canSpeak: canSpeak) {
             say(line)
+        }
+    }
+
+    /// 按静息心率的速度一下下「咚、哒」，等抱一下的软震过去再开始。
+    /// 按着就一直跳，松手跳完这一下就停（松得再早也至少跳完一下，心跳那句才有着落）；
+    /// 不是按出来的（读屏「抱一下」）固定跳 Heartbeat.beats 下
+    private func beat(_ heartbeat: DollEasterEgg.Heartbeat, held: Bool) {
+        heartTask?.cancel()
+        holdingHeart = held
+        heartTask = Task {
+            try? await Task.sleep(for: .seconds(0.35))
+            var count = 0
+            while !Task.isCancelled {
+                let more = held
+                    ? (holdingHeart || count == 0) && count < Self.maxHeldBeats
+                    : count < DollEasterEgg.Heartbeat.beats
+                guard more else { break }
+                if count == 0 { heartShown = true }
+                count += 1
+                lubs += 1
+                try? await Task.sleep(for: .seconds(0.14))
+                guard !Task.isCancelled else { break }
+                dubs += 1
+                try? await Task.sleep(for: .seconds(max(heartbeat.interval - 0.14, 0.2)))
+            }
+            heartShown = false
         }
     }
 
@@ -187,7 +283,7 @@ struct DollStage: View {
             guard !Task.isCancelled else { return }
             pressed = false
             touch?.hugged = true
-            hug()
+            hug(held: true)
         }
     }
 
@@ -196,11 +292,14 @@ struct DollStage: View {
         touch?.moved = true
         holdTimer?.cancel()
         pressed = false
+        // 抱着抱着开始滑（翻页、拖着荡）：心跳跟着停
+        holdingHeart = false
     }
 
     private func touchEnded(cancelled: Bool) {
         holdTimer?.cancel()
         pressed = false
+        holdingHeart = false
         let ended = touch
         touch = nil
         if !cancelled, let ended, !ended.moved, !ended.hugged { tap() }
@@ -209,6 +308,11 @@ struct DollStage: View {
     /// 切页、弹窗或页面消失时收尾按住计时与飘浮图标；页面销毁时顺带复位表情
     private func stopInteraction(resetFace: Bool) {
         holdTimer?.cancel()
+        heartTask?.cancel()
+        holdingHeart = false
+        heartShown = false
+        // 页面要消失时 onChange 不一定送得出去：直接告诉首页收起标签
+        onHeartShown(false)
         talkTask?.cancel()
         if face == .talking { face = nil }
         pressed = false
@@ -219,6 +323,12 @@ struct DollStage: View {
             swingFaceActive = false
             face = nil
         }
+    }
+
+    /// 节日那天第一次看到偶人：帽子从上面落下来戴上，一天只演一次
+    private func putOnHat() {
+        guard wearsHat, DollEasterEgg.firstTimeToday(Self.hatOnKey, isDemo: isDemo) else { return }
+        hatDrops += 1
     }
 
     // MARK: - 说话
@@ -255,15 +365,18 @@ struct DollStage: View {
         }
     }
 
+    /// 点赞、抱抱的一串心
     private enum Floating { case thumbsUp, hearts }
 
     /// 点赞从手边、小心心从头上冒出来，往上飘一小段就淡掉，飘完就删掉。位置见 DollView.floatSpots
     private func float(_ kind: Floating) {
         let spots = DollView.floatSpots(pose)
-        let points = kind == .thumbsUp
-            ? [spots.thumbs.randomElement()!].map { CGPoint(x: $0.x + .random(in: -4...4), y: $0.y) }
-            : spots.hearts
-        let symbol = kind == .thumbsUp ? "hand.thumbsup.fill" : "heart.fill"
+        let points = switch kind {
+        case .thumbsUp: [spots.thumbs.randomElement()!].map { CGPoint(x: $0.x + .random(in: -4...4), y: $0.y) }
+        case .hearts: spots.hearts
+        }
+        // 节日里点一下冒的是节日的小东西：雪花、月亮、礼花、烟花
+        let symbol = kind == .thumbsUp ? (outfit?.floatSymbol ?? "hand.thumbsup.fill") : "heart.fill"
         // 单位坐标 → 点：画布宽 100 = 偶人的宽
         let unit = size / 100
         for point in points {
@@ -275,6 +388,107 @@ struct DollStage: View {
                 floaters.removeAll { $0.id == floater.id }
             }
         }
+    }
+}
+
+/// 摸心跳时偶人身后的光晕：手指正按在偶人胸口，画在身上的东西都会被挡住，
+/// 所以心跳往外走——身后一层很淡的暖光，每「咚」一下从偶人身后荡出一圈细细的米白波纹、光也微微亮一下。
+/// 只是陪着震动的一点提示，不抢戏；停了就淡掉。
+/// 减弱动态效果时只留那团暖光，不荡波纹
+private struct HeartbeatHalo: View {
+    let lubs: Int
+    let isShown: Bool
+    let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Wave {
+        var scale = 0.5
+        var opacity = 0.0
+    }
+
+    private static let cream = Color(red: 0.99, green: 0.95, blue: 0.88)
+
+    var body: some View {
+        let still = reduceMotion
+        ZStack {
+            // 暖光：每「咚」亮一下再落回
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Color.alert.opacity(0.22), Color.alert.opacity(0.08), .clear],
+                    center: .center, startRadius: 0, endRadius: size * 0.6))
+                .frame(width: size * 1.2, height: size * 1.2)
+                .keyframeAnimator(initialValue: 0.7, trigger: lubs) { glow, level in
+                    glow.opacity(still ? 0.8 : level)
+                } keyframes: { _ in
+                    CubicKeyframe(1.0, duration: 0.12)
+                    CubicKeyframe(0.7, duration: 0.6)
+                }
+            ring(trigger: lubs, from: 0.55, to: 1.35, opacity: 0.4, width: 0.008, duration: 1.1)
+        }
+        .opacity(isShown ? 1 : 0)
+        .animation(.easeInOut(duration: 0.4), value: isShown)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func ring(trigger: Int, from: Double, to: Double, opacity: Double,
+                      width: CGFloat, duration: Double) -> some View {
+        let still = reduceMotion
+        return Circle()
+            .stroke(Self.cream, lineWidth: max(1.5, size * width))
+            .frame(width: size, height: size)
+            .keyframeAnimator(initialValue: Wave(), trigger: trigger) { ring, wave in
+                ring.scaleEffect(wave.scale).opacity(still ? 0 : wave.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    MoveKeyframe(from)
+                    CubicKeyframe(to, duration: duration)
+                }
+                KeyframeTrack(\.opacity) {
+                    MoveKeyframe(opacity)
+                    CubicKeyframe(opacity * 0.6, duration: duration * 0.4)
+                    CubicKeyframe(0, duration: duration * 0.6)
+                }
+            }
+    }
+}
+
+/// 按着摸心跳时头边的小标签：一颗跟着「咚」跳的小心、每分钟几下、「你的心跳」。
+/// 和信封按钮一样的半透明深色底、白字
+/// 按着偶人摸心跳时，首页气泡下面一点、和气泡左对齐的小标签「♥ 57 你的心跳」：手指按在身上挡不住它。
+/// 小心按心率自己跳，和偶人那边的震动同一个速度
+struct HeartbeatTag: View {
+    let heartbeat: DollEasterEgg.Heartbeat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let still = reduceMotion
+        HStack(spacing: 5) {
+            Image(systemName: "heart.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.alert)
+                .keyframeAnimator(initialValue: 1.0, repeating: true) { heart, scale in
+                    heart.scaleEffect(still ? 1 : scale)
+                } keyframes: { _ in
+                    KeyframeTrack {
+                        SpringKeyframe(1.35, duration: 0.09)
+                        SpringKeyframe(1.0, duration: 0.3)
+                        LinearKeyframe(1.0, duration: max(heartbeat.interval - 0.39, 0.1))
+                    }
+                }
+            Text(heartbeat.bpm.formatted())
+                .font(.system(.subheadline, design: .rounded).weight(.bold))
+                .monospacedDigit()
+            Text(L10n.pick(zhHans: "你的心跳", zhHant: "你的心跳", en: "your heart"))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.8))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.22), in: Capsule())
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

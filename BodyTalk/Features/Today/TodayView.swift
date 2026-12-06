@@ -22,6 +22,8 @@ struct TodayView: View {
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 正按着偶人摸心跳：气泡下面挂「你的心跳」标签
+    @State private var heartShown = false
     /// 点了「你说：……」要改今天的感觉：气泡换回问题
     @State private var editingCheckIn = false
     /// 答了「累」：偶人接着问一句「怎么了？」
@@ -419,6 +421,8 @@ struct TodayView: View {
                 .environment(\.bubbleTailX, scene.tailX)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bubbleHeight = $0 }
                 .padding(.top, dollPadding / 2)
+                // 「你的心跳」标签挂在气泡下面、压在偶人画布上：气泡这一层画在偶人上面
+                .zIndex(1)
             DollScene(
                 weather: weather, size: dollSize, width: contentWidth,
                 canSpeak: eggCanSpeak, canSwing: !isPaging, isActive: bubbleVisible,
@@ -426,6 +430,10 @@ struct TodayView: View {
                 condition: snapshot.summary.condition,
                 signEnabled: askingRecovery || !asking,
                 hasLetter: model.hasUnreadLetter,
+                heartbeat: DollEasterEgg.Heartbeat(summary: snapshot.summary),
+                onHeartShown: { shown in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { heartShown = shown }
+                },
                 say: { line in if eggCanSpeak { voice.say(line, important: false) } },
                 onTapSign: {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -505,15 +513,30 @@ struct TodayView: View {
             if asking {
                 questionBubble(snapshot)
             } else if let line = voice.line {
-                DollBubble(text: line, onDismiss: { voice.dismiss() })
+                DollBubble(text: line, onDismiss: { voice.dismiss() }, fullWidth: true)
             } else if let headline = model.headline {
-                DollBubble(text: headline, isThinking: thinking)
+                DollBubble(text: headline, isThinking: thinking, fullWidth: true)
             }
         }
         .frame(maxWidth: contentWidth * (asking && L10n.isEnglish ? 0.96 : 0.88))
+        // 按着偶人摸心跳时：气泡下面一点、和气泡左对齐，写着这是你的心跳
+        .overlay(alignment: .bottomLeading) {
+            // 贴着气泡底边放一条零高的线，标签从它往下挂
+            Color.clear.frame(height: 0).overlay(alignment: .topLeading) {
+                if heartShown, let heartbeat = DollEasterEgg.Heartbeat(summary: snapshot.summary) {
+                    HeartbeatTag(heartbeat: heartbeat)
+                        .fixedSize()
+                        .padding(.top, Self.heartTagGap)
+                        .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 4)))
+                }
+            }
+        }
         .frame(maxWidth: .infinity)
         .transition(.opacity)
     }
+
+    /// 「你的心跳」标签离气泡底边的间距
+    private static let heartTagGap: CGFloat = 8
 
     /// 建议动作、连续雷雨的提醒、三个数字。
     /// 安排被身体天气改了时不另起一行说明：建议本身已经是改过的，原计划划掉、改成了什么写在训练页的时间轴上
@@ -858,8 +881,15 @@ struct TodayView: View {
             return
         }
         // 只看今天的记录：不拿前几天的事当今天说
-        let highlights = model.days.last?.id == snapshot.summary.date ? Highlights.moments(model.days) : []
-        voice.tellNews(highlights, isDemo: model.isDemo)
+        let isToday = model.days.last?.id == snapshot.summary.date
+        let highlights = isToday ? Highlights.moments(model.days) : []
+        if voice.tellNews(highlights, headline: model.headline, isDemo: model.isDemo) {
+            return
+        }
+        // 没别的事要说：有静息心率、还没摸过心跳的人，偶人邀请一次「按住我」
+        if DollEasterEgg.Heartbeat(summary: snapshot.summary) != nil {
+            voice.inviteHeartbeat(isDemo: model.isDemo)
+        }
     }
 
     /// 彩蛋能不能开口：偶人在问体感或正在说正事时不插嘴

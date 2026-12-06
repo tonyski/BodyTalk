@@ -22,6 +22,10 @@ struct DollScene: View {
     var condition: Condition? = nil
     var signEnabled = true
     var hasLetter = false
+    /// 抱一下时按它震几下（见 DollStage.heartbeat）；没有静息心率时 nil
+    var heartbeat: DollEasterEgg.Heartbeat? = nil
+    /// 摸心跳开始、停下（见 DollStage.onHeartShown）
+    var onHeartShown: (Bool) -> Void = { _ in }
     let say: (String) -> Void
     var onTapSign: () -> Void = {}
     var onOpenLetter: () -> Void = {}
@@ -118,7 +122,9 @@ struct DollScene: View {
             DollStage(
                 weather: weather, size: size, canSpeak: canSpeak,
                 canSwing: canSwing, isActive: isActive, celebrations: celebrations,
-                speech: speech, thinking: thinking, say: say
+                speech: speech, thinking: thinking, heartbeat: heartbeat,
+                onHeartShown: onHeartShown,
+                say: say
             )
             .id(weather)
             .frame(width: width, height: m.height)

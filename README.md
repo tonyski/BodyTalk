@@ -66,6 +66,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | `-debug.demoScenario sunny\|cloudy\|showers\|storm\|accumulating` | 用演示数据看各种天气。只决定启动时进哪个，之后照样能在左上角切 |
 | `-debug.demoScenario phoneOnly\|noData` | 看没戴表的人：只有手机（步数和几次训练）、什么都读不到。换场景前先删掉 App，演示记录不会自动清 |
 | `-debug.hour 22` | 看 21 点以后的建议动作（换成今晚能做的事） |
+| `-debug.outfit beanie\|witch\|party\|lunar` | 不等节日，直接看偶人的节日装扮：圣诞毛线帽、万圣节巫师帽、元旦和春节的小尖帽；点偶人帽子会蹦 |
 | `-debug.backendURL http://localhost:8787 -ai.consent granted` | 走本机的后台（`cd backend && npm run dev`；没有 Key 时再开 `npm run mock` 当假上游） |
 | （手表）`-debug.sample sunny\|cloudy\|showers\|storm\|none` | 不连 iPhone，用示例数据看手表界面 |
 

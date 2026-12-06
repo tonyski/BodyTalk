@@ -9,6 +9,8 @@ struct WeatherEntry: TimelineEntry {
     let snapshot: WidgetSnapshot?
 
     var today: WidgetSnapshot? { snapshot?.forDisplay(on: date) }
+    /// 这条内容那天戴的帽子：零点那条是提前画好的，不能按画的那一刻算
+    var outfit: Outfit? { Outfit.onDay(of: date) }
 
     static var sample: WeatherEntry {
         let now = Date()
@@ -58,6 +60,7 @@ struct WeatherProvider: TimelineProvider {
 
 struct WeatherWidgetView: View {
     let today: WidgetSnapshot?
+    var outfit: Outfit? = .today
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -145,7 +148,7 @@ struct WeatherWidgetView: View {
         #endif
         #if os(iOS)
         case .systemSmall:
-            DesktopWeatherView(today: today, title: title, headline: headline)
+            DesktopWeatherView(today: today, title: title, headline: headline, outfit: outfit)
         #endif
         default:
             fittedDoll(scale: 0.8)
@@ -158,7 +161,7 @@ struct WeatherWidgetView: View {
         GeometryReader { proxy in
             let ratio = DollView.heightRatio(pose)
             let size = max(0, min(proxy.size.width, proxy.size.height / ratio) * scale)
-            DollView(pose: pose, size: size, expression: dollExpression)
+            DollView(pose: pose, size: size, expression: dollExpression, outfit: outfit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -187,7 +190,7 @@ struct WeatherWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "BodyTalkWeather", provider: WeatherProvider()) { entry in
-            WeatherWidgetView(today: entry.today)
+            WeatherWidgetView(today: entry.today, outfit: entry.outfit)
         }
         .configurationDisplayName("偶人")
         .description("你今天的身体天气，和今天该怎么练。")

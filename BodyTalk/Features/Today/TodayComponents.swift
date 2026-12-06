@@ -11,6 +11,8 @@ struct DollBubble: View {
     var isThinking = false
     /// 临时说话、或后面还有话时传入：轻点气泡可提前换下一句或回到今天的话（画面上不画额外符号）
     var onDismiss: (() -> Void)? = nil
+    /// 撑满给它的宽：首页上说话和问问题的气泡一样宽，换句时边不跟着字数伸缩
+    var fullWidth = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 仅用户主动点击跳过/切下一句时轻震，自动倒计时切句不震
@@ -68,7 +70,7 @@ struct DollBubble: View {
                     .accessibilityHidden(true)
             }
         }
-        .speechBubble(fullWidth: false)
+        .speechBubble(fullWidth: fullWidth)
         // 动画挂在气泡外壳之后，换句时底框宽窄和尖角同步变化。
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: text)
         .onChange(of: text, initial: true) { _, text in speak(text) }
