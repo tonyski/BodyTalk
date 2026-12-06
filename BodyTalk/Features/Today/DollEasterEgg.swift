@@ -4,8 +4,8 @@ import Foundation
 enum DollEasterEgg {
     /// 连点几下说一句
     static let tapsForLine = 3
-    /// 连续说满几轮后转晕（第 1、2 轮说彩蛋，第 3 轮即第 9 下触发转晕）
-    static let roundsForDizzy = 3
+    /// 连续说满几轮后转晕（前 4 轮说彩蛋，第 5 轮即第 15 下触发转晕）
+    static let roundsForDizzy = 5
     /// 拖着荡到多大角度（度）松手后开口
     static let swingPeakThreshold = 28.0
     /// 两下隔得比这长，就不算「连点」，重新数

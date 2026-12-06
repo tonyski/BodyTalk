@@ -175,8 +175,8 @@ enum LocalTemplates {
             }
             if highlights.contains(.clearedUp) {
                 return L10n.pick(
-                    zhHans: "昨天还下着雨，今天就放晴了，可以上强度。",
-                    zhHant: "昨天還下著雨，今天就放晴了，可以上強度。",
+                    zhHans: "昨天还有雨，今天就缓过来了，可以上强度。",
+                    zhHant: "昨天還有雨，今天就緩過來了，可以上強度。",
                     en: "Rainy yesterday, bounced right back today — you're good to push."
                 )
             }
@@ -483,7 +483,7 @@ enum LocalTemplates {
             }
         }
         return switch weather {
-        case .sunny: L10n.pick(zhHans: "状态不错，今晚睡好，明天还是这个电量。", zhHant: "狀態不錯，今晚睡好，明天還是這個電量。", en: "Feeling strong — sleep early and carry it into tomorrow.")
+        case .sunny: L10n.pick(zhHans: "今天的路走完了，今晚好好歇，明天接着上路。", zhHant: "今天的路走完了，今晚好好歇，明天接著上路。", en: "Today's road is walked — rest up tonight, back on the road tomorrow.")
         case .cloudy: L10n.pick(zhHans: "今天就到这儿，按时睡，明早再看。", zhHant: "今天就到這兒，按時睡，明早再看。", en: "That's a wrap for today — sleep on time and check in tomorrow.")
         case .showers: L10n.pick(zhHans: "今晚睡好最要紧，明早我再看你。", zhHant: "今晚睡好最要緊，明早我再看你。", en: "Good sleep matters most tonight — I'll check in with you tomorrow.")
         case .storm: L10n.pick(zhHans: "辛苦了，早点睡，明早我再看你。", zhHant: "辛苦了，早點睡，明早我再看你。", en: "Take it easy and get to sleep early — see you in the morning.")

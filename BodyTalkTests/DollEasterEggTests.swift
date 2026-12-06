@@ -35,23 +35,23 @@ struct DollEasterEggTests {
 
     @Test func keepTappingGetsDizzyOnlyOnGoodDays() {
         var bag = DollEasterEgg.Bag()
-        guard case .line = tap(&bag, 3, from: noon) else {
-            Issue.record("第 1 轮应该说彩蛋")
-            return
+        let rounds = DollEasterEgg.roundsForDizzy
+        for round in 0..<(rounds - 1) {
+            guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(Double(round) * 3)) else {
+                Issue.record("第 \(round + 1) 轮应该说彩蛋，还不到转晕")
+                return
+            }
         }
-        guard case .line = tap(&bag, 3, from: noon.addingTimeInterval(3)) else {
-            Issue.record("第 2 轮应该继续说彩蛋，还不到转晕")
-            return
-        }
-        guard case .dizzy = tap(&bag, 3, from: noon.addingTimeInterval(6)) else {
-            Issue.record("连续第 3 轮（第 9 下）应该晕")
+        guard case .dizzy = tap(&bag, 3, from: noon.addingTimeInterval(Double(rounds - 1) * 3)) else {
+            Issue.record("连续第 \(rounds) 轮应该晕")
             return
         }
         // 雷雨不闹：一直点也只说话
         var storm = DollEasterEgg.Bag()
-        _ = tap(&storm, 3, from: noon, weather: .storm)
-        _ = tap(&storm, 3, from: noon.addingTimeInterval(3), weather: .storm)
-        guard case .line = tap(&storm, 3, from: noon.addingTimeInterval(6), weather: .storm) else {
+        for round in 0..<(rounds - 1) {
+            _ = tap(&storm, 3, from: noon.addingTimeInterval(Double(round) * 3), weather: .storm)
+        }
+        guard case .line = tap(&storm, 3, from: noon.addingTimeInterval(Double(rounds - 1) * 3), weather: .storm) else {
             Issue.record("雷雨天不该晕")
             return
         }

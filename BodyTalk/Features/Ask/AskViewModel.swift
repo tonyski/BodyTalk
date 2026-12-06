@@ -285,7 +285,7 @@ final class AskViewModel {
                     if self.options.isEmpty {
                         self.note = limited
                             ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "这批没出来，点换一批再试", zhHant: "這批沒出來，點換一批再試", en: "Nothing came through — tap Refresh to try again")
+                            : L10n.pick(zhHans: "这批货没送到，点换一批再试", zhHant: "這批貨沒送到，點換一批再試", en: "This batch didn't get delivered — tap Refresh to try again")
                     }
                 }
                 self.isSuggesting = false
@@ -474,9 +474,9 @@ final class AskViewModel {
             )
         default:
             return L10n.pick(
-                zhHans: "这次没接上，过会儿再问。",
-                zhHant: "這次沒接上，過會兒再問。",
-                en: "That one didn't go through — ask again in a bit."
+                zhHans: "这一趟没送到，过会儿再问。",
+                zhHant: "這一趟沒送到，過會兒再問。",
+                en: "That one didn't get delivered — ask again in a bit."
             )
         }
     }

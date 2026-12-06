@@ -508,20 +508,18 @@ struct RhythmChartCard: View {
                         scrubTick += 1
                     }
             )
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.15)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { value in
-                        if case let .second(true, drag?) = value,
-                           let nearest = entries.min(by: {
-                               abs(xForSlot($0.slot) - drag.location.x) < abs(xForSlot($1.slot) - drag.location.x)
-                           }) {
-                            if self.inspectedDate != nearest.id {
-                                self.inspectedDate = nearest.id
-                                scrubTick += 1
-                            }
-                        }
+            // 长按 0.15s 后连续滑动探针。用 UIKit 长按识别器：按住前手指一动就失败，横滑照样交给 HomePager 翻页；
+            // SwiftUI 的 DragGesture(minimumDistance: 0) 会从一开始就占住手指，从图表上起手翻不了页
+            .gesture(
+                ChartScrubRecognizer { x in
+                    guard let nearest = entries.min(by: {
+                        abs(xForSlot($0.slot) - x) < abs(xForSlot($1.slot) - x)
+                    }) else { return }
+                    if self.inspectedDate != nearest.id {
+                        self.inspectedDate = nearest.id
+                        scrubTick += 1
                     }
+                }
             )
         }
         .frame(height: plotHeight + contextHeight)
@@ -680,5 +678,28 @@ struct RhythmChartCard: View {
         let span = max(high - low, minSpan)
         let pad = (span - (high - low)) / 2 + span * 0.12
         return (low - pad, high + pad)
+    }
+}
+
+/// 图表上的探针：按住 0.15s 后开始，之后手指横着挪，报告手指在图表里的 x。
+/// 按住之前挪开超过 10pt 就失败，不和外层的翻页、上下滚动抢手指
+private struct ChartScrubRecognizer: UIGestureRecognizerRepresentable {
+    let onScrub: (CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.15
+        recognizer.allowableMovement = 10
+        recognizer.cancelsTouchesInView = false
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            onScrub(context.converter.localLocation.x)
+        default:
+            break
+        }
     }
 }
