@@ -25,8 +25,8 @@ struct WeatherEntry: TimelineEntry {
                     en: "Well recovered — I won't hold you back today."
                 ),
                 action: L10n.pick(
-                    zhHans: "适合高强度，可以冲一冲",
-                    zhHant: "適合高強度，可以衝一衝",
+                    zhHans: "上一节高强度，冲一冲",
+                    zhHant: "上一節高強度，衝一衝",
                     en: "Good day for intensity"
                 ),
                 updatedAt: now,

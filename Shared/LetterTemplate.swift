@@ -63,7 +63,7 @@ enum LetterTemplate {
             lines.append(L10n.pick(
                 zhHans: "值得表扬的是你这周很稳，大多数日子都在自己的平时水平附近。",
                 zhHant: "值得表揚的是你這週很穩，大多數日子都在自己的平時水準附近。",
-                en: "You kept a steady rhythm this week, staying right around your usual baseline most days."
+                en: "You kept a steady rhythm this week, staying right around your usual most days."
             ))
         } else {
             lines.append(L10n.pick(

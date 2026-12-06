@@ -168,15 +168,15 @@ enum LocalTemplates {
                                      en: "You're feeling energized — go for it today.")
                 }
                 return L10n.pick(
-                    zhHans: "你说精神不错，睡眠和训练也没拖后腿，放开练。",
-                    zhHant: "你說精神不錯，睡眠和訓練也沒拖後腿，放開練。",
-                    en: "You're feeling energized with sleep and training on track — go for it."
+                    zhHans: "你说精神不错，睡眠和训练也没拖后腿，冲吧。",
+                    zhHant: "你說精神不錯，睡眠和訓練也沒拖後腿，衝吧。",
+                    en: "You're feeling energized with sleep and training on track — let's go."
                 )
             }
             if highlights.contains(.clearedUp) {
                 return L10n.pick(
-                    zhHans: "昨天还有雨，今天缓过来了，放开练。",
-                    zhHant: "昨天還有雨，今天緩過來了，放開練。",
+                    zhHans: "昨天还下着雨，今天就放晴了，可以上强度。",
+                    zhHant: "昨天還下著雨，今天就放晴了，可以上強度。",
                     en: "Rainy yesterday, bounced right back today — you're good to push."
                 )
             }
@@ -192,15 +192,15 @@ enum LocalTemplates {
                 switch moment {
                 case .hrvBack:
                     return L10n.pick(
-                        zhHans: "HRV 回到平时了，身体缓过来，今天可以放开练。",
-                        zhHant: "HRV 回到平時了，身體緩過來，今天可以放開練。",
+                        zhHans: "HRV 回到平时了，身体归队，今天可以放开练。",
+                        zhHant: "HRV 回到平時了，身體歸隊，今天可以放開練。",
                         en: "HRV is back to your usual — your body is ready to push today."
                     )
                 case let .sleepStreak(n):
                     return L10n.pick(
-                        zhHans: "连着 \(n) 晚睡够了，底子很稳，今天放开练。",
-                        zhHant: "連著 \(n) 晚睡夠了，底子很穩，今天放開練。",
-                        en: "\(n) straight nights of solid sleep — great base, go for it today."
+                        zhHans: "连着 \(n) 晚睡够了，底子攒得很厚，今天可以上强度。",
+                        zhHant: "連著 \(n) 晚睡夠了，底子攢得很厚，今天可以上強度。",
+                        en: "\(n) straight nights of solid sleep — you've banked a great base, go hard today."
                     )
                 case .steady, .hrvBest, .clearedUp:
                     break
@@ -209,9 +209,9 @@ enum LocalTemplates {
             if let sleep = s.sleepHours, let usual = snapshot.sleepBaselineHours, sleep >= usual + 0.5 {
                 let h = Fmt.one(sleep)
                 return L10n.pick(
-                    zhHans: "昨晚睡了 \(h) 小时，比平时多，今天放开练。",
-                    zhHant: "昨晚睡了 \(h) 小時，比平時多，今天放開練。",
-                    en: "Slept \(h) hours last night, more than usual — ready to push today."
+                    zhHans: "昨晚睡了 \(h) 小时，比平时多，今天电量是满的。",
+                    zhHant: "昨晚睡了 \(h) 小時，比平時多，今天電量是滿的。",
+                    en: "Slept \(h) hours last night, more than usual — fully charged today."
                 )
             }
             return L10n.pick(
@@ -231,14 +231,14 @@ enum LocalTemplates {
                     switch moment {
                     case .hrvBack:
                         return L10n.pick(
-                            zhHans: "HRV 回到平时了，身体缓过来，照常来。",
-                            zhHant: "HRV 回到平時了，身體緩過來，照常來。",
+                            zhHans: "HRV 回到平时了，身体归位，按平时的节奏来。",
+                            zhHant: "HRV 回到平時了，身體歸位，按平時的節奏來。",
                             en: "HRV is back to usual — you're steady, train as normal."
                         )
                     case let .sleepStreak(n):
                         return L10n.pick(
-                            zhHans: "连着 \(n) 晚睡得挺稳，今天照常来。",
-                            zhHant: "連著 \(n) 晚睡得挺穩，今天照常來。",
+                            zhHans: "连着 \(n) 晚睡得挺稳，今天就按平常练。",
+                            zhHant: "連著 \(n) 晚睡得挺穩，今天就按平常練。",
                             en: "\(n) nights of steady sleep — keep your normal pace today."
                         )
                     case let .steady(n):
@@ -350,23 +350,23 @@ enum LocalTemplates {
     static func action(for weather: Weather, sport: Profile.Sport) -> String {
         switch (weather, sport) {
         case (.sunny, .running):
-            L10n.pick(zhHans: "可以跑间歇或节奏跑", zhHant: "可以跑間歇或節奏跑", en: "Intervals or tempo run")
+            L10n.pick(zhHans: "跑一节间歇或节奏跑", zhHant: "跑一節間歇或節奏跑", en: "Intervals or tempo run")
         case (.sunny, .strength):
-            L10n.pick(zhHans: "可以上大重量，冲一冲", zhHant: "可以上大重量，衝一衝", en: "Go heavy on strength")
+            L10n.pick(zhHans: "上大重量，冲一冲", zhHant: "上大重量，衝一衝", en: "Go heavy on strength")
         case (.sunny, .cycling):
-            L10n.pick(zhHans: "可以骑一节强度课", zhHant: "可以騎一節強度課", en: "High-intensity ride")
+            L10n.pick(zhHans: "骑一节强度课", zhHant: "騎一節強度課", en: "High-intensity ride")
         case (.sunny, .swimming):
-            L10n.pick(zhHans: "可以游强度组", zhHant: "可以游強度組", en: "Hard swim sets")
+            L10n.pick(zhHans: "游几组强度", zhHant: "游幾組強度", en: "Hard swim sets")
         case (.sunny, .ball):
-            L10n.pick(zhHans: "可以放开打满全场", zhHant: "可以放開打滿全場", en: "Go all out on court")
+            L10n.pick(zhHans: "放开打满全场", zhHant: "放開打滿全場", en: "Go all out on court")
         case (.sunny, .yoga):
-            L10n.pick(zhHans: "可以练一节流瑜伽或普拉提", zhHant: "可以練一節流動瑜珈或皮拉提斯", en: "Vinyasa yoga or Pilates")
+            L10n.pick(zhHans: "练一节流瑜伽或普拉提", zhHant: "練一節流動瑜珈或皮拉提斯", en: "Vinyasa yoga or Pilates")
         case (.sunny, .walking):
-            L10n.pick(zhHans: "适合户外长距离快走或徒步", zhHant: "適合戶外長距離健走或健行", en: "Long brisk walk or hike")
+            L10n.pick(zhHans: "去户外长距离快走或徒步", zhHant: "去戶外長距離健走或健行", en: "Long brisk walk or hike")
         case (.sunny, .mobility):
             L10n.pick(zhHans: "活动开全身，加点核心练习", zhHant: "活動開全身，加點核心練習", en: "Full mobility + core")
         case (.sunny, .mixed):
-            L10n.pick(zhHans: "适合高强度，可以冲一冲", zhHant: "適合高強度，可以衝一衝", en: "Good day for intensity")
+            L10n.pick(zhHans: "上一节高强度，冲一冲", zhHant: "上一節高強度，衝一衝", en: "Good day for intensity")
 
         case (.cloudy, .running):
             L10n.pick(zhHans: "照平时跑，配速别硬顶", zhHant: "照平時跑，配速別硬拚", en: "Usual run, steady pace")
@@ -458,14 +458,14 @@ enum LocalTemplates {
                         en: ""
                     )
                     : L10n.pick(
-                        zhHans: "今天练了\(lead)\(shortName)，早点睡，好好恢复。",
-                        zhHant: "今天練了\(lead)\(shortName)，早點睡，好好恢復。",
+                        zhHans: "今天练了\(lead)\(shortName)，今晚睡个好觉收尾。",
+                        zhHant: "今天練了\(lead)\(shortName)，今晚睡個好覺收尾。",
                         en: ""
                     )
             }
             return trainedHard
                 ? L10n.pick(zhHans: "今天练得不轻，早点睡，明天会缓得更快。", zhHant: "今天練得不輕，早點睡，明天會緩得更快。", en: "Solid effort today — sleep early so you bounce back faster.")
-                : L10n.pick(zhHans: "今天练过了，早点睡，让身体缓一缓。", zhHant: "今天練過了，早點睡，讓身體緩一緩。", en: "Great session today — get some good rest tonight.")
+                : L10n.pick(zhHans: "今天练过了，剩下的交给今晚的觉。", zhHant: "今天練過了，剩下的交給今晚的覺。", en: "Session done — tonight's sleep handles the rest.")
         }
         if mood == .low {
             return L10n.pick(zhHans: "今天辛苦了，早点歇着，明天慢慢来。", zhHant: "今天辛苦了，早點歇著，明天慢慢來。", en: "Long day — get some rest and take tomorrow slow.")
@@ -473,17 +473,17 @@ enum LocalTemplates {
         if weather.isFair, let highlight {
             switch highlight {
             case .clearedUp where weather == .sunny:
-                return L10n.pick(zhHans: "今天缓过来了，早点睡接着稳住。", zhHant: "今天緩過來了，早點睡接著穩住。", en: "You bounced back today — sleep early to keep it steady.")
+                return L10n.pick(zhHans: "今天缓过来了，今晚睡好，把晴天留到明天。", zhHant: "今天緩過來了，今晚睡好，把晴天留到明天。", en: "You bounced back today — sleep well and keep the sunshine for tomorrow.")
             case let .sleepStreak(n):
-                return L10n.pick(zhHans: "连睡 \(n) 晚好觉了，今晚接着早点睡。", zhHant: "連睡 \(n) 晚好覺了，今晚接著早點睡。", en: "\(n) great nights of sleep in a row — keep the streak going tonight.")
+                return L10n.pick(zhHans: "连睡 \(n) 晚好觉了，今晚别断了这串。", zhHant: "連睡 \(n) 晚好覺了，今晚別斷了這串。", en: "\(n) great nights of sleep in a row — keep the streak going tonight.")
             case .hrvBack:
-                return L10n.pick(zhHans: "状态回到平时了，按时睡，明早见。", zhHant: "狀態回到平時了，按時睡，明早見。", en: "Back to your usual baseline — sleep on time, see you tomorrow.")
+                return L10n.pick(zhHans: "状态回到平时了，按时睡，明早见。", zhHant: "狀態回到平時了，按時睡，明早見。", en: "Back to your usual self — sleep on time, see you tomorrow.")
             case .steady, .hrvBest, .clearedUp:
                 break
             }
         }
         return switch weather {
-        case .sunny: L10n.pick(zhHans: "状态不错，早点睡，明天接着保持。", zhHant: "狀態不錯，早點睡，明天接著保持。", en: "Feeling strong — sleep early and carry it into tomorrow.")
+        case .sunny: L10n.pick(zhHans: "状态不错，今晚睡好，明天还是这个电量。", zhHant: "狀態不錯，今晚睡好，明天還是這個電量。", en: "Feeling strong — sleep early and carry it into tomorrow.")
         case .cloudy: L10n.pick(zhHans: "今天就到这儿，按时睡，明早再看。", zhHant: "今天就到這兒，按時睡，明早再看。", en: "That's a wrap for today — sleep on time and check in tomorrow.")
         case .showers: L10n.pick(zhHans: "今晚睡好最要紧，明早我再看你。", zhHant: "今晚睡好最要緊，明早我再看你。", en: "Good sleep matters most tonight — I'll check in with you tomorrow.")
         case .storm: L10n.pick(zhHans: "辛苦了，早点睡，明早我再看你。", zhHant: "辛苦了，早點睡，明早我再看你。", en: "Take it easy and get to sleep early — see you in the morning.")

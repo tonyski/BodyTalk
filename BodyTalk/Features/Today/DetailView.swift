@@ -147,7 +147,7 @@ struct DetailView: View {
                 ? L10n.pick(
                     zhHans: "HRV 数据还不够，告诉偶人你今天感觉怎么样，就能出天气。",
                     zhHant: "HRV 資料還不夠，告訴偶人你今天感覺怎麼樣，就能出天氣。",
-                    en: "HRV baseline is still building — tell Dollman how you feel and today's weather will appear."
+                    en: "Not enough HRV data yet — tell Dollman how you feel and today's weather will appear."
                 )
                 : L10n.pick(
                     zhHans: "告诉偶人你今天感觉怎么样，就能出天气。",

@@ -277,7 +277,7 @@ final class AskViewModel {
                         ? (previous.isEmpty
                             ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
                             : L10n.pick(zhHans: "今天换不了了，先从这几个里挑", zhHant: "今天換不了了，先從這幾個裡挑", en: "No more refreshes today — pick from these"))
-                        : L10n.pick(zhHans: "没换出来，稍后再试", zhHant: "沒換出來，稍後再試", en: "Couldn't refresh — try again in a bit")
+                        : L10n.pick(zhHans: "这批没想出来，过会儿再点", zhHant: "這批沒想出來，過會兒再點", en: "Came up empty — try again in a bit")
                 } else {
                     self.options = self.withPinned(localLeft)
                     // 首次出选项超时/断网回落本地后，仍保留「换一批」供网络恢复时重试
@@ -285,7 +285,7 @@ final class AskViewModel {
                     if self.options.isEmpty {
                         self.note = limited
                             ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "没连上，点换一批再试", zhHant: "沒連上，點換一批再試", en: "Offline — tap Refresh to try again")
+                            : L10n.pick(zhHans: "这批没出来，点换一批再试", zhHant: "這批沒出來，點換一批再試", en: "Nothing came through — tap Refresh to try again")
                     }
                 }
                 self.isSuggesting = false
@@ -374,9 +374,9 @@ final class AskViewModel {
             update(id) {
                 if $0.text.isEmpty {
                     $0.text = L10n.pick(
-                        zhHans: "这个我答不上来，换个问法试试。",
-                        zhHant: "這個我答不上來，換個問法試試。",
-                        en: "I couldn't answer that — try asking another way."
+                        zhHans: "这个我没接住，点个别的问题试试。",
+                        zhHant: "這個我沒接住，點個別的問題試試。",
+                        en: "That one slipped past me — try another question."
                     )
                     $0.failed = true
                 }
@@ -468,15 +468,15 @@ final class AskViewModel {
             )
         case .unauthorized:
             return L10n.pick(
-                zhHans: "我这边出了点问题，稍后再试。",
-                zhHant: "我這邊出了點問題，稍後再試。",
-                en: "Something hiccuped on my end — try again in a bit."
+                zhHans: "我这边打了个结，过会儿再点一次。",
+                zhHant: "我這邊打了個結，過會兒再點一次。",
+                en: "Got myself in a knot over here — tap again in a bit."
             )
         default:
             return L10n.pick(
-                zhHans: "没连上，稍后再问。",
-                zhHant: "沒連上，稍後再問。",
-                en: "Couldn't connect — try again shortly."
+                zhHans: "这次没接上，过会儿再问。",
+                zhHant: "這次沒接上，過會兒再問。",
+                en: "That one didn't go through — ask again in a bit."
             )
         }
     }

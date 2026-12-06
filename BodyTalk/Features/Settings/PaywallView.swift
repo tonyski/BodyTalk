@@ -153,10 +153,16 @@ struct PaywallView: View {
                     Text(L10n.pick(zhHans: "今天还能排课或调整 \(usage.plansRemaining) 次，问问偶人 \(usage.questionsRemaining) 次。",
                                    zhHant: "今天還能排課或調整 \(usage.plansRemaining) 次，問問偶人 \(usage.questionsRemaining) 次。",
                                    en: "Left today: \(usage.plansRemaining) AI plans or adjustments, \(usage.questionsRemaining) Ask Dollman questions."))
+                    // 只给会员看：非会员的免费排课按周一重置，挨着「每天重置」会误以为每天都能排
+                    Text(L10n.pick(zhHans: "每天 \(usage.resetTime) 重置。", zhHant: "每天 \(usage.resetTime) 重設。",
+                                   en: "Resets daily at \(usage.resetTime)."))
+                        .foregroundStyle(.secondary)
+                } else if reason == .questions {
+                    // 因为提问用完点进来的非会员：告诉他免费提问什么时候恢复
+                    Text(L10n.pick(zhHans: "免费提问每天 \(usage.resetTime) 恢复。", zhHant: "免費提問每天 \(usage.resetTime) 恢復。",
+                                   en: "Free questions come back daily at \(usage.resetTime)."))
+                        .foregroundStyle(.secondary)
                 }
-                Text(L10n.pick(zhHans: "每天 \(usage.resetTime) 重置。", zhHant: "每天 \(usage.resetTime) 重設。",
-                               en: "Resets daily at \(usage.resetTime)."))
-                    .foregroundStyle(.secondary)
             }
             if !membership.isPro {
                 Text(L10n.pick(zhHans: "身体天气、周日来信和不用 AI 的排课一直免费；每周还能免费让偶人排或调一次。",
