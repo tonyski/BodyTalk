@@ -47,6 +47,7 @@ final class Membership {
     private(set) var yearlySavings: String?
     /// 「新会员前 7 天免费」：任一档有免费试用、且这个 Apple 账户还能用时才有；用过试用或没设试用是 nil
     private(set) var trialNote: String?
+    private var products: [Product] = []
     private var updates: Task<Void, Never>?
 
     private init() {}
@@ -154,36 +155,55 @@ final class Membership {
     }
 
     /// 付费墙上「年付折合每月…」和「前 7 天免费」两句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
-    /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好。试用资格会变（用过就没了），每次都重新看
+    /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好。
+    /// 商品拿到一次就留着；试用资格会变（用过就没了），每次只重新问资格，这一步走本机缓存
     func loadSavingsIfNeeded() async {
-        guard let products = try? await Product.products(for: Self.productIDs), !products.isEmpty else { return }
+        if products.isEmpty {
+            products = (try? await Product.products(for: Self.productIDs)) ?? []
+        }
+        guard !products.isEmpty else {
+            // 拿不到商品就不知道还能不能试用，宁可不说
+            trialNote = nil
+            return
+        }
         if yearlySavings == nil { yearlySavings = Self.yearlySavings(from: products) }
         trialNote = await Self.trialNote(from: products)
     }
 
-    /// 免费试用说明。App Store Connect 里只能选「1 周」这类周期，用户更容易看懂天数，周换成天
+    /// 免费试用说明。App Store Connect 里只能选「1 周」这类周期，用户更容易看懂天数，周换成天。
+    /// 两档都能试用才说「新会员前 7 天免费」；只有一档能试用就点名是哪一档，免得选了另一档被直接扣费
     private static func trialNote(from products: [Product]) async -> String? {
+        var trials: [(product: Product, period: String)] = []
         for product in products {
             guard let subscription = product.subscription,
                   let offer = subscription.introductoryOffer,
                   offer.paymentMode == .freeTrial,
                   await subscription.isEligibleForIntroOffer
             else { continue }
-            let period = offer.period
-            let count = period.value * max(offer.periodCount, 1)
-            switch period.unit {
-            case .day, .week:
-                let days = period.unit == .week ? count * 7 : count
-                return L10n.pick(zhHans: "新会员前 \(days) 天免费", zhHant: "新會員前 \(days) 天免費",
-                                 en: days == 1 ? "First day free for new members" : "First \(days) days free for new members")
-            case .month:
-                return L10n.pick(zhHans: "新会员前 \(count) 个月免费", zhHant: "新會員前 \(count) 個月免費",
-                                 en: count == 1 ? "First month free for new members" : "First \(count) months free for new members")
-            default:
-                return L10n.pick(zhHans: "新会员可以先免费试用", zhHant: "新會員可以先免費試用", en: "Free trial for new members")
-            }
+            trials.append((product, trialPeriod(offer)))
         }
-        return nil
+        guard let first = trials.first else { return nil }
+        if trials.count == products.count, trials.allSatisfy({ $0.period == first.period }) {
+            return L10n.pick(zhHans: "新会员\(first.period)免费", zhHant: "新會員\(first.period)免費",
+                             en: "\(first.period) free for new members")
+        }
+        let name = first.product.displayName
+        return L10n.pick(zhHans: "\(name)新会员\(first.period)免费", zhHant: "\(name)新會員\(first.period)免費",
+                         en: "\(name): \(first.period) free for new members")
+    }
+
+    /// 「前 7 天」「前 1 个月」/「First 7 days」
+    private static func trialPeriod(_ offer: Product.SubscriptionOffer) -> String {
+        let count = offer.period.value * max(offer.periodCount, 1)
+        switch offer.period.unit {
+        case .day, .week:
+            let days = offer.period.unit == .week ? count * 7 : count
+            return L10n.pick(zhHans: "前 \(days) 天", zhHant: "前 \(days) 天", en: days == 1 ? "First day" : "First \(days) days")
+        case .month:
+            return L10n.pick(zhHans: "前 \(count) 个月", zhHant: "前 \(count) 個月", en: count == 1 ? "First month" : "First \(count) months")
+        default:
+            return L10n.pick(zhHans: "前 \(count) 年", zhHant: "前 \(count) 年", en: count == 1 ? "First year" : "First \(count) years")
+        }
     }
 
     private func currentEntitlement() async -> (VerificationResult<Transaction>, Transaction)? {

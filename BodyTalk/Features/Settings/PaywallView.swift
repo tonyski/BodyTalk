@@ -341,15 +341,10 @@ struct PaywallView: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func statusRow(_ title: String, detail: String? = nil, value: String) -> some View {
+    private func statusRow(_ title: String, value: String) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(.medium)
-                if let detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).fontWeight(.medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(value).fontWeight(.semibold)
         }
         .multilineTextAlignment(.leading)

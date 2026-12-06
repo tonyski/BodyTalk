@@ -92,9 +92,9 @@ struct PlanBuilderSheet: View {
         if planQuotaUsedUp {
             return Membership.shared.isActivated
                 ? L10n.pick(
-                    zhHans: "今天的 AI 排课用完了，这次按你选的直接排",
-                    zhHant: "今天的 AI 排課用完了，這次按你選的直接排",
-                    en: "Today's AI plans are used up · Plans from your picks"
+                    zhHans: "今天让偶人排了好多回，歇一歇，这次按你选的直接排",
+                    zhHant: "今天讓偶人排了好多回，歇一歇，這次按你選的直接排",
+                    en: "Dollman's planned a lot today · Plans from your picks"
                 )
                 : L10n.pick(
                     zhHans: "这周的免费 AI 排课用过了，这次按你选的直接排",

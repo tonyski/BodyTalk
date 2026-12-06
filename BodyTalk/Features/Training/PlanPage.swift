@@ -1455,7 +1455,7 @@ private struct BlockedPlanCopy {
 
     var title: String {
         isMember
-            ? L10n.pick(zhHans: "今天的 AI 排课用完了", zhHant: "今天的 AI 排課用完了", en: "Today's AI plans are used up")
+            ? L10n.pick(zhHans: "今天排了好多回，偶人歇一歇", zhHant: "今天排了好多回，偶人歇一歇", en: "Lots of planning today — Dollman needs a breather")
             : L10n.pick(zhHans: "这周的免费 AI 排课用过了", zhHant: "這週的免費 AI 排課用過了", en: "This week's free AI plan is used")
     }
 

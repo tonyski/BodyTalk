@@ -455,9 +455,9 @@ final class AskViewModel {
         case .rateLimited:
             if Membership.shared.isActivated {
                 return L10n.pick(
-                    zhHans: "今天问得太多了，偶人要歇一歇，明天再聊。",
-                    zhHant: "今天問得太多了，偶人要歇一歇，明天再聊。",
-                    en: "That's a lot of questions for one day — let me rest, and let's chat tomorrow."
+                    zhHans: "今天忙了好多回，偶人要歇一歇，明天再来。",
+                    zhHant: "今天忙了好多回，偶人要歇一歇，明天再來。",
+                    en: "We've done a lot today — let me rest, and let's pick this up tomorrow."
                 )
             }
             let limit = Membership.shared.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions

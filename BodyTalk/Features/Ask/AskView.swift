@@ -315,8 +315,12 @@ struct AskView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.top, 4)
         .transition(.opacity)
-        // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
-        .task { await Membership.shared.loadSavingsIfNeeded() }
+        // 付费墙顶部只画一次：打开前把价格、试用和「免费提问几点恢复」要用的额度都备好
+        .task {
+            async let savings: Void = Membership.shared.loadSavingsIfNeeded()
+            async let usage: Void = Membership.shared.loadUsage()
+            _ = await (savings, usage)
+        }
     }
 
     /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
