@@ -16,6 +16,7 @@ struct PaywallView: View {
     @State private var feedback: String?
     @State private var showingManageSubscriptions = false
     @ScaledMetric(relativeTo: .subheadline) private var column: CGFloat = L10n.isEnglish ? 82 : 66
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 28
     private let membership = Membership.shared
 
     private static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -92,23 +93,27 @@ struct PaywallView: View {
 
     private var offerContent: some View {
         VStack(spacing: 20) {
-            // 头像在左、两行字在右：比头像压在标题上更省地方，表格能往上提
-            HStack(spacing: 14) {
-                avatar(size: 44)
-                VStack(alignment: .leading, spacing: 3) {
+            VStack(spacing: 12) {
+                avatar(size: 60)
+                VStack(spacing: 4) {
                     Text(headline.title)
-                        .font(.title3.weight(.semibold))
+                        .font(.title2.weight(.bold))
                     Text(headline.subtitle)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                .multilineTextAlignment(.leading)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 4)
             comparison
             perks
+            Text(L10n.pick(zhHans: "偶人的回答来自联网 AI，会员费主要用来付这部分开销。",
+                           zhHant: "偶人的回答來自聯網 AI，會員費主要用來付這部分開銷。",
+                           en: "Dollman's answers come from online AI — membership mainly covers that cost."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
         }
         .padding(.top, 8)
         // 系统默认把这块上下居中，顶栏下会空出一截；贴着顶部排
@@ -152,11 +157,11 @@ struct PaywallView: View {
                 askRow
             }
             Divider()
-            includedRow(L10n.pick(zhHans: "身体天气", zhHant: "身體天氣", en: "Body Weather"))
+            includedRow(L10n.pick(zhHans: "身体天气", zhHant: "身體天氣", en: "Body Weather"), icon: "cloud.sun")
             Divider()
-            includedRow(L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letters"))
+            includedRow(L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letters"), icon: "envelope")
             Divider()
-            includedRow(L10n.pick(zhHans: "训练和记录", zhHant: "訓練和記錄", en: "Workouts & logs"))
+            includedRow(L10n.pick(zhHans: "训练和记录", zhHant: "訓練和記錄", en: "Workouts & logs"), icon: "figure.run")
                 .padding(.bottom, 4)
         }
         .font(.subheadline)
@@ -175,6 +180,7 @@ struct PaywallView: View {
         // 和提问一样，后台每天的次数只是防滥用的上限，对外就是不限
         row(
             L10n.pick(zhHans: "AI 排课", zhHant: "AI 排課", en: "AI plans"),
+            icon: "calendar",
             detail: L10n.pick(zhHans: "排一周，或按状态重排", zhHant: "排一週，或按狀態重排", en: "Plan or rework your week"),
             free: L10n.pick(zhHans: "每周 1 次", zhHant: "每週 1 次", en: "1 a week"),
             member: L10n.pick(zhHans: "无限", zhHant: "無限", en: "Unlimited")
@@ -192,6 +198,7 @@ struct PaywallView: View {
         }
         return row(
             L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"),
+            icon: "bubble.left.and.text.bubble.right",
             detail: detail,
             free: L10n.pick(zhHans: "每天 \(freeQuestions) 次", zhHant: "每天 \(freeQuestions) 次", en: "\(freeQuestions) a day"),
             // 后台每天 200 次只是防滥用的上限，对外就是不限
@@ -199,10 +206,11 @@ struct PaywallView: View {
         )
     }
 
-    private func row(_ title: String, detail: String?, free: String, member: String) -> some View {
+    private func row(_ title: String, icon: String, detail: String?, free: String, member: String) -> some View {
         HStack(spacing: 0) {
+            rowIcon(icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(.medium)
+                Text(title).fontWeight(.semibold)
                 if let detail {
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
@@ -217,15 +225,16 @@ struct PaywallView: View {
                 .frame(width: column)
         }
         .multilineTextAlignment(.center)
-        .padding(.vertical, 12)
+        .padding(.vertical, 13)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(L10n.pick(zhHans: "免费 \(free)，会员 \(member)", zhHant: "免費 \(free)，會員 \(member)",
                                            en: "Free \(free), Pro \(member)")))
     }
 
-    private func includedRow(_ title: String) -> some View {
+    private func includedRow(_ title: String, icon: String) -> some View {
         HStack(spacing: 0) {
+            rowIcon(icon)
             Text(title)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "checkmark")
@@ -236,10 +245,18 @@ struct PaywallView: View {
                 .frame(width: column)
         }
         .font(.subheadline)
-        .padding(.vertical, 9)
+        .padding(.vertical, 11)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(L10n.pick(zhHans: "免费和会员都有", zhHant: "免費和會員都有", en: "Included in Free and Pro")))
+    }
+
+    private func rowIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.secondary)
+            .frame(width: iconWidth, alignment: .leading)
+            .accessibilityHidden(true)
     }
 
     /// 试用和年付省多少，两颗胶囊；都没有时整块不出现

@@ -78,7 +78,7 @@ export function configFromEnv(env: Env): AppConfig {
     },
     dailyChatLimit: number("DAILY_CHAT_LIMIT", 5),
     dailyChatLimitPro: number("DAILY_CHAT_LIMIT_PRO", 200),
-    dailyPlanLimitPro: number("DAILY_PLAN_LIMIT_PRO", 5),
+    dailyPlanLimitPro: number("DAILY_PLAN_LIMIT_PRO", 20),
     dailyTokensReservedPro,
     dailySystemLimit: number("DAILY_SYSTEM_LIMIT", 20),
     dailyTokensPerDevice: number("DAILY_TOKENS_PER_DEVICE", 150_000),
