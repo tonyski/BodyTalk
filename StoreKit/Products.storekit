@@ -1,5 +1,15 @@
 {
-  "identifier" : "6B1C2E0A",
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "DE280E93",
   "nonRenewingSubscriptions" : [
 
   ],
@@ -7,70 +17,91 @@
 
   ],
   "settings" : {
-    "_applicationInternalID" : "6700000000",
+    "_applicationInternalID" : "6833844170",
+    "_askToBuyEnabled" : false,
+    "_billingGracePeriodEnabled" : false,
+    "_billingIssuesEnabled" : false,
     "_developerTeamID" : "5D7DFRZPJ7",
+    "_disableDialogs" : false,
     "_failTransactionsEnabled" : false,
-    "_locale" : "zh_CN",
+    "_lastSynchronizedDate" : 818222222.71201301,
+    "_locale" : "zh_Hans",
+    "_renewalBillingIssuesEnabled" : false,
     "_storefront" : "CHN",
     "_storeKitErrors" : [
 
-    ]
+    ],
+    "_timeRate" : 0
   },
+  "subscriptionBundleGroups" : [
+
+  ],
   "subscriptionGroups" : [
     {
-      "id" : "21500001",
+      "id" : "22657204",
       "localizations" : [
         {
-          "customAppName" : "偶人",
+          "description" : "",
+          "displayName" : "Dollman Pro",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "",
           "displayName" : "偶人会员",
           "locale" : "zh_Hans"
         },
         {
-          "customAppName" : "偶人",
+          "description" : "",
           "displayName" : "偶人會員",
           "locale" : "zh_Hant"
-        },
-        {
-          "customAppName" : "Dollman",
-          "displayName" : "Dollman Pro",
-          "locale" : "en_US"
         }
       ],
-      "name" : "偶人会员",
+      "name" : "Dollman Pro",
       "subscriptions" : [
         {
           "adHocOffers" : [
 
           ],
+          "billingPlans" : [
+            {
+              "billingPlanType" : "BILLED_UPFRONT",
+              "commitmentDisplayPrice" : "2.99",
+              "displayPrice" : "2.99",
+              "internalID" : "6842338740_BILLED_UPFRONT",
+              "isEnabled" : true
+            }
+          ],
           "codeOffers" : [
 
           ],
-          "displayPrice" : "12.00",
+          "displayPrice" : "2.99",
           "familyShareable" : false,
-          "groupNumber" : 1,
-          "internalID" : "6700000001",
-          "introductoryOffer" : null,
+          "groupNumber" : 2,
+          "internalID" : "6842338740",
+          "introductoryOffers" : [
+
+          ],
           "localizations" : [
-            {
-              "description" : "按月付，随时可取消",
-              "displayName" : "月付",
-              "locale" : "zh_Hans"
-            },
-            {
-              "description" : "按月付費，隨時可取消",
-              "displayName" : "月付",
-              "locale" : "zh_Hant"
-            },
             {
               "description" : "Billed monthly, cancel anytime",
               "displayName" : "Monthly",
               "locale" : "en_US"
+            },
+            {
+              "description" : "按月付，隨時可取消",
+              "displayName" : "月付",
+              "locale" : "zh_Hant"
+            },
+            {
+              "description" : "按月付，随时可取消",
+              "displayName" : "月付",
+              "locale" : "zh_Hans"
             }
           ],
           "productID" : "com.bodytalk.app.pro.monthly",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Pro Monthly",
-          "subscriptionGroupID" : "21500001",
+          "subscriptionGroupID" : "22657204",
           "type" : "RecurringSubscription",
           "winbackOffers" : [
 
@@ -80,15 +111,31 @@
           "adHocOffers" : [
 
           ],
+          "billingPlans" : [
+            {
+              "billingPlanType" : "BILLED_UPFRONT",
+              "commitmentDisplayPrice" : "19.99",
+              "displayPrice" : "19.99",
+              "internalID" : "6842337852_BILLED_UPFRONT",
+              "isEnabled" : true
+            }
+          ],
           "codeOffers" : [
 
           ],
-          "displayPrice" : "88.00",
+          "displayPrice" : "19.99",
           "familyShareable" : false,
           "groupNumber" : 1,
-          "internalID" : "6700000002",
-          "introductoryOffer" : null,
+          "internalID" : "6842337852",
+          "introductoryOffers" : [
+
+          ],
           "localizations" : [
+            {
+              "description" : "Save about 40% vs. monthly",
+              "displayName" : "Yearly",
+              "locale" : "en_US"
+            },
             {
               "description" : "比按月付省约四成",
               "displayName" : "年付",
@@ -98,17 +145,12 @@
               "description" : "比按月付省約四成",
               "displayName" : "年付",
               "locale" : "zh_Hant"
-            },
-            {
-              "description" : "Save ~40% vs. monthly",
-              "displayName" : "Yearly",
-              "locale" : "en_US"
             }
           ],
           "productID" : "com.bodytalk.app.pro.yearly",
           "recurringSubscriptionPeriod" : "P1Y",
           "referenceName" : "Pro Yearly",
-          "subscriptionGroupID" : "21500001",
+          "subscriptionGroupID" : "22657204",
           "type" : "RecurringSubscription",
           "winbackOffers" : [
 
@@ -117,8 +159,11 @@
       ]
     }
   ],
+  "subscriptionSuiteGroups" : [
+
+  ],
   "version" : {
-    "major" : 4,
-    "minor" : 0
+    "major" : 6,
+    "minor" : 3
   }
 }

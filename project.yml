@@ -16,6 +16,9 @@ settings:
     STRING_CATALOG_GENERATE_SYMBOLS: YES
     ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOL_EXTENSIONS: YES
     DEVELOPMENT_TEAM: 5D7DFRZPJ7
+# 本地 StoreKit 配置要在工程里，Xcode 运行时才会按 scheme 里的设置加载它（不进任何 target）
+fileGroups:
+  - StoreKit
 targets:
   BodyTalk:
     type: application
