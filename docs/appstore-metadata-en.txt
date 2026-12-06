@@ -11,30 +11,17 @@
 
 ## 描述
 
-Your Apple Health numbers, translated into one sentence: should you train today, or take it easy?
-
-Each morning, Dollman compares your heart rate variability (HRV), resting heart rate, sleep and training load with your own recent baseline, then reports today's Body Weather:
+Hi, I'm Dollman. Each morning I look at your HRV, resting heart rate, sleep and training, compare them with your own normal, and tell you today's Body Weather:
 
 · Sunny - well recovered, go hard
 · Cloudy - normal, train as planned
-· Showers - not fully recovered, keep it light
+· Showers - not quite recovered, keep it light
 · Storm - rest today
 
-More than a forecast:
+Tell me what you like to do and how many days a week, and I'll lay out your week, then adjust it to each day's weather. I'll review your workouts with you, ask what's up when you're tired, and send you a letter every Sunday.
 
-· Daily suggestion - one concrete action, with a "Why" view that shows every metric behind it
-· Flexible weekly plan - choose the sports you like and how many days a week; Dollman lays out the week and adjusts each day to your Body Weather. Tap any day to edit it, long-press when you're done
-· Trends & patterns - 14/30-day body rhythm charts, recovery patterns, and days worth revisiting
-· Workout reviews - recovery, food and next-time advice after each session; log a workout in 3 seconds when you didn't wear your watch
-· It remembers - when you're tired, Dollman asks why and follows up the next day; a 1-minute breathing exercise when you're feeling low
-· Sunday Letter - a weekly letter about your body's week, shareable as an image
-· Everywhere - Home Screen widgets, Apple Watch and a morning reminder
+Your raw health data stays on your iPhone. Body Weather is worked out on device, no account needed.
 
-Privacy & simplicity:
-Dollman reads Apple Health to work out your Body Weather. It only writes a workout when you choose to record one with Apple Health on Apple Watch. All Body Weather calculations happen on your iPhone; raw health data never leaves it. No account needed. The optional Dollman AI feature can be turned off and the app still works fully.
+Dollman Membership: ask and plan as much as you like. New members get the first 7 days free, then it renews monthly or yearly until you cancel in your App Store account settings. Without it, Body Weather, weekly plans and Sunday Letters are always here.
 
-Dollman Membership (optional, auto-renewing monthly or yearly subscription):
-Body Weather, daily plan adjustments, Sunday Letters and planning without AI are always free, plus one free AI plan or adjustment a week and 5 Ask Dollman questions a day. Members can have Dollman rework the week anytime, plan the next session after each workout, and ask without counting. New members get a 7-day free trial; after the trial your chosen plan is charged automatically unless you cancel before it ends. Subscriptions renew automatically within 24 hours before the period ends unless cancelled in your App Store account settings.
-
-Disclaimer:
-Dollman is not a medical device and does not provide medical diagnosis or advice. If you feel unwell, consult a doctor.
+Dollman is not a medical device. If you feel unwell, please see a doctor.
