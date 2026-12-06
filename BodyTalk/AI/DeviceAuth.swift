@@ -126,6 +126,7 @@ actor DeviceAuth {
 
     private struct ChallengeResponse: Decodable { let challenge: String }
     private struct TokenResponse: Decodable { let token: String }
+    private struct ErrorResponse: Decodable { let error: String }
 
     private static func challenge(baseURL: URL) async throws -> String {
         var request = URLRequest(url: baseURL.appendingPathComponent("attest/challenge"))
@@ -165,7 +166,12 @@ actor DeviceAuth {
 
         let (data, status) = try await post(
             "attest/register", ["keyId": keyID, "attestation": attestation, "challenge": challenge], baseURL: baseURL)
-        guard status == 200 else { throw AIError.badResponse(status: status) }
+        guard status == 200 else {
+            if status == 503, (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error == "registration_paused" {
+                throw AIError.registrationPaused
+            }
+            throw AIError.badResponse(status: status)
+        }
         // 密钥标识要存下来：以后换令牌靠它，丢了就只能重新注册
         Keychain.set(keyID, for: keyIDAccount)
         return try JSONDecoder().decode(TokenResponse.self, from: data).token

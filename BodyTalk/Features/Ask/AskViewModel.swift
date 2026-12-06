@@ -13,6 +13,8 @@ final class AskViewModel {
         var failed = false
         /// 没答上来是因为今天的提问次数用完了：这时「再问一次」也没用
         var rateLimited = false
+        /// 今天再问也答不了：次数用完，或者后台今天不收新设备。这时不给「再问一次」
+        var cannotRetryToday = false
         var waitingForMembership = false
         var planIntent: PlanIntent?
         var draft: PlanDraft?
@@ -221,7 +223,7 @@ final class AskViewModel {
         // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
         if turns.last?.draft != nil { return }
         if let last = turns.last, last.failed {
-            options = last.rateLimited ? [] : turns.dropLast().last.map { [$0.text] } ?? []
+            options = last.cannotRetryToday ? [] : turns.dropLast().last.map { [$0.text] } ?? []
             return
         }
         guard AIAccess.isReady else {
@@ -302,7 +304,7 @@ final class AskViewModel {
     /// 这时选项可能还在出：记下来，出好时也放在最前面
     func pin(_ option: String) {
         // 今天的提问次数用完了：点了也答不了，不放
-        guard turns.last?.rateLimited != true else { return }
+        guard turns.last?.cannotRetryToday != true else { return }
         pinned = option
         options = withPinned(options)
     }
@@ -388,6 +390,7 @@ final class AskViewModel {
             update(id) {
                 $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
                 $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
+                $0.cannotRetryToday = $0.rateLimited || (error as? AIError) == .registrationPaused
                 // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
                 if $0.text.isEmpty {
                     $0.text = message(for: error)
@@ -438,6 +441,7 @@ final class AskViewModel {
                 $0.failed = true
                 $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
                 $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
+                $0.cannotRetryToday = $0.rateLimited || (error as? AIError) == .registrationPaused
             }
         }
     }
@@ -467,6 +471,12 @@ final class AskViewModel {
                 zhHans: "今天的 \(limit) 次提问用完了，明天再聊。",
                 zhHant: "今天的 \(limit) 次提問用完了，明天再聊。",
                 en: "You've used today's \(limit) free questions — let's chat tomorrow."
+            )
+        case .registrationPaused:
+            return L10n.pick(
+                zhHans: "今天来找偶人的新朋友太多，我这边排满了，明天再来问我。",
+                zhHant: "今天來找偶人的新朋友太多，我這邊排滿了，明天再來問我。",
+                en: "Too many new friends showed up today and I'm all booked — come ask me tomorrow."
             )
         case .unauthorized:
             return L10n.pick(

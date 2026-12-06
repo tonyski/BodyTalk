@@ -92,21 +92,48 @@ struct HealthKitSource: HealthDataSource {
         async let workouts = workouts(from: start, to: now)
         async let steps = dailySums(.stepCount, unit: .count(), from: start, to: now)
 
-        // 单项失败（比如该类型没数据或没授权）不影响其他项
+        // 单项失败（比如该类型没数据或没授权）不影响其他项。
+        // 只有「手机锁着、健康数据加密读不了」例外：这时每项都是空的，不是真没数据，整次读取作废，
+        // 不然空结果会被当成「什么都没有」存下来，盖掉今天的天气、这周的训练和推送
+        var locked: Error?
+        func settle<T>(_ error: Error, empty: T) -> T {
+            if Self.isLocked(error) { locked = error }
+            return empty
+        }
+        let hrvDaily: [Date: Double]
+        do { hrvDaily = try await hrv } catch { hrvDaily = settle(error, empty: [:]) }
+        let restingHRDaily: [Date: Double]
+        do { restingHRDaily = try await rhr } catch { restingHRDaily = settle(error, empty: [:]) }
+        let sleepNights: [Date: SleepNight]
+        do { sleepNights = try await sleep } catch { sleepNights = settle(error, empty: [:]) }
+        let workoutList: [WorkoutEntry]
+        do { workoutList = try await workouts } catch { workoutList = settle(error, empty: []) }
+        let stepsDaily: [Date: Double]
+        do { stepsDaily = try await steps } catch { stepsDaily = settle(error, empty: [:]) }
+        if let locked { throw locked }
         return RawHealthData(
-            hrvDaily: (try? await hrv) ?? [:],
-            restingHRDaily: (try? await rhr) ?? [:],
-            sleepNights: (try? await sleep) ?? [:],
-            workouts: (try? await workouts) ?? [],
-            stepsDaily: (try? await steps) ?? [:]
+            hrvDaily: hrvDaily,
+            restingHRDaily: restingHRDaily,
+            sleepNights: sleepNights,
+            workouts: workoutList,
+            stepsDaily: stepsDaily
         )
+    }
+
+    /// 手机锁着时「健康」数据加密，查询会报这个错
+    static func isLocked(_ error: Error) -> Bool {
+        (error as? HKError)?.code == .errorDatabaseInaccessible
     }
 
     // MARK: - 后台更新
 
     /// 手表把新的睡眠 / HRV / 静息心率 / 体能训练同步过来时唤醒 App，重算天气、刷新小组件和推送。
     /// 需要 HealthKit Background Delivery 能力；系统不保证每次都按时送达。
+    /// 重复调用（启动时一次、授权后补一次、退出演示后再补一次）会先停掉上一批监听再注册，不会一次变化回调好几遍
     func startBackgroundUpdates(onChange: @escaping @Sendable () async -> Void) {
+        if let previous = Self.observers.take() {
+            for query in previous.queries { previous.store.stop(query) }
+        }
         let types: [HKSampleType] = [
             HKCategoryType(.sleepAnalysis),
             HKQuantityType(.heartRateVariabilitySDNN),
@@ -115,6 +142,7 @@ struct HealthKitSource: HealthDataSource {
         ]
         // 4 种数据各有一个监听，启动和后台推送时常常一起回调：合并成一次刷新，不同时跑好几遍
         let gate = RefreshGate(work: onChange)
+        var started: [HKObserverQuery] = []
         for type in types {
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
                 guard error == nil else {
@@ -129,11 +157,16 @@ struct HealthKitSource: HealthDataSource {
                 }
             }
             store.execute(query)
+            started.append(query)
             // 体能训练结束同步回来后立刻唤醒刷新打勾与小组件；其余指标按小时即可
             let frequency: HKUpdateFrequency = type == HKObjectType.workoutType() ? .immediate : .hourly
             store.enableBackgroundDelivery(for: type, frequency: frequency) { _, _ in }
         }
+        Self.observers.put(ObserverRegistry.Batch(store: store, queries: started))
     }
+
+    /// 正在跑的那批后台监听（和执行它们的 store），下次注册前停掉
+    private static let observers = ObserverRegistry()
 
     // MARK: - 查询
 
@@ -357,6 +390,28 @@ private actor RefreshGate {
         latest = task
         latestStarted = false
         await task.value
+    }
+}
+
+/// 存当前那批后台监听。注册可能来自启动、授权和退出演示，加锁保证不会两批同时留着
+private final class ObserverRegistry: @unchecked Sendable {
+    struct Batch {
+        let store: HKHealthStore
+        let queries: [HKObserverQuery]
+    }
+
+    private let lock = NSLock()
+    private var current: Batch?
+
+    func take() -> Batch? {
+        lock.withLock {
+            defer { current = nil }
+            return current
+        }
+    }
+
+    func put(_ batch: Batch) {
+        lock.withLock { current = batch }
     }
 }
 

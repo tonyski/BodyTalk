@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 读数据 → 算今天和过去 6 天 → 存进本地历史。主屏、后台更新、周日来信都走这一条。
 enum TodayPipeline {
@@ -7,6 +8,8 @@ enum TodayPipeline {
         case unavailable
         /// 还没弹过 HealthKit 授权框
         case needsAuthorization
+        /// 手机锁着，「健康」数据读不了：这次什么都不算、不存，保留上次的结果，等解锁后再读
+        case dataLocked
         /// 今天的快照 + 最近的每日记录（从旧到新，最后一条是今天）+ 这次用的原始数据
         case ready(TodaySnapshot, [DayRecord], RawHealthData)
     }
@@ -24,6 +27,9 @@ enum TodayPipeline {
         if !isDemo {
             guard HealthKitSource.isAvailable else { return .unavailable }
             if await HealthKitSource().shouldRequestAuthorization() { return .needsAuthorization }
+            // 手表多在夜里同步睡眠和 HRV，这时手机通常锁着。锁着读到的全是空的，
+            // 当成「没数据」重算会把今天的天气、这周的训练和早安推送都改错
+            if cached == nil, !UIApplication.shared.isProtectedDataAvailable { return .dataLocked }
         }
         // 首次从「健康」回填近 30 天天气与训练记录，让老手表用户安装第一分钟就能看到完整趋势与规律；
         // 只做一次（读到数据才算做完）：过去的日子记下后不再改写，按「有天气的天数」判断会让没戴表、
@@ -37,12 +43,15 @@ enum TodayPipeline {
 
         // 读不到任何数据（没授权，或者没有穿戴设备）也照常往下走：
         // 这时靠用户自己说的体感出天气，主屏上会提示去「健康」里检查权限。
-        let healthRaw = if let cached {
-            cached
+        let healthRaw: RawHealthData
+        if let cached {
+            healthRaw = cached
         } else if isDemo {
-            DemoSource(scenario: scenario).fetch(now: now, lookbackDays: lookbackDays)
+            healthRaw = DemoSource(scenario: scenario).fetch(now: now, lookbackDays: lookbackDays)
         } else {
-            await readHealthKit(now: now, lookbackDays: lookbackDays)
+            // 读到一半锁屏也一样：整次作废
+            guard let read = await readHealthKit(now: now, lookbackDays: lookbackDays) else { return .dataLocked }
+            healthRaw = read
         }
         var raw = mergingManualWorkouts(into: healthRaw, now: now, demo: isDemo)
         if !isDemo {
@@ -126,15 +135,20 @@ enum TodayPipeline {
     static func rawData(now: Date = Date()) async -> RawHealthData {
         let scenario = DemoScenario.current
         let raw = if scenario == .off {
-            await readHealthKit(now: now, lookbackDays: 42)
+            await readHealthKit(now: now, lookbackDays: 42) ?? RawHealthData()
         } else {
             DemoSource(scenario: scenario).fetch(now: now)
         }
         return mergingManualWorkouts(into: raw, now: now, demo: scenario != .off)
     }
 
-    private static func readHealthKit(now: Date, lookbackDays: Int) async -> RawHealthData {
-        (try? await HealthKitSource().fetch(now: now, lookbackDays: lookbackDays)) ?? RawHealthData()
+    /// 手机锁着读不了时返回 nil；其他错误按「没读到」处理
+    private static func readHealthKit(now: Date, lookbackDays: Int) async -> RawHealthData? {
+        do {
+            return try await HealthKitSource().fetch(now: now, lookbackDays: lookbackDays)
+        } catch {
+            return HealthKitSource.isLocked(error) ? nil : RawHealthData()
+        }
     }
 
     /// 把本机手动补记的训练并进 RawHealthData；先清掉旧缓存里可能残留的 manual 条目，保证增删即时生效。

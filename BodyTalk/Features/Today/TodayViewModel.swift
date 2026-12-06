@@ -364,6 +364,11 @@ final class TodayViewModel {
             resetAfterDemo()
             // 先清掉小组件、手表和推送里的演示内容；读到真实数据后重新写入。
             await Outputs.clearPublished()
+            // 在演示里启动的那次不会注册后台监听（见 BodyTalkApp）：回到真实数据时补上，
+            // 不然要等下一次冷启动，手表夜里同步来的数据都不会更新小组件和早安推送
+            if HealthKitSource.isAvailable {
+                HealthKitSource().startBackgroundUpdates { await Outputs.refreshInBackground() }
+            }
             guard requestedDemoScenario == nil else { return }
         }
 
@@ -389,6 +394,9 @@ final class TodayViewModel {
         case .needsAuthorization:
             phase = .onboarding
             if MorningNotifier.isEnabled { await MorningNotifier.reschedule() }
+        case .dataLocked:
+            // 手机锁着读不了「健康」（比如从锁屏点进来还没解锁）：保留上次的结果，解锁回到前台时会再读一遍
+            break
         case let .ready(snapshot, days, raw):
             // 复用时也要换成这次的 raw（里面合并了刚补记/删除的手动训练），但读取时间不变，不延长复用窗口
             lastRaw = (raw, reusable == nil ? Date() : (lastRaw?.at ?? Date()), scenario)
@@ -530,7 +538,8 @@ final class TodayViewModel {
     /// 今天练完了：自己标过就听自己的，没标就看「健康」。晚上也算（只是首页换个地方显示，见 TodayView）
     var isDoneToday: Bool { markToday ?? (doneMinutesToday != nil) }
 
-    /// 能不能长按标记，规则见 TrainingDone.canMark。晚上也能标：晚上才练完的人很常见
+    /// 能不能长按标记，规则见 TrainingDone.canMark。规则本身不看几点（训练页晚上照样能标）；
+    /// 首页晚间模式的建议换成了今晚的事，那里另外不给长按（见 TodayView.markDoneAction）
     var canMarkDone: Bool {
         TrainingDone.canMark(
             weather: snapshot?.summary.weather, plannedIntensity: effectiveIntensity, isDone: isDoneToday)

@@ -25,6 +25,8 @@ enum AIError: Error, Equatable {
     case rateLimited
     case planMembershipRequired
     case badResponse(status: Int)
+    /// 后台今天的新设备名额满了（重装、换机也算新设备）：今天连不上，明天再试，不是网络问题
+    case registrationPaused
     case unparsable
     /// 解析出来了，但不能上屏（太长、漏术语、没数据却提 HRV）。同一份摘要再问多半还是这样，不该反复重试
     case unusable
