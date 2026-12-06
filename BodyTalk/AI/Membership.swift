@@ -45,6 +45,8 @@ final class Membership {
     var isActivating: Bool { !activating.isEmpty }
     /// 「年付折合每月 ¥7.33，比按月付省 38%」，付费墙上用；价格没拿到时是 nil
     private(set) var yearlySavings: String?
+    /// 「新会员前 7 天免费」：任一档有免费试用、且这个 Apple 账户还能用时才有；用过试用或没设试用是 nil
+    private(set) var trialNote: String?
     private var updates: Task<Void, Never>?
 
     private init() {}
@@ -151,11 +153,37 @@ final class Membership {
         usage = quotas
     }
 
-    /// 付费墙上「年付折合每月…」那句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
-    /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好
+    /// 付费墙上「年付折合每月…」和「前 7 天免费」两句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
+    /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好。试用资格会变（用过就没了），每次都重新看
     func loadSavingsIfNeeded() async {
-        guard yearlySavings == nil else { return }
-        yearlySavings = await Self.loadYearlySavings()
+        guard let products = try? await Product.products(for: Self.productIDs), !products.isEmpty else { return }
+        if yearlySavings == nil { yearlySavings = Self.yearlySavings(from: products) }
+        trialNote = await Self.trialNote(from: products)
+    }
+
+    /// 免费试用说明。App Store Connect 里只能选「1 周」这类周期，用户更容易看懂天数，周换成天
+    private static func trialNote(from products: [Product]) async -> String? {
+        for product in products {
+            guard let subscription = product.subscription,
+                  let offer = subscription.introductoryOffer,
+                  offer.paymentMode == .freeTrial,
+                  await subscription.isEligibleForIntroOffer
+            else { continue }
+            let period = offer.period
+            let count = period.value * max(offer.periodCount, 1)
+            switch period.unit {
+            case .day, .week:
+                let days = period.unit == .week ? count * 7 : count
+                return L10n.pick(zhHans: "新会员前 \(days) 天免费", zhHant: "新會員前 \(days) 天免費",
+                                 en: days == 1 ? "First day free for new members" : "First \(days) days free for new members")
+            case .month:
+                return L10n.pick(zhHans: "新会员前 \(count) 个月免费", zhHant: "新會員前 \(count) 個月免費",
+                                 en: count == 1 ? "First month free for new members" : "First \(count) months free for new members")
+            default:
+                return L10n.pick(zhHans: "新会员可以先免费试用", zhHant: "新會員可以先免費試用", en: "Free trial for new members")
+            }
+        }
+        return nil
     }
 
     private func currentEntitlement() async -> (VerificationResult<Transaction>, Transaction)? {
@@ -174,9 +202,8 @@ final class Membership {
     }
 
     /// 年付折合每月多少、比月付省多少，用 StoreKit 拿到的当地价格算，各地区都准。省的比例往下取整，不夸大
-    private static func loadYearlySavings() async -> String? {
-        guard let products = try? await Product.products(for: productIDs),
-              let yearly = products.first(where: { $0.id == productIDs[0] }),
+    private static func yearlySavings(from products: [Product]) -> String? {
+        guard let yearly = products.first(where: { $0.id == productIDs[0] }),
               let monthly = products.first(where: { $0.id == productIDs[1] }),
               monthly.price > 0
         else { return nil }
