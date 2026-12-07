@@ -295,6 +295,7 @@ struct SourcesButton<Label: View>: View {
         }
         .sheet(isPresented: $isPresented) {
             SourcesSheet(focus: focus)
+                .sheetRoot()
         }
     }
 }

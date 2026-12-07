@@ -212,6 +212,15 @@ struct DemoAskProvider: AIProvider {
         let note = adjustment != nil
             ? L10n.pick(zhHans: "演示模式已按你的要求把这周调顺了。", zhHant: "演示模式已按你的要求把這週調順了。", en: "Demo mode updated this week's plan for you.")
             : L10n.pick(zhHans: "演示模式已按节奏排好这周，每天都会随天气自动调整。", zhHant: "演示模式已按節奏排好這週，每天都會隨天氣自動調整。", en: "Demo mode built this week's plan — each day adapts to your weather.")
+        // 「强度降一点」：本地模板只管天数和天气，不会降强度，照模板排会原样退回来。演示里照着要求把训练日降一档
+        // 只在真的是调整时照原安排降：原安排已经过完（新排一周）时 original 仍在，但不能拿它来降
+        if let adjustment, target.isAdjustment, let original = target.original, Self.asksLighter(adjustment) {
+            do {
+                return try target.draft(from: Self.lighter(original, in: target), note: note)
+            } catch PlanDraft.ValidationError.invalidSchedule, PlanDraft.ValidationError.incomplete {
+                // 降完对不上要求的天数（问问里顺带要改天数时），或可调的日子里没有能降的：交给下面的模板排
+            }
+        }
         let effective = sports.isEmpty && customSports.isEmpty ? [SharedStore.effectiveSport(demo: true)] : sports
         return try PlanTemplate.draft(
             for: target, sports: effective, customSports: customSports, daysPerWeek: daysPerWeek,
@@ -226,12 +235,16 @@ struct DemoAskProvider: AIProvider {
                     let today = SharedStore.loadToday(demo: true)?.summary
                     let topic = DemoTopic(question)
                     try await Task.sleep(for: .milliseconds(320))
+                    // 练完复盘问的是「练得怎么样、怎么恢复和吃、下次怎么练」，不能按关键词落到某一个话题上
+                    let review = isWorkoutReview ? await Self.review(question, today: today) : nil
                     // 问什么就给什么依据：睡眠问题只看睡眠，压力和心率看 HRV 与静息心率，问今天能不能练两样都看
-                    for evidence in Self.evidence(for: topic, today: today) {
-                        onEvidence?(evidence)
-                        try await Task.sleep(for: .milliseconds(220))
+                    if review == nil {
+                        for evidence in Self.evidence(for: topic, today: today) {
+                            onEvidence?(evidence)
+                            try await Task.sleep(for: .milliseconds(220))
+                        }
                     }
-                    let reply = Self.reply(for: topic, today: today) + Self.realDataNote
+                    let reply = (review ?? Self.reply(for: topic, today: today)) + Self.realDataNote
                     let chunkSize = L10n.isEnglish ? 24 : 12
                     var index = reply.startIndex
                     while index < reply.endIndex {
@@ -247,6 +260,80 @@ struct DemoAskProvider: AIProvider {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// 调整要求是不是「强度降一点」（训练页的按钮，或在问问里直接说）
+    private static func asksLighter(_ request: String) -> Bool {
+        let text = request.lowercased()
+        return ["强度", "強度", "intensity"].contains { text.contains($0) }
+            && ["降", "轻", "輕", "低", "lower", "ease", "lighter"].contains { text.contains($0) }
+    }
+
+    /// 可调的训练日各降一档：高强度→中等、中等→轻松；天气只许轻松或休息的日子照限制来
+    private static func lighter(_ plan: WeekPlan, in target: PlanDraft.Target) -> WeekPlan {
+        let editable = Set(target.dates)
+        let items = plan.items.filter { editable.contains($0.date) }.map { item -> PlanItem in
+            guard item.intensity != .rest else { return item }
+            let next: PlanIntensity = switch target.intensityLimits[item.date] {
+            case .rest?: .rest
+            case .easy?: .easy
+            default: item.intensity == .hard ? .moderate : .easy
+            }
+            guard next != item.intensity else { return item }
+            if next == .rest {
+                return PlanItem(date: item.date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest)
+            }
+            if item.usesDefaultTitle {
+                let session = (item.sport ?? .mixed).defaultSession(for: next)
+                return PlanItem(date: item.date, title: session.title, minutes: session.minutes,
+                                intensity: next, sport: item.sport, isDefaultSession: true)
+            }
+            let minutes = next == .easy ? min(item.minutes ?? 30, 30) : item.minutes
+            return PlanItem(date: item.date, title: item.title, minutes: minutes,
+                            intensity: next, sport: item.sport, isDefaultSession: false)
+        }
+        return WeekPlan(items: items, createdAt: plan.createdAt)
+    }
+
+    /// 演示里的练完复盘：认出问的是哪一练，用训练详情同一份本地复盘摘要，依次说练得怎么样、怎么恢复和吃，同类里最近的一次再说下次怎么练。
+    /// 和训练详情一样，「今晚怎么恢复、这顿怎么吃」只对今天练完的说；更早的按今天的身体天气说一句
+    private static func review(_ question: String, today: DailySummary?) async -> String? {
+        let raw = await TodayPipeline.rawData()
+        let workouts = raw.workouts
+            .map { RecentTraining.RecordedWorkout(entry: $0) }
+            .filter { $0.date <= Date() }
+            .sorted { $0.date > $1.date }
+        // 对不上哪一次训练就不当复盘答（比如复盘里点「新对话」后问的别的问题），按普通问题走
+        // 问题里写着「今天 / 昨天」：打开复盘后过了零点才发出时，按前一天的说法也认一遍
+        let now = Date()
+        let days = [now, Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now]
+        guard let workout = workouts.first(where: { workout in
+            days.contains { WorkoutRecovery.reviewQuestion(for: workout, today: $0) == question }
+        })
+        else { return nil }
+        let snapshot = SharedStore.loadToday(demo: true)
+        // 和训练页同一份上下文：标了不计入的训练不进对比
+        let context = WorkoutRecovery.Context(
+            workouts: raw.workouts, ignoredIDs: SharedStore.loadIgnoredWorkoutIDs(demo: true),
+            snapshot: snapshot, memory: SharedStore.loadMemory())
+        let brief = WorkoutRecovery.brief(for: workout, context: context)
+        let comparison = brief.comparison.map {
+            L10n.pick(zhHans: "这一练\($0)", zhHant: "這一練\($0)", en: $0)
+        }
+        let aftercare: [String] = if workout.finishedToday() {
+            [brief.recovery, brief.nutrition]
+        } else if today?.weather == .showers || today?.weather == .storm {
+            [L10n.pick(zhHans: "身体现在还没完全缓过来，今天以休息和散步为主，吃清淡好消化的，蛋白质照常吃够，多喝水。",
+                       zhHant: "身體現在還沒完全緩過來，今天以休息和散步為主，吃清淡好消化的，蛋白質照常吃夠，多喝水。",
+                       en: "You're not fully recovered yet. Keep today to rest and easy walks, eat light, get enough protein, and drink water.")]
+        } else {
+            [L10n.pick(zhHans: "身体现在已经缓过来了，今天三餐照常吃，蛋白质吃够、多喝水就行。",
+                       zhHant: "身體現在已經緩過來了，今天三餐照常吃，蛋白質吃夠、多喝水就行。",
+                       en: "You've bounced back. Eat as usual today, with enough protein and plenty of water.")]
+        }
+        // 和训练详情一样：之后又练过同类的，这次的「下次」已经过去了，不再说
+        let next = WorkoutRecovery.showsNextStep(for: workout, history: context.history) ? [brief.nextStep] : []
+        return L10n.sentenceJoin([comparison].compactMap { $0 } + aftercare + next)
     }
 
     /// 演示回答末尾的一句：说明换成自己的数据后会怎么答

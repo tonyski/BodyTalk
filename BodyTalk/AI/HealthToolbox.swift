@@ -166,10 +166,10 @@ enum HealthToolbox {
                     var entry: [String: Any] = [
                         "date": dayLabel(workout.date),
                         "weekday": Fmt.date(workout.date, "EEE"),
-                        "time": Fmt.date(workout.date, "HH:mm"),
                         "sport": workout.displayName,
                         "minutes": workout.minutes.rounded(), "intensity": round1(workout.intensity),
                     ]
+                    if workout.timeUnknown != true { entry["time"] = Fmt.date(workout.date, "HH:mm") }
                     if let km = workout.distanceKm { entry["distance_km"] = round1(km) }
                     if let pace = workout.paceText(includeUnit: false) { entry["pace_min_per_km"] = pace }
                     if let kcal = workout.kcal, kcal >= 20 { entry["kcal"] = Int(kcal.rounded()) }

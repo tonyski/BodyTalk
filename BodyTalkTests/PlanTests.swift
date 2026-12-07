@@ -143,6 +143,15 @@ struct PlanTests {
         #expect(throws: PlanDraft.ValidationError.empty) { try target.draft(from: proposal, note: nil) }
     }
 
+    @Test func draftWithoutEditableDaysIsIncompleteNotUnchanged() {
+        // empty 会照实说「原来的安排正合适」；一天可改的都没给是没排完，不能也说成不用动
+        let workout = PlanItem(date: today, title: "Run", minutes: 30, intensity: .easy, sport: .running)
+        let target = PlanDraft.Target(original: WeekPlan(items: [workout], createdAt: today), now: today, calendar: calendar)
+        #expect(throws: PlanDraft.ValidationError.incomplete) {
+            try target.draft(from: WeekPlan(items: [], createdAt: today), note: nil)
+        }
+    }
+
     @Test func draftChecksHardDaysAgainstLockedHistory() {
         let yesterday = PlanItem(date: day(-1), title: "Intervals", minutes: 40, intensity: .hard, markedDone: true)
         let todayItem = PlanItem(date: today, title: "Easy", minutes: 40, intensity: .easy)

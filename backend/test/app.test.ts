@@ -1043,7 +1043,7 @@ test("App Store Server API 同步使用 Apple 签发时间，不会被本地时�
   assert.equal(((await usage.json()) as { pro: boolean }).pro, false);
 });
 
-test("排课调整只改标题编码、超出显示长度的文字或非法项目时返还体验", async () => {
+test("排课调整和原安排一样（只改标题编码、超出显示长度的文字或非法项目）时说不用改，并返还体验", async () => {
   const { post, signIn, upstream } = setup();
   const { auth } = await signIn();
   const headers = { ...auth, "x-bodytalk-purpose": "plan" };
@@ -1058,11 +1058,54 @@ test("排课调整只改标题编码、超出显示长度的文字或非法项�
     },
   };
   upstream.content = JSON.stringify({ days: [{ ...day, title: title.normalize("NFD"), sport: "cardio" }] });
-  assert.equal((await post("/chat", request, headers)).status, 502);
+  const unchanged = await post("/chat", request, headers);
+  assert.equal(unchanged.status, 422);
+  assert.equal(unchanged.headers.get("x-bodytalk-error"), "plan_unchanged");
   upstream.content = JSON.stringify({ days: [{ ...day, title: title + " extra" }] });
-  assert.equal((await post("/chat", request, headers)).status, 502);
+  assert.equal((await post("/chat", request, headers)).status, 422);
   upstream.content = JSON.stringify({ days: [{ ...day, sport: "walking" }] });
   assert.equal((await post("/chat", request, headers)).status, 200);
+});
+
+test("原样返回但不合要求的调整稿仍算无效：天数对不上、违反天气限制", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const locked = { date: "2026-12-02", title: "Ride", intensity: "easy", minutes: 30, sport: "cycling" };
+  const day = { date: "2026-12-03", title: "Run", intensity: "hard", minutes: 45, sport: "running" };
+  const body = (validation: Record<string, unknown>) => ({
+    ...chatBody, stream: false,
+    plan_validation: { editableDates: [day.date], originalDays: [locked, day], ...validation },
+  });
+  upstream.content = JSON.stringify({ days: [day] });
+  assert.equal((await post("/chat", body({ trainingDays: 1 }), headers)).status, 502);
+  assert.equal((await post("/chat", body({ intensityLimits: { [day.date]: "rest" } }), headers)).status, 502);
+  upstream.content = JSON.stringify({ days: [day] });
+  assert.equal((await post("/chat", body({}), headers)).status, 422);
+});
+
+test("调整稿一天都没改（空列表或只有锁定日期）时按原安排校验：合要求说不用改，不合要求算无效", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const locked = { date: "2026-12-02", title: "Ride", intensity: "easy", minutes: 30, sport: "cycling" };
+  const day = { date: "2026-12-03", title: "Run", intensity: "hard", minutes: 45, sport: "running" };
+  const body = (validation: Record<string, unknown>) => ({
+    ...chatBody, stream: false,
+    plan_validation: { editableDates: [day.date], originalDays: [locked, day], ...validation },
+  });
+  for (const days of [[], [locked]]) {
+    upstream.content = JSON.stringify({ days });
+    const unchanged = await post("/chat", body({ trainingDays: 2 }), headers);
+    assert.equal(unchanged.status, 422);
+    assert.equal(unchanged.headers.get("x-bodytalk-error"), "plan_unchanged");
+    assert.equal((await post("/chat", body({ trainingDays: 1 }), headers)).status, 502);
+    assert.equal((await post("/chat", body({ intensityLimits: { [day.date]: "easy" } }), headers)).status, 502);
+  }
+  // 新排一周（没有原安排）一天都没给仍是无效
+  upstream.content = JSON.stringify({ days: [] });
+  const fresh = { ...chatBody, stream: false, plan_validation: { editableDates: [day.date], originalDays: [] } };
+  assert.equal((await post("/chat", fresh, headers)).status, 502);
 });
 
 test("调整稿忽略原计划中锁定的日期，但拒绝计划范围外的日期", async () => {

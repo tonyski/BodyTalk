@@ -441,6 +441,9 @@ struct ChatProvider: AIProvider {
                 case "plan_membership_required": throw AIError.planMembershipRequired
                 default: throw AIError.rateLimited
                 }
+            case 422 where http?.value(forHTTPHeaderField: "X-BodyTalk-Error") == "plan_unchanged":
+                // 调整稿和原安排一模一样：后台没扣次数，这边按「原来的安排不用动」说，不当成出错
+                throw PlanDraft.ValidationError.empty
             case let status:
                 throw AIError.badResponse(status: status)
             }

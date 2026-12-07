@@ -28,6 +28,8 @@ final class TodayViewModel {
     private(set) var recentTraining: RecentTraining?
     /// 近 42 天内是否读到过任何体能训练（用于区分「没开权限/无记录」和「只是近 7 天在休息」）
     private(set) var hasWorkoutHistory = false
+    /// 有没有手表或其他 App 自动记下的训练（不算在偶人里手动记的）：有的话，训练页不再提示怎么手动记
+    private(set) var hasDeviceWorkouts = false
     /// 从近 28 天训练记录推断出的每周训练天数（未设偏好时用于排课预选）
     private(set) var inferredDaysPerWeek: Int?
     /// AI 写的或本地模板给的那份文案，原样存进历史
@@ -168,6 +170,9 @@ final class TodayViewModel {
             recent.days.last?.date == cache.snapshot.summary.date
                 && (recent.language ?? AppLanguage.zhHans.rawValue) == L10n.code ? recent : nil
         }
+        // 先按缓存里近 7 天的训练判断有没有手表等自动记的，冷启动时训练页那句「长按记一次」不会先闪出来再消失；
+        // 读完「健康」后按 6 周的记录再定
+        hasDeviceWorkouts = recentTraining?.workouts?.contains { $0.isManual != true } ?? false
         isEvening = Self.isEveningNow(eveningTrainer: cache.eveningTrainer)
         applyPlan(cache.plan)
         if cache.snapshot.summary.weather != nil {
@@ -406,6 +411,7 @@ final class TodayViewModel {
             ignoredWorkoutIDs = ignored
             let active = raw.workouts.filter { !ignored.contains($0.stableID) }
             hasWorkoutHistory = !raw.workouts.isEmpty
+            hasDeviceWorkouts = raw.workouts.contains { !ManualWorkout.isManualID($0.stableID) }
             inferredDaysPerWeek = SummaryBuilder.inferDaysPerWeek(from: active, now: Date())
             recentTraining = Self.buildRecentTraining(
                 from: raw.workouts, ignored: ignored, days: days, snapshot: snapshot)
@@ -474,6 +480,11 @@ final class TodayViewModel {
         guard let lastRaw, lastRaw.scenario == demoScenario else { return [] }
         if ignoredWorkoutIDs.isEmpty { return lastRaw.raw.workouts }
         return lastRaw.raw.workouts.filter { !ignoredWorkoutIDs.contains($0.stableID) }
+    }
+
+    /// 训练简报（复盘）用的上下文：记录页和训练页共用这一份
+    func recoveryContext(memory: UserMemory) -> WorkoutRecovery.Context {
+        WorkoutRecovery.Context(workouts: activeWorkouts, snapshot: snapshot, memory: memory)
     }
 
     func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
@@ -651,9 +662,10 @@ final class TodayViewModel {
     /// 手动补记一次刚完成的训练（无手表或没戴表时用），立刻刷新复盘卡、打卡、柱图与负荷。
     func logManualWorkout(_ workout: ManualWorkout) async {
         SharedStore.addManualWorkout(workout, demo: isDemo)
-        // 如果之前手动点过「今天没练」，顺手清除覆盖标记，让刚记下的训练正常生效
-        if let today = snapshot?.summary.date, todayRecord?.markedDone == false {
-            days = SharedStore.update(today, demo: isDemo) { $0.markedDone = nil }
+        // 那天之前手动标过「没练」（比如标了练完又取消），顺手清掉，让刚记下的训练正常生效
+        let day = Calendar.current.startOfDay(for: workout.date)
+        if days.first(where: { $0.id == day })?.markedDone == false {
+            days = SharedStore.update(day, demo: isDemo) { $0.markedDone = nil }
         }
         await reloadReusingRaw()
     }
@@ -695,6 +707,7 @@ final class TodayViewModel {
         conditionSpan = nil
         ignoredWorkoutIDs = []
         hasWorkoutHistory = false
+        hasDeviceWorkouts = false
         inferredDaysPerWeek = nil
         letters = []
         hasUnreadLetter = false

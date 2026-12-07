@@ -81,8 +81,7 @@ struct DayPlanEditorSheet: View {
             closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
             initialHeight: 480
         ) {
-            let recordedMinutes = (item.recordedMinutes ?? 0) > 0 ? item.recordedMinutes : nil
-            if adjustedNote != nil || recordedMinutes != nil {
+            if adjustedNote != nil || item.recordedDetail != nil {
                 VStack(alignment: .leading, spacing: 6) {
                     if let adjustedNote {
                         HStack(spacing: 8) {
@@ -95,18 +94,16 @@ struct DayPlanEditorSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    if let mins = recordedMinutes {
-                        let label = item.actualLabel ?? item.actualSport?.title
+                    if let detail = item.recordedDetail {
                         HStack(spacing: 8) {
                             Image(systemName: item.actualSport?.symbol ?? "heart.text.square")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 16)
-                            Text(L10n.pick(
-                                zhHans: "「健康」记到当天练了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? ""),
-                                zhHant: "「健康」記到當天練了 \(mins) 分鐘" + (label.map { "（\($0)）" } ?? ""),
-                                en: "Apple Health logged \(mins) min" + (label.map { " (\($0))" } ?? "")
-                            ))
+                            Text(item.recordedIsManual == true
+                                ? L10n.pick(zhHans: "当天记了 \(detail)", zhHant: "當天記了 \(detail)", en: "You logged \(detail)")
+                                : L10n.pick(zhHans: "「健康」记到当天练了 \(detail)", zhHant: "「健康」記到當天練了 \(detail)",
+                                            en: "Apple Health logged \(detail)"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

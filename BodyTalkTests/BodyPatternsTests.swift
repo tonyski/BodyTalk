@@ -43,7 +43,9 @@ struct BodyPatternsTests {
         let records = [day(2), day(1), day(0)]
         let verdict = BodyPatterns.verdict(for: records, windowDays: 14)
         #expect(verdict.title == "正在认识你的身体")
-        #expect(verdict.summary.contains("已经记了 3 天"))
+        // 记了几天只在规律卡的进度条里说，标题下面不再重复报数
+        #expect(verdict.summary.contains("再攒几天"))
+        #expect(!verdict.summary.contains("3 天"))
         #expect(BodyPatterns.patterns(in: records, calendar: calendar).isEmpty)
     }
 
@@ -75,6 +77,15 @@ struct BodyPatternsTests {
         let verdict = BodyPatterns.verdict(for: steady + crash, windowDays: 30)
         #expect(verdict.title == "这几天有点偏消耗")
         #expect(verdict.summary.contains("前面底子挺稳"))
+    }
+
+    @Test func steadyBaselinePatternStaysQuietWhenVerdictSaysDrained() {
+        // 顶上说「这几天有点偏消耗」时，规律里不能同时说「心率和 HRV 一直很稳……没有明显透支迹象」
+        let steady = (3 ... 29).reversed().map { day($0, weather: .sunny, hrv: 54, sleep: 7.4) }
+        let crash = (0 ... 2).reversed().map { day($0, weather: .storm, hrv: 42, hrvBase: 52, rhr: 63, sleep: 5.0) }
+        #expect(!BodyPatterns.patterns(in: steady + crash, calendar: calendar).contains { $0.topic == .baselineSteady })
+        // 整段都稳时照常给这条定心丸
+        #expect(BodyPatterns.patterns(in: steady, calendar: calendar).contains { $0.topic == .baselineSteady })
     }
 
     @Test func detectsConsecutiveTrainingFatiguePattern() {

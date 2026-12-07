@@ -58,7 +58,9 @@ final class Membership {
     var isActivating: Bool { !activating.isEmpty }
     /// 「年付折合每月 ¥7.33，比按月付省 38%」，付费墙上用；价格没拿到时是 nil
     private(set) var yearlySavings: String?
-    /// 「新会员前 1 周免费」：任一档有免费试用、且这个 Apple 账户还能用时才有；用过试用或没设试用是 nil
+    /// 付费墙标题下的试用徽章：两档都能试用时「前 1 周免费，随时可以取消」；只有一档能试用时点名是哪一档
+    /// （「年付新会员前 1 周免费」），免得选了另一档被直接扣费。用过试用或没设试用是 nil；
+    /// 设置页「偶人会员」那行也看它有没有，说「可免费试用」
     private(set) var trialNote: String?
     private var products: [Product] = []
     private var updates: Task<Void, Never>?
@@ -167,7 +169,7 @@ final class Membership {
         usage = quotas
     }
 
-    /// 付费墙上「年付折合每月…」和「前 1 周免费」两句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
+    /// 付费墙上「年付折合每月…」和标题下的试用徽章（「前 1 周免费，随时可以取消」或「年付新会员前 1 周免费」）：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
     /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好。
     /// 商品拿到一次就留着；试用资格会变（用过就没了），每次只重新问资格，这一步走本机缓存
     func loadSavingsIfNeeded() async {
@@ -183,8 +185,9 @@ final class Membership {
         trialNote = await Self.trialNote(from: products)
     }
 
-    /// 免费试用说明。按 App Store Connect 里设的周期说（「1 周」就说「前 1 周」）：系统方案卡和订阅按钮写的是「前1周免费」，
-    /// 同一页不再出现「7 天」「1 周」两种说法。两档都能试用才说「新会员前 1 周免费」；只有一档能试用就点名是哪一档，免得选了另一档被直接扣费
+    /// 免费试用说明。两档都能试用时，把免费和试用前最担心的「能不能取消」放在一句里：「前 1 周免费，随时可以取消」。
+    /// 只有一档能试用就点名是哪一档，免得选了另一档被直接扣费；
+    /// 周期按 App Store Connect 里设的说（「1 周」就说「前 1 周」），和系统写的「前1周免费」不出现「7 天」「1 周」两种说法
     private static func trialNote(from products: [Product]) async -> String? {
         var trials: [(product: Product, period: String)] = []
         for product in products {
@@ -197,8 +200,8 @@ final class Membership {
         }
         guard let first = trials.first else { return nil }
         if trials.count == products.count, trials.allSatisfy({ $0.period == first.period }) {
-            return L10n.pick(zhHans: "新会员\(first.period)免费", zhHant: "新會員\(first.period)免費",
-                             en: "\(first.period) free for new members")
+            return L10n.pick(zhHans: "\(first.period)免费，随时可以取消", zhHant: "\(first.period)免費，隨時可以取消",
+                             en: "\(first.period) free, cancel anytime")
         }
         let name = first.product.displayName
         return L10n.pick(zhHans: "\(name)新会员\(first.period)免费", zhHant: "\(name)新會員\(first.period)免費",

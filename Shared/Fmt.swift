@@ -42,6 +42,16 @@ enum Fmt {
         localized(date, template: "MMMdEEEE", timeZone: timeZone)
     }
 
+    /// 句子里的星期名：中文和列表一样用「周六」「週六」，英文用全称「Saturday」
+    static func weekdayName(_ date: Date, timeZone: TimeZone = .current) -> String {
+        localized(date, template: L10n.isEnglish ? "EEEE" : "EEE", timeZone: timeZone)
+    }
+
+    /// 单日详情的标题：中文和列表一样用短星期「12月6日 周六」，英文用全称「Saturday, Dec 6」
+    static func dayTitle(_ date: Date, timeZone: TimeZone = .current) -> String {
+        L10n.isEnglish ? monthDayFullWeekday(date, timeZone: timeZone) : monthDayWeekday(date, timeZone: timeZone)
+    }
+
     /// 面向用户的紧凑「月/日 + 短星期」：中「11/17周二」「11/17（週二）」/ 英「Tue, 11/17」
     static func shortMonthDayWeekday(_ date: Date, timeZone: TimeZone = .current) -> String {
         localized(date, template: "MdEEE", timeZone: timeZone)
@@ -101,16 +111,17 @@ enum Fmt {
         }
     }
 
-    /// 训练记录的相对时间：「今天 07:30」「昨天 19:00」「11/17 周二 08:15」
-    static func workoutTime(_ date: Date, calendar: Calendar = .current) -> String {
-        let time = self.date(date, "HH:mm", timeZone: calendar.timeZone)
+    /// 训练记录的相对时间：「今天 07:30」「昨天 19:00」「11/17 周二 08:15」；
+    /// 补记时没问几点的（`timeUnknown`）只说哪天：「昨天」「11/17 周二」
+    static func workoutTime(_ date: Date, timeUnknown: Bool = false, calendar: Calendar = .current) -> String {
+        let time = timeUnknown ? "" : " " + self.date(date, "HH:mm", timeZone: calendar.timeZone)
         if calendar.isDateInToday(date) {
-            return L10n.pick(zhHans: "今天 \(time)", zhHant: "今天 \(time)", en: "Today \(time)")
+            return L10n.pick(zhHans: "今天\(time)", zhHant: "今天\(time)", en: "Today\(time)")
         }
         if calendar.isDateInYesterday(date) {
-            return L10n.pick(zhHans: "昨天 \(time)", zhHant: "昨天 \(time)", en: "Yesterday \(time)")
+            return L10n.pick(zhHans: "昨天\(time)", zhHant: "昨天\(time)", en: "Yesterday\(time)")
         }
-        return "\(self.shortMonthDayWeekday(date, timeZone: calendar.timeZone)) \(time)"
+        return "\(self.shortMonthDayWeekday(date, timeZone: calendar.timeZone))\(time)"
     }
 
     /// 跑步 / 徒步快走的平均配速（如「5'50"/km」或「5'50"」）；距离不足 500 米或明显 GPS 漂移时为 nil。

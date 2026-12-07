@@ -48,6 +48,23 @@ struct DayRecordDetailSheet: View {
     let plan: WeekPlan?
     var allowsAI: Bool = false
     var onAskDay: ((String) -> Void)? = nil
+    /// 读到的训练（不含不计入的）：这天的逐条列出来，点开看那次的简报。「健康」只读近 6 周，更早的日子只剩一句摘要
+    var workouts: [WorkoutEntry] = []
+    var workoutContext = WorkoutRecovery.Context()
+
+    @State private var selectedWorkout: RecentTraining.RecordedWorkout?
+    private let calendar = Calendar.current
+
+    /// 这天的正式训练（和「近 7 天」同一个标准 isFormal：不算手表自动记的短散步，走够 25 分钟的照样列）；
+    /// 自己标了「没练」的日子不列
+    private var dayWorkouts: [RecentTraining.RecordedWorkout] {
+        guard record.markedDone != false else { return [] }
+        return workouts
+            .filter { calendar.isDate($0.date, inSameDayAs: record.id) }
+            .sorted { $0.date < $1.date }
+            .map { RecentTraining.RecordedWorkout(entry: $0) }
+            .filter(\.isFormal)
+    }
 
 
     var body: some View {
@@ -112,7 +129,21 @@ struct DayRecordDetailSheet: View {
                 }
             }
 
-            let events = dayEvents(flags: flags)
+            let listed = dayWorkouts
+            if !listed.isEmpty {
+                Section(L10n.pick(zhHans: "当天训练", zhHant: "當天訓練", en: "Workouts")) {
+                    ForEach(listed) { workout in
+                        Button {
+                            selectedWorkout = workout
+                        } label: {
+                            WorkoutRowLabel(workout: workout, meta: WorkoutRowLabel.meta(for: workout, showsDay: false))
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            }
+
+            let events = dayEvents(flags: flags, listsWorkouts: !listed.isEmpty)
             if !events.isEmpty {
                 Section("当天记录") {
                     ForEach(events, id: \.self) { line in
@@ -129,8 +160,13 @@ struct DayRecordDetailSheet: View {
             }
         }
         .readingList()
-        .sheetHeader(Text(Fmt.monthDayFullWeekday(record.id)))
-        .presentationDetents([.medium, .large])
+        .sheetHeader(Text(Fmt.dayTitle(record.id)))
+        // 在同一个弹层里推进那次训练的简报（外面一定包着 SheetNavigation 或在档案页的导航里）
+        .navigationDestination(item: $selectedWorkout) { workout in
+            WorkoutDetailView(workout: workout, context: workoutContext, allowsAI: false)
+                .pushedInSheet()
+        }
+        .rootSheetDetents([.medium, .large])
         .readingSheetBackground()
     }
 
@@ -159,9 +195,10 @@ struct DayRecordDetailSheet: View {
         }
     }
 
-    private func dayEvents(flags: BodyPatterns.DayFlags) -> [String] {
+    /// `listsWorkouts`：上面已经逐条列了当天训练，这里不再重复一句训练摘要
+    private func dayEvents(flags: BodyPatterns.DayFlags, listsWorkouts: Bool) -> [String] {
         var list: [String] = []
-        if let workout = RecordsFormat.workoutText(record, maxSports: 2, plan: plan) {
+        if !listsWorkouts, let workout = RecordsFormat.workoutText(record, maxSports: 2, plan: plan) {
             list.append(L10n.pick(zhHans: "训练：\(workout)", zhHant: "訓練：\(workout)", en: "Workout: \(workout)"))
         }
         if flags.loadHigh {
@@ -189,9 +226,11 @@ struct AllRecordsArchiveSheet: View {
     let plan: WeekPlan?
     var allowsAI: Bool = false
     var onAskDay: ((String) -> Void)? = nil
+    var workouts: [WorkoutEntry] = []
+    var workoutContext = WorkoutRecovery.Context()
 
-    @State private var selectedRecord: DayRecord?
-    @State private var questionAfterDetail: String?
+    /// 推进来的是哪一天（DayRecord 的 id）
+    @State private var selectedDay: Date?
     private let calendar = Calendar.current
 
     private var groupedMonths: [(month: Date, days: [DayRecord])] {
@@ -203,45 +242,40 @@ struct AllRecordsArchiveSheet: View {
 
     var body: some View {
         let today = calendar.startOfDay(for: Date())
-        List {
-            ForEach(groupedMonths, id: \.month) { group in
-                Section(monthHeading(group.month)) {
-                    ForEach(group.days) { record in
-                        Button {
-                            selectedRecord = record
-                        } label: {
-                            archiveRow(record, today: today)
+        SheetNavigation {
+            List {
+                ForEach(groupedMonths, id: \.month) { group in
+                    Section(monthHeading(group.month)) {
+                        ForEach(group.days) { record in
+                            Button {
+                                selectedDay = record.id
+                            } label: {
+                                archiveRow(record, today: today)
+                            }
+                            .foregroundStyle(.primary)
                         }
-                        .foregroundStyle(.primary)
                     }
                 }
             }
+            .readingList()
+            .sheetHeader(Text("全部记录"))
+            // 点一天在同一个弹层里推进单日详情，不再叠一个弹层；「问偶人」由记录页收起弹层再打开对话
+            .navigationDestination(item: $selectedDay) { day in
+                if let record = records.first(where: { $0.id == day }) {
+                    DayRecordDetailSheet(
+                        record: record,
+                        sleepBaseline: sleepBaseline,
+                        plan: plan,
+                        allowsAI: allowsAI && onAskDay != nil,
+                        onAskDay: onAskDay,
+                        workouts: workouts,
+                        workoutContext: workoutContext
+                    )
+                    .pushedInSheet()
+                }
+            }
         }
-        .readingList()
-        .sheetHeader(Text("全部记录"))
         .readingSheetBackground()
-        .sheet(item: $selectedRecord, onDismiss: openQueuedQuestion, content: dayDetail)
-    }
-
-    private func dayDetail(_ record: DayRecord) -> DayRecordDetailSheet {
-        DayRecordDetailSheet(
-            record: record,
-            sleepBaseline: sleepBaseline,
-            plan: plan,
-            allowsAI: allowsAI && onAskDay != nil,
-            onAskDay: queueQuestion
-        )
-    }
-
-    private func queueQuestion(_ question: String) {
-        questionAfterDetail = question
-        selectedRecord = nil
-    }
-
-    private func openQueuedQuestion() {
-        guard let question = questionAfterDetail else { return }
-        questionAfterDetail = nil
-        onAskDay?(question)
     }
 
     private func archiveRow(_ record: DayRecord, today: Date) -> some View {

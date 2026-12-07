@@ -47,10 +47,14 @@ export function planValidation(value: unknown): PlanValidation | undefined {
   return { editableDates, originalDays, trainingDays, intensityLimits };
 }
 
-export function usablePlan(days: unknown, validation: PlanValidation | undefined): boolean {
-  if (!Array.isArray(days) || days.length === 0) return false;
+// "unchanged": a valid adjustment that keeps every editable day as it was. The app says the plan
+// already fits instead of reporting a failure; the request is refunded like an invalid plan.
+export type PlanCheck = "ok" | "unchanged" | "invalid";
+
+export function checkPlan(days: unknown, validation: PlanValidation | undefined): PlanCheck {
+  if (!Array.isArray(days)) return "invalid";
   // Older clients only send the model prompt.
-  if (!validation) return true;
+  if (!validation) return days.length > 0 ? "ok" : "invalid";
 
   const { editableDates, originalDays, trainingDays, intensityLimits } = validation;
   const allowed = new Set(editableDates);
@@ -58,16 +62,16 @@ export function usablePlan(days: unknown, validation: PlanValidation | undefined
   const proposed = new Map<string, PlanDay>();
   for (const value of days) {
     const day = value as Partial<PlanDay> | null;
-    if (!day || typeof day.date !== "string") return false;
+    if (!day || typeof day.date !== "string") return "invalid";
     if (!allowed.has(day.date) && original.has(day.date)) continue;
     if (!allowed.has(day.date) || proposed.has(day.date) || !day.intensity || !intensities.has(day.intensity)) {
-      return false;
+      return "invalid";
     }
     const title = typeof day.title === "string" ? planTitle(day.title) : "";
-    if (!title) return false;
+    if (!title) return "invalid";
     const rest = day.intensity === "rest";
     if (!rest && (typeof day.minutes !== "number" || !Number.isInteger(day.minutes) || day.minutes < 1 || day.minutes > 300)) {
-      return false;
+      return "invalid";
     }
     proposed.set(day.date, {
       date: day.date, title, intensity: day.intensity,
@@ -76,7 +80,9 @@ export function usablePlan(days: unknown, validation: PlanValidation | undefined
     });
   }
 
-  if (original.size === 0 && proposed.size !== allowed.size) return false;
+  // A new plan must fill every editable day. An adjustment is told to return only the days it changes, so an
+  // empty list (or only locked days) means "keep the original": it is checked below like any other result.
+  if (original.size === 0 && proposed.size !== allowed.size) return "invalid";
   const changed = new Set<string>();
   for (const [date, day] of proposed) {
     const old = original.get(date);
@@ -86,14 +92,14 @@ export function usablePlan(days: unknown, validation: PlanValidation | undefined
       changed.add(date);
     }
   }
-  if (changed.size === 0) return false;
 
+  // An unchanged plan still has to satisfy the request (day count, weather limits) before it counts as "unchanged".
   const result = [...new Map([...original, ...proposed]).values()].sort((a, b) => a.date.localeCompare(b.date));
   const count = result.filter((day) => day.intensity !== "rest").length;
   if ((result.length >= 7 && count === result.length) || (trainingDays !== undefined && count !== trainingDays)) {
-    return false;
+    return "invalid";
   }
-  return !result.some((day, index) => {
+  const broken = result.some((day, index) => {
     const limit = intensityLimits[day.date];
     if (limit && day.intensity !== "rest" && day.intensity !== limit) return true;
     const previous = result[index - 1];
@@ -101,4 +107,6 @@ export function usablePlan(days: unknown, validation: PlanValidation | undefined
       (changed.has(previous.date) || changed.has(day.date)) &&
       Date.parse(day.date) - Date.parse(previous.date) === 86_400_000;
   });
+  if (broken) return "invalid";
+  return changed.size === 0 ? "unchanged" : "ok";
 }

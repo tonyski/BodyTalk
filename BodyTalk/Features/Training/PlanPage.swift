@@ -78,12 +78,14 @@ struct PlanPage: View {
         /// 自带一份草稿：点「应用」后 preview 先清空、弹窗才收起，收起动画里不能变成空白
         case preview(PlanDraft, PlanRequest)
         case quickLog(returnToRecentWorkouts: Bool)
+        /// 长按或点按安排里的某天：记的就是那天，运动和时长按那天的安排带好
+        case logDay(PlanItem)
         case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
         case ask(WorkoutReviewRequest)
         /// 「想怎么调？」
         case adjust
-        /// 过去的日子不开放编辑；可补标时点按问一句
+        /// 过去的日子不开放编辑：「健康」记到了但不够算练完、或已经练完的，点按问一句要不要标或取消
         case pastMark(PlanItem)
 
         var id: String {
@@ -93,6 +95,7 @@ struct PlanPage: View {
             case .recentWorkouts: "recentWorkouts"
             case .preview: "preview"
             case .quickLog: "quickLog"
+            case let .logDay(item): "log-\(item.date.timeIntervalSince1970)"
             case let .workoutDetail(workout): "workout-\(workout.id)"
             case let .dayEditor(item): "day-\(item.date.timeIntervalSince1970)"
             case .ask: "ask"
@@ -174,9 +177,11 @@ struct PlanPage: View {
                 reloadPreferences()
             }
             .onChange(of: model.snapshot?.summary.date) { clearPendingResult() }
-            .onChange(of: page) { _, now in
+            .onChange(of: page) { old, now in
                 // 点顶上导航翻走时「⋯」面板跟着收起，翻回来不会还挂着
                 showingMoreMenu = false
+                // 偶人那句「不用动」「没调成」之类的一次性说明，看过翻走就收掉，下次进来说回本周进度
+                if old == .training, now != .training { planNote = nil }
                 guard now == .training else { return }
                 reloadPreferences()
                 presentPendingResult()
@@ -203,12 +208,19 @@ struct PlanPage: View {
     }
 
     private func pastMarkMessage(_ item: PlanItem) -> String? {
-        guard !item.isDone, let mins = item.recordedMinutes else { return nil }
-        let label = item.actualLabel ?? item.actualSport?.title
+        guard !item.isDone, let detail = item.recordedDetail else { return nil }
+        // 分钟数全来自手动记录时不说「健康」：那是用户自己在偶人里记的
+        if item.recordedIsManual == true {
+            return L10n.pick(
+                zhHans: "这天记了 \(detail)，要算这天练完了吗？",
+                zhHant: "這天記了 \(detail)，要算這天練完了嗎？",
+                en: "You logged \(detail). Mark this day done?"
+            )
+        }
         return L10n.pick(
-            zhHans: "「健康」记到了 \(mins) 分钟" + (label.map { "（\($0)）" } ?? "") + "，要算这天练完了吗？",
-            zhHant: "「健康」記到了 \(mins) 分鐘" + (label.map { "（\($0)）" } ?? "") + "，要算這天練完了嗎？",
-            en: "Apple Health logged \(mins) min" + (label.map { " (\($0))" } ?? "") + ". Mark this day done?"
+            zhHans: "「健康」记到了 \(detail)，要算这天练完了吗？",
+            zhHant: "「健康」記到了 \(detail)，要算這天練完了嗎？",
+            en: "Apple Health logged \(detail). Mark this day done?"
         )
     }
 
@@ -334,7 +346,7 @@ struct PlanPage: View {
     /// 先收起面板再做事，弹窗不会和面板的收起动画打架
     private var moreMenu: some View {
         VStack(spacing: 0) {
-            SkyMenuRow(title: L10n.pick(zhHans: "补记一次训练", zhHant: "補記一次訓練", en: "Log a Workout"),
+            SkyMenuRow(title: L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
                        icon: "plus.circle") { closeMoreMenu { sheet = .quickLog(returnToRecentWorkouts: false) } }
             SkyMenuDivider()
             SkyMenuRow(title: L10n.pick(zhHans: "清空这周安排", zhHant: "清空這週安排", en: "Clear This Week"),
@@ -392,14 +404,27 @@ struct PlanPage: View {
                 }
             )
         case .quickLog:
-            QuickLogWorkoutSheet(
-                initialSport: quickLogInitialSport,
-                initialMinutes: quickLogInitialMinutes,
-                initialFeel: quickLogInitialFeel
-            ) { workout in
-                nextSheet = .workoutDetail(workout.asRecordedWorkout)
-                Task { await model.logManualWorkout(workout) }
-            }
+            quickLogSheet(
+                sport: quickLogInitialSport,
+                minutes: quickLogInitialMinutes,
+                feel: quickLogInitialFeel,
+                custom: customSport(in: model.planToday?.planned)
+            )
+        case let .logDay(item):
+            let isToday = item.date == today
+            // 今天按天气、状态调过的：标题下写调整后的说法，默认时长也用调整后的分钟数，两边对得上。
+            // 改成休息的（没有调整后的时长）照原安排说
+            let adjustedToday = isToday
+                ? model.planToday.flatMap { $0.planned.date == item.date && $0.adjustedMinutes != nil ? $0 : nil }
+                : nil
+            quickLogSheet(
+                sport: item.resolvedSport.flatMap { $0 == .mixed ? nil : $0 } ?? quickLogInitialSport,
+                minutes: adjustedToday?.adjustedMinutes ?? item.minutes ?? quickLogInitialMinutes,
+                feel: isToday ? quickLogInitialFeel : (item.intensity == .easy ? .easy : .moderate),
+                custom: customSport(in: item),
+                day: item,
+                planText: adjustedToday?.action ?? item.text
+            )
         case let .workoutDetail(workout):
             WorkoutDetailView(
                 // 按 id 取最新一份：在详情里取消计入后，页面要跟着变
@@ -436,6 +461,7 @@ struct PlanPage: View {
             AskView(
                 suggestions: model.askSuggestions,
                 initialQuestion: review.question,
+                initialQuestionLabel: review.label,
                 isWorkoutReview: true,
                 reviewedWorkoutID: review.workoutID,
                 weather: model.snapshot?.summary.weather,
@@ -626,12 +652,14 @@ struct PlanPage: View {
                 en: "\(done) done, \(left) left this week."
             ))
         }
-        // 「长按标记练完」只靠首页提示过一次不好发现：这周有能标的日子、用户还没标过时，在这里多说一句
-        if !markDoneUsed, plan.items.contains(where: { canMark($0, weathers: weathersByDate) && !$0.isDone }) {
+        // 「长按记一次」不好发现：这周有没记上的日子、用户还没标过或记过时，在这里多说一句。
+        // 手表或别的 App 自动记过训练的人基本用不上，不再挂着
+        if !markDoneUsed, !model.hasDeviceWorkouts,
+           plan.items.contains(where: { needsLog($0, markable: canMark($0, weathers: weathersByDate)) }) {
             lines.append(L10n.pick(
-                zhHans: "没戴表练的，长按那一天，选「标记练完」就行。",
-                zhHant: "沒戴錶練的，長按那一天，選「標記練完」就行。",
-                en: "Trained without your watch? Press and hold that day, then choose Mark Done."
+                zhHans: "练了没记上的，长按那一天，选「记一次训练」就行。",
+                zhHant: "練了沒記上的，長按那一天，選「記一次訓練」就行。",
+                en: "Trained but nothing was recorded? Press and hold that day, then choose Log a Workout."
             ))
         }
         if lines.isEmpty {
@@ -716,13 +744,7 @@ struct PlanPage: View {
     }
 
     private var recoveryContext: WorkoutRecovery.Context {
-        WorkoutRecovery.Context(
-            history: model.activeWorkouts,
-            weather: model.snapshot?.summary.weather,
-            sleepHours: model.snapshot?.summary.sleepHours,
-            sleepBaseline: model.snapshot?.sleepBaselineHours,
-            memory: memory
-        )
+        model.recoveryContext(memory: memory)
     }
 
     private var quickLogInitialSport: Profile.Sport {
@@ -734,6 +756,37 @@ struct PlanPage: View {
 
     private var quickLogInitialMinutes: Int {
         model.planToday?.adjustedMinutes ?? model.planToday?.planned.minutes ?? 30
+    }
+
+    /// 「记一次训练」：通用入口不带 day；从安排里某天进来带着那天，记好后长按提示不再出现。
+    /// 两个入口共用常练项目、已读训练（提示可能重复）和保存后的去向
+    private func quickLogSheet(
+        sport: Profile.Sport, minutes: Int, feel: ManualWorkout.Feel, custom: String?,
+        day: PlanItem? = nil, planText: String? = nil
+    ) -> QuickLogWorkoutSheet {
+        QuickLogWorkoutSheet(
+            initialSport: sport,
+            initialMinutes: minutes,
+            initialFeel: feel,
+            initialCustom: custom,
+            customSports: profile?.custom ?? [],
+            day: day?.date,
+            planText: planText,
+            existingWorkouts: model.activeWorkouts
+        ) { workout in
+            if day != nil { markDoneUsed = true }
+            nextSheet = .workoutDetail(workout.asRecordedWorkout)
+            Task { await model.logManualWorkout(workout) }
+        }
+    }
+
+    /// 安排里这天练的是常练里的具体项目（如「跳绳 30 分钟」）时，记的时候直接选上它
+    private func customSport(in item: PlanItem?) -> String? {
+        guard let item, let custom = profile?.custom, !custom.isEmpty else { return nil }
+        let title = item.title.lowercased()
+        return custom.first {
+            title.contains($0.lowercased()) || title.contains(Profile.displayName(forCustom: $0).lowercased())
+        }
     }
 
     private var quickLogInitialFeel: ManualWorkout.Feel {
@@ -856,6 +909,7 @@ struct PlanPage: View {
         let isPast = item.date < today
         let isEditable = !isPast
         let markable = canMark(item, weathers: weathers)
+        let needsLog = self.needsLog(item, markable: markable)
         let isStorm = weather.map(PlanAdjuster.restsOn) ?? false
         let adjustedPlan = (weather != nil && item.intensity != .rest)
             ? PlanAdjuster.adjust(item, weather: weather!, mood: mood, condition: condition, sport: sport)
@@ -983,16 +1037,23 @@ struct PlanPage: View {
             if isEditable {
                 Button { sheet = .dayEditor(item) } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
             } else if markable {
-                Button { sheet = .pastMark(item) } label: { rowContent }.buttonStyle(PressScaleButtonStyle())
+                // 什么都没记到的日子直接记一次；「健康」记到了但不够算练完、拉伸日、或已经练完的，问一句要不要标或取消
+                Button { sheet = needsLog ? .logDay(item) : .pastMark(item) } label: { rowContent }
+                    .buttonStyle(PressScaleButtonStyle())
             } else {
                 rowContent
             }
         }
         .contextMenu {
             if markable {
-                Button(item.isDone ? "取消练完" : "标记练完",
-                       systemImage: item.isDone ? "arrow.uturn.backward" : "checkmark.circle") {
-                    toggleMarked(item)
+                if item.isDone {
+                    Button("取消练完", systemImage: "arrow.uturn.backward") { toggleMarked(item) }
+                } else if needsLog {
+                    Button(L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
+                           systemImage: "plus.circle") { sheet = .logDay(item) }
+                } else {
+                    // 「健康」里已经有这天的训练只是不够算练完（不再记一遍免得重复），或是拉伸日：直接标上
+                    Button("标记练完", systemImage: "checkmark.circle") { toggleMarked(item) }
                 }
             }
             if isEditable {
@@ -1000,11 +1061,20 @@ struct PlanPage: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityHint(
-            isEditable
-                ? LocalizedStringKey("点按修改这天的训练类型或时长")
-                : (markable ? LocalizedStringKey("点按补标或取消练完") : LocalizedStringKey(""))
-        )
+        .accessibilityHint(rowHint(item, isEditable: isEditable, markable: markable, needsLog: needsLog))
+    }
+
+    private func rowHint(_ item: PlanItem, isEditable: Bool, markable: Bool, needsLog: Bool) -> String {
+        if isEditable {
+            return L10n.pick(zhHans: "点按修改这天的训练类型或时长", zhHant: "點按修改這天的訓練類型或時長",
+                             en: "Tap to change this day's workout or duration")
+        }
+        guard markable else { return "" }
+        if item.isDone { return L10n.pick(zhHans: "点按取消练完", zhHant: "點按取消練完", en: "Tap to undo done") }
+        if needsLog {
+            return L10n.pick(zhHans: "点按记一次这天的训练", zhHant: "點按記一次這天的訓練", en: "Tap to log this day's workout")
+        }
+        return L10n.pick(zhHans: "点按标记练完", zhHant: "點按標記練完", en: "Tap to mark done")
     }
 
     private func meta(_ item: PlanItem) -> String {
@@ -1373,6 +1443,10 @@ struct PlanPage: View {
                 // 和本机排一致：第一份安排直接生效（随时能重排或点某天改），重新排才先看预览再应用
                 if draft.target.isAdjustment { preview = (draft, request) }
                 else { applyDraft(draft, request: request) }
+            } catch PlanDraft.ValidationError.empty {
+                // 偶人看完觉得原安排正合适：照实说，不当成没调成
+                guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
+                planNote = PlanService.unchangedNote
             } catch {
                 guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
                 // AI 排课次数用完：和「安排这周」里提前知道用完一样，新排一周直接在本机排；调整就保留原安排，说一声
@@ -1417,6 +1491,12 @@ struct PlanPage: View {
                 plannedIntensity: PlanAdjuster.restsOn(conditionsByDate[item.date], intensity: item.intensity)
                     ? .rest : item.intensity,
                 isDone: item.isDone)
+    }
+
+    /// 这天要的是「记一次训练」而不是只打个勾：能标、还没练完、「健康」里这天也什么都没记到。
+    /// 拉伸恢复除外：「记一次训练」里没有拉伸（拉伸本身就是恢复），这天照旧直接标练完
+    private func needsLog(_ item: PlanItem, markable: Bool) -> Bool {
+        markable && !item.isDone && item.recordedMinutes == nil && item.resolvedSport != .mobility
     }
 
     /// 统一落盘、更新动画并通知主模型刷新，避免每个修改操作重复同一套收尾逻辑
@@ -1482,6 +1562,11 @@ struct PlanPage: View {
         let effectiveList = (request.sports.isEmpty && request.customSports.isEmpty)
             ? [SharedStore.effectiveSport(demo: demo)] : request.sports
         if target.isAdjustment {
+            // 和让偶人调一样先看能不能调：没有可调的日子就直说，不让人去「少选一天」
+            if let reason = PlanService.draftBlockReason(target) {
+                planNote = reason
+                return
+            }
             do {
                 let draft = try PlanTemplate.draft(
                     for: target, sports: effectiveList, customSports: request.customSports,
@@ -1493,7 +1578,10 @@ struct PlanPage: View {
                                      zhHant: "今天雷雨，先休息。可以少排一天訓練。",
                                      en: "Today's a Storm day, so rest comes first. Try planning one fewer workout.")
             } catch PlanDraft.ValidationError.empty {
-                planNote = L10n.pick(zhHans: "原来的安排不用动。", zhHant: "原來的安排不用動。", en: "Your current plan can stay as is.")
+                planNote = PlanService.unchangedNote
+            } catch PlanDraft.ValidationError.incomplete {
+                planNote = L10n.pick(zhHans: "这份安排没有可调整的日期了。", zhHant: "這份安排沒有可調整的日期了。",
+                                     en: "There are no remaining days to adjust.")
             } catch {
                 planNote = L10n.pick(zhHans: "剩下的日子排不下这么多天训练了，少选一天试试。", zhHant: "剩下的日子排不下這麼多天訓練了，少選一天試試。",
                                      en: "The remaining days can't fit that workout count.")

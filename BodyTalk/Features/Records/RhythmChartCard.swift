@@ -321,14 +321,18 @@ struct RhythmChartCard: View {
                             .opacity(0.65)
                         Spacer()
                         if let baseline {
-                            // 虚线小样就是图里那条「平时」参考线的图例，图内不再重复标数字
+                            // 虚线小样就是图里那条「平时」参考线的图例，图内不再重复标数字。
+                            // 「平时」本来就是「健康」里近 30 天的平均：看 30 天时它和左边的均值几乎是同一个数，只留图例不报数；
+                            // 看 14 天、或刚装 App 记录还不满两周时，两个数说的是不同的事，照样报。没有个人睡眠基线时虚线是固定的够睡时长，也报数
+                            let showsValue = windowDays < 30 || (metric == .sleep && sleepBaseline == nil)
                             HStack(spacing: 5) {
                                 dashSwatch
-                                Text(L10n.pick(
-                                    zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
-                                    zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
-                                    en: "Usual \(metric.format(baseline)) \(metric.unit)"
-                                ))
+                                Text(showsValue
+                                     ? L10n.pick(
+                                         zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
+                                         zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
+                                         en: "Usual \(metric.format(baseline)) \(metric.unit)")
+                                     : L10n.pick(zhHans: "平时", zhHant: "平時", en: "Usual"))
                                     .monospacedDigit()
                             }
                             .font(.caption.weight(.medium))

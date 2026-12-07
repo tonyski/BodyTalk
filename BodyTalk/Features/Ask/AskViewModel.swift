@@ -11,7 +11,10 @@ final class AskViewModel {
     struct Turn: Identifiable {
         let id = UUID()
         let role: ChatMessage.Role
+        /// 发给偶人的原话
         var text: String
+        /// 气泡里显示的话（复盘时是「复盘一下昨天的跑步」）；nil 就显示 text
+        var displayText: String? = nil
         var evidence: [Evidence] = []
         var failed = false
         /// 今天再问也答不了的原因；nil 是断网这类，过会儿能「再问一次」
@@ -26,6 +29,8 @@ final class AskViewModel {
     private let persistsSession: Bool
     /// 练完复盘的对话：带进来的第一问按复盘发（后台记作 review），不占每天那一问；接着问的才算提问
     private let isWorkoutReview: Bool
+    /// 复盘对话里点了「新对话」：带进来的那一问已经翻篇，之后问的都是普通提问，不再按复盘发
+    private var reviewDismissed = false
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
     private(set) var options: [SuggestedQuestion] = []
@@ -137,6 +142,7 @@ final class AskViewModel {
         note = nil
         if persistsSession { Self.sessionCache = nil }
         if let reviewKey { Self.reviewCache[reviewKey] = nil }
+        if isWorkoutReview { reviewDismissed = true }
         loadOptions()
     }
 
@@ -155,7 +161,7 @@ final class AskViewModel {
     }
 
     /// 发出一个问题。回答在 answering 里跑，页面关掉时可以取消。上一个还在答时不接。
-    func submit(_ question: String, planIntent: PlanIntent? = nil) {
+    func submit(_ question: String, planIntent: PlanIntent? = nil, displayText: String? = nil) {
         guard answering == nil else { return }
         stopSuggesting()
         options = []
@@ -163,12 +169,14 @@ final class AskViewModel {
         pinned = nil
         let intent = planIntent ?? (turns.last?.failed == true && turns.dropLast().last?.text == question
             ? turns.dropLast().last?.planIntent : nil)
+        // 重问同一句（「再问一次」、开通会员后接着问）时，气泡沿用原来的短说法
+        let label = displayText ?? turns.last { $0.role == .user && $0.text == question }?.displayText
         // 开通会员后接着问刚才等着的那一问：撤掉那次没答的一来一回，对话里不留「今天问过了」
         if turns.last?.blocked == .needsMembership, turns.dropLast().last?.text == question {
             turns.removeLast(2)
         }
         answering = Task { [weak self] in
-            await self?.send(question, planIntent: intent)
+            await self?.send(question, planIntent: intent, displayText: label)
             // 被取消时 cancel() 已经清过了，不再动它
             guard !Task.isCancelled else { return }
             self?.answering = nil
@@ -246,7 +254,7 @@ final class AskViewModel {
 
     /// 复盘刚答完：回答下面放「安排这周 / 调整下一练」，选项里就不再放排课类问题，同一屏只留一个排课入口
     var offersWorkoutPlan: Bool {
-        guard isWorkoutReview, let last = turns.last, last.role == .assistant, !last.failed, !last.savedPlan else { return false }
+        guard isWorkoutReview, !reviewDismissed, let last = turns.last, last.role == .assistant, !last.failed, !last.savedPlan else { return false }
         return turns.filter { $0.role == .user }.count == 1
     }
 
@@ -267,12 +275,13 @@ final class AskViewModel {
 
         // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
         if turns.last?.draft != nil { return }
-        if let last = turns.last, last.failed {
+        // 本机排出来和现在一样、等开通会员的那一问没算失败，也走这里：下面只放开通会员，不再要一组「接着问」
+        if let last = turns.last, last.failed || last.blocked == .needsMembership {
             // 等开通的那一问不放选项，下面是开通会员的按钮；开通之后就能「再问一次」
             if last.blocked == .tomorrow || (last.blocked == .needsMembership && !Membership.shared.isActivated) {
                 options = []
             } else if let prev = turns.dropLast().last {
-                options = [SuggestedQuestion(text: prev.text, planIntent: prev.planIntent)]
+                options = [SuggestedQuestion(text: prev.text, planIntent: prev.planIntent, displayText: prev.displayText)]
             } else {
                 options = []
             }
@@ -401,11 +410,11 @@ final class AskViewModel {
         }
     }
 
-    private func send(_ question: String, planIntent: PlanIntent?) async {
+    private func send(_ question: String, planIntent: PlanIntent?, displayText: String? = nil) async {
         let history = self.history
-        // 复盘还没答成过（第一次问，或失败后重试）才算复盘
-        let isReview = isWorkoutReview && !turns.contains { $0.role == .assistant && !$0.failed }
-        turns.append(Turn(role: .user, text: question, planIntent: planIntent))
+        // 复盘还没答成过（第一次问，或失败后重试）才算复盘；点过「新对话」后问的不算
+        let isReview = isWorkoutReview && !reviewDismissed && !turns.contains { $0.role == .assistant && !$0.failed }
+        turns.append(Turn(role: .user, text: question, displayText: displayText, planIntent: planIntent))
         let answer = Turn(role: .assistant, text: "")
         let id = answer.id
         turns.append(answer)
@@ -511,6 +520,10 @@ final class AskViewModel {
         } catch AIError.rateLimited, AIError.planMembershipRequired {
             guard !Task.isCancelled else { return }
             planLocally()
+        } catch PlanDraft.ValidationError.empty {
+            // 偶人看完觉得原安排正合适：这是个回答，不是没送到，不给「再问一次」
+            guard !Task.isCancelled else { return }
+            update(answerID) { $0.text = PlanService.unchangedNote }
         } catch {
             guard !Task.isCancelled else { return }
             update(answerID) { fail(&$0, with: error) }
@@ -537,8 +550,21 @@ final class AskViewModel {
                             zhHant: "免費 AI 排課已體驗過，這份是按你的偏好在本機排的，先看看。",
                             en: "Free AI plan trial used, so this draft was built on your iPhone from your preferences.")
         } catch PlanDraft.ValidationError.empty {
-            turn.text = L10n.pick(zhHans: "原来的安排不用动。", zhHant: "原來的安排不用動。", en: "Your current plan can stay as is.")
-            turn.failed = true
+            // 本机模板没读这句要求，排出来和现在一样：如实说是按偏好排的，不说成「偶人看过、原来的正合适」。
+            // unchangedNote 只留给 AI 真看过要求、判断不用改的时候
+            if Membership.shared.isActivated {
+                turn.text = L10n.pick(
+                    zhHans: "今天让偶人排了好多回。按你的偏好在本机排了一份，和现在的安排一样，先照着练；明天再让偶人按你说的调。",
+                    zhHant: "今天讓偶人排了好多回。按你的偏好在本機排了一份，和現在的安排一樣，先照著練；明天再讓偶人按你說的調。",
+                    en: "Dollman's planned a lot today. A plan built on your iPhone from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
+            } else {
+                turn.text = L10n.pick(
+                    zhHans: "免费 AI 排课已体验过。按你的偏好在本机排了一份，和现在的安排一样，先照着练；开通会员可以让偶人按你说的调。",
+                    zhHant: "免費 AI 排課已體驗過。按你的偏好在本機排了一份，和現在的安排一樣，先照著練；開通會員可以讓偶人按你說的調。",
+                    en: "Free AI plan trial used. A plan built on your iPhone from your preferences matches your current one. Go Pro to have Dollman adjust it your way.")
+                // 下面给「开通会员」，开通后接着发这一问，偶人照着要求调
+                turn.blocked = .needsMembership
+            }
         } catch {
             turn.text = L10n.pick(zhHans: "剩下的日子排不下了，去训练页重新选类型和天数试试。",
                                   zhHant: "剩下的日子排不下了，去訓練頁重新選類型和天數試試。",

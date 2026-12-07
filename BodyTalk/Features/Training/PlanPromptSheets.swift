@@ -84,7 +84,7 @@ struct PastMarkSheet: View {
                     dismiss()
                 }
             } else {
-                PrimarySheetButton(title: L10n.pick(zhHans: "补标这天练完了", zhHant: "補標這天練完了", en: "Mark Done")) {
+                PrimarySheetButton(title: L10n.pick(zhHans: "标记练完", zhHant: "標記練完", en: "Mark Done")) {
                     onConfirm()
                     dismiss()
                 }

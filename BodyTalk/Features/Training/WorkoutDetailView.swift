@@ -4,6 +4,8 @@ import SwiftUI
 struct WorkoutReviewRequest: Hashable {
     let workoutID: String
     let question: String
+    /// 对话气泡里显示的短说法；完整的 question 照样发给偶人
+    var label: String? = nil
 }
 
 /// 单次训练简报：纯本地算出的数据对比、练后恢复、补给方向与下一步建议。
@@ -17,6 +19,7 @@ struct WorkoutDetailView: View {
     var onDeleteManual: ((_ id: String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmingDelete = false
     @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 32
     private let calendar = Calendar.current
 
@@ -24,13 +27,18 @@ struct WorkoutDetailView: View {
         WorkoutRecovery.brief(for: workout, context: context, calendar: calendar)
     }
 
-    /// 「练后怎么恢复、这顿怎么吃」只对今天练完的训练有意义（含跨零点刚练完的夜练）；更早的只看对比和下次
+    /// 「练后怎么恢复、这顿怎么吃」只对今天练完的训练有意义（含跨零点刚练完的夜练）；更早的只看对比，最近一次还有「下次」
     private var showsRecovery: Bool { workout.finishedToday(calendar: calendar) }
+
+    /// 「下次」只给同类运动里最近的一次（见 WorkoutRecovery.showsNextStep）
+    private var showsNextStep: Bool {
+        WorkoutRecovery.showsNextStep(for: workout, history: context.history)
+    }
 
     private var isManual: Bool { workout.isManual == true }
 
     private var subtitle: String {
-        let time = Fmt.workoutTime(workout.date, calendar: calendar)
+        let time = Fmt.workoutTime(workout.date, timeUnknown: workout.timeUnknown == true, calendar: calendar)
         return isManual
             ? L10n.pick(zhHans: "\(time) · 手动记录", zhHant: "\(time) · 手動記錄", en: "\(time) · Manual")
             : time
@@ -72,19 +80,24 @@ struct WorkoutDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Section {
-                    if showsRecovery {
-                        guidanceRow(icon: "figure.cooldown", title: L10n.pick(zhHans: "恢复", zhHant: "恢復", en: "Recovery"), text: brief.recovery)
-                        guidanceRow(icon: "drop.fill", title: L10n.pick(zhHans: "吃喝", zhHant: "飲食", en: "Fuel"), text: brief.nutrition)
+                if showsRecovery || showsNextStep {
+                    Section {
+                        if showsRecovery {
+                            guidanceRow(icon: "figure.cooldown", title: L10n.pick(zhHans: "恢复", zhHant: "恢復", en: "Recovery"), text: brief.recovery)
+                            guidanceRow(icon: "drop.fill", title: L10n.pick(zhHans: "吃喝", zhHant: "飲食", en: "Fuel"), text: brief.nutrition)
+                        }
+                        if showsNextStep {
+                            guidanceRow(icon: "arrow.forward.circle", title: L10n.pick(zhHans: "下次", zhHant: "下次", en: "Next"), text: brief.nextStep)
+                        }
                     }
-                    guidanceRow(icon: "arrow.forward.circle", title: L10n.pick(zhHans: "下次", zhHant: "下次", en: "Next"), text: brief.nextStep)
                 }
 
                 if allowsAI, let onAskReview {
                     AskDollListSection(title: L10n.pick(zhHans: "问偶人细聊这次", zhHant: "問偶人細聊這次", en: "Ask Dollman about this workout")) {
                         onAskReview(WorkoutReviewRequest(
                             workoutID: workout.id,
-                            question: WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar)))
+                            question: WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar),
+                            label: WorkoutRecovery.reviewLabel(for: workout, calendar: calendar)))
                     }
                 }
             }
@@ -96,7 +109,7 @@ struct WorkoutDetailView: View {
         .readingList()
         .listSectionSpacing(14)
         .sheetHeader(Text(workout.name), subtitle: subtitle)
-        .presentationDetents([.medium, .large])
+        .rootSheetDetents([.medium, .large])
         .readingSheetBackground()
     }
 
@@ -219,9 +232,23 @@ struct WorkoutDetailView: View {
                 SourcesLink(focus: [.activity, .load, .recovery])
             }
             if isManual, let onDeleteManual {
+                // 手动记的不在「健康」里，删了找不回来；这一行又紧挨着「依据与参考」，点了先确认一下。
+                // 列表里左滑删除不再问：滑出来再点，本身就是确认
                 Button("删除这条记录", role: .destructive) {
-                    onDeleteManual(workout.id)
-                    dismiss()
+                    confirmingDelete = true
+                }
+                .confirmationDialog(
+                    L10n.pick(zhHans: "删除这条记录？", zhHant: "刪除這條記錄？", en: "Delete this workout?"),
+                    isPresented: $confirmingDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("删除", role: .destructive) {
+                        onDeleteManual(workout.id)
+                        dismiss()
+                    }
+                } message: {
+                    // 顶栏已写着「手动记录」，这里只说后果；短到一行，不把「健康」之类的词拆成两行
+                    Text(L10n.pick(zhHans: "删了就找不回来。", zhHant: "刪了就找不回來。", en: "This can't be undone."))
                 }
             } else if !isManual, let onToggleIgnore {
                 Button(workout.isIgnored ? "恢复计入" : "不计入训练") {

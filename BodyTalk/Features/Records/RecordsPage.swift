@@ -15,10 +15,17 @@ struct RecordsPage: View {
     var dismissSheetRequest = 0
 
     @State private var windowDays = 30
+    /// 记满几天才出节奏图：一两根柱子看不出节奏
+    private static let minChartDays = 3
+    /// 规律卡的进度条要凑够几天
+    private static let patternTargetDays = 7
     @State private var sheet: Sheet?
     /// 当前面板关掉后接力弹出的下一个面板（如从单日详情转去「问问偶人」），避免叠双层弹窗
     @State private var nextSheet: Sheet?
     @State private var lastSheet: Sheet?
+    /// 弹层打开时读一次的偏好：单日详情里训练简报要用（见 workoutContext）
+    /// 默认值不读盘：@State 的初始值每次重建页面都会算一遍。只在每次开弹层时读（见 onChange(of: sheet?.id)）
+    @State private var sheetMemory = UserMemory()
     @State private var showingPaywall = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -73,14 +80,17 @@ struct RecordsPage: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !allDays.isEmpty {
                         verdictHeader(verdict: verdict, showsRangeToggle: showsRangeToggle)
-                        RhythmChartCard(
-                            records: slice,
-                            windowDays: effectiveWindow,
-                            sleepBaseline: sleepBaseline,
-                            today: today,
-                            resetKey: ChartResetKey(scenarioRevision: model.demoScenarioRevision, windowDays: effectiveWindow),
-                            onOpenDetail: { sheet = .dayDetail($0) }
-                        )
+                        // 一两根柱子看不出节奏：记满 3 天再出图，之前只看下面的进度
+                        if slice.count >= Self.minChartDays {
+                            RhythmChartCard(
+                                records: slice,
+                                windowDays: effectiveWindow,
+                                sleepBaseline: sleepBaseline,
+                                today: today,
+                                resetKey: ChartResetKey(scenarioRevision: model.demoScenarioRevision, windowDays: effectiveWindow),
+                                onOpenDetail: { sheet = .dayDetail($0) }
+                            )
+                        }
                         patternsCard(
                             patterns: patterns, sampleDays: slice.count,
                             hasMetrics: slice.contains { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil })
@@ -89,7 +99,11 @@ struct RecordsPage: View {
                         } else if allDays.count > 1 {
                             allRecordsRowButton(allCount: allDays.count)
                         }
-                        letterCard(today: today)
+                        // 规律卡还在走进度条、且报的天数和这周记的一样时，来信卡不再重复报数；
+                        // 规律卡数的是窗口里的天数，跨周时和「这周」对不上，来信卡照常说
+                        letterCard(
+                            today: today,
+                            progressDays: patterns.isEmpty && slice.count < Self.patternTargetDays ? slice.count : nil)
                     } else {
                         emptyHeader
                     }
@@ -108,7 +122,7 @@ struct RecordsPage: View {
                 Color.clear.frame(height: 44)
             }
         }
-        // 规律解锁行会唤起付费墙：进入记录页时先备好价格和「前 1 周免费」
+        // 规律解锁行会唤起付费墙：进入记录页时先备好价格和试用徽章
         .task(id: showsAllPatterns) {
             if !showsAllPatterns { await Membership.shared.loadSavingsIfNeeded() }
         }
@@ -121,24 +135,36 @@ struct RecordsPage: View {
         .sheet(isPresented: $showingPaywall) {
             PaywallView(reason: .patterns)
         }
-        .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
+        .onChange(of: sheet?.id) { _, _ in
+            if let sheet {
+                lastSheet = sheet
+                sheetMemory = SharedStore.loadMemory()
+            }
+        }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
             switch activeSheet {
             case let .dayDetail(record):
-                DayRecordDetailSheet(
-                    record: record,
-                    sleepBaseline: sleepBaseline,
-                    plan: model.plan,
-                    allowsAI: allowsAI,
-                    onAskDay: relayAsk
-                )
+                // 包一层导航：这天的训练能在同一个弹层里点进去看
+                SheetNavigation {
+                    DayRecordDetailSheet(
+                        record: record,
+                        sleepBaseline: sleepBaseline,
+                        plan: model.plan,
+                        allowsAI: allowsAI,
+                        onAskDay: relayAsk,
+                        workouts: model.activeWorkouts,
+                        workoutContext: workoutContext
+                    )
+                }
             case .allRecords:
                 AllRecordsArchiveSheet(
                     records: allDays.reversed(),
                     sleepBaseline: sleepBaseline,
                     plan: model.plan,
                     allowsAI: allowsAI,
-                    onAskDay: relayAsk
+                    onAskDay: relayAsk,
+                    workouts: model.activeWorkouts,
+                    workoutContext: workoutContext
                 )
             case let .ask(question):
                 AskView(
@@ -156,6 +182,11 @@ struct RecordsPage: View {
                 )
             }
         }
+    }
+
+    /// 单日详情里点开某次训练时用的简报上下文，和训练页同一份。偏好（目标、伤病）在弹层打开时读一次，不在每次重绘时读盘
+    private var workoutContext: WorkoutRecovery.Context {
+        model.recoveryContext(memory: sheetMemory)
     }
 
     private func relayAsk(_ question: String) {
@@ -255,7 +286,7 @@ struct RecordsPage: View {
                 .opacity(0.75)
 
             if patterns.isEmpty {
-                let target = 7
+                let target = Self.patternTargetDays
                 let progress = min(Double(sampleDays) / Double(target), 1)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(sampleDays < target
@@ -485,11 +516,13 @@ struct RecordsPage: View {
 
     /// 还没收到过信时，顶栏没有「来信」，新用户不知道有这回事：说这周记了几天、记满几天周日会收到。
     /// 收到第一封以后交给顶栏「来信」（有新信带红点）和首页偶人旁的信封，这里不再重复放入口
-    @ViewBuilder private func letterCard(today: Date) -> some View {
+    /// `progressDays`：规律卡正在用进度条报「已记 N 天」时的 N；和这周记的天数一样就不重复说
+    @ViewBuilder private func letterCard(today: Date, progressDays: Int?) -> some View {
         if model.letters.isEmpty {
             let needed = LetterService.minDaysForLetter
             let recorded = LetterService.upcomingWeekEnd(now: today)
                 .map { LetterService.recordedDays(endingOn: $0, in: model.days) } ?? 0
+            let showsCount = progressDays != recorded
             HStack(spacing: 12) {
                 Image(systemName: "envelope")
                     .font(.footnote.weight(.semibold))
@@ -503,9 +536,12 @@ struct RecordsPage: View {
                          ? L10n.pick(zhHans: "这周记够了，周日晚上偶人给你写一封信。",
                                      zhHant: "這週記夠了，週日晚上偶人給你寫一封信。",
                                      en: "You've logged enough this week — Dollman will write you a letter Sunday evening.")
-                         : L10n.pick(zhHans: "这周记满 \(needed) 天，周日晚上偶人给你写一封信。已记 \(recorded) 天。",
-                                     zhHant: "這週記滿 \(needed) 天，週日晚上偶人給你寫一封信。已記 \(recorded) 天。",
-                                     en: "Log \(needed) days this week and Dollman writes you a letter Sunday evening. \(recorded) so far."))
+                         : L10n.pick(zhHans: "这周记满 \(needed) 天，周日晚上偶人给你写一封信。",
+                                     zhHant: "這週記滿 \(needed) 天，週日晚上偶人給你寫一封信。",
+                                     en: "Log \(needed) days this week and Dollman writes you a letter Sunday evening.")
+                            + (showsCount
+                               ? L10n.pick(zhHans: "这周已记 \(recorded) 天。", zhHant: "這週已記 \(recorded) 天。", en: " \(recorded) so far this week.")
+                               : ""))
                         .font(.footnote)
                         .opacity(0.7)
                         .fixedSize(horizontal: false, vertical: true)

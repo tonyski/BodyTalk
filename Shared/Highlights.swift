@@ -140,7 +140,7 @@ enum Highlights {
         if let best = week.filter({ $0.sleepHours != nil }).max(by: { $0.sleepHours! < $1.sleepHours! }),
            let hours = best.sleepHours, hours >= 6 {
             // 睡眠记在醒来那天，所以说「哪天早上醒来」，不说「哪天晚上」
-            let weekday = Fmt.date(best.date, "EEEE")
+            let weekday = Fmt.weekdayName(best.date)
             let h = Fmt.one(hours)
             candidates.append((.sleep, L10n.pick(
                 zhHans: "本周之最：睡得最久的一觉有 \(h) 小时（\(weekday)早上醒来）。",
@@ -151,7 +151,7 @@ enum Highlights {
         // 静息心率是当天的值（不像 HRV 是 3 日均值），能落到具体哪一天；至少 3 天有记录才比
         let restingDays = week.filter { $0.restingHR != nil }
         if restingDays.count >= 3, let low = restingDays.min(by: { $0.restingHR! < $1.restingHR! }), let bpm = low.restingHR {
-            let weekday = Fmt.date(low.date, "EEEE")
+            let weekday = Fmt.weekdayName(low.date)
             let b = Fmt.int(bpm)
             candidates.append((.restingHR, L10n.pick(
                 zhHans: "本周之最：静息心率最低的一天是 \(b) bpm（\(weekday)）。",

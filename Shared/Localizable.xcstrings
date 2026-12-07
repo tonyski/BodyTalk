@@ -3987,29 +3987,6 @@
         }
       }
     },
-    "点按修改这天的训练类型或时长" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap to edit workout type or duration"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点按修改这天的训练类型或时长"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點按修改這天的訓練類型或時長"
-          }
-        }
-      }
-    },
     "点按取消「练完了」" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4144,29 +4121,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點按標記今天練完了"
-          }
-        }
-      }
-    },
-    "点按补标或取消练完" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap to toggle completed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点按补标或取消练完"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點按補標或取消練完"
           }
         }
       }
@@ -4351,29 +4305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "補標這天練完了"
-          }
-        }
-      }
-    },
-    "补记" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log Workout"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "补记"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "補記"
           }
         }
       }

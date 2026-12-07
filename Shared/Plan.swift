@@ -134,6 +134,8 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     var actualSport: Profile.Sport? = nil
     /// 当天实际练得最久的那项运动名称（如「跑步」「HIIT」「传统力量训练」）
     var actualLabel: String? = nil
+    /// recordedMinutes 全是在偶人里手动记的：说「你记了」，不说「「健康」记到了」
+    var recordedIsManual: Bool? = nil
     /// 用户自己标的练没练（见 DayRecord.markedDone）：true 练完、false 没练、nil 跟着「健康」
     var markedDone: Bool? = nil
 
@@ -189,6 +191,16 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+extension PlanItem {
+    /// 这天记到的时长和项目：「45 分钟（跑步）」「45 min (Running)」。补标练完的提示和单日编辑里共用
+    var recordedDetail: String? {
+        guard let mins = recordedMinutes, mins > 0 else { return nil }
+        let label = actualLabel ?? actualSport?.title
+        return L10n.pick(zhHans: "\(mins) 分钟", zhHant: "\(mins) 分鐘", en: "\(mins) min")
+            + (label.map { L10n.isEnglish ? " (\($0))" : "（\($0)）" } ?? "")
+    }
+}
+
 struct WeekPlan: Codable, Sendable, Equatable {
     /// 按日期从早到晚，一天最多一条
     let items: [PlanItem]
@@ -228,6 +240,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
                 item.recordedMinutes = nil
                 item.actualSport = nil
                 item.actualLabel = nil
+                item.recordedIsManual = nil
                 item.markedDone = nil
                 return item
             }
@@ -242,13 +255,16 @@ struct WeekPlan: Codable, Sendable, Equatable {
             let dominant = (eligible.isEmpty ? dayWorkouts : eligible).max { $0.minutes < $1.minutes }
             let displayMinutes = eligibleMinutes > 0 ? eligibleMinutes : rawMinutes
             if displayMinutes >= 5 {
+                let counted = eligibleMinutes > 0 ? eligible : dayWorkouts
                 item.recordedMinutes = Int(displayMinutes.rounded())
                 item.actualSport = dominant?.sport
                 item.actualLabel = dominant?.displayName
+                item.recordedIsManual = counted.allSatisfy { ManualWorkout.isManualID($0.stableID) }
             } else {
                 item.recordedMinutes = nil
                 item.actualSport = nil
                 item.actualLabel = nil
+                item.recordedIsManual = nil
             }
 
             let adjusted = weathers[item.date].map {
@@ -305,12 +321,12 @@ struct WeekPlan: Codable, Sendable, Equatable {
             date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity, sport: b.sport,
             isDefaultSession: b.isDefaultSession,
             doneMinutes: a.doneMinutes, recordedMinutes: a.recordedMinutes, actualSport: a.actualSport,
-            actualLabel: a.actualLabel, markedDone: a.markedDone)
+            actualLabel: a.actualLabel, recordedIsManual: a.recordedIsManual, markedDone: a.markedDone)
         next[idxB] = PlanItem(
             date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity, sport: a.sport,
             isDefaultSession: a.isDefaultSession,
             doneMinutes: b.doneMinutes, recordedMinutes: b.recordedMinutes, actualSport: b.actualSport,
-            actualLabel: b.actualLabel, markedDone: b.markedDone)
+            actualLabel: b.actualLabel, recordedIsManual: b.recordedIsManual, markedDone: b.markedDone)
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
@@ -336,6 +352,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
             recordedMinutes: current.recordedMinutes,
             actualSport: current.actualSport,
             actualLabel: current.actualLabel,
+            recordedIsManual: current.recordedIsManual,
             markedDone: current.markedDone
         )
         return WeekPlan(items: next, createdAt: createdAt)
@@ -409,6 +426,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
 // MARK: - AI 安排预览
 
 struct PlanDraft: Sendable, Equatable {
+    /// `empty`：调整后和原安排一模一样，说「不用动」就好，不算出错；一天都没给的算 `incomplete`
     enum ValidationError: Error, Equatable {
         case empty, incomplete, invalidSchedule, stormNeedsRest
     }
@@ -471,7 +489,7 @@ struct PlanDraft: Sendable, Equatable {
         func draft(from proposal: WeekPlan, note: String?) throws -> PlanDraft {
             let allowed = Set(dates)
             let proposed = proposal.items.filter { allowed.contains($0.date) }
-            guard !proposed.isEmpty else { throw ValidationError.empty }
+            guard !proposed.isEmpty else { throw ValidationError.incomplete }
             if !isAdjustment, proposed.count != dates.count {
                 throw ValidationError.incomplete
             }
@@ -968,6 +986,8 @@ enum AskPlanIntent: String, Sendable, Equatable, Hashable {
 struct SuggestedQuestion: Sendable, Equatable, Hashable {
     let text: String
     var planIntent: AskPlanIntent? = nil
+    /// 选项上显示的短说法（复盘时「复盘一下昨天的跑步」）；发出去的仍是完整的 text
+    var displayText: String? = nil
 
     /// 解析模型输出的结构化推荐问题（兼容旧版纯字符串数组），并对明确排课/调课句式做去问号兜底识别。
     static func parse(_ content: String, maxCount: Int) -> [SuggestedQuestion] {

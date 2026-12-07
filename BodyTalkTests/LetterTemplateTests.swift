@@ -4,7 +4,8 @@ import Testing
 /// 周日来信的本地模板与「本周之最」：每周不重样，记过近期状态的那周说法要对
 struct LetterTemplateTests {
     private let calendar = Calendar(identifier: .gregorian)
-    private let sunday = Calendar(identifier: .gregorian).startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+    /// 2027-01-17，真的是个周日（来信的那天）
+    private let sunday = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: 17))!
 
     private func day(
         _ offset: Int, weather: Weather = .sunny, sleep: Double? = 7.4, restingHR: Double? = 55,
@@ -81,7 +82,8 @@ struct LetterTemplateTests {
         #expect(first?.contains("睡得最久的一觉") == true)
         let lastLetter = "正文。\n\n\(first!)\n\n—— 偶人"
         let second = Highlights.bestOfWeek(calmWeek, previousLetter: lastLetter)
-        #expect(second == "本周之最：静息心率最低的一天是 52 bpm（\(Fmt.date(sunday, "EEEE"))）。")
+        // 星期名和记录列表一样用「周日」，不用「星期日」
+        #expect(second == "本周之最：静息心率最低的一天是 52 bpm（周日）。")
         // 再下一周轮回睡眠
         let third = Highlights.bestOfWeek(calmWeek, previousLetter: "正文。\n\n\(second!)\n\n—— 偶人")
         #expect(third?.contains("睡得最久的一觉") == true)

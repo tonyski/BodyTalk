@@ -16,6 +16,12 @@ enum PlanService {
             : L10n.pick(zhHans: "帮我排这周的训练", zhHant: "幫我排這週的訓練", en: "Plan my training this week")
     }
 
+    /// 调整完和原安排一模一样（偶人或本机都觉得不用改）：照实说不用动，不说成「没调成」
+    static var unchangedNote: String {
+        L10n.pick(zhHans: "原来的安排正合适，不用动。", zhHant: "原來的安排正合適，不用動。",
+                  en: "Your current plan already fits. No changes needed.")
+    }
+
     static func draftTarget(
         now: Date = Date(), trainingDays: Int? = nil, workoutDayChange: Int? = nil,
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool

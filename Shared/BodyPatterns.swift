@@ -182,17 +182,18 @@ enum BodyPatterns {
                     en: "As your daily Body Weather builds up, your long-term recovery patterns will appear here."
                 )
             } else if records.contains(where: { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil }) {
+                // 记了几天只在下面「偶人观察到的规律」的进度条里说一次，这里不重复报数
                 L10n.pick(
-                    zhHans: "已经记了 \(total) 天。再攒几天数据，我就能看出你的睡眠、训练和恢复规律。",
-                    zhHant: "已經記了 \(total) 天。再攢幾天資料，我就能看出你的睡眠、訓練和恢復規律。",
-                    en: "Logged \(total) \(total == 1 ? "day" : "days") so far. Give me a few more days and I'll spot your sleep, training, and recovery patterns."
+                    zhHans: "再攒几天数据，我就能看出你的睡眠、训练和恢复规律。",
+                    zhHant: "再攢幾天資料，我就能看出你的睡眠、訓練和恢復規律。",
+                    en: "Give me a few more days and I'll spot your sleep, training, and recovery patterns."
                 )
             } else {
                 // 没有睡眠和心率数据时，不许诺看不出来的规律
                 L10n.pick(
-                    zhHans: "已经记了 \(total) 天。再过几天，我就能看出你的状态起伏和训练规律。",
-                    zhHant: "已經記了 \(total) 天。再過幾天，我就能看出你的狀態起伏和訓練規律。",
-                    en: "Logged \(total) \(total == 1 ? "day" : "days") so far. A few more days and I'll spot your ups, downs, and training rhythm."
+                    zhHans: "再过几天，我就能看出你的状态起伏和训练规律。",
+                    zhHant: "再過幾天，我就能看出你的狀態起伏和訓練規律。",
+                    en: "A few more days and I'll spot your ups, downs, and training rhythm."
                 )
             }
             return Verdict(
@@ -209,16 +210,12 @@ enum BodyPatterns {
         let hrvShift = halfShift(records.compactMap(\.summary.hrv3d))
         let rhrShift = halfShift(records.compactMap(\.summary.restingHR))
 
-        // 检查最近 3~5 天是否刚出现集中消耗（避免前 27 天稳、近 3 天刚连续雷雨却判成「底子很稳」）
-        let tail3 = records.suffix(3).compactMap(\.summary.weather)
-        let tail5 = records.suffix(5).compactMap(\.summary.weather)
-        let tailRainy3 = tail3.filter { !$0.isFair }.count
-        let tailRainy5 = tail5.filter { !$0.isFair }.count
-        let recentDip = (tail3.count >= 3 && tailRainy3 >= 2) || (tail5.count >= 5 && tailRainy5 >= 3)
+        let drained = drainedState(records)
+        let recentDip = drained.recent
 
         // 标题：直接给阶段判断，兼顾长期底子与近期转折
         let title: String
-        if rainyCount >= max(3, total / 3) || fairRatio < 0.55 {
+        if drained.overall {
             title = L10n.pick(zhHans: "最近有点偏消耗", zhHant: "最近有點偏消耗", en: "Running a bit drained")
         } else if recentDip {
             title = L10n.pick(zhHans: "这几天有点偏消耗", zhHant: "這幾天有點偏消耗", en: "A bit drained lately")
@@ -626,8 +623,10 @@ enum BodyPatterns {
             }
         }
 
-        // 两者都很稳时给一条正向定心丸
-        if hrvs.count >= 12, rhrs.count >= 12,
+        // 两者都很稳时给一条正向定心丸。顶部判成偏消耗时不给：前后半段均值摊得动的只有长期变化，
+        // 最近几天刚掉下来时这里还会说「没有明显透支」，和顶上的「这几天有点偏消耗」说反
+        let drained = drainedState(records)
+        if hrvs.count >= 12, rhrs.count >= 12, !drained.overall, !drained.recent,
            let hrvMean = Baseline.mean(hrvs), let rhrMean = Baseline.mean(rhrs) {
             let h = Fmt.int(hrvMean)
             let r = Fmt.int(rhrMean)
@@ -696,7 +695,7 @@ enum BodyPatterns {
         guard let top = candidates.max(by: { ($0.tired, -$0.weekday) < ($1.tired, -$1.weekday) }),
               let sample = byWeekday[top.weekday]?.first?.id
         else { return nil }
-        let name = Fmt.localized(sample, template: "EEEE")
+        let name = Fmt.weekdayName(sample)
         return Pattern(
             kind: .feeling,
             topic: .tiredWeekday,
@@ -956,6 +955,20 @@ enum BodyPatterns {
     private static func hoursText(_ hours: Double) -> String {
         let rounded = (hours * 10).rounded() / 10
         return rounded.truncatingRemainder(dividingBy: 1) == 0 ? Fmt.int(rounded) : Fmt.one(rounded)
+    }
+
+    /// 顶部标题判「偏消耗」的两种情况：整段雨天多（overall），或最近 3~5 天刚集中出现阵雨、雷雨（recent，
+    /// 免得前 27 天稳、近 3 天刚连续雷雨却判成「底子很稳」）。「心率和 HRV 一直很稳」那条规律也看它，两处说法一致
+    private static func drainedState(_ records: [DayRecord]) -> (overall: Bool, recent: Bool) {
+        let weathers = records.compactMap(\.summary.weather)
+        let fairCount = weathers.filter(\.isFair).count
+        let fairRatio = Double(fairCount) / Double(max(weathers.count, 1))
+        let overall = weathers.count - fairCount >= max(3, records.count / 3) || fairRatio < 0.55
+        let tail3 = records.suffix(3).compactMap(\.summary.weather)
+        let tail5 = records.suffix(5).compactMap(\.summary.weather)
+        let recent = (tail3.count >= 3 && tail3.filter { !$0.isFair }.count >= 2)
+            || (tail5.count >= 5 && tail5.filter { !$0.isFair }.count >= 3)
+        return (overall, recent)
     }
 
     /// 后半段均值 - 前半段均值；样本不足 6 个返回 nil

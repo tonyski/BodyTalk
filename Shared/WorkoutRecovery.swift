@@ -13,6 +13,20 @@ struct WorkoutBrief: Sendable, Equatable {
     let nextStep: String
 }
 
+extension WorkoutRecovery.Context {
+    /// 复盘简报的上下文只从这里构建（记录页、训练页、演示复盘共用）：历史里去掉用户标了不计入的训练，
+    /// 天气、睡眠和睡眠基线取今天的快照
+    init(workouts: [WorkoutEntry], ignoredIDs: Set<String> = [], snapshot: TodaySnapshot?, memory: UserMemory) {
+        self.init(
+            history: ignoredIDs.isEmpty ? workouts : workouts.filter { !ignoredIDs.contains($0.stableID) },
+            weather: snapshot?.summary.weather,
+            sleepHours: snapshot?.summary.sleepHours,
+            sleepBaseline: snapshot?.sleepBaselineHours,
+            memory: memory
+        )
+    }
+}
+
 enum WorkoutRecovery {
     /// 生成单次复盘所需的环境上下文，避免在多层视图之间散装透传 5 个参数。
     struct Context: Sendable, Equatable {
@@ -104,13 +118,16 @@ enum WorkoutRecovery {
                 ? Fmt.monthDay(workout.date, timeZone: calendar.timeZone)
                 : Fmt.date(workout.date, "M/d", timeZone: calendar.timeZone)
         }
-        let time = Fmt.date(workout.date, "HH:mm", timeZone: calendar.timeZone)
-        let isRunning = workout.sport == .running
+        // 补记时没问几点的不写时刻，免得偶人照着一个编出来的钟点说话
+        let time: String? = workout.timeUnknown == true
+            ? nil : Fmt.date(workout.date, "HH:mm", timeZone: calendar.timeZone)
+        let isRunning = workout.reviewSport == .running
         if L10n.isEnglish {
             var detail = "\(workout.minutes)-min \(inlineEnglishName(workout.name))"
             if let distance = workout.distanceText { detail += " (\(distance))" }
             let nextPhrase = isRunning ? "how to pace my next run" : "how to plan my next workout"
-            return "Review my \(detail) from \(dayPrefix) at \(time): how did it go, how should I recover and eat, and \(nextPhrase)?"
+            let when = time.map { "\(dayPrefix) at \($0)" } ?? dayPrefix
+            return "Review my \(detail) from \(when): how did it go, how should I recover and eat, and \(nextPhrase)?"
         }
         var detail = L10n.pick(
             zhHans: "\(workout.minutes) 分钟\(workout.name)",
@@ -124,10 +141,50 @@ enum WorkoutRecovery {
             ? L10n.pick(zhHans: "下次怎么跑", zhHant: "下次怎麼跑", en: "")
             : L10n.pick(zhHans: "下次怎么练", zhHant: "下次怎麼練", en: "")
         return L10n.pick(
-            zhHans: "复盘一下\(dayPrefix) \(time) 那次 \(detail)：练得怎么样、怎么恢复和吃、\(nextPhrase)？",
-            zhHant: "複盤一下\(dayPrefix) \(time) 那次 \(detail)：練得怎麼樣、怎麼恢復和吃、\(nextPhrase)？",
+            zhHans: "复盘一下\(dayPrefix)\(time.map { " \($0) " } ?? "")那次 \(detail)：练得怎么样、怎么恢复和吃、\(nextPhrase)？",
+            zhHant: "複盤一下\(dayPrefix)\(time.map { " \($0) " } ?? "")那次 \(detail)：練得怎麼樣、怎麼恢復和吃、\(nextPhrase)？",
             en: ""
         )
+    }
+
+    /// 复盘时对话里用户那一句的短说法（「复盘一下昨天的跑步」）。完整的 `reviewQuestion` 照样发给偶人，
+    /// 气泡里只放这句，读着像人在问，不像在下指令
+    /// 「下次」只给同类运动里最近的一次：之后又练过同类的正式训练，这次的「下次」已经过去了。
+    /// 之后的短散步不算；混合、认不出类型和常练项目（跳绳、HIIT）按名字比，不按大类。训练详情和演示复盘共用
+    static func showsNextStep(for workout: RecentTraining.RecordedWorkout, history: [WorkoutEntry]) -> Bool {
+        let sport = workout.reviewSport.flatMap { $0 == .mixed ? nil : $0 }
+        return !history.contains { other in
+            guard other.stableID != workout.id, other.date > workout.date,
+                  !other.isCasualActivity || other.minutes >= 25
+            else { return false }
+            if let sport {
+                return other.sport == sport && other.customLabel == nil
+            }
+            return other.displayName == workout.name
+        }
+    }
+
+    static func reviewLabel(
+        for workout: RecentTraining.RecordedWorkout,
+        today: Date = Date(),
+        calendar: Calendar = .current
+    ) -> String {
+        let name = workout.name
+        if calendar.isDate(workout.date, inSameDayAs: today) {
+            return L10n.pick(zhHans: "复盘一下今天的\(name)", zhHant: "複盤一下今天的\(name)",
+                             en: "Review today's \(inlineEnglishName(name))")
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: today)),
+           calendar.isDate(workout.date, inSameDayAs: yesterday) {
+            return L10n.pick(zhHans: "复盘一下昨天的\(name)", zhHant: "複盤一下昨天的\(name)",
+                             en: "Review yesterday's \(inlineEnglishName(name))")
+        }
+        let day = Fmt.weekdayName(workout.date, timeZone: calendar.timeZone)
+        let date = L10n.isEnglish
+            ? Fmt.monthDay(workout.date, timeZone: calendar.timeZone)
+            : Fmt.date(workout.date, "M/d", timeZone: calendar.timeZone)
+        return L10n.pick(zhHans: "复盘一下 \(date) \(day)的\(name)", zhHant: "複盤一下 \(date) \(day)的\(name)",
+                         en: "Review my \(inlineEnglishName(name)) on \(day), \(date)")
     }
 
     // MARK: - 对比近 28 天同类平时水平
@@ -139,14 +196,15 @@ enum WorkoutRecovery {
     ) -> String? {
         let anchor = calendar.startOfDay(for: workout.date)
         guard let windowStart = calendar.date(byAdding: .day, value: -28, to: anchor) else { return nil }
-        // 同大类优先；无大类时按名称匹配，排除本次自己
+        // 同大类优先；常练项目（跳绳、HIIT）、混合和认不出类型的按名称匹配，排除本次自己。
+        // 按大类比时也不把常练项目算进去：跳绳归在跑步下，但不是一次跑步
         let peers = history.filter { entry in
             guard entry.stableID != workout.id,
                   entry.date >= windowStart,
                   entry.date <= workout.date
             else { return false }
-            if let sport = workout.sport, sport != .mixed {
-                return entry.sport == sport
+            if let sport = workout.reviewSport, sport != .mixed {
+                return entry.sport == sport && entry.customLabel == nil
             }
             return entry.displayName == workout.name
         }
@@ -357,7 +415,7 @@ enum WorkoutRecovery {
             )
         }
         if isHard {
-            let hint: String = switch workout.sport {
+            let hint: String = switch workout.reviewSport {
             case .running:
                 L10n.pick(
                     zhHans: "先接一次慢跑或休一天，别连着顶配速",

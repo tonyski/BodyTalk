@@ -200,11 +200,28 @@ enum SummaryBuilder {
         return kept
     }
 
+    /// 补记过去某天前，看看那天「健康」里有没有同一大类、时长相近（差 ≤20%）的一场：有的话提示一句，可能已经记过了。
+    /// 不替用户合并，是不是另一场由用户自己定
+    static func similarRecordedWorkout(
+        on day: Date, sport: Profile.Sport, minutes: Int, in workouts: [WorkoutEntry], calendar: Calendar = .current
+    ) -> WorkoutEntry? {
+        guard sport != .mixed, minutes > 0 else { return nil }
+        let target = Double(minutes)
+        return workouts.first { entry in
+            !ManualWorkout.isManualID(entry.stableID) && entry.sport == sport
+                && calendar.isDate(entry.date, inSameDayAs: day)
+                && similarDuration(entry.minutes, target)
+        }
+    }
+
     private static func isDuplicateWorkout(_ a: WorkoutEntry, _ b: WorkoutEntry) -> Bool {
         let aIsManual = ManualWorkout.isManualID(a.stableID)
         let bIsManual = ManualWorkout.isManualID(b.stableID)
         if aIsManual && bIsManual { return a.stableID == b.stableID }
         let includesManual = aIsManual || bIsManual
+        // 补记过去某天时没问几点、存在那天中午：时段是编的，不和任何一场去重。补记常常就是「那天还有一场没戴表」，
+        // 按同类、时长相近合并会把它悄悄吞掉，记了看不见也删不掉；怕重复记，在记之前提示（见 similarRecordedWorkout）
+        if a.timeUnknown == true || b.timeUnknown == true { return false }
         if includesManual,
            let aSport = a.sport, let bSport = b.sport,
            aSport != .mixed, bSport != .mixed, aSport != bSport { return false }
@@ -217,8 +234,12 @@ enum SummaryBuilder {
         if overlap >= 0.5 * min(durA, durB) { return true }
         if includesManual, overlap <= 0 { return false }
         let startDiff = abs(a.date.timeIntervalSince(b.date))
-        let ratio = min(durA, durB) / max(durA, durB)
-        return startDiff <= 180 && ratio >= 0.8
+        return startDiff <= 180 && similarDuration(durA, durB)
+    }
+
+    /// 时长相近：差不超过较长那段的 20%
+    private static func similarDuration(_ a: Double, _ b: Double) -> Bool {
+        min(a, b) / max(a, b, 1) >= 0.8
     }
 
     /// 手动补记排最后：它的努力分是按「轻松/刚好/挺累」估的，和「健康」里同一场重叠时应让位给真实记录
@@ -284,7 +305,8 @@ enum SummaryBuilder {
     static func prefersEveningTraining(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Bool {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return false }
-        let recent = workouts.filter { $0.date >= start }
+        // 没问几点的补记（存在中午）不知道是早是晚，不算进来
+        let recent = workouts.filter { $0.date >= start && $0.timeUnknown != true }
         guard recent.count >= 4 else { return false }
         let evening = recent.filter { calendar.component(.hour, from: $0.date) >= 19 }.count
         return evening * 2 >= recent.count

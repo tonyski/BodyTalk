@@ -119,9 +119,10 @@ struct ChipFlow: Layout {
     }
 }
 
-/// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「补一条训练」共用，统一标题栏、关闭热区与自适应高度。
+/// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「记一次训练」共用，统一标题栏、关闭热区与自适应高度。
 struct FittedSheet<Content: View>: View {
     let title: String
+    var subtitle: String? = nil
     let closeLabel: String
     var spacing: CGFloat = 20
     @ViewBuilder let content: () -> Content
@@ -130,12 +131,14 @@ struct FittedSheet<Content: View>: View {
 
     init(
         title: String,
+        subtitle: String? = nil,
         closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
+        self.subtitle = subtitle
         self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
         self.spacing = spacing
         self.content = content
@@ -145,7 +148,7 @@ struct FittedSheet<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
-                SheetHeader(title: Text(title), titleStyle: .title3, closeLabel: closeLabel)
+                SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel)
                 VStack(alignment: .leading, spacing: spacing, content: content)
                     .padding(.horizontal, 20)
             }
@@ -178,6 +181,8 @@ struct SheetHeader<Accessory: View>: View {
     @ViewBuilder let accessory: Accessory
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeSheet) private var closeSheet
+    @Environment(\.showsSheetBack) private var showsBack
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -185,6 +190,7 @@ struct SheetHeader<Accessory: View>: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .trailing, spacing: 0) {
                     HStack(spacing: 10) {
+                        if showsBack { backButton }
                         heading
                         Spacer(minLength: 0)
                         closeButton
@@ -193,6 +199,7 @@ struct SheetHeader<Accessory: View>: View {
                 }
             } else {
                 HStack(spacing: 10) {
+                    if showsBack { backButton }
                     heading
                     Spacer(minLength: 0)
                     accessory
@@ -222,9 +229,26 @@ struct SheetHeader<Accessory: View>: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var closeButton: some View {
+    /// 弹层里推进来的一页：退回上一页（右边的关闭照样收起整个弹层）
+    private var backButton: some View {
         Button {
             dismiss()
+        } label: {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 30, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .padding(.leading, -6)
+        .accessibilityLabel(L10n.pick(zhHans: "返回", zhHant: "返回", en: "Back"))
+    }
+
+    private var closeButton: some View {
+        Button {
+            // 推进来的页里 dismiss 只退一页；关闭要收起整个弹层
+            (closeSheet ?? dismiss)()
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 13, weight: .semibold))
@@ -239,6 +263,157 @@ struct SheetHeader<Accessory: View>: View {
         .opacity(isCloseDisabled ? 0.45 : 1)
         .padding(.trailing, -7)
         .accessibilityLabel(closeLabel)
+    }
+}
+
+// MARK: - 弹层里往下推一页
+
+private struct CloseSheetKey: EnvironmentKey {
+    static let defaultValue: DismissAction? = nil
+}
+
+private struct ShowsSheetBackKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// 弹层里推了几页时，顶栏的关闭要收起整个弹层，不是只退一页（见 SheetNavigation）
+    var closeSheet: DismissAction? {
+        get { self[CloseSheetKey.self] }
+        set { self[CloseSheetKey.self] = newValue }
+    }
+
+    /// 这一页是在弹层里推进来的：顶栏左边放返回（见 pushedInSheet）
+    var showsSheetBack: Bool {
+        get { self[ShowsSheetBackKey.self] }
+        set { self[ShowsSheetBackKey.self] = newValue }
+    }
+}
+
+/// 弹层里能往下推一页的骨架：点列表里的一条，在同一个弹层里推进详情，不在弹层上再叠一个弹层。
+/// 系统导航栏藏起来，每页照旧用自己的 SheetHeader；推进来的页顶栏左边是返回、右边关闭收起整个弹层，也能从左边缘右滑返回
+struct SheetNavigation<Root: View>: View {
+    @ViewBuilder let root: () -> Root
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            root()
+                .toolbar(.hidden, for: .navigationBar)
+                .background(SwipeBackEnabler().frame(width: 0, height: 0).accessibilityHidden(true))
+        }
+        .environment(\.closeSheet, dismiss)
+    }
+}
+
+/// 系统导航栏一藏，UIKit 就不让从左边缘右滑返回了：在根页垫一个看不见的控制器把手势接回来，推进了页才生效
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = self
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 推进、退回的动画还没走完时不接手势，免得连退两页或卡在半路
+            guard let navigationController else { return false }
+            return navigationController.viewControllers.count > 1
+                && navigationController.transitionCoordinator == nil
+        }
+    }
+}
+
+extension View {
+    /// 推进弹层里的一页（navigationDestination 里用）：藏起系统导航栏，顶栏左边换成返回
+    func pushedInSheet() -> some View {
+        toolbar(.hidden, for: .navigationBar)
+            .environment(\.showsSheetBack, true)
+    }
+
+    /// 弹层的高度档位：只在作为弹层根页时设置；被推进到别的弹层里时交给外层，免得把外层弹层改成半屏
+    func rootSheetDetents(_ detents: Set<PresentationDetent>) -> some View {
+        modifier(RootSheetDetents(detents: detents))
+    }
+
+    /// 从推进页里再弹出的新弹层：不继承外层的返回和「关闭整个弹层」，顶栏回到普通弹层的样子
+    func sheetRoot() -> some View {
+        environment(\.closeSheet, nil)
+            .environment(\.showsSheetBack, false)
+    }
+}
+
+private struct RootSheetDetents: ViewModifier {
+    let detents: Set<PresentationDetent>
+    @Environment(\.showsSheetBack) private var isPushed
+
+    func body(content: Content) -> some View {
+        if isPushed {
+            content
+        } else {
+            content.presentationDetents(detents)
+        }
+    }
+}
+
+/// 一条训练记录的列表行：图标、名称和时长、时间等小字、右边箭头。「近 7 天训练记录」和单日详情共用
+struct WorkoutRowLabel: View {
+    let workout: RecentTraining.RecordedWorkout
+    let meta: String
+    var iconColumn: CGFloat = 26
+
+    /// 列表里只放时间、距离和强度；来源名进详情页看，避免被截成「Appl…」
+    static func meta(for workout: RecentTraining.RecordedWorkout, showsDay: Bool = true, calendar: Calendar = .current) -> String {
+        var parts: [String] = []
+        if showsDay {
+            parts.append(Fmt.workoutTime(workout.date, timeUnknown: workout.timeUnknown == true, calendar: calendar))
+        } else if workout.timeUnknown != true {
+            parts.append(Fmt.date(workout.date, "HH:mm", timeZone: calendar.timeZone))
+        }
+        if workout.isIgnored {
+            parts.insert(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Excluded"), at: 0)
+        }
+        if let distance = workout.distanceText {
+            parts.append(distance)
+        }
+        parts.append(workout.effortText)
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: workout.sport?.symbol ?? "figure.mixed.cardio")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(workout.isIgnored ? .tertiary : .primary)
+                .frame(width: iconColumn)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(workout.name)
+                        .font(.subheadline.weight(.semibold))
+                        .strikethrough(workout.isIgnored)
+                        .foregroundStyle(workout.isIgnored ? .secondary : .primary)
+                        .lineLimit(1)
+                    Text(workout.durationText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                Text(meta)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
     }
 }
 
@@ -602,7 +777,7 @@ struct QuickLogPromptCard: View {
     var body: some View {
         TwoLineCardButton(
             icon: "plus",
-            title: L10n.pick(zhHans: "补记一次训练", zhHant: "補記一次訓練", en: "Log a Workout"),
+            title: L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
             subtitle: L10n.pick(zhHans: "没戴表也能记，马上看怎么恢复", zhHant: "沒戴錶也能記，馬上獲得恢復建議", en: "No watch needed — get instant recovery tips"),
             action: onTap
         )
@@ -749,135 +924,86 @@ struct RecentWorkoutsSheet: View {
 
     @State private var toggleCount = 0
     @State private var selectedWorkout: RecentTraining.RecordedWorkout?
-    @State private var questionAfterDetail: WorkoutReviewRequest?
     /// 图标列跟着字号放大：固定 26pt 时大字号下哑铃图标会压到文字
     @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = 26
     private let calendar = Calendar.current
 
     var body: some View {
-        List {
-            if workouts.isEmpty {
-                Section {
-                    Text("近 7 天还没有训练记录。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Section {
-                    // 一行只做一件事：点进去看这次的简报；不计入、删除放在左滑和详情页里
-                    ForEach(workouts) { workout in
-                        let isManual = workout.isManual == true
-                        Button {
-                            selectedWorkout = workout
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: workout.sport?.symbol ?? "figure.mixed.cardio")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(workout.isIgnored ? .tertiary : .primary)
-                                    .frame(width: iconColumn)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(workout.name)
-                                            .font(.subheadline.weight(.semibold))
-                                            .strikethrough(workout.isIgnored)
-                                            .foregroundStyle(workout.isIgnored ? .secondary : .primary)
-                                            .lineLimit(1)
-                                        Text(workout.durationText)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                    }
-                                    Text(metaLine(for: workout))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .accessibilityHidden(true)
+        SheetNavigation {
+            List {
+                if workouts.isEmpty {
+                    Section {
+                        Text("近 7 天还没有训练记录。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section {
+                        // 一行只做一件事：点进去看这次的简报；不计入、删除放在左滑和详情页里
+                        ForEach(workouts) { workout in
+                            let isManual = workout.isManual == true
+                            Button {
+                                selectedWorkout = workout
+                            } label: {
+                                WorkoutRowLabel(workout: workout, meta: WorkoutRowLabel.meta(for: workout, calendar: calendar), iconColumn: iconColumn)
                             }
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
+                            .foregroundStyle(.primary)
+                            .swipeActions(edge: .trailing) {
+                                if isManual {
+                                    Button("删除", role: .destructive) {
+                                        toggleCount += 1
+                                        onDeleteManual(workout.id)
+                                    }
+                                } else {
+                                    Button(workout.isIgnored ? "恢复计入" : "不计入") {
+                                        toggleCount += 1
+                                        onToggleIgnore(workout.id, !workout.isIgnored)
+                                    }
+                                    .tint(workout.isIgnored ? Color.done : .gray)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !isDemo {
+                    Section {
+                        Button {
+                            HealthApp.open()
+                        } label: {
+                            HStack {
+                                Text("在「健康」里查看")
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
                         .foregroundStyle(.primary)
-                        .swipeActions(edge: .trailing) {
-                            if isManual {
-                                Button("删除", role: .destructive) {
-                                    toggleCount += 1
-                                    onDeleteManual(workout.id)
-                                }
-                            } else {
-                                Button(workout.isIgnored ? "恢复计入" : "不计入") {
-                                    toggleCount += 1
-                                    onToggleIgnore(workout.id, !workout.isIgnored)
-                                }
-                                .tint(workout.isIgnored ? Color.done : .gray)
-                            }
-                        }
                     }
                 }
             }
-
-            if !isDemo {
-                Section {
-                    Button {
-                        HealthApp.open()
-                    } label: {
-                        HStack {
-                            Text("在「健康」里查看")
-                            Spacer()
-                            Image(systemName: "arrow.up.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .foregroundStyle(.primary)
+            .readingList()
+            .sensoryFeedback(.selection, trigger: toggleCount)
+            .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil) {
+                if let onQuickLog {
+                    SheetHeaderButton(title: L10n.pick(zhHans: "记一次", zhHant: "記一次", en: "Log Workout"), action: onQuickLog)
                 }
             }
-        }
-        .readingList()
-        .sensoryFeedback(.selection, trigger: toggleCount)
-        .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil) {
-            if let onQuickLog {
-                SheetHeaderButton(title: String(localized: "补记"), action: onQuickLog)
+            // 点一条在同一个弹层里推进详情，不再叠一个弹层；在详情里点「问偶人」由训练页收起弹层再打开对话
+            .navigationDestination(item: $selectedWorkout) { workout in
+                WorkoutDetailView(
+                    workout: workouts.first { $0.id == workout.id } ?? workout,
+                    context: context,
+                    allowsAI: allowsAI,
+                    onAskReview: onAskReview,
+                    onToggleIgnore: onToggleIgnore,
+                    onDeleteManual: onDeleteManual
+                )
+                .pushedInSheet()
             }
         }
         .presentationDetents([.medium, .large])
         .readingSheetBackground()
-        .sheet(item: $selectedWorkout, onDismiss: openQueuedQuestion) { workout in
-            WorkoutDetailView(
-                workout: workouts.first { $0.id == workout.id } ?? workout,
-                context: context,
-                allowsAI: allowsAI,
-                onAskReview: { question in
-                    questionAfterDetail = question
-                    selectedWorkout = nil
-                },
-                onToggleIgnore: onToggleIgnore,
-                onDeleteManual: onDeleteManual
-            )
-        }
-    }
-
-    private func openQueuedQuestion() {
-        guard let question = questionAfterDetail else { return }
-        questionAfterDetail = nil
-        onAskReview(question)
-    }
-
-    /// 列表里只放时间、距离和强度；来源名进详情页看，避免被截成「Appl…」
-    private func metaLine(for workout: RecentTraining.RecordedWorkout) -> String {
-        var parts = [Fmt.workoutTime(workout.date, calendar: calendar)]
-        if workout.isIgnored {
-            parts.insert(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Excluded"), at: 0)
-        }
-        if let distance = workout.distanceText {
-            parts.append(distance)
-        }
-        parts.append(workout.effortText)
-        return parts.joined(separator: " · ")
     }
 }

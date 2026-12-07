@@ -5,6 +5,8 @@ struct AskView: View {
     let suggestions: [String]
     /// 从别处带过来的问题（例如「这一周」里的「让偶人排」）：能提问时打开就发出，否则同意后再发
     var initialQuestion: String? = nil
+    /// 带进来那一问在气泡里的短说法（复盘用）；nil 就显示原话
+    var initialQuestionLabel: String? = nil
     var isWorkoutReview = false
     /// 今天的身体天气：偶人头像的底色跟着它走，和首页的天空接上
     var weather: Weather? = nil
@@ -32,12 +34,14 @@ struct AskView: View {
     private let planProgress: (WeekPlan) -> WeekPlan
 
     init(
-        suggestions: [String], initialQuestion: String? = nil, isWorkoutReview: Bool = false,
+        suggestions: [String], initialQuestion: String? = nil, initialQuestionLabel: String? = nil,
+        isWorkoutReview: Bool = false,
         reviewedWorkoutID: String? = nil, weather: Weather? = nil, mood: Mood? = nil, isEvening: Bool = false,
         planProgress: @escaping (WeekPlan) -> WeekPlan, onViewPlan: (() -> Void)? = nil
     ) {
         self.suggestions = suggestions
         self.initialQuestion = initialQuestion
+        self.initialQuestionLabel = initialQuestionLabel
         self.isWorkoutReview = isWorkoutReview
         self.weather = weather
         self.mood = mood
@@ -186,7 +190,8 @@ struct AskView: View {
                 .multilineTextAlignment(.center)
             VStack(spacing: 8) {
                 if let pendingQuestion {
-                    optionLabel(pendingQuestion, fullWidth: true, tappable: false)
+                    // 复盘的完整问题很长：同意页预览和气泡一样只放短说法
+                    optionLabel(initialQuestionLabel ?? pendingQuestion, fullWidth: true, tappable: false)
                         .opacity(0.85)
                 } else if gate != .open {
                     // 先让人看到能问些什么：本地按天气写好的问题，淡着放，不能点
@@ -199,7 +204,7 @@ struct AskView: View {
                             optionTaps += 1
                             submitOption(option)
                         } label: {
-                            optionLabel(option.text, fullWidth: true)
+                            optionLabel(option.displayText ?? option.text, fullWidth: true)
                         }
                         .buttonStyle(PressScaleButtonStyle())
                     }
@@ -269,7 +274,7 @@ struct AskView: View {
                         optionTaps += 1
                         submitOption(option)
                     } label: {
-                        optionLabel(option.text, fullWidth: false)
+                        optionLabel(option.displayText ?? option.text, fullWidth: false)
                     }
                     .buttonStyle(PressScaleButtonStyle())
                 }
@@ -549,7 +554,7 @@ struct AskView: View {
     /// 提交用户点选的选项：优先使用结构化 `planIntent`。免费额度用完时也照常发，由 model 直接按撞上额度处理
     private func submitOption(_ option: SuggestedQuestion) {
         let intent = option.planIntent ?? (option.text == planAfterEdit ? .week : nil)
-        model.submit(option.text, planIntent: intent)
+        model.submit(option.text, planIntent: intent, displayText: option.displayText)
     }
 
     private var planAfterEdit: String {
@@ -568,7 +573,7 @@ struct AskView: View {
         if let question = initialQuestion, !initialQuestionSent {
             initialQuestionSent = true
             // 今天那一问已经用掉时（复盘除外，复盘不占这一问）不会真发出去：model 直接留下这一问，下面给开通会员，开通后接着发
-            model.submit(question)
+            model.submit(question, displayText: initialQuestionLabel)
         } else if model.options.isEmpty, !model.isSuggesting {
             model.loadOptions()
         }
@@ -635,7 +640,7 @@ private struct TurnView: View {
 
     var body: some View {
         if turn.role == .user {
-            Text(turn.text)
+            Text(turn.displayText ?? turn.text)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

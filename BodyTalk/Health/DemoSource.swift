@@ -85,8 +85,10 @@ struct DemoSource: HealthDataSource {
                 : SleepNight(asleepHours: 7.2 + wobble / 5, deepHours: 1.3, bedtimeOffsetMinutes: -40 + Int((wobble * 8).rounded()))
         }
 
-        // 平时隔天练 45 分钟（跑步与力量交替）。都停在昨天：演示一打开，今天还没练，首页的建议才是今天要做的事
-        for offset in stride(from: -min(historyDays, 55), through: -1, by: 2) {
+        // 平时隔天练 45 分钟（跑步与力量交替）。都停在昨天：演示一打开，今天还没练，首页的建议才是今天要做的事。
+        // 从昨天往前隔天数，起点只取奇数天：首次回填 60 天和平时刷新 42 天练的是同一批日子，偶数起点还会把力量全排没
+        let earliest = -min(historyDays, 55)
+        for offset in stride(from: earliest.isMultiple(of: 2) ? earliest + 1 : earliest, through: -1, by: 2) {
             let isStrength = abs(offset) % 4 == 3
             let start = day(offset).addingTimeInterval(3600 * 19)
             raw.workouts.append(WorkoutEntry(
@@ -115,7 +117,8 @@ struct DemoSource: HealthDataSource {
                     minutes: 60,
                     intensity: 2,
                     sport: .running,
-                    workoutID: "demo-storm-\(offset)",
+                    // 和上面平时那场（demo-storm-<offset>）同一天，id 要分开，不然列表和忽略都会把两场当成一场
+                    workoutID: "demo-storm-am-\(offset)",
                     endDate: start.addingTimeInterval(60 * 60),
                     activityName: L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running"),
                     sourceName: "Apple Watch",

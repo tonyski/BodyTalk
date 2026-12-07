@@ -609,7 +609,7 @@ private struct SignalReading {
                 value = percent == 0
                     ? L10n.pick(zhHans: "持平", zhHant: "持平", en: "Even")
                     : (percent > 0 ? "+" : "−") + "\(abs(percent))%"
-                caption = L10n.pick(zhHans: "今天之前 7 天比前 4 周周均", zhHant: "今天之前 7 天比前 4 週週均", en: "7 days before today vs 4-week avg")
+                caption = L10n.pick(zhHans: "前 7 天比 4 周平均", zhHant: "前 7 天比 4 週平均", en: "7 days before today vs 4-week avg")
                 gauge = GaugeModel(delta: ratio - 1, limit: c.loadSpikeRatio, offIsLow: false)
             } else {
                 caption = L10n.pick(zhHans: "训练记录还不够，先不判断", zhHant: "訓練記錄還不夠，先不判斷", en: "Not enough workouts to judge yet")

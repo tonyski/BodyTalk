@@ -3,7 +3,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { verifyAssertion, verifyAttestation } from "./attest.ts";
 import type { AttestConfig } from "./attest.ts";
-import { planValidation, usablePlan } from "./plan.ts";
+import { checkPlan, type PlanCheck, planValidation } from "./plan.ts";
 import { signSession, verifySession } from "./session.ts";
 import { getSubscriptionStatus, verifyNotification, verifySubscription } from "./storekit.ts";
 import type { StoreKitConfig } from "./storekit.ts";
@@ -463,6 +463,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     if (kind === "plan" && !isStream) {
       let billed = reservation.tokens;
       let raw: string;
+      let check: PlanCheck;
       try {
         raw = await upstream.text();
         const result = JSON.parse(raw) as {
@@ -473,12 +474,20 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
         if (total !== undefined && Number.isSafeInteger(total) && total >= 0) billed = total;
         const choice = result.choices?.[0];
         const contents = JSON.parse(choice?.message?.content ?? "") as { days?: unknown };
-        if (choice?.finish_reason === "length" || !usablePlan(contents?.days, validation)) {
-          throw new Error("Incomplete AI plan");
-        }
+        check = choice?.finish_reason === "length" ? "invalid" : checkPlan(contents?.days, validation);
+        if (check === "invalid") throw new Error("Incomplete AI plan");
       } catch {
         await store.settleRequest(reservation, billed, true);
         return json(502, { error: "upstream_invalid_plan" });
+      }
+      if (check === "unchanged") {
+        // The model kept the plan as is. Not a new plan, so refund it like an invalid one, but let the app
+        // say the current plan already fits instead of reporting a failure.
+        await store.settleRequest(reservation, billed, true);
+        return Response.json({ error: "plan_unchanged" }, {
+          status: 422,
+          headers: { "x-bodytalk-error": "plan_unchanged", "cache-control": "no-store" },
+        });
       }
       await store.settleRequest(reservation, billed, false);
       return new Response(raw, {

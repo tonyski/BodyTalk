@@ -176,7 +176,7 @@ struct PaywallView: View {
     }
 
     /// 标题写在天外面的浅底上：和别的半屏页的标题一样用系统黑（ink 只给压在天上的白底胶囊用）。
-    /// badge：免费试用这种最打动人的一句，用淡色胶囊挂在标题下面
+    /// badge：试用徽章（「前 1 周免费，随时可以取消」或点名哪一档有免费试用），用淡色胶囊挂在标题下面
     private func headlineBlock(title: String, badge: String? = nil) -> some View {
         VStack(spacing: 8) {
             Text(title)

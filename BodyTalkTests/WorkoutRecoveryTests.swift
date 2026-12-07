@@ -97,6 +97,78 @@ struct WorkoutRecoveryTests {
         #expect(enough.comparison?.contains("体感比平时吃力") == true)
     }
 
+    @Test func customLabelIsReviewedAsItsOwnSport() {
+        // 手动记的「跳绳」归在跑步大类下，但复盘不拿它和跑步比，也不说「下次怎么跑」
+        let rope = ManualWorkout(
+            date: date(dayOffset: 0, hour: 7), sport: .running, minutes: 50, feel: .hard, label: "跳绳"
+        ).asRecordedWorkout
+        #expect(rope.customLabel == "跳绳")
+        #expect(rope.reviewSport == nil)
+        let brief = WorkoutRecovery.brief(
+            for: rope, context: .init(history: runHistory(count: 4), weather: .sunny), calendar: calendar)
+        #expect(brief.comparison == nil)
+        #expect(!brief.nextStep.contains("慢跑"))
+        #expect(!WorkoutRecovery.reviewQuestion(for: rope, today: rope.date, calendar: calendar).contains("下次怎么跑"))
+
+        // 之前记的三次跳绳按名字当同类比
+        let ropes = (1 ... 3).map { idx in
+            ManualWorkout(
+                id: ManualWorkout.idPrefix + "rope-\(idx)", date: date(dayOffset: -idx, hour: 7),
+                sport: .running, minutes: 30, feel: .moderate, label: "跳绳"
+            ).asWorkoutEntry
+        }
+        let withRopes = WorkoutRecovery.brief(
+            for: rope, context: .init(history: runHistory(count: 4) + ropes, weather: .sunny), calendar: calendar)
+        #expect(withRopes.comparison?.contains("时长比平时跳绳多 20 分钟") == true)
+
+        // 真跑步的对比不把跳绳算进去
+        let run = RecentTraining.RecordedWorkout(
+            id: "run", date: date(dayOffset: 0, hour: 18), minutes: 35, sport: .running, name: "跑步",
+            intensityLabel: "中等")
+        let runBrief = WorkoutRecovery.brief(
+            for: run, context: .init(history: ropes, weather: .sunny), calendar: calendar)
+        #expect(runBrief.comparison == nil)
+    }
+
+    @Test func pastManualWithoutTimeIsNeverMergedButSimilarRunIsFlagged() {
+        let day = date(dayOffset: -1, hour: 0)
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day)!
+        let manual = ManualWorkout(date: noon, sport: .running, minutes: 40, feel: .moderate, timeUnknown: true).asWorkoutEntry
+        // 中午附近另一场跑步：不按编出来的时刻重叠吞掉补记
+        let otherRun = WorkoutEntry(
+            date: calendar.date(bySettingHour: 11, minute: 50, second: 0, of: day)!, minutes: 25, intensity: 1,
+            sport: .running, workoutID: "watch-noon")
+        #expect(SummaryBuilder.deduplicateWorkouts([manual, otherRun]).count == 2)
+        // 同一天「健康」里已有同类、时长相近的一场：也不替用户合并（可能是没戴表的第二场），记之前提示
+        let sameRun = WorkoutEntry(
+            date: calendar.date(bySettingHour: 19, minute: 0, second: 0, of: day)!, minutes: 42, intensity: 1,
+            sport: .running, workoutID: "watch-evening")
+        #expect(SummaryBuilder.deduplicateWorkouts([manual, sameRun]).count == 2)
+        #expect(SummaryBuilder.similarRecordedWorkout(
+            on: day, sport: .running, minutes: 40, in: [otherRun, sameRun, manual], calendar: calendar)?.stableID
+            == "watch-evening")
+        // 时长差太多、别的运动、手动记录都不算
+        #expect(SummaryBuilder.similarRecordedWorkout(
+            on: day, sport: .running, minutes: 90, in: [sameRun], calendar: calendar) == nil)
+        #expect(SummaryBuilder.similarRecordedWorkout(
+            on: day, sport: .strength, minutes: 40, in: [sameRun], calendar: calendar) == nil)
+        #expect(SummaryBuilder.similarRecordedWorkout(
+            on: day, sport: .running, minutes: 40, in: [manual], calendar: calendar) == nil)
+
+        // 4 次晚练里混进 4 次没问几点的补记：补记不算，照样判为晚练党
+        let evenings = (1 ... 4).map { idx in
+            WorkoutEntry(date: date(dayOffset: -idx, hour: 20), minutes: 40, intensity: 1, sport: .running, workoutID: "e\(idx)")
+        }
+        let manuals = (5 ... 8).map { idx in
+            ManualWorkout(
+                id: ManualWorkout.idPrefix + "m\(idx)", date: date(dayOffset: -idx, hour: 12),
+                sport: .running, minutes: 30, feel: .moderate, timeUnknown: true
+            ).asWorkoutEntry
+        }
+        #expect(SummaryBuilder.prefersEveningTraining(
+            from: evenings + manuals, now: date(dayOffset: 0, hour: 9), calendar: calendar))
+    }
+
     @Test func hardRunOnShowersEmphasizesRestAndLimits() {
         let workout = RecentTraining.RecordedWorkout(
             id: "hard-showers", date: date(dayOffset: 0, hour: 8), minutes: 50,

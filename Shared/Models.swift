@@ -278,6 +278,11 @@ struct WorkoutEntry: Sendable, Equatable {
     var distanceMeters: Double? = nil
     /// 本次训练活动消耗（千卡）
     var kcal: Double? = nil
+    /// 补记过去某天时没问几点（见 ManualWorkout.timeUnknown）：只说哪天，不写时刻
+    var timeUnknown: Bool? = nil
+    /// 手动记的常练项目名（「跳绳」「HIIT」，见 ManualWorkout.label）。sport 只是它归到的大类，
+    /// 用来排课和打卡；复盘对比和下次建议按这个名字当成独立项目，不把跳绳当跑步
+    var customLabel: String? = nil
 
     var load: Double { minutes * intensity }
 
@@ -767,6 +772,15 @@ struct RecentTraining: Codable, Sendable, Equatable {
         /// 是否为用户在偶人里手动补记（只存本地，不写入 Apple 健康）
         var isManual: Bool? = nil
         var shortDurationSeconds: Int? = nil
+        /// 补记过去某天时没问几点：列表、详情和复盘里只说哪天，不写时刻
+        var timeUnknown: Bool? = nil
+        /// 手动记的常练项目名（见 WorkoutEntry.customLabel）
+        var customLabel: String? = nil
+
+        /// 复盘时按哪一类看：常练项目（跳绳、HIIT）是独立项目，不按归到的大类（跑步、力量）来比、来建议
+        var reviewSport: Profile.Sport? {
+            customLabel == nil ? sport : nil
+        }
 
         var durationParts: (value: String, unit: String) {
             if let shortDurationSeconds {
@@ -878,7 +892,9 @@ extension RecentTraining.RecordedWorkout {
             isCasualActivity: entry.isCasualActivity,
             isManual: ManualWorkout.isManualID(entry.stableID),
             shortDurationSeconds: (0..<1).contains(entry.minutes) && entry.minutes > 0
-                ? max(1, Int((entry.minutes * 60).rounded(.down))) : nil
+                ? max(1, Int((entry.minutes * 60).rounded(.down))) : nil,
+            timeUnknown: entry.timeUnknown,
+            customLabel: entry.customLabel
         )
     }
 }
@@ -951,10 +967,15 @@ struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
     let feel: Feel?
     var durationSeconds: TimeInterval? = nil
     var endedAt: Date? = nil
+    /// 常练里的具体项目（「跳绳」「HIIT」或自己写的）；sport 是它归到的大类，用来算负荷和打卡
+    var label: String? = nil
+    /// 记的是过去某天、没问几点：date 存那天中午，显示时只说哪天，不编一个时刻
+    var timeUnknown: Bool? = nil
 
     init(
         id: String = ManualWorkout.idPrefix + UUID().uuidString, date: Date = Date(), sport: Profile.Sport,
-        minutes: Int, feel: Feel?, durationSeconds: TimeInterval? = nil, endedAt: Date? = nil
+        minutes: Int, feel: Feel?, durationSeconds: TimeInterval? = nil, endedAt: Date? = nil,
+        label: String? = nil, timeUnknown: Bool? = nil
     ) {
         self.id = id
         self.date = date
@@ -963,6 +984,8 @@ struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
         self.feel = feel
         self.durationSeconds = durationSeconds
         self.endedAt = endedAt
+        self.label = label
+        self.timeUnknown = timeUnknown
     }
 
     var asWorkoutEntry: WorkoutEntry {
@@ -973,11 +996,13 @@ struct ManualWorkout: Codable, Sendable, Equatable, Identifiable {
             sport: sport,
             workoutID: id,
             endDate: endedAt ?? date.addingTimeInterval(Double(minutes) * 60),
-            activityName: sport.title,
+            activityName: label.map(Profile.displayName(forCustom:)) ?? sport.title,
             sourceName: L10n.pick(zhHans: "手动记录", zhHant: "手動記錄", en: "Manual"),
             effortScore: feel?.effortScore,
             isAppleWatch: false,
-            isCasualActivity: false
+            isCasualActivity: false,
+            timeUnknown: timeUnknown,
+            customLabel: label
         )
     }
 
