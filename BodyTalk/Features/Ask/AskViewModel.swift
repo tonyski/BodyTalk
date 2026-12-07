@@ -3,7 +3,10 @@ import SwiftUI
 
 @MainActor @Observable
 final class AskViewModel {
-    enum PlanIntent { case week, nextWorkout }
+    typealias PlanIntent = AskPlanIntent
+
+    /// 撞上额度时怎么接：免费用户开通会员就能接着问这一问；会员到了上限、后台今天不收新设备，只能明天
+    enum Blocked { case needsMembership, tomorrow }
 
     struct Turn: Identifiable {
         let id = UUID()
@@ -11,11 +14,8 @@ final class AskViewModel {
         var text: String
         var evidence: [Evidence] = []
         var failed = false
-        /// 没答上来是因为今天的提问次数用完了：这时「再问一次」也没用
-        var rateLimited = false
-        /// 今天再问也答不了：次数用完，或者后台今天不收新设备。这时不给「再问一次」
-        var cannotRetryToday = false
-        var waitingForMembership = false
+        /// 今天再问也答不了的原因；nil 是断网这类，过会儿能「再问一次」
+        var blocked: Blocked?
         var planIntent: PlanIntent?
         var draft: PlanDraft?
         var savedPlan = false
@@ -24,11 +24,11 @@ final class AskViewModel {
     private(set) var turns: [Turn] = []
     private var answering: Task<Void, Never>?
     private let persistsSession: Bool
-    /// 练完复盘的对话：带进来的第一问是复盘，不占每天那一问；之后再点的问题照常算
+    /// 练完复盘的对话：带进来的第一问按复盘发（后台记作 review），和普通提问一样算在每天的次数里
     private let isWorkoutReview: Bool
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
-    private(set) var options: [String] = []
+    private(set) var options: [SuggestedQuestion] = []
     /// 正在请 AI 出选项。刚打开或答完一轮时空位放骨架；「换一批」时旧选项留着（见 isRefreshing）
     private(set) var isSuggesting = false
     /// 正在出的是「换一批」：旧的那批留着照样能点，只让「换一批」的箭头转起来
@@ -41,18 +41,18 @@ final class AskViewModel {
     /// 选项旁边的一行提示：没换出来、今天换不了了
     private(set) var note: String?
     /// 改完「训练偏好」后钉在最前面的那一个：出新选项、换一批时都留着，直到用户问了下一个问题
-    private var pinned: String?
+    private var pinned: SuggestedQuestion?
     /// 新出的一组选项：钉住的那个放最前面
-    private func withPinned(_ list: [String]) -> [String] {
+    private func withPinned(_ list: [SuggestedQuestion]) -> [SuggestedQuestion] {
         guard let pinned else { return list }
-        return [pinned] + list.filter { $0 != pinned }
+        return [pinned] + list.filter { $0.text != pinned.text }
     }
     /// AI 出不了选项时（没开通、没连上、次数用完）用的本地推荐问题，按当天天气写好的
     var fallback: [String] = []
 
     /// 刚打开时的选项当天只请求一次：反复打开对话页不重复占次数。
     /// key 里带上本地推荐问题，天气或有没有安排变了就重新出。
-    private static var openingCache: (key: String, questions: [String])?
+    private static var openingCache: (key: String, questions: [SuggestedQuestion])?
     /// key 里带上今天的体感、心情与今日训练状态：上午打开过、中午去跑完步后下午再开，开场问题会跟着切到练后复盘与补给
     private var openingKey: String {
         let demo = TodayPipeline.isDemo
@@ -73,7 +73,7 @@ final class AskViewModel {
     private struct SessionSnapshot {
         let key: String
         let turns: [Turn]
-        let options: [String]
+        let options: [SuggestedQuestion]
         let canRefresh: Bool
         let shownThisRound: [String]
     }
@@ -148,15 +148,24 @@ final class AskViewModel {
         pinned = nil
         let intent = planIntent ?? (turns.last?.failed == true && turns.dropLast().last?.text == question
             ? turns.dropLast().last?.planIntent : nil)
+        // 开通会员后接着问刚才等着的那一问：撤掉那次没答的一来一回，对话里不留「今天问过了」
+        if turns.last?.blocked == .needsMembership, turns.dropLast().last?.text == question {
+            turns.removeLast(2)
+        }
         answering = Task { [weak self] in
             await self?.send(question, planIntent: intent)
             // 被取消时 cancel() 已经清过了，不再动它
             guard !Task.isCancelled else { return }
             self?.answering = nil
+            // 免费用户先刷新剩余次数，再决定出不出「接着问」：用完当天那一问就不再花 token 出点了也问不了的选项。
+            // 会员不受这一问限制，不用等这次请求，选项先出，次数随后刷新
+            let demo = TodayPipeline.isDemo
+            let waitsForUsage = !demo && !Membership.shared.isActivated
+            if waitsForUsage { await Membership.shared.loadUsage() }
+            guard !Task.isCancelled else { return }
             self?.saveSession()
             self?.loadOptions()
-            // 问完刷新剩余次数：选项下面那句「今天还能问 N 次」跟着变
-            await Membership.shared.loadUsage()
+            if !demo, !waitsForUsage { await Membership.shared.loadUsage() }
         }
     }
 
@@ -187,9 +196,9 @@ final class AskViewModel {
     /// 出选项给一个更短的等待上限：既容纳首次 App Attest + 生成，又避免弱网下盯着骨架屏干等 15 秒
     private static let suggestTimeout: Duration = .seconds(8)
 
-    private static func fetchSuggestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
+    private static func fetchSuggestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {
         let provider = AIAccess.provider()
-        return try await withThrowingTaskGroup(of: [String].self) { group in
+        return try await withThrowingTaskGroup(of: [SuggestedQuestion].self) { group in
             group.addTask {
                 try await provider.suggestQuestions(history: history, avoid: avoid)
             }
@@ -215,22 +224,45 @@ final class AskViewModel {
     /// 骨架和转圈至少留这么久：出得很快时不会一闪而过
     private static let minimumLoading: Duration = .milliseconds(300)
 
+    /// 本地兜底问题带上结构化排课意图
+    private func localSuggested(_ text: String) -> SuggestedQuestion {
+        SuggestedQuestion(text: text, planIntent: SuggestedQuestion.resolvePlanIntent(rawIntent: nil, text: text))
+    }
+
+    /// 免费用户今日提问额度已经用完且本轮刚答完：不再额外请求 AI 生成「接着问」选项，交给底部温和的会员引导
+    var shouldPauseFollowUpsForFreeUser: Bool {
+        !TodayPipeline.isDemo && !Membership.shared.isActivated && Membership.shared.aiQuestionsUsedUp
+            && !turns.isEmpty && turns.last?.failed != true && turns.last?.draft == nil
+    }
+
     /// 出下一组问题选项：刚打开时按今天的身体出，答完一轮后顺着回答往下问。
     /// `refresh`：用户点了「换一批」，避开这一轮出过的问题；换不出来就留着原来那批。
     func loadOptions(refresh: Bool = false) {
         guard !refresh || canRefresh else { return }
         stopSuggesting()
         let asked = Set(turns.filter { $0.role == .user }.map(\.text))
-        let localLeft = fallback.filter { !asked.contains($0) }
+        let localLeft = fallback.filter { !asked.contains($0) }.map(localSuggested)
         let previous = options
 
         // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
         if turns.last?.draft != nil { return }
         if let last = turns.last, last.failed {
-            options = last.cannotRetryToday ? [] : turns.dropLast().last.map { [$0.text] } ?? []
+            // 等开通的那一问不放选项，下面是开通会员的按钮；开通之后就能「再问一次」
+            if last.blocked == .tomorrow || (last.blocked == .needsMembership && !Membership.shared.isActivated) {
+                options = []
+            } else if let prev = turns.dropLast().last {
+                options = [SuggestedQuestion(text: prev.text, planIntent: prev.planIntent)]
+            } else {
+                options = []
+            }
             return
         }
-        guard AIAccess.isReady else {
+        // 免费用户问完今天那一问：不再调 AI 出 3 个假装能点的选项，省 token 且避免诱饵式撞墙
+        if shouldPauseFollowUpsForFreeUser {
+            options = []
+            return
+        }
+        guard AIAccess.isReady || TodayPipeline.isDemo else {
             options = localLeft
             return
         }
@@ -238,8 +270,9 @@ final class AskViewModel {
         let key = openingKey
         if !refresh, turns.isEmpty, let cached = Self.openingCache, cached.key == key {
             let quick = Array(localLeft.prefix(2))
-            options = Array((quick + cached.questions.filter { !quick.contains($0) }).prefix(5))
-            shownThisRound = options
+            let quickTexts = Set(quick.map(\.text))
+            options = Array((quick + cached.questions.filter { !quickTexts.contains($0.text) }).prefix(5))
+            shownThisRound = options.map(\.text)
             canRefresh = true
             return
         }
@@ -255,7 +288,7 @@ final class AskViewModel {
         isRefreshing = refresh
         suggesting = Task { [weak self] in
             let started = ContinuousClock.now
-            var generated: [String] = []
+            var generated: [SuggestedQuestion] = []
             var limited = false
             do {
                 generated = try await Self.fetchSuggestions(history: history, avoid: avoid)
@@ -267,14 +300,15 @@ final class AskViewModel {
                 try? await Task.sleep(for: Self.minimumLoading - elapsed)
             }
             guard !Task.isCancelled, let self else { return }
-            let fresh = generated.filter { !asked.contains($0) && !avoid.contains($0) }
+            let fresh = generated.filter { !asked.contains($0.text) && !avoid.contains($0.text) }
             // 换一批出了新的，下次打开对话页就显示这批
             if isOpening, !fresh.isEmpty { Self.openingCache = (key, fresh) }
             withAnimation(.easeOut(duration: 0.25)) {
                 if !fresh.isEmpty {
                     let quick = isOpening && !refresh ? Array(localLeft.prefix(2)) : []
-                    self.options = Array(self.withPinned(quick + fresh.filter { !quick.contains($0) }).prefix(isOpening ? 5 : 3))
-                    self.shownThisRound += fresh
+                    let quickTexts = Set(quick.map(\.text))
+                    self.options = Array(self.withPinned(quick + fresh.filter { !quickTexts.contains($0.text) }).prefix(isOpening ? 5 : 3))
+                    self.shownThisRound += fresh.map(\.text)
                     self.canRefresh = true
                 } else if refresh {
                     // 换不出来：原来那批还能点，留着；按了没反应会以为按钮坏了，所以说一声。
@@ -306,19 +340,18 @@ final class AskViewModel {
 
     /// 改完「训练偏好」回来：把「按刚改的重排」放到选项最前面，改了就能马上用上。
     /// 这时选项可能还在出：记下来，出好时也放在最前面
-    func pin(_ option: String) {
-        // 今天的提问次数用完了：点了也答不了，不放
-        guard turns.last?.cannotRetryToday != true else { return }
-        pinned = option
+    func pin(_ option: String, planIntent: PlanIntent? = nil) {
+        // 今天的次数用完了：改偏好后的「按刚改的重排」点了也答不了，不放
+        guard turns.last?.blocked == nil else { return }
+        pinned = SuggestedQuestion(text: option, planIntent: planIntent)
         options = withPinned(options)
     }
 
-    func resumeAfterPurchase() {
-        guard answering == nil, turns.last?.waitingForMembership == true,
-              Membership.shared.isActivated, let question = turns.dropLast().last
-        else { return }
-        turns.removeLast(2)
-        submit(question.text, planIntent: question.planIntent)
+    /// 撞上免费额度、等开通会员的那一问：开通后接着发它
+    var questionAwaitingMembership: SuggestedQuestion? {
+        guard turns.last?.blocked == .needsMembership, let question = turns.dropLast().last,
+              question.role == .user else { return nil }
+        return SuggestedQuestion(text: question.text, planIntent: question.planIntent)
     }
 
     func finishDraft(applying: Bool, progress: (WeekPlan) -> WeekPlan) {
@@ -349,7 +382,7 @@ final class AskViewModel {
         let id = answer.id
         turns.append(answer)
 
-        guard AIAccess.isReady else {
+        guard AIAccess.isReady || TodayPipeline.isDemo else {
             // 正常情况下到不了这里：没同意时，对话页不显示问题选项
             update(id) {
                 $0.text = L10n.pick(
@@ -359,6 +392,16 @@ final class AskViewModel {
                 )
                 $0.failed = true
             }
+            return
+        }
+
+        // 已知今天的免费额度用完（复盘也算一问）：不发出去撞后台，直接按撞上额度处理，
+        // 和后台回 429 走同一条路——这一问留在对话里，下面给开通会员，开通后接着发。
+        // 排课不走这里：AI 排课用完就在本机排（见 makeDraft），和训练页一样。
+        // 上次没答完的那一问（断网、中途关掉）也不拦：后台认重问凭据，当天能免费重问
+        if planIntent == nil, !TodayPipeline.isDemo, !Membership.shared.isActivated, Membership.shared.aiQuestionsUsedUp,
+           UnfinishedQuestion.shared.key(for: question) == nil {
+            update(id) { fail(&$0, with: AIError.rateLimited) }
             return
         }
 
@@ -393,23 +436,7 @@ final class AskViewModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            update(id) {
-                $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
-                $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
-                $0.cannotRetryToday = $0.rateLimited || (error as? AIError) == .registrationPaused
-                // 免费的复盘另有每天的上限，撞上的是它，不是「今天这一问」
-                let err = isReview && $0.waitingForMembership
-                    ? L10n.pick(zhHans: "今天复盘了好多回，我先歇一歇，明天再来。", zhHant: "今天複盤了好多回，我先歇一歇，明天再來。",
-                                en: "That's a lot of reviews today — let me rest, and let's pick this up tomorrow.")
-                    : message(for: error)
-                // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
-                if $0.text.isEmpty {
-                    $0.text = err
-                } else {
-                    $0.text += L10n.isEnglish ? "\n\n(\(err))" : "\n\n（\(err)）"
-                }
-                $0.failed = true
-            }
+            update(id) { fail(&$0, with: error) }
         }
     }
 
@@ -429,14 +456,23 @@ final class AskViewModel {
         let profile = SharedStore.loadProfile()
         let days = target.original?.items.filter { $0.intensity != .rest }.count
         let preferredDays = daysPerWeek ?? 3
+        let trainingDays = target.trainingDays ?? (target.isAdjustment ? days ?? preferredDays : preferredDays)
+        // AI 排课次数用完（已知或撞上）：和训练页一样，直接按偏好在本机排一份，说一声
+        func planLocally() {
+            update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays) }
+        }
+        if !demo, Membership.shared.aiPlansUsedUp {
+            planLocally()
+            return
+        }
         let context = nextWorkout ? history.suffix(2).map(\.content).joined(separator: "\n") : ""
         let request = context.isEmpty ? question : question + "\n" + String(context.prefix(1500))
         // 用掉了一次或撞上额度：刷新剩余次数，训练页的排课弹窗就是准的
-        defer { Task { await Membership.shared.loadUsage() } }
+        defer { if !demo { Task { await Membership.shared.loadUsage() } } }
         do {
             let draft = try await AIAccess.provider().generateWeekPlan(
                 sports: profile?.sports ?? [], customSports: profile?.custom ?? [],
-                daysPerWeek: target.trainingDays ?? (target.isAdjustment ? days ?? preferredDays : preferredDays),
+                daysPerWeek: trainingDays,
                 adjustment: request, target: target
             )
             guard !Task.isCancelled, TodayPipeline.isDemo == demo else { return }
@@ -444,15 +480,42 @@ final class AskViewModel {
                 $0.draft = draft
                 $0.text = L10n.pick(zhHans: "先看看这份安排。", zhHant: "先看看這份安排。", en: "Here's a draft to review.")
             }
+        } catch AIError.rateLimited, AIError.planMembershipRequired {
+            guard !Task.isCancelled else { return }
+            planLocally()
         } catch {
             guard !Task.isCancelled else { return }
-            update(answerID) {
-                $0.text = message(for: error)
-                $0.failed = true
-                $0.rateLimited = (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired
-                $0.waitingForMembership = $0.rateLimited && !Membership.shared.isActivated
-                $0.cannotRetryToday = $0.rateLimited || (error as? AIError) == .registrationPaused
-            }
+            update(answerID) { fail(&$0, with: error) }
+        }
+    }
+
+    /// 在本机按偏好排一份草稿（AI 排课次数用完时）：和 AI 排的一样先看草稿再应用
+    private func localDraft(_ turn: inout Turn, target: PlanDraft.Target, profile: Profile?, trainingDays: Int) {
+        let demo = TodayPipeline.isDemo
+        let sports = profile?.sports ?? []
+        let custom = profile?.custom ?? []
+        do {
+            turn.draft = try PlanTemplate.draft(
+                for: target,
+                sports: sports.isEmpty && custom.isEmpty ? [SharedStore.effectiveSport(demo: demo)] : sports,
+                customSports: custom, daysPerWeek: trainingDays,
+                todayWeather: SharedStore.loadToday(demo: demo)?.summary.weather,
+                avoidHard: SharedStore.loadMemory().limits != nil, note: nil)
+            turn.text = Membership.shared.isActivated
+                ? L10n.pick(zhHans: "今天让偶人排了好多回，这份是按你的偏好在本机排的，先看看。",
+                            zhHant: "今天讓偶人排了好多回，這份是按你的偏好在本機排的，先看看。",
+                            en: "Dollman's planned a lot today, so this draft was built on your iPhone from your preferences.")
+                : L10n.pick(zhHans: "免费 AI 排课已体验过，这份是按你的偏好在本机排的，先看看。",
+                            zhHant: "免費 AI 排課已體驗過，這份是按你的偏好在本機排的，先看看。",
+                            en: "Free AI plan trial used, so this draft was built on your iPhone from your preferences.")
+        } catch PlanDraft.ValidationError.empty {
+            turn.text = L10n.pick(zhHans: "原来的安排不用动。", zhHant: "原來的安排不用動。", en: "Your current plan can stay as is.")
+            turn.failed = true
+        } catch {
+            turn.text = L10n.pick(zhHans: "剩下的日子排不下了，去训练页重新选类型和天数试试。",
+                                  zhHant: "剩下的日子排不下了，去訓練頁重新選類型和天數試試。",
+                                  en: "The remaining days can't fit that plan. Try changing workouts & days on the Training page.")
+            turn.failed = true
         }
     }
 
@@ -462,12 +525,34 @@ final class AskViewModel {
         change(&turns[index])
     }
 
+    /// 免费的那一问问过了：撞上额度的回答、刚答完时按钮上面都说这一句
+    static var questionUsedToday: String {
+        L10n.pick(zhHans: "今天这一问问过了，明天再聊。", zhHant: "今天這一問問過了，明天再聊。",
+                  en: "That was today's question — let's chat tomorrow.")
+    }
+
+    /// 没答上来：写上原因，撞上额度的记下今天还能不能接着问
+    private func fail(_ turn: inout Turn, with error: Error) {
+        let err = message(for: error)
+        // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
+        if turn.text.isEmpty {
+            turn.text = err
+        } else {
+            turn.text += L10n.isEnglish ? "\n\n(\(err))" : "\n\n（\(err)）"
+        }
+        turn.failed = true
+        switch error as? AIError {
+        case .rateLimited:
+            turn.blocked = Membership.shared.isActivated ? .tomorrow : .needsMembership
+        case .registrationPaused:
+            turn.blocked = .tomorrow
+        default:
+            break
+        }
+    }
+
     private func message(for error: Error) -> String {
         switch error as? AIError {
-        case .planMembershipRequired:
-            return L10n.pick(zhHans: "这周让偶人排过了，下周一可以再排一次；开通会员随时能让偶人排和调。",
-                             zhHant: "這週讓偶人排過了，下週一可以再排一次；開通會員隨時能讓偶人排和調。",
-                             en: "You've used this week's free Dollman plan. You'll get another on Monday — or go Pro to plan and adjust anytime.")
         case .rateLimited:
             if Membership.shared.isActivated {
                 return L10n.pick(
@@ -478,13 +563,7 @@ final class AskViewModel {
             }
             let limit = Membership.shared.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
             // 免费每天一问是偶人自己的规矩，不说「用完了」
-            if limit == 1 {
-                return L10n.pick(
-                    zhHans: "今天这一问问过了，明天再聊。",
-                    zhHant: "今天這一問問過了，明天再聊。",
-                    en: "That was today's question — let's chat tomorrow."
-                )
-            }
+            if limit == 1 { return Self.questionUsedToday }
             return L10n.pick(
                 zhHans: "今天的 \(limit) 次提问用完了，明天再聊。",
                 zhHant: "今天的 \(limit) 次提問用完了，明天再聊。",

@@ -58,9 +58,9 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
-const FREE_WEEKLY_PLANS = 1;
-// 免费的练完复盘不占每天那一问，单独计数；给个上限，防止拿它当提问用
-const FREE_DAILY_REVIEWS = 5;
+const FREE_PLAN_TRIALS = 1;
+const FREE_LETTER_TRIALS = 2;
+const LIFETIME_KEY = "lifetime";
 // 没答完的那一问（断网、中途关掉、答了个空）当天可以重问几次，不另算一问
 const RETRIES_PER_QUESTION = 2;
 /** 两次改时区至少隔这么久：出差换了时区照常跟上，来回拨系统时区刷不出额外的次数 */
@@ -83,15 +83,6 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
   const today = () => quotaDay(now());
   /** 设备的本地时区；老版本 App 没报过的按东八区 */
   const offsetOf = (device: Device) => (device.utcOffset ?? 480) * 60_000;
-  /** 免费 AI 排课按用户本地的周（周一起）计一次：返回计数键和下周一零点 */
-  const freePlanWeek = (time: number, offsetMs: number) => {
-    const dayIndex = Math.floor((time + offsetMs) / DAY_MS);
-    const monday = dayIndex - ((dayIndex + 3) % 7);
-    return {
-      key: `week:${new Date(monday * DAY_MS).toISOString().slice(0, 10)}`,
-      resetAt: (monday + 7) * DAY_MS - offsetMs,
-    };
-  };
   /** 记下 App 这次报的时区；刚改过就先不改，返回这次计数要用的设备记录 */
   async function syncOffset(device: Device, request: Request): Promise<Device> {
     const reported = reportedOffset(request);
@@ -143,22 +134,25 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const pro = (device.proUntil ?? 0) > time;
     const scope = scopeFor(device, pro);
     const questionsLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
-    const plansLimit = pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS;
-    const week = freePlanWeek(time, offsetMs);
+    const plansLimit = pro ? config.dailyPlanLimitPro : FREE_PLAN_TRIALS;
+    const lettersLimit = pro ? config.dailySystemLimit : FREE_LETTER_TRIALS;
     const resetAt = (Math.floor((time + offsetMs) / DAY_MS) + 1) * DAY_MS - offsetMs;
-    const [questions, plans] = await Promise.all([
+    const [questions, plans, letters] = await Promise.all([
       store.getUsage(day, scope, "chat"),
-      store.getUsage(pro ? day : week.key, scope, "plan"),
+      store.getUsage(pro ? day : LIFETIME_KEY, scope, "plan"),
+      store.getUsage(pro ? day : LIFETIME_KEY, scope, "letter"),
     ]);
     return {
       pro, questionsLimit, questionsRemaining: Math.max(0, questionsLimit - questions),
       plansLimit, plansRemaining: Math.max(0, plansLimit - plans),
+      lettersLimit, lettersRemaining: Math.max(0, lettersLimit - letters),
       freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
-      // 免费每周几次 AI 排课：App 上「这周免费 N 次」照这个写，不在客户端写死
-      freePlansLimit: FREE_WEEKLY_PLANS, memberPlansLimit: config.dailyPlanLimitPro,
+      // 免费体验 AI 排课 / 周日来信次数：客户端照这个写，不在客户端写死
+      freePlansLimit: FREE_PLAN_TRIALS, memberPlansLimit: config.dailyPlanLimitPro,
+      freeLettersLimit: FREE_LETTER_TRIALS,
       resetAt,
-      // 免费的 AI 排课每周一重置，会员的每天重置（都按用户本地时间）
-      plansResetAt: pro ? resetAt : week.resetAt,
+      // 免费的 AI 排课是新设备一次性体验（不重置）；会员的每天重置
+      plansResetAt: pro ? resetAt : null,
     };
   }
 
@@ -218,12 +212,24 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
 
   const session = (deviceId: string) => json(200, { token: signSession(deviceId, config.sessionSecret, now()) });
 
-  /** 新设备注册：验证 attestation，记下公钥。 */
+  /** 解析并验证订阅凭证（可选查 Apple Server API），失败抛错。 */
+  async function resolveEntitlement(transaction: string) {
+    const verified = verifySubscription(config.storeKit, transaction);
+    let entitlement = verified.entitlement;
+    if (config.storeKit.serverAPI && verified.environment !== "Xcode" && !entitlement.revoked) {
+      entitlement = await getSubscriptionStatus(config.storeKit, verified, fetchImpl, now());
+    }
+    return entitlement;
+  }
+
+  /** 新设备注册：验证 attestation，记下公钥。带有效付费订阅凭证的新设备不受每日免费新设备上限拦截。 */
   async function register(request: Request): Promise<Response> {
     const body = await readJson(request);
     const keyId = body?.keyId;
     const attestation = body?.attestation;
     const challenge = body?.challenge;
+    const rawTransaction = typeof body?.transaction === "string" && body.transaction.length <= 32 * 1024
+      ? body.transaction : undefined;
     if (typeof keyId !== "string" || keyId.length > 128 || typeof attestation !== "string" || typeof challenge !== "string") {
       return json(400, { error: "invalid_body" });
     }
@@ -247,12 +253,25 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       }
     }
 
-    if (!(await store.getDevice(keyId))) {
+    let paidEntitlement: Awaited<ReturnType<typeof resolveEntitlement>> | undefined;
+    if (rawTransaction) {
+      try {
+        const candidate = await resolveEntitlement(rawTransaction);
+        if (candidate.until > now() && !candidate.revoked) paidEntitlement = candidate;
+      } catch {
+        // 凭证无效或暂不可查时不阻断正常免费注册，只是不豁免新设备闸门
+      }
+    }
+
+    if (!(await store.getDevice(keyId)) && !paidEntitlement) {
       if ((await store.countNewDevice(today())) > config.dailyNewDevices) {
         return json(503, { error: "registration_paused" });
       }
     }
     await store.putDevice({ id: keyId, publicKey, counter: 0, createdAt: new Date(now()).toISOString() });
+    if (paidEntitlement) {
+      await store.linkSubscription(keyId, paidEntitlement);
+    }
     return session(keyId);
   }
 
@@ -357,22 +376,22 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const isFollowup = purpose === "tool-followup" || purpose === "chat-followup";
     const turn = isFollowup ? turnClaims(request, deviceId, localOffset) : null;
     if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
-    // 练完复盘：免费的单独计数，不占每天那一问；会员的本来就不限，照常算在提问里
-    const kind: UsageKind = purpose === "chat" || purpose === "ask" || (purpose === "review" && pro)
+    // 练完复盘与普通提问统一计入 chat（免费每天 1 问、会员 200 次/天）；周日来信走 letter（免费体验 2 封、会员按日兜底）
+    const kind: UsageKind = purpose === "chat" || purpose === "ask" || purpose === "review"
       ? "chat"
-      : purpose === "review"
-        ? "review"
-        : purpose === "plan"
+      : purpose === "plan"
         ? "plan"
-        : isFollowup
-          ? "followup"
-          : purpose === "suggestions" ? "suggestions" : "system";
+        : purpose === "letter"
+          ? "letter"
+          : isFollowup
+            ? "followup"
+            : purpose === "suggestions" ? "suggestions" : "system";
     // 没答完的那一问带着首轮的令牌重问：不占每天的次数，按那一问单独计
-    const retry = kind === "chat" || kind === "review" ? retryClaims(request, deviceId, localOffset, body.messages) : null;
+    const retry = kind === "chat" ? retryClaims(request, deviceId, localOffset, body.messages) : null;
     const limits = {
       chat: chatLimit,
-      review: FREE_DAILY_REVIEWS,
-      plan: pro ? config.dailyPlanLimitPro : FREE_WEEKLY_PLANS,
+      plan: pro ? config.dailyPlanLimitPro : FREE_PLAN_TRIALS,
+      letter: pro ? config.dailySystemLimit : FREE_LETTER_TRIALS,
       followup: 3,
       suggestions: Math.max(chatLimit, 20),
       system: config.dailySystemLimit,
@@ -401,9 +420,10 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     }
     const payload = JSON.stringify(upstreamBody);
     const tokens = Buffer.byteLength(payload) + body.messages.length * 16 + 64 + maxTokens;
+    const isLifetimeTrial = !pro && (kind === "plan" || kind === "letter");
     const reservation: Reservation = {
       day, scope, kind, tokens, limit: retry ? RETRIES_PER_QUESTION : limits[kind],
-      countDay: turn?.day ?? (kind === "plan" && !pro ? freePlanWeek(startedAt, localOffset).key : localDay),
+      countDay: turn?.day ?? (isLifetimeTrial ? LIFETIME_KEY : localDay),
       countScope: turn ? `turn:${deviceId}:${turn.turnId}` : retry ? `retry:${deviceId}:${retry.rootId}` : scope,
       globalLimit: config.dailyTokensGlobal - (pro ? 0 : config.dailyTokensReservedPro),
       deviceLimit: kind === "system" ? undefined : tokensPerDevice,
@@ -411,7 +431,9 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const blocked = await store.reserveRequest(reservation);
     if (blocked === "global_budget_exhausted") return json(503, { error: blocked });
     if (blocked) {
-      const error = kind === "plan" && !pro && blocked === "daily_limit_reached" ? "plan_membership_required" : blocked;
+      const error = !pro && blocked === "daily_limit_reached"
+        ? (kind === "plan" ? "plan_membership_required" : kind === "letter" ? "letter_membership_required" : blocked)
+        : blocked;
       return Response.json({ error, limit: limits[kind], ...(await quota(device)) }, {
         status: 429,
         headers: { "x-bodytalk-error": error, "x-bodytalk-is-pro": String(pro), "cache-control": "no-store" },
@@ -520,7 +542,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
 
     // 令牌里带上这一问的根 id 和问题指纹：没答完时凭它重问；重问沿用同一个根，重问次数不会越续越多
     const turnId = randomBytes(16).toString("hex");
-    const nextTurn = (kind === "chat" || kind === "review" || kind === "plan") && isStream
+    const nextTurn = (kind === "chat" || kind === "plan") && isStream
       ? signSession(`${deviceId}\n${turnId}\n${startedAt}\n${retry?.rootId ?? turnId}\n${questionHash(body.messages)}`, turnSecret, startedAt)
       : undefined;
     return new Response(stream, {

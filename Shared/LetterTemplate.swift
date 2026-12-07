@@ -79,11 +79,12 @@ enum LetterTemplate {
         } else if fairSleeps.count >= 2, let avg = Baseline.mean(fairSleeps), avg >= 6.5 {
             // 正文说好天气里的平均睡眠，信末「附：本周之最」留给单日最长一觉，避免同一数字重复两遍
             let avgText = Fmt.one(avg)
-            let allSunny = weathers.allSatisfy { $0 == .sunny }
+            // 整周都是好天气时就说「这周」，不说「好天气那几天」，免得读起来像只有几天天气好
+            let wholeWeek = rough == 0
             lines.append(L10n.pick(
-                zhHans: "\(allSunny ? "晴天那几天" : "好天气那几天")，你平均睡了 \(avgText) 小时。睡得稳的日子，状态也跟得上，这一点做得很好。",
-                zhHant: "\(allSunny ? "晴天那幾天" : "好天氣那幾天")，你平均睡了 \(avgText) 小時。睡得穩的日子，狀態也跟得上，這一點做得很好。",
-                en: "On those \(allSunny ? "sunny days" : "fair days") you averaged \(avgText) hours of sleep — steady sleep really shows up in how you recover. Nicely done."
+                zhHans: "\(wholeWeek ? "这周" : "好天气那几天")，你平均睡了 \(avgText) 小时。睡得稳的日子，状态也跟得上，这一点做得很好。",
+                zhHant: "\(wholeWeek ? "這週" : "好天氣那幾天")，你平均睡了 \(avgText) 小時。睡得穩的日子，狀態也跟得上，這一點做得很好。",
+                en: "\(wholeWeek ? "This week" : "On the fair days") you averaged \(avgText) hours of sleep — steady sleep really shows up in how you recover. Nicely done."
             ))
         } else if good > rough {
             lines.append(L10n.pick(

@@ -337,10 +337,7 @@ enum Prompts {
             复盘一次训练（4 到 6 句）：先调 get_workouts 看近 28 天，结合今天的天气、昨晚睡眠和平时同类训练，说这次练得怎么样；再说今晚怎么恢复、吃喝的大方向
             （碳水、蛋白、补水，不开食谱、不推荐补剂）；最后说下次怎么接。本周后面一两天有重课而这次偏累，提一句可以调轻。
 
-            排一周训练：先调 get_workouts 看近 28 天，照这个量排，一周总量最多加一成；至少一天全休，两个高强度日之间隔一天，避开伤病限制。
-            今天是阵雨就只排轻松，雷雨今天排休息。
-            「偶人记得的事」里有目标和天数就用；没有就按近 28 天推断、直接排，不要先问，排完一句话说是这么假设的。
-            格式：一句依据，然后一天一行（「周三：轻松跑 40 分钟」），最多 7 行。界面会给出预览和应用按钮，不用再交代怎么应用、App 每天怎么调。
+            排一周训练：若用户只是在普通对话里顺口问到一周怎么练，简要给一句节奏建议，并请用户点排课选项或去「训练」页生成可应用的本周安排，不要声称界面已经弹出预览按钮。
 
             用户不能打字，只能点选项：答完不要反问，不要说「告诉我……」。要补目标或伤病，就请用户去「训练」页右上角的「偏好」。
             纯文本，不用 markdown 符号（不用 #、*、- 开头），分行直接换行。
@@ -381,10 +378,7 @@ enum Prompts {
             複盤一次訓練（4 到 6 句）：先呼叫 get_workouts 看近 28 天，結合今天的天氣、昨晚睡眠和平時同類訓練，說這次練得怎麼樣；再說今晚怎麼恢復、飲食的大方向
             （碳水、蛋白、補水，不開食譜、不推薦保健品）；最後說下次怎麼接。本週後面一兩天有重課而這次偏累，提一句可以調輕。
 
-            排一週訓練：先呼叫 get_workouts 看近 28 天，照這個量排，一週總量最多加一成；至少一天全休，兩個高強度日之間隔一天，避開傷病限制。
-            今天是陣雨就只排輕鬆，雷雨今天排休息。
-            「偶人記得的事」裡有目標和天數就用；沒有就按近 28 天推斷、直接排，不要先問，排完一句話說是這麼假設的。
-            格式：一句依據，然後一天一行（「週三：輕鬆跑 40 分鐘」），最多 7 行。介面會給出預覽和套用按鈕，不用再交代怎麼套用、App 每天怎麼調。
+            排一週訓練：若使用者只是在一般對話裡順口問到一週怎麼練，簡要給一句節奏建議，並請使用者點排課選項或去「訓練」頁產生可套用的本週安排，不要聲稱介面已經彈出預覽按鈕。
 
             使用者不能打字，只能點選項：答完不要反問，不要說「告訴我……」。要補目標或傷病，就請使用者去「訓練」頁右上角的「偏好」。
             純文字，不用 markdown 符號（不用 #、*、- 開頭），分行直接換行。全程使用繁體中文。
@@ -425,10 +419,7 @@ enum Prompts {
             Reviewing a workout (4–6 sentences): call get_workouts for 28 days, say how this session went against today's weather, last night's sleep, and their usual sessions; then tonight's recovery and simple food direction
             (carbs, protein, fluids — no recipes or supplements); then how to follow it up. If a hard session is coming in the next day or two and this one was tough, mention they can dial it down.
 
-            Weekly plan: call get_workouts for 28 days and match that volume, at most +10% per week; at least 1 full rest day, never two hard days back to back, respect user_limits.
-            If today is showers, keep today easy; if storm, make today rest.
-            Use goal and days per week from Dollman's memory if present; if not, infer from the last 28 days and build it directly without asking, noting the assumption in one sentence.
-            Format: one sentence on the basis, then one day per line ("Wed: Easy Run 40 min"), up to 7 lines. The app shows preview and apply buttons, so don't explain how to apply it or how the app adapts each day.
+            Weekly plan: if the user casually asks about a week's training inside normal chat, give a brief rhythm suggestion and point them to the plan option or the Training tab to generate an applicable schedule — don't claim preview or apply buttons are shown.
 
             The user can't type, only tap: never end with a question or "tell me…". If goals or injuries need updating, point them to "Preferences" at the top right of the Training tab.
             Plain text only — no markdown symbols (no #, *, or leading -). Use plain line breaks.
@@ -456,8 +447,9 @@ enum Prompts {
 
             现在用户不能打字，由你替用户想好接下来最可能想点的 \(count) 个问题，用户点哪个就问你哪个。
             请只输出一个 JSON 对象，不要输出其他内容：
-            {"questions": [\(Array(repeating: "\"...\"", count: count).joined(separator: ", "))]}
-            - 用用户的口吻写，「我」指用户。每个不超过 14 个字，口语，以问号结尾。
+            {"questions": [\(Array(repeating: #"{"text": "...", "intent": "ask"}"#, count: count).joined(separator: ", "))]}
+            - intent 只有三个取值：普通问答填 "ask"；排整周或调整整周安排填 "plan_week"；仅调整下一练填 "plan_next"。
+            - text 用用户的口吻写，「我」指用户。每个不超过 14 个字，口语，以问号结尾。
             - 像用户心里冒出来的那句话，可以带点好奇或俏皮（「我的觉欠了多少？」「这周是不是练猛了？」「今晚几点睡最划算？」），但只问摘要和工具查得到的事，
               不要写成「分析一下我的……」这种查报告的问法。雷雨天和心情低落时问得朴素些。
             - 贴着今天的身体天气和摘要里最显眼的变化来出（例如睡少了、心率偏高、练多了），让人一看就想知道答案。
@@ -480,8 +472,9 @@ enum Prompts {
 
             現在使用者不能打字，由你替使用者想好接下來最可能想點的 \(count) 個繁體中文問題，使用者點哪個就問你哪個。
             請只輸出一個 JSON 物件，不要輸出其他內容：
-            {"questions": [\(Array(repeating: "\"...\"", count: count).joined(separator: ", "))]}
-            - 用使用者的口吻寫，「我」指使用者。每個不超過 14 個字，口語，以問號結尾。
+            {"questions": [\(Array(repeating: #"{"text": "...", "intent": "ask"}"#, count: count).joined(separator: ", "))]}
+            - intent 只有三個取值：一般問答填 "ask"；排整週或調整整週安排填 "plan_week"；僅調整下一練填 "plan_next"。
+            - text 用使用者的口吻寫，「我」指使用者。每個不超過 14 個字，口語，以問號結尾。
             - 像使用者心裡冒出來的那句話，可以帶點好奇或俏皮（「我的覺欠了多少？」「這週是不是練猛了？」「今晚幾點睡最划算？」），但只問摘要和工具查得到的事，
               不要寫成「分析一下我的……」這種查報告的問法。雷雨天和心情低落時問得樸素些。
             - 貼著今天的身體天氣和摘要裡最顯眼的變化來出（例如睡少了、心率偏高、練多了），讓人一看就想知道答案。
@@ -504,8 +497,9 @@ enum Prompts {
 
             The user cannot type — generate the \(count) questions they are most likely to tap next.
             Output ONLY a single JSON object, nothing else:
-            {"questions": [\(Array(repeating: "\"...\"", count: count).joined(separator: ", "))]}
-            - Write in the user's first-person voice ("I" = the user). Natural and concise, max 10 words (under 65 characters), ending with a question mark.
+            {"questions": [\(Array(repeating: #"{"text": "...", "intent": "ask"}"#, count: count).joined(separator: ", "))]}
+            - intent must be one of: "ask" for normal questions, "plan_week" for building/adjusting this week's plan, "plan_next" for adjusting only the next workout.
+            - Write text in the user's first-person voice ("I" = the user). Natural and concise, max 10 words (under 65 characters), ending with a question mark.
             - Make them sound like what pops into the user's head, curious or a little playful ("How much sleep do I owe?", "Did I overdo it this week?", "What's my best bedtime tonight?") — only about things the summary or tools can answer, and
               not report requests like "Analyze my…". Keep them plain on Storm days or Low mood.
             - Tailor them to today's Body Weather and the standout signals in the summary (e.g., short sleep, elevated HR, higher load). Never mention HRV or heart rate if HRV is missing.

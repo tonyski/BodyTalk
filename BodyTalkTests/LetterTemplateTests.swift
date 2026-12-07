@@ -41,6 +41,15 @@ struct LetterTemplateTests {
         #expect(letter.hasSuffix("—— 偶人"))
     }
 
+    /// 整周都是好天气时说「这周」，有雨的那周才说「好天气那几天」
+    @Test func sleepLineSaysThisWeekWhenEveryDayIsFair() {
+        #expect(LetterTemplate.letter(for: calmWeek).contains("这周，你平均睡了"))
+        let mixed = (0 ..< 7).reversed().map { day($0, weather: $0 < 2 ? .showers : .sunny, sleep: 7.2) }
+        let letter = LetterTemplate.letter(for: mixed)
+        #expect(letter.contains("好天气那几天，你平均睡了"))
+        #expect(!letter.contains("晴天那几天"))
+    }
+
     @Test func closingChangesWhenLastLetterUsedIt() {
         let first = LetterTemplate.letter(for: calmWeek)
         let closing = first.components(separatedBy: "\n\n").dropLast().last ?? ""

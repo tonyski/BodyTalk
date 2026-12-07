@@ -32,14 +32,15 @@ actor DeviceAuth {
     }
 
     /// 取会话令牌；没有就向后台验证设备换一个。并发调用只会触发一次验证。
-    func session(baseURL: URL) async throws -> String {
+    /// `transaction`：付费激活路径传入已验证的 StoreKit JWS，让后台豁免每日免费新设备注册上限。
+    func session(baseURL: URL, transaction: String? = nil) async throws -> String {
         // 上次删除没删成的旧设备记录要先删掉，不然新请求还会挂在旧记录上
         try await finishPendingDeletion(baseURL: baseURL)
         if let token = Keychain.get(Self.tokenAccount) { return token }
-        if let inFlight { return try await inFlight.value }
-        let task = Task { try await Self.authenticate(baseURL: baseURL) }
-        inFlight = task
-        defer { inFlight = nil }
+        if transaction == nil, let inFlight { return try await inFlight.value }
+        let task = Task { try await Self.authenticate(baseURL: baseURL, transaction: transaction) }
+        if transaction == nil { inFlight = task }
+        defer { if transaction == nil { inFlight = nil } }
         let token = try await task.value
         Keychain.set(token, for: Self.tokenAccount)
         return token
@@ -110,7 +111,7 @@ actor DeviceAuth {
 
     // MARK: - 验证
 
-    private static func authenticate(baseURL: URL) async throws -> String {
+    private static func authenticate(baseURL: URL, transaction: String? = nil) async throws -> String {
         if let keyID = Keychain.get(keyIDAccount) {
             do {
                 return try await renew(keyID: keyID, baseURL: baseURL)
@@ -119,7 +120,7 @@ actor DeviceAuth {
                 Keychain.set(nil, for: keyIDAccount)
             }
         }
-        return try await register(baseURL: baseURL)
+        return try await register(baseURL: baseURL, transaction: transaction)
     }
 
     private enum Failure: Error { case mustRegister }
@@ -151,7 +152,7 @@ actor DeviceAuth {
         Data(SHA256.hash(data: Data(challenge.utf8)))
     }
 
-    private static func register(baseURL: URL) async throws -> String {
+    private static func register(baseURL: URL, transaction: String? = nil) async throws -> String {
         let challenge = try await challenge(baseURL: baseURL)
         let keyID: String
         let attestation: String
@@ -164,8 +165,9 @@ actor DeviceAuth {
             attestation = try await service.attestKey(keyID, clientDataHash: hash(challenge)).base64EncodedString()
         }
 
-        let (data, status) = try await post(
-            "attest/register", ["keyId": keyID, "attestation": attestation, "challenge": challenge], baseURL: baseURL)
+        var payload: [String: String] = ["keyId": keyID, "attestation": attestation, "challenge": challenge]
+        if let transaction { payload["transaction"] = transaction }
+        let (data, status) = try await post("attest/register", payload, baseURL: baseURL)
         guard status == 200 else {
             if status == 503, (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error == "registration_paused" {
                 throw AIError.registrationPaused

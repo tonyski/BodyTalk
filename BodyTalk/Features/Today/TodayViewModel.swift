@@ -455,24 +455,12 @@ final class TodayViewModel {
     // MARK: - 用户操作
 
     /// 用户说今天的体感。记进今天的摘要后重算天气；那句话也作废重写。
+    /// 近期状态（生理期/养病/酸痛/熬夜）与心情低落独立于体感存在：改体感为「一般/精神」时不再静默清空它们。
     func setFeeling(_ feeling: Feeling?) async {
         guard let date = snapshot?.summary.date else { return }
-        // 「心情不好」和当天起记的「怎么了」（熬夜/肌肉酸/生病/生理期）只在答「累」后的追问里选到：
-        // 改成「精神」「一般」或取消体感时一并清掉，避免页面上残留消不掉的标识
-        let clearSameDayCondition = feeling != .tired && conditionSpan?.since == date
-        if clearSameDayCondition {
-            SharedStore.saveCondition(nil, demo: isDemo)
-            conditionSpan = nil
-        }
         SharedStore.update(date, demo: isDemo) {
             $0.summary.feeling = feeling
             $0.feelingUpdatedAt = Date()
-            if feeling != .tired {
-                $0.summary.mood = nil
-                if clearSameDayCondition {
-                    $0.summary.condition = nil
-                }
-            }
             $0.discardCopy()
         }
         await reloadReusingRaw()
@@ -963,7 +951,7 @@ final class TodayViewModel {
         let wasRejected = rejectedAICopy.map {
             $0.summary.hasSameCopyBasis(as: summary) && $0.language == language
         } ?? false
-        guard !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !wasRejected, !reloadRequested,
+        guard !isDemo, !waitingCheckIn, !isEvening, AIAccess.isReady, !recentlyTried, !wasRejected, !reloadRequested,
               requestedDemoScenario == nil, todayRecord?.summary == summary, L10n.code == language
         else { return }
 

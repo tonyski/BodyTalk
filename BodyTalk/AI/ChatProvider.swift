@@ -109,14 +109,14 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.weeklyLetter),
                 Message(role: "user", content: user),
             ],
-            jsonMode: false, maxTokens: 900
+            jsonMode: false, maxTokens: 900, usage: "letter"
         )
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count > (L10n.isEnglish ? 120 : 40) else { throw AIError.unparsable }
         return text
     }
 
-    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {
         let count = Self.suggestionCount(history: history)
         let today = try Self.todayContext()
         let summaryHeader = L10n.pick(zhHans: "\n今天的摘要：\n", zhHant: "\n今天的摘要：\n", en: "\nToday's summary:\n")
@@ -157,19 +157,11 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.suggestQuestions(count: count)),
                 Message(role: "user", content: user),
             ],
-            jsonMode: true, maxTokens: L10n.isEnglish ? 420 : 300, usage: "suggestions"
+            jsonMode: true, maxTokens: L10n.isEnglish ? 480 : 380, usage: "suggestions"
         )
-        struct Payload: Decodable { let questions: [String] }
-        guard let data = content.data(using: .utf8),
-              let payload = try? JSONDecoder().decode(Payload.self, from: data)
-        else { throw AIError.unparsable }
-        let maxLen = L10n.isEnglish ? 72 : 24
-        var seen = Set<String>()
-        let questions = payload.questions
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && $0.count <= maxLen && seen.insert($0).inserted }
-        guard questions.count >= min(3, count) else { throw AIError.unparsable }
-        return Array(questions.prefix(count))
+        let parsed = SuggestedQuestion.parse(content, maxCount: count)
+        guard parsed.count >= min(3, count) else { throw AIError.unparsable }
+        return parsed
     }
 
     /// 刚打开时 5 个，答完一轮后接着问 3 个
@@ -445,7 +437,11 @@ struct ChatProvider: AIProvider {
                     continue
                 }
                 let error = http?.value(forHTTPHeaderField: "X-BodyTalk-Error")
-                throw error == "plan_membership_required" ? AIError.planMembershipRequired : AIError.rateLimited
+                switch error {
+                case "plan_membership_required": throw AIError.planMembershipRequired
+                case "letter_membership_required": throw AIError.letterMembershipRequired
+                default: throw AIError.rateLimited
+                }
             case let status:
                 throw AIError.badResponse(status: status)
             }

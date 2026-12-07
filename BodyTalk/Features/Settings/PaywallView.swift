@@ -1,17 +1,18 @@
 import StoreKit
 import SwiftUI
 
-/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员多出来的两样 → 免费就有的一句脚注；
+/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员四项核心权益 → 免费就有的一句脚注；
 /// 方案、付款、价格和续费说明交给系统订阅页，不会漏。会员看到已生效。
 struct PaywallView: View {
-    /// 从哪儿点进来：换标题，提问用完进来的把提问那行放最前
-    enum Reason { case general, questions }
+    /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
+    enum Reason { case general, questions, plan, patterns, letter }
 
     var reason: Reason = .general
     var onUnlocked: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     @State private var isSyncing = false
     @State private var didUnlock = false
     @State private var feedback: String?
@@ -19,6 +20,12 @@ struct PaywallView: View {
     /// 顶部动画演到哪了：放在这儿而不是动画自己身上——排版换一档时，动画接着演，不从头来
     @State private var heroBeat = HeroBeat()
     private let membership = Membership.shared
+
+    /// 这次点进来要的东西到手了没有：30 天规律在本机算，StoreKit 一确认就能看；
+    /// 提问、排课、来信要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「确认会员」
+    private var isUnlockedForReason: Bool {
+        reason == .patterns ? membership.hasProInsights : membership.isActivated
+    }
 
     private static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
@@ -88,7 +95,7 @@ struct PaywallView: View {
             await heroBeat.run(reduceMotion: reduceMotion)
         }
         .task { await membership.loadUsage() }
-        .onChange(of: membership.isActivated) { _, active in
+        .onChange(of: isUnlockedForReason) { _, active in
             guard active else { return }
             feedback = nil
             unlocked()
@@ -116,29 +123,29 @@ struct PaywallView: View {
         case roomy
         /// 偶人小一点、行距密一点
         case snug
-        /// 再去掉「免费也一直有」那行脚注
+        /// 再去掉「……一直免费」那行脚注
         case tight
     }
 
-    /// 从上到下只有四层：一小块天（偶人说话）→ 一句标题 → 两行权益 → 一句脚注；价格和按钮交给系统
+    /// 从上到下只有四层：一小块天（偶人说话）→ 一句标题 → 四行权益 → 一句脚注；价格和按钮交给系统
     private func offerLayout(_ density: Density) -> some View {
         let roomy = density == .roomy
         // 外层不加间距：弹性空白两边要是各算一次间距，最小高度会平白多出一截，明明放得下也会退到紧凑档
         return VStack(spacing: 0) {
-            VStack(spacing: roomy ? 24 : 14) {
-                VStack(spacing: roomy ? 20 : 12) {
-                    // 提问用完进来的：标题已经接住了「还想问」，偶人不再开场重复一遍，直接说它读到的
-                    hero(density: density)
-                    headlineBlock(title: headline, badge: membership.trialNote)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    // 提问用完进来的：提问那行放最前
-                    benefitCard { benefitRows(reason == .questions ? [.ask, .plan] : [.plan, .ask], showsFree: true, tight: !roomy) }
-                    if density != .tight { freeFootnote }
-                }
+            // 天和标题之间各档都留 16：再小标题就像贴在天底下
+            VStack(spacing: 16) {
+                // 提问用完进来的：标题已经接住了「还想问」，偶人不再开场重复一遍，直接说它读到的
+                hero(density: density)
+                headlineBlock(title: headline, badge: membership.trialNote)
+            }
+            // 排下后多出来的空白，平分到标题下和价格上：不在权益卡下面空出一大块，也不把卡和价格挤在一起
+            Spacer(minLength: roomy ? 18 : 12)
+            VStack(alignment: .leading, spacing: 8) {
+                benefitCard { benefitRows(orderedBenefits, showsFree: true, tight: !roomy) }
+                if density != .tight { freeFootnote }
             }
             // 年付省多少说的是价格，沉到底下贴着方案按钮
-            Spacer(minLength: roomy ? 24 : 14)
+            Spacer(minLength: roomy ? 16 : 10)
             if let savings = membership.yearlySavings {
                 Text(savings)
                     .font(.footnote)
@@ -150,9 +157,22 @@ struct PaywallView: View {
         .padding(.top, 4)
     }
 
+    private var orderedBenefits: [Benefit] {
+        switch reason {
+        case .questions: [.ask, .plan, .patterns, .letter]
+        case .plan: [.plan, .ask, .patterns, .letter]
+        case .patterns: [.patterns, .letter, .plan, .ask]
+        case .letter: [.letter, .patterns, .plan, .ask]
+        case .general: [.plan, .ask, .patterns, .letter]
+        }
+    }
+
     private var headline: String {
         switch reason {
         case .questions: L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?")
+        case .plan: L10n.pick(zhHans: "让偶人当你的私人教练", zhHant: "讓偶人當你的私人教練", en: "Let Dollman coach your week")
+        case .patterns: L10n.pick(zhHans: "看懂你的长期身体规律", zhHant: "看懂你的長期身體規律", en: "See your long-term body patterns")
+        case .letter: L10n.pick(zhHans: "每周一封懂你的定制长信", zhHant: "每週一封懂你的客製長信", en: "A personalized letter every Sunday")
         case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }
@@ -204,7 +224,7 @@ struct PaywallView: View {
             .cardBackground(WhyStyle.card)
     }
 
-    private enum Benefit { case plan, ask }
+    private enum Benefit { case plan, ask, patterns, letter }
 
     /// 按顺序排几行权益，中间用缩进的分隔线隔开。showsFree：名字下面写免费版的额度（会员看不需要）
     private func benefitRows(_ order: [Benefit], showsFree: Bool, tight: Bool = false) -> some View {
@@ -212,22 +232,30 @@ struct PaywallView: View {
             if index > 0 { Divider().padding(.leading, 48) }
             switch benefit {
             case .plan:
-                benefitRow(L10n.pick(zhHans: "偶人排课", zhHant: "偶人排課", en: "Dollman plans"), icon: "calendar",
-                           member: L10n.pick(zhHans: "想排就排", zhHant: "想排就排", en: "Anytime"),
+                benefitRow(L10n.pick(zhHans: "AI 排课", zhHant: "AI 排課", en: "AI Workout Plans"), icon: "calendar",
+                           member: L10n.pick(zhHans: "随时排和调", zhHant: "隨時排和調", en: "Anytime"),
                            free: showsFree ? freePlansNote : nil, tight: tight)
             case .ask:
-                benefitRow(L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"), icon: "bubble.left.and.text.bubble.right",
+                benefitRow(L10n.pick(zhHans: "问问偶人和复盘", zhHant: "問問偶人和複盤", en: "Ask & Review"), icon: "bubble.left.and.text.bubble.right",
                            member: L10n.pick(zhHans: "想问就问", zhHant: "想問就問", en: "Anytime"),
                            free: showsFree ? freeQuestionsNote : nil, tight: tight)
+            case .patterns:
+                benefitRow(L10n.pick(zhHans: "30 天节奏和规律", zhHant: "30 天節奏和規律", en: "30-Day Patterns"), icon: "chart.xyaxis.line",
+                           member: L10n.pick(zhHans: "完整解锁", zhHant: "完整解鎖", en: "Full access"),
+                           free: showsFree ? L10n.pick(zhHans: "免费看近 14 天节奏", zhHant: "免費看近 14 天節奏", en: "Free: 14-day rhythm") : nil, tight: tight)
+            case .letter:
+                benefitRow(L10n.pick(zhHans: "AI 周日来信", zhHant: "AI 週日來信", en: "AI Sunday Letters"), icon: "envelope",
+                           member: L10n.pick(zhHans: "每周定制", zhHant: "每週客製", en: "Personalized"),
+                           free: showsFree ? freeLettersNote : nil, tight: tight)
             }
         }
     }
 
     /// 免费就有的写在卡片下面，和设置页分组底下的说明一样
     private var freeFootnote: some View {
-        Text(L10n.pick(zhHans: "身体天气、周日来信、训练记录，免费也一直有。",
-                       zhHant: "身體天氣、週日來信、訓練記錄，免費也一直有。",
-                       en: "Body Weather, Sunday Letters and logs stay free."))
+        Text(L10n.pick(zhHans: "身体天气、每日调整、本地排课和记录一直免费。",
+                       zhHant: "身體天氣、每日調整、本機排課和記錄一直免費。",
+                       en: "Body Weather, daily adjustments, local plans and logs stay free."))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -235,10 +263,18 @@ struct PaywallView: View {
             .padding(.horizontal, 16)
     }
 
-    /// 和提问一样，后台每天的次数只是防滥用的上限，对外不说次数。免费次数以后台为准
     private var freePlansNote: String {
-        let freePlans = membership.freeWeeklyPlans
-        return L10n.pick(zhHans: "免费每周 \(freePlans) 次", zhHant: "免費每週 \(freePlans) 次", en: "Free: \(freePlans) a week")
+        let freePlans = membership.freePlanTrials
+        return L10n.pick(zhHans: "免费体验 \(freePlans) 次 · 本地排课一直有",
+                         zhHant: "免費體驗 \(freePlans) 次 · 本機排課一直有",
+                         en: "Free: \(freePlans) trial · local plans always free")
+    }
+
+    private var freeLettersNote: String {
+        let freeLetters = membership.freeLetterTrials
+        return L10n.pick(zhHans: "免费体验 \(freeLetters) 封 · 基础来信一直有",
+                         zhHant: "免費體驗 \(freeLetters) 封 · 基礎來信一直有",
+                         en: "Free: \(freeLetters) trials · template letters free")
     }
 
     private var freeQuestionsNote: String {
@@ -253,7 +289,8 @@ struct PaywallView: View {
     }
 
     /// 一样权益：左边图标和名字，名字下面一行小字是免费版的额度；右边是会员的用法（「想问就问」）。
-    /// 说用法不说「无限」：免费是一天一问、一周一排，会员是想问就问、想排就排；后台每天的次数只是防滥用的上限。
+    /// 免费版：每天 1 问（含练完复盘）、AI 排课体验 1 次、AI 来信体验 2 封，本地排课和模板来信一直有；次数以后台 `/usage` 为准。
+    /// 会员：对外写「无限」「想问就问」，后台每天 200 问、20 次排课只是防滥用的上限，不在界面上写出来。
     /// 会员自己看时（free 为 nil）右边只打个勾：偶人头顶已经说了「想问就问，想排就排」，不再各写一遍
     private func benefitRow(_ title: String, icon: String, member: String, free: String?, tight: Bool = false) -> some View {
         HStack(spacing: 12) {
@@ -297,11 +334,26 @@ struct PaywallView: View {
             hero(fixedLine: memberHeadline.line)
             // 还在开通时顶栏已经写着「偶人会员」，下面那句说明也讲清了，不再另起标题
             if let title = memberHeadline.title { headlineBlock(title: title) }
-            if !AIAccess.isReady {
-                Text(L10n.pick(zhHans: "开启「偶人 AI」后即可使用会员权益。",
-                               zhHant: "開啟「偶人 AI」後即可使用會員權益。",
-                               en: "Turn on Dollman AI to use Dollman Pro."))
+            if aiConsentRaw != AIConsent.granted.rawValue {
+                Text(L10n.pick(zhHans: "30 天规律已解锁；开启「偶人 AI」即可使用 AI 排课、无限提问与定制周日来信。",
+                               zhHant: "30 天規律已解鎖；開啟「偶人 AI」即可使用 AI 排課、無限提問與客製週日來信。",
+                               en: "30-day patterns are active. Turn on Dollman AI to use AI planning, unlimited Ask, and custom Sunday Letters."))
                     .font(.subheadline).foregroundStyle(.secondary)
+                // 开 AI 等于同意把健康摘要发给在线 AI：和对话页、排课弹窗一样，先把说明摆出来再让人点同意
+                Text(AIConsent.disclosure)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                PrimarySheetButton(title: L10n.pick(zhHans: "同意并开启", zhHant: "同意並開啟", en: "Agree & Enable")) {
+                    AIConsent.current = .granted
+                    aiConsentRaw = AIConsent.granted.rawValue
+                    // 后台已经认了这份会员（没开 AI 时也会上报凭证）：取一下额度就好，不用再报一次，免得弱网时误报连不上
+                    if membership.isActivated {
+                        Task { await membership.loadUsage() }
+                    } else {
+                        Task { await sync() }
+                    }
+                }
             } else if !membership.isActivated {
                 if isSyncing || membership.isActivating {
                     ProgressView(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming Dollman Pro"))
@@ -315,8 +367,8 @@ struct PaywallView: View {
                     }
                 }
             } else {
-                // 会员两项对外都不说次数，不显示剩余次数
-                benefitCard { benefitRows([.ask, .plan], showsFree: false) }
+                // 会员各项对外都不说上限次数
+                benefitCard { benefitRows([.plan, .ask, .patterns, .letter], showsFree: false) }
             }
         }
         .multilineTextAlignment(.center)
@@ -326,7 +378,8 @@ struct PaywallView: View {
 
     /// 会员页：偶人头顶固定说的那句，和卡下的标题（还在开通时没有）
     private var memberHeadline: (line: String, title: String?) {
-        guard membership.isActivated else {
+        // 还没开偶人 AI 时，提问和排课用不上：头顶不说「想问就问」，和下面「开启偶人 AI」那段对得上
+        guard membership.isActivated, aiConsentRaw == AIConsent.granted.rawValue else {
             return (L10n.pick(zhHans: "还差一步就好", zhHant: "還差一步就好", en: "Almost there"), nil)
         }
         return (L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"),
@@ -447,9 +500,9 @@ private struct HeroScene: View {
 
     private var dollSize: CGFloat {
         switch density {
-        case .roomy: 116
-        case .snug: 92
-        case .tight: 80
+        case .roomy: 96
+        case .snug: 78
+        case .tight: 64
         }
     }
 

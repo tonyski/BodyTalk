@@ -669,6 +669,36 @@ struct TodayView: View {
                 }
                 changeFeeling(feeling)
             }
+            // 解耦入口：即使体感是「一般/精神」，也能顺手标记或修改熬夜、酸痛、生病、生理期、心情低落；
+            // 文案只问有没有不舒服、不点名具体哪项，点进去再看选项
+            // 每天的默认一问不放这行，只留三个选项；答「累」会接着问「怎么了」，
+            // 改体感时、或已经记着近期状态/心情低落时才露出来
+            let hasExtra = snapshot.summary.condition != nil || snapshot.summary.mood == .low
+            if answered || hasExtra {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        editingCheckIn = false
+                        askingWhy = true
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(hasExtra
+                             ? L10n.pick(zhHans: "改一下最近的情况", zhHant: "改一下最近的情況", en: "Update what's going on")
+                             : L10n.pick(zhHans: "有哪里不舒服？", zhHant: "有哪裡不舒服？", en: "Something bothering you?"))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                // 点按区留 32pt 高，但字上下各空出 8pt：上面吃掉一点行距，下面吃掉一截气泡内边距，
+                // 让字离按钮和离气泡底一样远（都是 18pt），点按区不缩
+                .padding(.top, -2)
+                .padding(.bottom, -10)
+            }
         }
     }
 
@@ -697,16 +727,32 @@ struct TodayView: View {
             changeMood(isLow ? nil : .low)
             done()
         })
+        let isFromTired = snapshot.summary.feeling == .tired
         options.append(AnswerGrid.Option(
-            title: L10n.pick(zhHans: "就是累", zhHant: "就是累", en: "Just tired")
+            title: isFromTired
+                ? L10n.pick(zhHans: "就是累", zhHant: "就是累", en: "Just tired")
+                : L10n.pick(zhHans: "都没有", zhHant: "都沒有", en: "None of these")
         ) {
+            // 不是从「累」进来的：「都没有」就是说现在没有这些情况，已经标着的近期状态和心情一并取消，
+            // 偶人按取消后的结果开口；什么都没标时和「就是累」一样，把压着的那句说出来
+            let clears = !isFromTired && (current != nil || isLow)
+            if clears {
+                if current != nil { changeCondition(nil) }
+                if isLow { changeMood(nil) }
+            }
             done()
+            guard !clears else { return }
             // 前面答体感时压着的那句，现在气泡收起了再说
             voice.explain(weather: snapshot.summary.weather, isSimplified: snapshot.isSimplified, action: model.action)
             speakUp()
         })
         return VStack(spacing: 12) {
-            questionTitle(Text("怎么了？"), corner: .leading) {
+            questionTitle(
+                Text(isFromTired
+                     ? L10n.pick(zhHans: "怎么了？", zhHant: "怎麼了？", en: "What's going on?")
+                     : L10n.pick(zhHans: "最近有这些情况吗？", zhHant: "最近有這些情況嗎？", en: "Any of these right now?")),
+                corner: .leading
+            ) {
                 bubbleCornerButton(
                     systemName: "chevron.left",
                     label: L10n.pick(zhHans: "返回重选体感", zhHant: "返回重選體感", en: "Back to feeling")

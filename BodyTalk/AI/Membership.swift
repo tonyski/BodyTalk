@@ -10,34 +10,48 @@ final class Membership {
     static let productIDs = ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"]
     /// 后台没回额度时的兜底；以后台 `freeQuestionsLimit` 为准
     static let freeDailyQuestions = 1
-    /// 免费每周几次 AI 排课：以后台 `freePlansLimit` 为准，没取到时按 1 次
-    var freeWeeklyPlans: Int { usage?.freePlansLimit ?? 1 }
+    /// 免费体验几次 AI 排课：以后台 `freePlansLimit` 为准，没取到时按 1 次
+    var freePlanTrials: Int { usage?.freePlansLimit ?? 1 }
+    /// 免费体验几封 AI 周日来信：以后台 `freeLettersLimit` 为准，没取到时按 2 封
+    var freeLetterTrials: Int { usage?.freeLettersLimit ?? 2 }
 
     struct Usage: Decodable, Equatable {
         let questionsRemaining: Int
         let plansRemaining: Int
+        let lettersRemaining: Int?
         let memberQuestionsLimit: Int
         let memberPlansLimit: Int
         let freeQuestionsLimit: Int?
         let freePlansLimit: Int?
+        let freeLettersLimit: Int?
         let resetAt: Double
-        /// AI 排课次数的重置时间：免费的每周一、会员的每天。旧后台没有这一项时按每天算
+        /// AI 排课次数的重置时间：会员每天重置，免费一次性体验不重置（nil）
         let plansResetAt: Double?
 
         var resetTime: String {
             Fmt.date(Date(timeIntervalSince1970: resetAt / 1000), "HH:mm")
         }
 
-        var plansReset: Date { Date(timeIntervalSince1970: (plansResetAt ?? resetAt) / 1000) }
+        var plansReset: Date? { plansResetAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
     }
 
-    /// AI 排课次数已用完（按最近一次从后台取的额度）；过了重置时间就当作已恢复，等后台确认
+    /// 本地/离线权益（30 天节奏、完整个人身体规律等）：StoreKit 或后台任一确认有效即解锁
+    var hasProInsights: Bool { isPro || isActivated }
+
+    /// 今日提问次数已用完（按最近一次从后台取的额度）；过了重置时间就当作已恢复，等后台确认
+    var aiQuestionsUsedUp: Bool {
+        guard !isActivated, let usage, usage.questionsRemaining <= 0 else { return false }
+        return Date(timeIntervalSince1970: usage.resetAt / 1000) > Date()
+    }
+
+    /// AI 排课次数已用完（按最近一次从后台取的额度）；免费一次性体验无重置时间，会员过了重置时间视作恢复
     var aiPlansUsedUp: Bool {
         guard let usage, usage.plansRemaining <= 0 else { return false }
-        return usage.plansReset > Date()
+        guard let reset = usage.plansReset else { return !isActivated }
+        return reset > Date()
     }
 
-    /// 免费用户这周的 AI 排课还没用：提示「这周免费 1 次」。不知道额度时不提
+    /// 免费用户还有一次性 AI 排课体验未用：提示「免费体验 1 次」。不知道额度时不提
     var hasFreeAIPlan: Bool { !isActivated && usage != nil && !aiPlansUsedUp }
 
     private(set) var isPro = false
@@ -48,7 +62,7 @@ final class Membership {
     var isActivating: Bool { !activating.isEmpty }
     /// 「年付折合每月 ¥7.33，比按月付省 38%」，付费墙上用；价格没拿到时是 nil
     private(set) var yearlySavings: String?
-    /// 「新会员前 7 天免费」：任一档有免费试用、且这个 Apple 账户还能用时才有；用过试用或没设试用是 nil
+    /// 「新会员前 1 周免费」：任一档有免费试用、且这个 Apple 账户还能用时才有；用过试用或没设试用是 nil
     private(set) var trialNote: String?
     private var products: [Product] = []
     private var updates: Task<Void, Never>?
@@ -157,7 +171,7 @@ final class Membership {
         usage = quotas
     }
 
-    /// 付费墙上「年付折合每月…」和「前 7 天免费」两句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
+    /// 付费墙上「年付折合每月…」和「前 1 周免费」两句：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
     /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好。
     /// 商品拿到一次就留着；试用资格会变（用过就没了），每次只重新问资格，这一步走本机缓存
     func loadSavingsIfNeeded() async {
@@ -173,8 +187,8 @@ final class Membership {
         trialNote = await Self.trialNote(from: products)
     }
 
-    /// 免费试用说明。App Store Connect 里只能选「1 周」这类周期，用户更容易看懂天数，周换成天。
-    /// 两档都能试用才说「新会员前 7 天免费」；只有一档能试用就点名是哪一档，免得选了另一档被直接扣费
+    /// 免费试用说明。按 App Store Connect 里设的周期说（「1 周」就说「前 1 周」）：系统方案卡和订阅按钮写的是「前1周免费」，
+    /// 同一页不再出现「7 天」「1 周」两种说法。两档都能试用才说「新会员前 1 周免费」；只有一档能试用就点名是哪一档，免得选了另一档被直接扣费
     private static func trialNote(from products: [Product]) async -> String? {
         var trials: [(product: Product, period: String)] = []
         for product in products {
@@ -195,13 +209,14 @@ final class Membership {
                          en: "\(name): \(first.period) free for new members")
     }
 
-    /// 「前 7 天」「前 1 个月」/「First 7 days」
+    /// 「前 1 周」「前 1 个月」/「First week」
     private static func trialPeriod(_ offer: Product.SubscriptionOffer) -> String {
         let count = offer.period.value * max(offer.periodCount, 1)
         switch offer.period.unit {
-        case .day, .week:
-            let days = offer.period.unit == .week ? count * 7 : count
-            return L10n.pick(zhHans: "前 \(days) 天", zhHant: "前 \(days) 天", en: days == 1 ? "First day" : "First \(days) days")
+        case .day:
+            return L10n.pick(zhHans: "前 \(count) 天", zhHant: "前 \(count) 天", en: count == 1 ? "First day" : "First \(count) days")
+        case .week:
+            return L10n.pick(zhHans: "前 \(count) 周", zhHant: "前 \(count) 週", en: count == 1 ? "First week" : "First \(count) weeks")
         case .month:
             return L10n.pick(zhHans: "前 \(count) 个月", zhHant: "前 \(count) 個月", en: count == 1 ? "First month" : "First \(count) months")
         default:
@@ -243,9 +258,11 @@ final class Membership {
     }
 
     private func send(path: String, transaction: String? = nil) async throws -> Data {
-        guard AIAccess.isReady, let baseURL = AIAccess.backendURL else { throw AIError.notAvailable }
+        // 同步付费凭证时，只要后台可用就允许激活，并把凭证透传给设备注册以豁免每日免费新设备上限
+        let allowed = transaction != nil ? AIAccess.isAvailable : AIAccess.isReady
+        guard allowed, let baseURL = AIAccess.backendURL else { throw AIError.notAvailable }
         for attempt in 0 ..< 2 {
-            let token = try await DeviceAuth.shared.session(baseURL: baseURL)
+            let token = try await DeviceAuth.shared.session(baseURL: baseURL, transaction: transaction)
             var request = URLRequest(url: baseURL.appendingPathComponent(path))
             request.timeoutInterval = AIConfig.requestTimeout
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

@@ -93,54 +93,6 @@ struct PastMarkSheet: View {
     }
 }
 
-/// AI 排课次数用完：偶人说明怎么回事，下面是能做的事（开会员、先在本机排），关掉就是这次不排
-struct PlanQuotaSheet: View {
-    struct Action {
-        let title: String
-        let run: () -> Void
-    }
-
-    let title: String
-    let message: String
-    let primary: Action?
-    let secondary: Action?
-    let closeLabel: String
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        FittedSheet(title: title, closeLabel: closeLabel, spacing: 16, initialHeight: 280) {
-            HStack(alignment: .top, spacing: 12) {
-                DollAvatar(expression: .normal, size: 40)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(2.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-
-            VStack(spacing: 10) {
-                if let primary {
-                    PrimarySheetButton(title: primary.title) {
-                        primary.run()
-                        dismiss()
-                    }
-                }
-                if let secondary {
-                    SecondarySheetButton(title: secondary.title) {
-                        secondary.run()
-                        dismiss()
-                    }
-                }
-                if primary == nil, secondary == nil {
-                    PrimarySheetButton(title: L10n.pick(zhHans: "知道了", zhHant: "知道了", en: "Got It")) { dismiss() }
-                }
-            }
-        }
-    }
-}
-
 /// 半屏卡顶上的一条浅底说明
 private struct PromptNote: View {
     let text: String

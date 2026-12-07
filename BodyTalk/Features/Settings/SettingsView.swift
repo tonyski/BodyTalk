@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var notifyDenied = false
     /// 正在等系统通知授权框：这时回到前台的同步先不动开关，免得开关先弹回去再拨回来
     @State private var requestingNotify = false
+    @State private var confirmDisableAI = false
     @State private var confirmDelete = false
     @State private var isDeleting = false
     @State private var serverDeletionPending = false
@@ -30,9 +31,9 @@ struct SettingsView: View {
     private let membership = Membership.shared
     private let aiAvailable = AIAccess.isAvailable
 
-    /// 会员只多给提问次数：不联网就用不上，联网打开或已是会员时才显示
+    /// 只要通道可用或已是会员就始终显示「偶人会员」入口，避免未开启 AI 时用户完全找不到会员说明与试用
     private var showsMembership: Bool {
-        aiAvailable && (aiEnabled || membership.isPro)
+        aiAvailable || membership.isPro
     }
 
     /// 「早上提醒」能选的范围，落在今天：5:00–12:00
@@ -86,12 +87,36 @@ struct SettingsView: View {
         .task {
             await syncNotificationStatus()
         }
+        .alert(
+            L10n.pick(zhHans: "关闭「偶人 AI」？", zhHant: "關閉「偶人 AI」？", en: "Turn off Dollman AI?"),
+            isPresented: $confirmDisableAI
+        ) {
+            Button(L10n.pick(zhHans: "保持开启", zhHant: "保持開啟", en: "Keep On"), role: .cancel) {
+                aiEnabled = true
+            }
+            Button(L10n.pick(zhHans: "仍要关闭", zhHant: "仍要關閉", en: "Turn Off"), role: .destructive) {
+                AIConsent.current = .denied
+                aiEnabled = false
+            }
+        } message: {
+            Text(L10n.pick(
+                zhHans: "你当前是偶人会员。关闭后，AI 排课、问问偶人与定制周日来信会暂停使用（不会自动取消 App Store 订阅）。",
+                zhHant: "你目前是偶人會員。關閉後，AI 排課、問問偶人與客製週日來信會暫停使用（不會自動取消 App Store 訂閱）。",
+                en: "You have an active Dollman Pro subscription. Turning this off pauses AI planning, Ask Dollman, and custom Sunday Letters (it won't cancel your App Store subscription)."
+            ))
+        }
         .onChange(of: aiEnabled) { _, enabled in
+            if !enabled, membership.isPro, AIConsent.current == .granted {
+                confirmDisableAI = true
+                return
+            }
             AIConsent.current = enabled ? .granted : .denied
             // 刚打开联网：已经是会员的话，把凭证补报给后台
             if enabled { Task { await membership.refresh() } }
         }
-        .sheet(isPresented: $showingPaywall) {
+        .sheet(isPresented: $showingPaywall, onDismiss: {
+            aiEnabled = AIConsent.current == .granted
+        }) {
             PaywallView()
         }
         .onChange(of: notifyTime) { _, time in

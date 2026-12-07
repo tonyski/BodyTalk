@@ -796,4 +796,51 @@ struct RecentConditionTests {
         #expect(updated.progress(today: today, conditions: [day(-1): .sick], calendar: calendar) == (0, 0))
         #expect(updated.progress(today: today, calendar: calendar) == (0, 1))
     }
+
+    @Test func templatePlanPreservesCustomSportsAndAvoidsHardWhenLimited() throws {
+        let plan = PlanTemplate.make(
+            daysPerWeek: 4,
+            sports: [],
+            customSports: ["攀岩"],
+            today: today,
+            avoidHard: true,
+            calendar: calendar
+        )
+        let active = plan.items.filter { $0.intensity != .rest }
+        #expect(active.count == 4)
+        #expect(active.allSatisfy { $0.displayTitle == "攀岩" })
+        #expect(active.allSatisfy { $0.intensity != .hard })
+
+        // 调整草稿同样保留自定义项目并遵守 avoidHard
+        let target = PlanDraft.Target(original: nil, now: today, trainingDays: 3, calendar: calendar)
+        let draft = try PlanTemplate.draft(
+            for: target, sports: [.running], customSports: ["飞盘"], daysPerWeek: 3, avoidHard: true, note: nil
+        )
+        let draftActive = draft.plan.items.filter { $0.intensity != .rest }
+        #expect(draftActive.contains { $0.displayTitle == "飞盘" })
+        #expect(draftActive.allSatisfy { $0.intensity != .hard })
+    }
+
+    @Test func suggestedQuestionsParseStructuredPlanIntentAndQuestionMarks() {
+        let structured = """
+        {"questions":[
+          {"text":"帮我排这周的训练？","intent":"plan_week"},
+          {"text":"把明天那练调轻点？","intent":"plan_next"},
+          {"text":"昨晚睡够了吗？","intent":"ask"}
+        ]}
+        """
+        let parsed = SuggestedQuestion.parse(structured, maxCount: 5)
+        #expect(parsed.count == 3)
+        #expect(parsed[0] == SuggestedQuestion(text: "帮我排这周的训练？", planIntent: .week))
+        #expect(parsed[1] == SuggestedQuestion(text: "把明天那练调轻点？", planIntent: .nextWorkout))
+        #expect(parsed[2] == SuggestedQuestion(text: "昨晚睡够了吗？", planIntent: nil))
+
+        // 兼容旧格式纯字符串数组：带问号的排课/调课问题仍能正确识别意图
+        let legacy = #"{"questions":["帮我排这周的训练？","把这周剩下的调轻点？","今晚几点睡最划算？"]}"#
+        let legacyParsed = SuggestedQuestion.parse(legacy, maxCount: 5)
+        #expect(legacyParsed.count == 3)
+        #expect(legacyParsed[0].planIntent == .week)
+        #expect(legacyParsed[1].planIntent == .week)
+        #expect(legacyParsed[2].planIntent == nil)
+    }
 }

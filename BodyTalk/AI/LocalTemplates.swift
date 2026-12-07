@@ -50,9 +50,18 @@ enum LocalTemplates {
         _ condition: Condition, weather: Weather, plan: PlanAdjuster.Today?, moodLow: Bool
     ) -> String {
         let postponed = plan.flatMap { $0.changed && $0.reason == .condition(condition) ? $0.planned.displayTitle : nil }
+        // 安排没因此改（比如生理期碰上中等强度的节奏跑）：下面的建议还是原定那项，话也照着它说，
+        // 不能一边让人「轻松动」，一边摆着节奏跑
+        let kept = plan.flatMap { !$0.changed && $0.planned.intensity != .rest ? $0.planned.displayTitle : nil }
         let base: String = switch condition {
         case .sick:
-            if let p = postponed {
+            if let p = kept {
+                L10n.pick(
+                    zhHans: "还在养病，今天\(p)就够了，多喝水、早点睡。",
+                    zhHant: "還在養病，今天\(p)就夠了，多喝水、早點睡。",
+                    en: "Still recovering — \(p) is plenty today. Hydrate and sleep early."
+                )
+            } else if let p = postponed {
                 L10n.pick(
                     zhHans: "还在养病，原定的\(p)先放一放，多喝水、早点睡。",
                     zhHant: "還在養病，原定的\(p)先放一放，多喝水、早點睡。",
@@ -66,7 +75,13 @@ enum LocalTemplates {
                 )
             }
         case .sore:
-            if let p = postponed {
+            if let p = kept {
+                L10n.pick(
+                    zhHans: "肌肉还酸着，\(p)照常，别加量，练完多拉伸。",
+                    zhHant: "肌肉還痠著，\(p)照常，別加量，練完多伸展。",
+                    en: "Muscles are still sore — keep \(p) as planned, no extra load, and stretch after."
+                )
+            } else if let p = postponed {
                 L10n.pick(
                     zhHans: "肌肉还酸着，原定的\(p)换成拉伸，让它缓一缓。",
                     zhHant: "肌肉還痠著，原定的\(p)換成伸展，讓它緩一緩。",
@@ -80,7 +95,13 @@ enum LocalTemplates {
                 )
             }
         case .period:
-            if let p = postponed {
+            if let p = kept {
+                L10n.pick(
+                    zhHans: "这几天在生理期，\(p)照常，不舒服就放慢，不跳不冲。",
+                    zhHant: "這幾天在生理期，\(p)照常，不舒服就放慢，不跳不衝。",
+                    en: "On your period — keep \(p) as planned, ease off if it feels wrong, no intense impact."
+                )
+            } else if let p = postponed {
                 L10n.pick(
                     zhHans: "这几天在生理期，原定的\(p)先放轻，不跳不冲。",
                     zhHant: "這幾天在生理期，原定的\(p)先放輕，不跳不衝。",
@@ -100,7 +121,13 @@ enum LocalTemplates {
                 )
             }
         case .lateNights:
-            if let p = postponed {
+            if let p = kept {
+                L10n.pick(
+                    zhHans: "最近熬得多，\(p)照常，别硬撑，今晚把觉补回来。",
+                    zhHant: "最近熬得多，\(p)照常，別硬撐，今晚把覺補回來。",
+                    en: "Been up late lately — keep \(p) but don't force it, and catch up on sleep tonight."
+                )
+            } else if let p = postponed {
                 L10n.pick(
                     zhHans: "最近熬得多，原定的\(p)先放轻，今晚把觉补回来。",
                     zhHant: "最近熬得多，原定的\(p)先放輕，今晚把覺補回來。",

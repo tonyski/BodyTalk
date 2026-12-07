@@ -47,11 +47,12 @@ struct AskView: View {
         _model = State(initialValue: AskViewModel(isWorkoutReview: isWorkoutReview))
     }
 
-    /// 提问之前要过的关：有可用的 AI 通道，并且用户同意过。
+    /// 提问之前要过的关：演示模式走离线剧本直接开放；真实模式需要可用通道且用户已同意。
     private enum Gate {
         case open, consent, unavailable
 
         static var current: Gate {
+            if TodayPipeline.isDemo { return .open }
             guard AIAccess.isAvailable else { return .unavailable }
             return AIConsent.current == .granted ? .open : .consent
         }
@@ -109,9 +110,13 @@ struct AskView: View {
             BreatheView(context: breatheContext)
         }
         .sheet(isPresented: $showingPaywall) {
-            // 卡在排课上就讲排课，卡在提问次数上就讲接着问
-            PaywallView(reason: model.turns.dropLast().last?.planIntent == nil ? .questions : .general) {
-                model.resumeAfterPurchase()
+            // 开通后：有等着的那一问就接着发，否则出下一组选项
+            PaywallView(reason: .questions) {
+                if let waiting = model.questionAwaitingMembership {
+                    model.submit(waiting.text, planIntent: waiting.planIntent)
+                } else {
+                    model.loadOptions()
+                }
             }
         }
         .sensoryFeedback(.selection, trigger: optionTaps)
@@ -128,8 +133,14 @@ struct AskView: View {
         .onDisappear { model.cancel() }
         .task {
             model.fallback = suggestions
+            // 带着问题进来（练完复盘、记录页「问偶人」）的免费用户：还不知道今天问没问过时先取一次额度，
+            // 免得自动发出去才撞上「今天问过了」
+            let membership = Membership.shared
+            let needsUsageFirst = gate == .open && !TodayPipeline.isDemo && initialQuestion != nil
+                && !initialQuestionSent && !membership.isActivated && membership.usage == nil
+            if needsUsageFirst { await membership.loadUsage() }
             start()
-            if gate == .open { await Membership.shared.loadUsage() }
+            if gate == .open, !TodayPipeline.isDemo, !needsUsageFirst { await membership.loadUsage() }
         }
         // 在这一页里点了「同意并打开」：若是老会员，先把凭证报给后台再发问题，避免首次撞 429
         .onChange(of: gate) { _, new in
@@ -183,12 +194,12 @@ struct AskView: View {
                         .opacity(0.45)
                         .accessibilityHidden(true)
                 } else {
-                    ForEach(model.options, id: \.self) { option in
+                    ForEach(model.options, id: \.text) { option in
                         Button {
                             optionTaps += 1
                             submitOption(option)
                         } label: {
-                            optionLabel(option, fullWidth: true)
+                            optionLabel(option.text, fullWidth: true)
                         }
                         .buttonStyle(PressScaleButtonStyle())
                     }
@@ -229,18 +240,12 @@ struct AskView: View {
         } else if shouldOfferBreathe {
             breatheLink
         }
-        if model.turns.last?.waitingForMembership == true {
-            if Membership.shared.isActivated {
-                Button {
-                    model.resumeAfterPurchase()
-                } label: {
-                    optionLabel(L10n.pick(zhHans: "继续刚才的问题", zhHant: "繼續剛才的問題", en: "Continue your question"), fullWidth: false)
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            } else {
-                upgradeOffer
-            }
+        // 免费额度用完只有一个出口：开通会员。刚撞上额度的那一问，回答里已经说了「今天这一问问过了」；
+        // 刚答完今天那一问的，在按钮上面补这一句
+        if model.questionAwaitingMembership != nil, !Membership.shared.isActivated {
+            membershipOffer(explains: false)
+        } else if model.shouldPauseFollowUpsForFreeUser {
+            membershipOffer(explains: true)
         }
         if isWorkoutReview, let last = model.turns.last, !last.failed, !last.savedPlan,
            model.turns.filter({ $0.role == .user }).count == 1 {
@@ -259,12 +264,12 @@ struct AskView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(model.options, id: \.self) { option in
+                ForEach(model.options, id: \.text) { option in
                     Button {
                         optionTaps += 1
                         submitOption(option)
                     } label: {
-                        optionLabel(option, fullWidth: false)
+                        optionLabel(option.text, fullWidth: false)
                     }
                     .buttonStyle(PressScaleButtonStyle())
                 }
@@ -295,25 +300,27 @@ struct AskView: View {
                                 zhHant: "根據這次訓練複盤，幫我調整下一練。", en: "Review this workout and adjust my next session.")
                     : L10n.pick(zhHans: "根据这次训练复盘，帮我安排这周。",
                                 zhHant: "根據這次訓練複盤，幫我安排這週。", en: "Build this week's plan using this workout review.")
-                model.submit(request, planIntent: .nextWorkout)
+                let option = SuggestedQuestion(text: request, planIntent: .nextWorkout)
+                submitOption(option)
             }
         }
     }
 
-    /// 免费的次数用完了：和问题选项一样靠右放，点了是开通会员，不是又问一个问题
-    private var upgradeOffer: some View {
+    /// 免费的次数用完了：和问题选项一样靠右放，点了是开通会员，开通后接着问。
+    /// `explains`：刚答完今天那一问时在按钮上面说一句；撞上额度的回答里已经说过，不重复
+    private func membershipOffer(explains: Bool) -> some View {
         VStack(alignment: .trailing, spacing: 8) {
+            if explains {
+                Text(AskViewModel.questionUsedToday)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
             Button {
                 showingPaywall = true
             } label: {
-                optionLabel(
-                    L10n.pick(
-                        zhHans: "查看会员",
-                        zhHant: "查看會員",
-                        en: "See Dollman Pro"
-                    ),
-                    fullWidth: false
-                )
+                optionLabel(L10n.pick(zhHans: "开通会员，接着问", zhHant: "開通會員，接著問", en: "Go Pro to keep asking"),
+                            fullWidth: false)
             }
             .buttonStyle(PressScaleButtonStyle())
         }
@@ -329,9 +336,9 @@ struct AskView: View {
     }
 
     /// 免费用户每天一问：点之前就说「今天还能问 1 次」，好挑最想问的那个，不用等问完才知道。
-    /// 问过之后选项还在（顺着回答往下问的那几个）：在下面说一声今天问过了，不让人点了才知道。
-    /// （后台把免费额度调大时，只在剩 2 次以内说。）会员、额度不明、已过重置时间不说
+    /// 问过之后点选项，回答里说今天问过了、下面给开通会员；会员、演示模式、额度不明、已过重置时间不说
     private var questionsLeftNote: String? {
+        guard !TodayPipeline.isDemo else { return nil }
         let membership = Membership.shared
         guard !membership.isActivated, let usage = membership.usage, (0 ... 2).contains(usage.questionsRemaining),
               Date(timeIntervalSince1970: usage.resetAt / 1000) > Date()
@@ -341,10 +348,10 @@ struct AskView: View {
             return L10n.pick(zhHans: "今天还能问 \(count) 次", zhHant: "今天還能問 \(count) 次",
                              en: count == 1 ? "1 question left today" : "\(count) questions left today")
         }
-        // 没有选项可点、或者回答里刚说过「明天再聊」时不重复
-        guard !model.options.isEmpty, model.turns.last?.rateLimited != true else { return nil }
-        return L10n.pick(zhHans: "今天问过了，会员可以接着问", zhHant: "今天問過了，會員可以接著問",
-                         en: "You've asked today. Dollman Pro can keep going")
+        // 没有选项可点时不说
+        guard !model.options.isEmpty else { return nil }
+        return L10n.pick(zhHans: "今天这一问问过了，会员可以接着问", zhHant: "今天這一問問過了，會員可以接著問",
+                         en: "You've asked today — go Pro to keep asking")
     }
 
     /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
@@ -531,12 +538,10 @@ struct AskView: View {
         .contentShape(Rectangle())
     }
 
-    /// 打开时（或刚同意时）：有带过来的问题就直接发（哪怕今天已有旧对话也顺着接着问），
-    /// 已有缓存对话时滚到底部继续看，没选项时补出选项
-    private func submitOption(_ option: String) {
-        let isPlan = option == PlanService.planQuestion(hasPlan: true)
-            || option == PlanService.planQuestion(hasPlan: false) || option == planAfterEdit
-        model.submit(option, planIntent: isPlan ? .week : nil)
+    /// 提交用户点选的选项：优先使用结构化 `planIntent`。免费额度用完时也照常发，由 model 直接按撞上额度处理
+    private func submitOption(_ option: SuggestedQuestion) {
+        let intent = option.planIntent ?? (option.text == planAfterEdit ? .week : nil)
+        model.submit(option.text, planIntent: intent)
     }
 
     private var planAfterEdit: String {
@@ -550,6 +555,7 @@ struct AskView: View {
         }
         if let question = initialQuestion, !initialQuestionSent {
             initialQuestionSent = true
+            // 今天那一问已经用掉（复盘也算）时不会真发出去：model 直接留下这一问，下面给开通会员，开通后接着发
             model.submit(question)
         } else if model.options.isEmpty, !model.isSuggesting {
             model.loadOptions()
@@ -588,7 +594,7 @@ struct AskView: View {
         let changed = SharedStore.loadMemory() != memoryBeforeEdit || SharedStore.loadProfile() != profileBeforeEdit
         guard changed, !model.isAnswering else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            model.pin(planAfterEdit)
+            model.pin(planAfterEdit, planIntent: .week)
         }
     }
 

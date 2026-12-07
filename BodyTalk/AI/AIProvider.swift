@@ -4,7 +4,7 @@ import Security
 protocol AIProvider: Sendable {
     /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
-    /// `isWorkoutReview`：练完复盘的第一问，不占免费用户每天那一问
+    /// `isWorkoutReview`：练完复盘请求标记（与普通提问统一计入每日提问额度）
     func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error>
     /// `previousLetter`：上一封周日来信（用于跨周呼应，没有时 nil）；`planProgress`：本周计划进度（有计划时传入）。
     func weeklyLetter(
@@ -12,7 +12,7 @@ protocol AIProvider: Sendable {
     ) async throws -> String
     /// 问问偶人里给用户点的问题选项。`history` 为空时是刚打开对话页；
     /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
-    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String]
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion]
     /// 生成可预览的一周安排。`adjustment` 可提供额外的调整要求。
     func generateWeekPlan(
         sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
@@ -25,6 +25,7 @@ enum AIError: Error, Equatable {
     case unauthorized
     case rateLimited
     case planMembershipRequired
+    case letterMembershipRequired
     case badResponse(status: Int)
     /// 后台今天的新设备名额满了（重装、换机也算新设备）：今天连不上，明天再试，不是网络问题
     case registrationPaused
@@ -101,7 +102,11 @@ enum AIAccess {
     /// 同意了、也有可用通道，才会真的发请求。
     static var isReady: Bool { AIConsent.current == .granted && isAvailable }
 
+    /// 演示模式始终走本地离线剧本，绝不消耗正式设备的 AI 免费额度。
     static func provider(onEvidence: (@Sendable (Evidence) -> Void)? = nil) -> any AIProvider {
+        if TodayPipeline.isDemo {
+            return DemoAskProvider(onEvidence: onEvidence)
+        }
         #if DEBUG
         // 启动参数 `-debug.fakeAsk YES`：对话页用本地假回答，模拟器上不用钥匙也能测滚动和流式显示
         if UserDefaults.standard.bool(forKey: "debug.fakeAsk") {
@@ -162,6 +167,254 @@ enum Keychain {
     }
 }
 
+/// 演示模式专用的本地离线剧本：新用户在「先看演示」里试玩问问偶人与排课时不触达正式后台，
+/// 既零延迟、零 Token 成本，又不会在授权真实数据前把用户的免费体验额度提前消耗光。
+struct DemoAskProvider: AIProvider {
+    let onEvidence: (@Sendable (Evidence) -> Void)?
+
+    func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy {
+        throw AIError.notAvailable
+    }
+
+    func weeklyLetter(
+        for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
+    ) async throws -> String {
+        throw AIError.notAvailable
+    }
+
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {
+        try await Task.sleep(for: .milliseconds(260))
+        let hasPlan = PlanService.current() != nil
+        let planOption = SuggestedQuestion(
+            text: PlanService.planQuestion(hasPlan: hasPlan),
+            planIntent: .week
+        )
+        let pool: [SuggestedQuestion] = [
+            planOption,
+            SuggestedQuestion(text: L10n.pick(zhHans: "我最近身体压力大吗？", zhHant: "我最近身體壓力大嗎？", en: "Is my physical stress high lately?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "我的静息心率正常吗？", zhHant: "我的靜息心率正常嗎？", en: "Is my resting heart rate normal?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "今天练完吃什么恢复快？", zhHant: "今天練完吃什麼恢復快？", en: "What should I eat after training?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "这周练得多不多？", zhHant: "這週練得多不多？", en: "Have I trained too much this week?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "今晚几点睡最划算？", zhHant: "今晚幾點睡最划算？", en: "What's my best bedtime tonight?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "下午总犯困怎么办？", zhHant: "下午總犯睏怎麼辦？", en: "Why do I crash in the afternoon?")),
+        ]
+        let asked = Set(history.filter { $0.role == .user }.map(\.content))
+        let filtered = pool.filter { !asked.contains($0.text) && !avoid.contains($0.text) }
+        let count = ChatProvider.suggestionCount(history: history)
+        return Array((filtered.isEmpty ? pool : filtered).prefix(count))
+    }
+
+    func generateWeekPlan(
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+    ) async throws -> PlanDraft {
+        try await Task.sleep(for: .milliseconds(450))
+        let weather = SharedStore.loadToday(demo: true)?.summary.weather
+        let limits = SharedStore.loadMemory().limits != nil
+        let note = adjustment != nil
+            ? L10n.pick(zhHans: "演示模式已按你的要求把这周调顺了。", zhHant: "演示模式已按你的要求把這週調順了。", en: "Demo mode updated this week's plan for you.")
+            : L10n.pick(zhHans: "演示模式已按节奏排好这周，每天都会随天气自动调整。", zhHant: "演示模式已按節奏排好這週，每天都會隨天氣自動調整。", en: "Demo mode built this week's plan — each day adapts to your weather.")
+        let effective = sports.isEmpty && customSports.isEmpty ? [SharedStore.effectiveSport(demo: true)] : sports
+        return try PlanTemplate.draft(
+            for: target, sports: effective, customSports: customSports, daysPerWeek: daysPerWeek,
+            todayWeather: weather, avoidHard: limits, note: note
+        )
+    }
+
+    func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let today = SharedStore.loadToday(demo: true)?.summary
+                    let topic = DemoTopic(question)
+                    try await Task.sleep(for: .milliseconds(320))
+                    // 问什么就给什么依据：睡眠问题只看睡眠，压力和心率看 HRV 与静息心率，问今天能不能练两样都看
+                    for evidence in Self.evidence(for: topic, today: today) {
+                        onEvidence?(evidence)
+                        try await Task.sleep(for: .milliseconds(220))
+                    }
+                    let reply = Self.reply(for: topic, today: today) + Self.realDataNote
+                    let chunkSize = L10n.isEnglish ? 24 : 12
+                    var index = reply.startIndex
+                    while index < reply.endIndex {
+                        try await Task.sleep(for: .milliseconds(45))
+                        let next = reply.index(index, offsetBy: chunkSize, limitedBy: reply.endIndex) ?? reply.endIndex
+                        continuation.yield(String(reply[index ..< next]))
+                        index = next
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// 演示回答末尾的一句：说明换成自己的数据后会怎么答
+    private static var realDataNote: String {
+        L10n.pick(zhHans: "换成你自己的「健康」数据后，偶人会按你的真实记录回答。",
+                  zhHant: "換成你自己的「健康」資料後，偶人會按你的真實記錄回答。",
+                  en: " With your own Apple Health data, Dollman answers from your real records.")
+    }
+
+    /// 演示数据里最近 7 晚的平均睡眠
+    private static var recentSleepAverage: Double? {
+        let week = SharedStore.loadDays(demo: true).suffix(7).compactMap(\.summary.sleepHours)
+        return week.isEmpty ? nil : week.reduce(0, +) / Double(week.count)
+    }
+
+    private static func evidence(for topic: DemoTopic, today: DailySummary?) -> [Evidence] {
+        var cards: [Evidence] = []
+        if topic == .sleep, let avg = recentSleepAverage, let sleep = today?.sleepHours {
+            cards.append(Evidence(
+                title: L10n.pick(zhHans: "这几晚睡眠", zhHant: "這幾晚睡眠", en: "Recent sleep"),
+                lines: [L10n.pick(zhHans: "平均 \(Fmt.one(avg)) 小时，昨晚 \(Fmt.one(sleep)) 小时",
+                                  zhHant: "平均 \(Fmt.one(avg)) 小時，昨晚 \(Fmt.one(sleep)) 小時",
+                                  en: "Avg \(Fmt.one(avg)) hrs · last night \(Fmt.one(sleep)) hrs")],
+                topics: [.sleep]))
+        } else if topic == .general, let sleep = today?.sleepHours {
+            cards.append(Evidence(
+                title: L10n.pick(zhHans: "昨晚睡眠", zhHant: "昨晚睡眠", en: "Last night's sleep"),
+                lines: [L10n.pick(zhHans: "睡了 \(Fmt.one(sleep)) 小时", zhHant: "睡了 \(Fmt.one(sleep)) 小時", en: "Slept \(Fmt.one(sleep)) hrs")],
+                topics: [.sleep]))
+        }
+        if topic == .stress || topic == .rest || topic == .general, let hrv = today?.hrv3d, let base = today?.hrvBaseline {
+            cards.append(Evidence(
+                title: "HRV",
+                lines: [L10n.pick(zhHans: "3 日均值 \(Fmt.int(hrv)) ms，平时 \(Fmt.int(base)) ms",
+                                  zhHant: "3 日均值 \(Fmt.int(hrv)) ms，平時 \(Fmt.int(base)) ms",
+                                  en: "3-day avg \(Fmt.int(hrv)) ms · usual \(Fmt.int(base)) ms")],
+                topics: [.hrv]))
+        }
+        if topic == .stress || topic == .heart || topic == .rest, let hr = today?.restingHR, let base = today?.restingHRBaseline {
+            cards.append(Evidence(
+                title: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting heart rate"),
+                lines: [L10n.pick(zhHans: "\(Fmt.int(hr)) 次/分，平时 \(Fmt.int(base))",
+                                  zhHant: "\(Fmt.int(hr)) 次/分，平時 \(Fmt.int(base))",
+                                  en: "\(Fmt.int(hr)) bpm · usual \(Fmt.int(base))")],
+                topics: [.restingHR]))
+        }
+        if topic == .load, let load = today?.load7d, let avg = today?.load28dAvg {
+            cards.append(Evidence(
+                title: L10n.pick(zhHans: "训练量", zhHant: "訓練量", en: "Training load"),
+                lines: [L10n.pick(zhHans: "近 7 天 \(Fmt.int(load))，平时每周 \(Fmt.int(avg))",
+                                  zhHant: "近 7 天 \(Fmt.int(load))，平時每週 \(Fmt.int(avg))",
+                                  en: "Last 7 days \(Fmt.int(load)) · usual week \(Fmt.int(avg))")],
+                topics: [.load]))
+        }
+        return cards
+    }
+
+    /// 按问题的话题、用演示数据里的数字回答；对不上话题的按今天的天气答
+    private static func reply(for topic: DemoTopic, today: DailySummary?) -> String {
+        let weather = today?.weather ?? .sunny
+        let easyDay = weather == .showers || weather == .storm
+        switch topic {
+        case .sleep:
+            guard let avg = recentSleepAverage else { break }
+            let hours = Fmt.one(avg)
+            return avg >= 7
+                ? L10n.pick(zhHans: "演示数据里这几天平均每晚睡 \(hours) 小时，在 7 小时以上，够用。比起偶尔补一个长觉，每天差不多时间躺下更能稳住恢复。",
+                            zhHant: "演示資料裡這幾天平均每晚睡 \(hours) 小時，在 7 小時以上，夠用。比起偶爾補一個長覺，每天差不多時間躺下更能穩住恢復。",
+                            en: "In this demo you've averaged \(hours) hrs a night — above 7, so you're covered. A steady bedtime does more for recovery than the occasional long sleep.")
+                : L10n.pick(zhHans: "演示数据里这几天平均每晚只睡 \(hours) 小时，比 7 小时少。今晚试着提前半小时躺下，睡前一小时放下手机，先把差的那点补回来。",
+                            zhHant: "演示資料裡這幾天平均每晚只睡 \(hours) 小時，比 7 小時少。今晚試著提前半小時躺下，睡前一小時放下手機，先把差的那點補回來。",
+                            en: "In this demo you've averaged only \(hours) hrs a night — under 7. Try getting to bed 30 minutes earlier tonight and put the phone down an hour before.")
+        case .stress, .rest:
+            guard let hrv = today?.hrv3d, let base = today?.hrvBaseline, base > 0 else { break }
+            let drop = Int(((base - hrv) / base * 100).rounded())
+            if drop <= 0 {
+                return L10n.pick(zhHans: "演示数据里 HRV 比平时还高一些，身体没有明显压力。按平常的节奏练和休息就好。",
+                                 zhHant: "演示資料裡 HRV 比平時還高一些，身體沒有明顯壓力。按平常的節奏練和休息就好。",
+                                 en: "In this demo HRV is a bit above usual — no real strain. Keep your normal rhythm.")
+            }
+            if drop < 5 {
+                return L10n.pick(zhHans: "演示数据里 HRV 和平时差不多，身体没有明显压力。按平常的节奏练和休息就好。",
+                                 zhHant: "演示資料裡 HRV 和平時差不多，身體沒有明顯壓力。按平常的節奏練和休息就好。",
+                                 en: "In this demo HRV is about usual — no real strain. Keep your normal rhythm.")
+            }
+            return L10n.pick(zhHans: "演示数据里 HRV 比平时低了 \(drop)%，身体在扛压力。先休息一两天，等 HRV 和静息心率回到平时附近再恢复训练，回来第一练从轻松的开始。",
+                             zhHant: "演示資料裡 HRV 比平時低了 \(drop)%，身體在扛壓力。先休息一兩天，等 HRV 和靜息心率回到平時附近再恢復訓練，回來第一練從輕鬆的開始。",
+                             en: "In this demo HRV is \(drop)% below usual — your body is under strain. Rest a day or two until HRV and resting heart rate settle back, then ease in.")
+        case .heart:
+            guard let hr = today?.restingHR, let base = today?.restingHRBaseline else { break }
+            let rise = Int((hr - base).rounded())
+            return rise <= 3
+                ? L10n.pick(zhHans: "演示数据里静息心率 \(Fmt.int(hr))，平时 \(Fmt.int(base))，没比平时高，身体没在扛额外的负担。",
+                            zhHant: "演示資料裡靜息心率 \(Fmt.int(hr))，平時 \(Fmt.int(base))，沒比平時高，身體沒在扛額外的負擔。",
+                            en: "In this demo resting heart rate is \(Fmt.int(hr)), usual \(Fmt.int(base)) — not elevated, so your body isn't carrying extra strain.")
+                : L10n.pick(zhHans: "演示数据里静息心率比平时高了 \(rise) 次，常见于没睡好、练得累或快要生病。今天放轻一点，多喝水，早点睡。",
+                            zhHant: "演示資料裡靜息心率比平時高了 \(rise) 次，常見於沒睡好、練得累或快要生病。今天放輕一點，多喝水，早點睡。",
+                            en: "In this demo resting heart rate is up \(rise) bpm — common after poor sleep, hard training, or a bug coming on. Go easy today, hydrate, and sleep early.")
+        case .load:
+            guard let load = today?.load7d, let avg = today?.load28dAvg, avg > 0 else { break }
+            let high = load > avg * (1 + WeatherConfig.standard.loadSpikeRatio)
+            return high
+                ? L10n.pick(zhHans: "演示数据里这 7 天的训练量比平时一周多出一截，偏多了。接下来两天放轻一点，让身体跟上。",
+                            zhHant: "演示資料裡這 7 天的訓練量比平時一週多出一截，偏多了。接下來兩天放輕一點，讓身體跟上。",
+                            en: "In this demo the last 7 days ran well above your usual week — a bit much. Go easier for the next two days.")
+                : L10n.pick(zhHans: "演示数据里这 7 天的训练量和平时一周差不多，不算多。身体跟得上，按计划练就好。",
+                            zhHant: "演示資料裡這 7 天的訓練量和平時一週差不多，不算多。身體跟得上，按計劃練就好。",
+                            en: "In this demo the last 7 days are in line with your usual week — not too much. Stick with the plan.")
+        case .food:
+            return easyDay
+                ? L10n.pick(zhHans: "这两天身体在恢复，吃清淡好消化的，蛋白质照常吃够，多喝水，少喝酒和浓咖啡。",
+                            zhHant: "這兩天身體在恢復，吃清淡好消化的，蛋白質照常吃夠，多喝水，少喝酒和濃咖啡。",
+                            en: "Your body is recovering — keep meals light and easy to digest, get enough protein, drink water, and go easy on alcohol and strong coffee.")
+                : L10n.pick(zhHans: "练完一小时内吃点碳水加蛋白，比如一碗米饭配鸡蛋，或者酸奶配香蕉，再补一杯水。",
+                            zhHant: "練完一小時內吃點碳水加蛋白，比如一碗米飯配雞蛋，或者優格配香蕉，再補一杯水。",
+                            en: "Within an hour after training, have carbs plus protein — rice with eggs, or yogurt with a banana — and a glass of water.")
+        case .energy:
+            return L10n.pick(zhHans: "午饭别吃太撑，少点精米白面；饭后走 10 分钟，或者 3 点前小睡不超过 20 分钟。咖啡放在下午 2 点前，免得影响今晚入睡。",
+                             zhHant: "午飯別吃太撐，少點精米白麵；飯後走 10 分鐘，或者 3 點前小睡不超過 20 分鐘。咖啡放在下午 2 點前，免得影響今晚入睡。",
+                             en: "Keep lunch light on refined carbs, walk 10 minutes after eating, or nap under 20 minutes before 3 pm. Keep coffee before 2 pm so it doesn't hit tonight's sleep.")
+        case .general:
+            break
+        }
+        return switch weather {
+        case .sunny:
+            L10n.pick(
+                zhHans: "演示数据里你昨晚睡得很踏实，HRV 也稳在平时之上，身体恢复得很充分。今天适合安排一节有质量的训练，练完记得补水和碳水。",
+                zhHant: "演示資料裡你昨晚睡得很踏實，HRV 也穩在平時之上，身體恢復得很充分。今天適合安排一節有品質的訓練，練完記得補水和碳水。",
+                en: "In this demo, your sleep was solid and HRV is above usual — you're well recovered for a quality session today.")
+        case .cloudy:
+            L10n.pick(
+                zhHans: "演示数据里各项指标基本和平时持平，没有明显透支。按平常节奏活动就好，晚上入睡时间往前挪一点，状态会更稳。",
+                zhHant: "演示資料裡各項指標基本和平時持平，沒有明顯透支。按平常節奏活動就好，晚上入睡時間往前挪一點，狀態會更穩。",
+                en: "In this demo, your numbers are steady right around usual with no sign of strain. Stick to a normal session and aim for a slightly earlier bedtime.")
+        case .showers:
+            L10n.pick(
+                zhHans: "演示数据里身体还没完全缓过来，今天别硬顶高强度，换成 25～30 分钟轻松有氧或拉伸更划算。",
+                zhHant: "演示資料裡身體還沒完全緩過來，今天別硬頂高強度，換成 25～30 分鐘輕鬆有氧或伸展更划算。",
+                en: "In this demo, recovery is still catching up — swap heavy intensity for 25–30 min of easy cardio or stretching today.")
+        case .storm:
+            L10n.pick(
+                zhHans: "演示数据里今天多项指标偏离平时，身体在要休息。先停下训练，散步 15 分钟、早点躺下，给恢复留出整晚时间。",
+                zhHant: "演示資料裡今天多項指標偏離平時，身體在要休息。先停下訓練，散步 15 分鐘、早點躺下，給恢復留出整晚時間。",
+                en: "In this demo, multiple signals are off usual and your body is asking for rest. Skip training today, take a short walk, and get to bed early.")
+        }
+    }
+}
+
+/// 演示问答按话题给回答：关键词粗分，分不出的按今天的天气答。先认心率，免得「静息心率」落到压力上
+private enum DemoTopic {
+    case sleep, stress, heart, rest, load, food, energy, general
+
+    init(_ question: String) {
+        let q = question.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { q.contains($0) } }
+        if has("犯困", "犯睏", "crash", "afternoon") { self = .energy }
+        else if has("吃", "eat") { self = .food }
+        else if has("睡", "sleep", "bedtime") { self = .sleep }
+        else if has("休息", "rest day") { self = .rest }
+        else if has("练得多", "練得多", "trained too much") { self = .load }
+        else if has("心率", "heart rate") { self = .heart }
+        else if has("压力", "壓力", "恢复", "恢復", "不对劲", "不對勁", "hrv", "stress", "recover", "signal") { self = .stress }
+        else { self = .general }
+    }
+}
+
+
 #if DEBUG
 /// 只在调试时用：先给两张依据卡片，再一段段吐出一段长回答。问题里带 fail 时说到一半断掉。
 struct FakeAskProvider: AIProvider {
@@ -178,7 +431,7 @@ struct FakeAskProvider: AIProvider {
             for: week, previousLetter: previousLetter, planProgress: planProgress)
     }
 
-    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [String] {
+    func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {
         try await Task.sleep(for: .milliseconds(900))
         let batches = [
             ["今天适合练什么？", "我这周睡得够吗？", "晚饭吃点什么好？", "我最近身体压力大吗？", "下午总犯困怎么办？"],
@@ -187,7 +440,7 @@ struct FakeAskProvider: AIProvider {
         ]
         let asked = history.filter { $0.role == .user }.map(\.content)
         let batch = batches.first { Set($0).isDisjoint(with: avoid + asked) } ?? batches[0]
-        return Array(batch.prefix(ChatProvider.suggestionCount(history: history)))
+        return Array(batch.prefix(ChatProvider.suggestionCount(history: history))).map { SuggestedQuestion(text: $0) }
     }
 
     func generateWeekPlan(

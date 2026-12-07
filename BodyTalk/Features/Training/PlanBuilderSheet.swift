@@ -67,14 +67,19 @@ struct PlanBuilderSheet: View {
     }
 
     /// AI 排课次数已用完（打开时向后台取一次）：直接在本机排，不再关弹窗转一圈才撞上额度卡。
-    /// 免费用户每周一次、会员每天几次；过了重置时间就当作已恢复，等后台确认
+    /// 演示模式直接走离线剧本不限额；免费用户一次性体验 1 次、会员每天按日重置
     private var planQuotaUsedUp: Bool {
-        allowsAI && AIConsent.current == .granted && Membership.shared.aiPlansUsedUp
+        !TodayPipeline.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiPlansUsedUp
     }
 
-    private var usesAI: Bool { allowsAI && !planQuotaUsedUp }
+    private var usesAI: Bool { TodayPipeline.isDemo || (allowsAI && !planQuotaUsedUp) }
 
     private var planModeHint: String {
+        if TodayPipeline.isDemo {
+            return L10n.pick(zhHans: "演示模式 · 按你选的类型与天数生成示例安排",
+                             zhHant: "演示模式 · 按你選的類型與天數產生範例安排",
+                             en: "Demo mode · Builds a sample plan from your picks")
+        }
         guard allowsAI else {
             if AIAccess.isAvailable, AIConsent.current == .denied {
                 return L10n.pick(
@@ -92,14 +97,14 @@ struct PlanBuilderSheet: View {
         if planQuotaUsedUp {
             return Membership.shared.isActivated
                 ? L10n.pick(
-                    zhHans: "今天让偶人排了好多回，歇一歇，这次按你选的直接排",
-                    zhHant: "今天讓偶人排了好多回，歇一歇，這次按你選的直接排",
+                    zhHans: "今天让偶人排了好多回，这次按你选的在本机排",
+                    zhHant: "今天讓偶人排了好多回，這次按你選的在本機排",
                     en: "Dollman's planned a lot today · Plans from your picks"
                 )
                 : L10n.pick(
-                    zhHans: "这周让偶人排过了，这次按你选的直接排",
-                    zhHant: "這週讓偶人排過了，這次按你選的直接排",
-                    en: "This week's free Dollman plan is used · Plans from your picks"
+                    zhHans: "免费 AI 排课已体验过，这次按你选的在本机排",
+                    zhHant: "免費 AI 排課已體驗過，這次按你選的在本機排",
+                    en: "Free AI plan trial used · Plans on your iPhone from your picks"
                 )
         }
         if AIConsent.current == .unknown {
@@ -114,10 +119,9 @@ struct PlanBuilderSheet: View {
             zhHant: "用 AI 結合近 4 週訓練來排",
             en: "AI plans from your last 4 weeks"
         )
-        // 免费用户先知道这周只有一次，别随手用掉、周中真要调时没了
+        // 免费用户先知道这是 1 次免费体验
         guard Membership.shared.hasFreeAIPlan else { return hint }
-        let free = Membership.shared.freeWeeklyPlans
-        return hint + L10n.pick(zhHans: " · 这周免费 \(free) 次", zhHant: " · 這週免費 \(free) 次", en: " · \(free) free this week")
+        return hint + L10n.pick(zhHans: " · 免费体验 1 次", zhHant: " · 免費體驗 1 次", en: " · 1 free trial")
     }
 
     private var sportsHint: String {
@@ -233,7 +237,7 @@ struct PlanBuilderSheet: View {
             } else {
                 VStack(spacing: 10) {
                     PrimarySheetButton(title: primaryButtonTitle) {
-                        if allowsAI, AIConsent.current == .unknown {
+                        if !TodayPipeline.isDemo, allowsAI, AIConsent.current == .unknown {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                 confirmingConsent = true
                             }
@@ -263,12 +267,12 @@ struct PlanBuilderSheet: View {
         }
         .sensoryFeedback(.selection, trigger: taps)
         .task {
-            if AIAccess.isReady { await Membership.shared.loadUsage() }
+            if !TodayPipeline.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() }
             // 会员入口可能出现：先备好付费页上的年付折算价
             await Membership.shared.loadSavingsIfNeeded()
         }
         .sheet(isPresented: $showingPaywall) {
-            PaywallView {
+            PaywallView(reason: .plan) {
                 Task { await Membership.shared.loadUsage() }
             }
         }

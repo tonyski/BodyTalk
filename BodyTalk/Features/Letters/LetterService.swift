@@ -75,11 +75,16 @@ enum LetterService {
         }
         var text = LetterTemplate.letter(for: summaries, previousLetter: previousText, planProgress: planProgress)
         var isAI = false
-        if AIAccess.isReady,
-           let written = try? await AIAccess.provider().weeklyLetter(
-               for: summaries, previousLetter: previousText, planProgress: planProgress) {
-            text = written
-            isAI = true
+        // 演示模式只用本地模板，不触达正式后台、不消耗体验次数；真实模式由后台校验会员或免费 2 封体验
+        // 免费的 2 封体验已经用完（不会重置）：直接用本地模板，不再每周发一次注定被拒的请求
+        let trialsUsedUp = !Membership.shared.isActivated && Membership.shared.usage?.lettersRemaining == 0
+        if !demo, AIAccess.isReady, !trialsUsedUp {
+            if let written = try? await AIAccess.provider().weeklyLetter(
+                for: summaries, previousLetter: previousText, planProgress: planProgress) {
+                text = written
+                isAI = true
+            }
+            Task { await Membership.shared.loadUsage() }
         }
         guard !Task.isCancelled, scenario == DemoScenario.current else { return nil }
 

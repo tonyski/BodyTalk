@@ -111,12 +111,13 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    /// 首页偶人脚边的小路牌：说的是这几天一直在的状态，不会被读成今天的体感
+    /// 首页偶人脚边的小路牌：说的是这几天一直在的状态，不会被读成今天的体感。
+    /// 生理期本身就是一段时间，不加「中」，和选项用同一个叫法
     var ongoingTitle: String {
         switch self {
         case .sick: L10n.pick(zhHans: "养病中", zhHant: "養病中", en: "Recovering")
         case .sore: L10n.pick(zhHans: "酸痛中", zhHant: "痠痛中", en: "Sore")
-        case .period: L10n.pick(zhHans: "经期中", zhHant: "經期中", en: "Period")
+        case .period: L10n.pick(zhHans: "生理期", zhHant: "生理期", en: "Period")
         case .lateNights: L10n.pick(zhHans: "补觉中", zhHant: "補覺中", en: "Catching up")
         }
     }

@@ -779,7 +779,13 @@ enum PlanTemplate {
     }
 
     static func draft(
-        for target: PlanDraft.Target, sports: [Profile.Sport], daysPerWeek: Int, todayWeather: Weather? = nil, note: String?
+        for target: PlanDraft.Target,
+        sports: [Profile.Sport],
+        customSports: [String] = [],
+        daysPerWeek: Int,
+        todayWeather: Weather? = nil,
+        avoidHard: Bool = false,
+        note: String?
     ) throws -> PlanDraft {
         guard target.canMeetTrainingDays else { throw PlanDraft.ValidationError.invalidSchedule }
         let eligible = target.dates.filter { target.intensityLimits[$0] != .rest }
@@ -797,7 +803,10 @@ enum PlanTemplate {
             throw PlanDraft.ValidationError.invalidSchedule
         }
 
-        let sample = make(daysPerWeek: remaining, sports: sports, today: target.today, calendar: target.calendar)
+        let sample = make(
+            daysPerWeek: remaining, sports: sports, customSports: customSports,
+            today: target.today, avoidHard: avoidHard, calendar: target.calendar
+        )
         let workouts = sample.items.filter { $0.intensity != .rest }
         let training = Dictionary(uniqueKeysWithValues: (0 ..< remaining).map { index in
             (available[index * available.count / remaining], workouts[index])
@@ -814,10 +823,15 @@ enum PlanTemplate {
             let intensity: PlanIntensity
             if target.intensityLimits[date] == .easy || (date == target.today && todayWeather == .showers) {
                 intensity = .easy
-            } else if workout.intensity == .hard && neighbors.contains(where: lockedHardDays.contains) {
+            } else if workout.intensity == .hard && (avoidHard || neighbors.contains(where: lockedHardDays.contains)) {
                 intensity = .moderate
             } else {
                 intensity = workout.intensity
+            }
+            if workout.isDefaultSession == false {
+                let mins = intensity == .easy ? min(workout.minutes ?? 30, 30) : (workout.minutes ?? 45)
+                return PlanItem(date: date, title: workout.title, minutes: mins,
+                                intensity: intensity, sport: workout.sport, isDefaultSession: false)
             }
             let session = (workout.sport ?? .mixed).defaultSession(for: intensity)
             return PlanItem(date: date, title: session.title, minutes: session.minutes,
@@ -826,19 +840,33 @@ enum PlanTemplate {
         return try target.draft(from: WeekPlan(items: items, createdAt: target.today), note: note)
     }
 
+    private enum Slot {
+        case sport(Profile.Sport)
+        case custom(String)
+    }
+
     static func make(
         daysPerWeek: Int,
         sports: [Profile.Sport],
+        customSports: [String] = [],
         today: Date,
         todayWeather: Weather? = nil,
         todayWorkout: TodayWorkout? = nil,
+        avoidHard: Bool = false,
         calendar: Calendar = .current
     ) -> WeekPlan {
         let count = min(max(daysPerWeek, dayOptions.lowerBound), dayOptions.upperBound)
         let start = calendar.startOfDay(for: today)
-        let pool: [Profile.Sport] = {
-            let valid = sports.filter { $0 != .mixed }
-            return valid.isEmpty ? [.mixed] : valid
+        let pool: [Slot] = {
+            var list = sports.filter { $0 != .mixed }.map(Slot.sport)
+            var seen = Set<String>()
+            for raw in customSports {
+                let name = Profile.displayName(forCustom: raw).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty, seen.insert(name.lowercased()).inserted {
+                    list.append(.custom(name))
+                }
+            }
+            return list.isEmpty ? [.sport(.mixed)] : list
         }()
         // 今天已经练过且每周目标 > 1 天：把今天记为本周第 1 练（贴合实际练的项目与时长），剩余 count - 1 练均匀排在未来 6 天；
         // 每周只练 1 天时今天已练过，则把新的一练排到明天
@@ -866,7 +894,10 @@ enum PlanTemplate {
             }
             if keepTodayAsDone, offset == 0, let todayWorkout {
                 let actualSport = (todayWorkout.sport == .mixed) ? nil : todayWorkout.sport
-                let fallbackTitle = actualSport?.title ?? pool[0].title
+                let fallbackTitle: String = switch pool[0] {
+                case let .sport(s): actualSport?.title ?? s.title
+                case let .custom(name): actualSport?.title ?? name
+                }
                 let title = UserMemory.clean(todayWorkout.label ?? "") ?? fallbackTitle
                 return PlanItem(
                     date: date,
@@ -884,17 +915,33 @@ enum PlanTemplate {
             }
             // 蛇形轮排（跑、力、力、跑……）：强度顺序固定为中、轻、高、轻，单纯轮流会让第二项永远落在轻松日
             let lap = index / pool.count, position = index % pool.count
-            let chosenSport = pool[lap.isMultiple(of: 2) ? position : pool.count - 1 - position]
-            let intensity = cappedIntensity(intensities[index], for: chosenSport)
-            let session = chosenSport.defaultSession(for: intensity)
-            return PlanItem(
-                date: date,
-                title: session.title,
-                minutes: session.minutes,
-                intensity: intensity,
-                sport: chosenSport == .mixed ? nil : chosenSport,
-                isDefaultSession: true
-            )
+            let chosen = pool[lap.isMultiple(of: 2) ? position : pool.count - 1 - position]
+            let rawIntensity = intensities[index]
+            switch chosen {
+            case let .sport(chosenSport):
+                var intensity = cappedIntensity(rawIntensity, for: chosenSport)
+                if avoidHard, intensity == .hard { intensity = .moderate }
+                let session = chosenSport.defaultSession(for: intensity)
+                return PlanItem(
+                    date: date,
+                    title: session.title,
+                    minutes: session.minutes,
+                    intensity: intensity,
+                    sport: chosenSport == .mixed ? nil : chosenSport,
+                    isDefaultSession: true
+                )
+            case let .custom(name):
+                let intensity: PlanIntensity = (avoidHard && rawIntensity == .hard) ? .moderate : rawIntensity
+                let minutes = intensity == .easy ? 30 : (intensity == .hard ? 50 : 45)
+                return PlanItem(
+                    date: date,
+                    title: String(name.prefix(48)),
+                    minutes: minutes,
+                    intensity: intensity,
+                    sport: nil,
+                    isDefaultSession: false
+                )
+            }
         }
         return WeekPlan(items: items, createdAt: Date())
     }
@@ -906,5 +953,83 @@ enum PlanTemplate {
         case .walking, .yoga: intensity == .hard ? .moderate : intensity
         default: intensity
         }
+    }
+}
+
+// MARK: - 问问偶人结构化推荐问题
+
+/// 问问偶人里排课问题的结构化意图：不再靠裸文本是否带问号硬猜。
+enum AskPlanIntent: String, Sendable, Equatable, Hashable {
+    case week
+    case nextWorkout
+}
+
+/// 问问偶人里给用户点选的一条问题选项。
+struct SuggestedQuestion: Sendable, Equatable, Hashable {
+    let text: String
+    var planIntent: AskPlanIntent? = nil
+
+    /// 解析模型输出的结构化推荐问题（兼容旧版纯字符串数组），并对明确排课/调课句式做去问号兜底识别。
+    static func parse(_ content: String, maxCount: Int) -> [SuggestedQuestion] {
+        struct ObjectItem: Decodable {
+            let text: String
+            let intent: String?
+        }
+        enum RawEntry: Decodable {
+            case object(ObjectItem)
+            case string(String)
+
+            init(from decoder: Decoder) throws {
+                if let obj = try? ObjectItem(from: decoder) {
+                    self = .object(obj)
+                } else {
+                    self = .string(try decoder.singleValueContainer().decode(String.self))
+                }
+            }
+        }
+        struct Payload: Decodable { let questions: [RawEntry] }
+        guard let data = content.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(Payload.self, from: data)
+        else { return [] }
+
+        let maxLen = L10n.isEnglish ? 72 : 24
+        var seen = Set<String>()
+        var result: [SuggestedQuestion] = []
+        for entry in payload.questions {
+            let rawText: String
+            let rawIntent: String?
+            switch entry {
+            case let .object(item):
+                rawText = item.text
+                rawIntent = item.intent
+            case let .string(text):
+                rawText = text
+                rawIntent = nil
+            }
+            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.count <= maxLen, seen.insert(text).inserted else { continue }
+            result.append(SuggestedQuestion(text: text, planIntent: resolvePlanIntent(rawIntent: rawIntent, text: text)))
+            if result.count >= maxCount { break }
+        }
+        return result
+    }
+
+    static func resolvePlanIntent(rawIntent: String?, text: String) -> AskPlanIntent? {
+        switch rawIntent?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "plan_week", "week": return .week
+        case "plan_next", "next", "next_workout": return .nextWorkout
+        default: break
+        }
+        let normalized = text.trimmingCharacters(in: CharacterSet(charactersIn: "？?。!！ "))
+        let lower = normalized.lowercased()
+        let nextHints = ["调下一练", "調下一練", "调整下一练", "調整下一練", "adjust my next", "adjust next workout"]
+        if nextHints.contains(where: { lower.contains($0) }) { return .nextWorkout }
+        let weekHints = [
+            "排这周", "排這週", "重排这周", "重排這週", "调这周", "調這週", "调一下这周", "調一下這週",
+            "这周剩下的调", "這週剩下的調", "这周安排调", "這週安排調",
+            "plan this week", "plan my training", "build my training plan", "rebuild this week", "adjust my plan", "tweak my plan",
+        ]
+        if weekHints.contains(where: { lower.contains($0) }) { return .week }
+        return nil
     }
 }

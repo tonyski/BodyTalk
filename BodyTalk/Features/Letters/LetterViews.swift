@@ -153,6 +153,7 @@ private struct PaperSheet: ViewModifier {
 /// - 纸面零系统按钮：柔和暗调毛玻璃遮罩化开背景文字，底部单枚轻磨砂胶囊承载「分享 | 收起」
 struct LetterPaperOverlay: View {
     let letter: Letter
+    var onUpgrade: (() -> Void)? = nil
     let onDismissComplete: () -> Void
 
     @State private var revealed = false
@@ -203,6 +204,36 @@ struct LetterPaperOverlay: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 15) {
                             paperText(parts)
+
+                            // 真实模式下查看免费模板来信时，给一条克制的会员升级轻提示（不打断阅读、不进分享图）
+                            if !letter.isAI, !TodayPipeline.isDemo, !Membership.shared.isPro, let onUpgrade {
+                                Button {
+                                    dismiss(then: onUpgrade)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "sparkles")
+                                            .font(.caption2.weight(.semibold))
+                                        Text(L10n.pick(
+                                            zhHans: "开通会员，让偶人结合规律与上周来信为你定制每周长信",
+                                            zhHant: "開通會員，讓偶人結合規律與上週來信為你客製每週長信",
+                                            en: "Go Pro for personalized weekly AI letters"
+                                        ))
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9, weight: .semibold))
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(inkColor.opacity(0.62))
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .frame(maxWidth: .infinity)
+                                    .background(inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(PressScaleButtonStyle())
+                                .padding(.top, 4)
+                                // 付费墙顶部只在打开时画一次：入口出现时先备好价格和「前 1 周免费」
+                                .task { await Membership.shared.loadSavingsIfNeeded() }
+                            }
 
                             // 极轻出处入口（审核规则 1.4.1：健康结论依据清晰可点）
                             HStack {
@@ -307,7 +338,7 @@ struct LetterPaperOverlay: View {
                 .frame(width: 0.8, height: 16)
                 .accessibilityHidden(true)
 
-            Button(action: dismiss) {
+            Button { dismiss() } label: {
                 Text("收起")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.9))
@@ -461,7 +492,7 @@ struct LetterPaperOverlay: View {
             .accessibilityHidden(true)
     }
 
-    private func dismiss() {
+    private func dismiss(then action: (() -> Void)? = nil) {
         guard !dismissing else { return }
         dismissing = true
         let duration = reduceMotion ? 0.16 : 0.24
@@ -471,6 +502,7 @@ struct LetterPaperOverlay: View {
         Task {
             try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
             onDismissComplete()
+            action?()
         }
     }
 }

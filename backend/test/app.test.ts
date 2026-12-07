@@ -384,15 +384,24 @@ test("本地联调的免验证设备：只有显式打开才接受", async () =>
   assert.equal(renew.status, 200);
 });
 
-test("每天新注册的设备数有上限", async () => {
-  const { post, challenge } = setup({ allowDevAttestation: true, dailyNewDevices: 2 });
-  const register = async (keyId: string) =>
-    (await post("/attest/register", { keyId, attestation: "dev", challenge: await challenge() })).status;
-  assert.equal(await register("a"), 200);
-  assert.equal(await register("b"), 200);
-  assert.equal(await register("c"), 503);
+test("每天新注册的设备数有上限，但带有效付费凭证的新设备不受拦截", async () => {
+  const { app, post, challenge } = setup({ allowDevAttestation: true, dailyNewDevices: 2 });
+  const register = async (keyId: string, tx?: string) =>
+    post("/attest/register", { keyId, attestation: "dev", challenge: await challenge(), ...(tx ? { transaction: tx } : {}) });
+  assert.equal((await register("a")).status, 200);
+  assert.equal((await register("b")).status, 200);
+  assert.equal((await register("c")).status, 503);
+  // 伪造或已过期的订阅凭证不能绕过闸门
+  assert.equal((await register("c", "not.a.jws")).status, 503);
+  assert.equal((await register("c", transaction({ expiresDate: Date.now() - 1000 }))).status, 503);
+  // 有效付费凭证的新设备放行，并直接激活会员
+  const paid = await register("paid-user", transaction());
+  assert.equal(paid.status, 200);
+  const { token } = (await paid.json()) as { token: string };
+  const quota = await (await app(new Request("http://localhost/usage", { headers: { authorization: `Bearer ${token}` } }))).json() as { pro: boolean };
+  assert.equal(quota.pro, true);
   // 已注册的设备重新注册不占名额
-  assert.equal(await register("a"), 200);
+  assert.equal((await register("a")).status, 200);
 });
 
 // ———— 转发 ————
@@ -512,12 +521,10 @@ test("本地时区：重置时间按用户零点给，来回改时区刷不出�
     const response = await app(new Request("http://localhost/usage", { headers: { ...auth, "x-bodytalk-utc-offset": offset } }));
     return await response.json() as { questionsRemaining: number; resetAt: number; plansResetAt: number };
   };
-  // 纽约（UTC-5）：每天零点在 UTC 05:00，每周一零点也是
+  // 纽约（UTC-5）：每天零点在 UTC 05:00；免费 AI 排课是一次性体验，不按周重置
   const ny = await usage("-300");
   assert.equal(new Date(ny.resetAt - 5 * 3600_000).getUTCHours(), 0);
-  const week = new Date(ny.plansResetAt - 5 * 3600_000);
-  assert.equal(week.getUTCDay(), 1);
-  assert.equal(week.getUTCHours(), 0);
+  assert.equal(ny.plansResetAt, null);
 
   // 不合法的时区不认，仍按刚才记下的
   assert.equal((await usage("999")).resetAt, ny.resetAt);
@@ -637,27 +644,22 @@ test("跨日流式结算保留新一天计数", async () => {
   assert.equal((await post("/chat", chatBody, chat)).status, 429);
 });
 
-test("免费的练完复盘不占每天的提问次数，自己另有上限；会员的算在提问里", async () => {
+test("练完复盘与普通提问统一计入每日提问次数（免费与会员口径一致）", async () => {
   const { post, signIn, app } = setup({ dailyChatLimit: 1, dailyChatLimitPro: 2 });
   const { auth } = await signIn();
   const review = { ...auth, "x-bodytalk-purpose": "review" };
   const ask = { ...auth, "x-bodytalk-purpose": "ask" };
   const remaining = async (headers: Record<string, string>) =>
     (await (await app(new Request("http://localhost/usage", { headers }))).json() as { questionsRemaining: number }).questionsRemaining;
-  // 复盘也拿得到续轮令牌，查数据的后续轮次照常走
+  // 复盘拿得到续轮令牌，查数据的后续轮次照常走，但复盘本身占每天的提问额度
   const first = await post("/chat", chatBody, review);
   assert.equal(first.status, 200);
   const turn = first.headers.get("x-bodytalk-turn");
   assert.ok(turn);
   await first.text();
   assert.equal((await post("/chat", chatBody, { ...auth, "x-bodytalk-purpose": "tool-followup", "x-bodytalk-turn": turn })).status, 200);
-  assert.equal(await remaining(auth), 1);
-  assert.equal((await post("/chat", chatBody, ask)).status, 200);
+  assert.equal(await remaining(auth), 0);
   assert.equal((await post("/chat", chatBody, ask)).status, 429);
-  // 那一问用掉了，复盘还能做，做到上限为止
-  for (let index = 1; index < 5; index++) {
-    assert.equal((await post("/chat", chatBody, review)).status, 200);
-  }
   assert.equal((await post("/chat", chatBody, review)).status, 429);
 
   const member = await signIn();
@@ -691,7 +693,7 @@ test("没答完的那一问当天可以重问两次，不另算；换个问题�
   assert.equal((await post("/chat", chatBody, { ...ask, "x-bodytalk-retry": token })).status, 429);
 });
 
-test("免费 AI 排课每周一次、独立于提问次数，上游拒绝时返还", async () => {
+test("免费 AI 排课为一次性体验（独立于提问次数），上游拒绝时返还，跨周不重置", async () => {
   const { app, post, signIn, upstream, clock } = setup();
   const { auth } = await signIn();
   const plan = { ...auth, "x-bodytalk-purpose": "plan" };
@@ -707,22 +709,40 @@ test("免费 AI 排课每周一次、独立于提问次数，上游拒绝时返�
   assert.equal(repeated.headers.get("x-bodytalk-error"), "plan_membership_required");
   const quota = await app(new Request("http://localhost/usage", { headers: auth }));
   const snapshot = await quota.json() as {
-    questionsRemaining: number; plansRemaining: number; freePlansLimit: number; resetAt: number; plansResetAt: number;
+    questionsRemaining: number; plansRemaining: number; freePlansLimit: number; resetAt: number; plansResetAt: number | null;
   };
   assert.equal(snapshot.questionsRemaining, 2);
   assert.equal(snapshot.plansRemaining, 0);
   assert.equal(snapshot.freePlansLimit, 1);
   assert.ok(snapshot.resetAt > Date.now());
-  // 下周一北京时间零点重置：周一零点在北京是 UTC 前一天 16:00，且离现在不超过 7 天
-  const reset = new Date(snapshot.plansResetAt + 8 * 3600_000);
-  assert.equal(reset.getUTCDay(), 1);
-  assert.equal(reset.getUTCHours(), 0);
-  assert.ok(snapshot.plansResetAt > Date.now() && snapshot.plansResetAt - Date.now() <= 7 * 86_400_000);
-  // 跨到下周就能再免费排一次（日期跟着走，免得草案里的日期过期）
-  clock.offset = snapshot.plansResetAt + 1000 - Date.now();
+  assert.equal(snapshot.plansResetAt, null);
+  // 跨到下周不会重置免费体验次数
+  clock.offset += 8 * 86_400_000;
   upstream.content = JSON.stringify({ days: [{ date: beijingToday(clock.offset), intensity: "rest" }] });
-  assert.equal((await post("/chat", request, plan)).status, 200);
   assert.equal((await post("/chat", request, plan)).status, 429);
+  // 开通会员后即可每日排课，plansResetAt 同步为每日重置时间
+  assert.equal((await post("/subscription", { transaction: transaction({ expiresDate: Date.now() + clock.offset + 86_400_000 }) }, auth)).status, 200);
+  assert.equal((await post("/chat", request, plan)).status, 200);
+});
+
+test("免费 AI 周日来信赠送 2 封体验，用完需开通会员", async () => {
+  const { app, post, signIn } = setup();
+  const { auth } = await signIn();
+  const letter = { ...auth, "x-bodytalk-purpose": "letter" };
+  const request = { ...chatBody, stream: false };
+  assert.equal((await post("/chat", request, letter)).status, 200);
+  assert.equal((await post("/chat", request, letter)).status, 200);
+  const blocked = await post("/chat", request, letter);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get("x-bodytalk-error"), "letter_membership_required");
+  const snapshot = await (await app(new Request("http://localhost/usage", { headers: auth }))).json() as {
+    lettersRemaining: number; freeLettersLimit: number;
+  };
+  assert.equal(snapshot.lettersRemaining, 0);
+  assert.equal(snapshot.freeLettersLimit, 2);
+  // 开通会员后即可正常写信
+  assert.equal((await post("/subscription", { transaction: transaction() }, auth)).status, 200);
+  assert.equal((await post("/chat", request, letter)).status, 200);
 });
 
 test("排课回包缺日期或训练天数错误时返还体验；有效草案才扣次", async () => {

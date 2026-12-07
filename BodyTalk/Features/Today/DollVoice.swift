@@ -315,8 +315,8 @@ final class DollVoice {
             )
         case .period:
             L10n.pick(
-                zhHans: "记下了，这几天不上强度，不跳不冲。",
-                zhHant: "記下了，這幾天不上強度，不跳不衝。",
+                zhHans: "记下了，这几天不上强度，舒服最要紧。",
+                zhHant: "記下了，這幾天不上強度，舒服最要緊。",
                 en: "Noted — keeping things gentle and low-impact for the next few days."
             )
         case .lateNights:
