@@ -123,6 +123,7 @@ struct DollScene: View {
                 weather: weather, size: size, canSpeak: canSpeak,
                 canSwing: canSwing, isActive: isActive, celebrations: celebrations,
                 speech: speech, thinking: thinking, heartbeat: heartbeat,
+                avoidRightFloater: hasLetter,
                 onHeartShown: onHeartShown,
                 say: say
             )

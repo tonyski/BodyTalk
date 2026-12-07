@@ -185,12 +185,12 @@ struct DollView: View {
     static func floatSpots(_ pose: Pose) -> (thumbs: [CGPoint], hearts: [CGPoint], rise: Double) {
         switch pose {
         case .umbrella:
-            ([CGPoint(x: 16, y: 42)], [CGPoint(x: 12, y: 44), CGPoint(x: 22, y: 36)], 12)
+            ([CGPoint(x: 14, y: 48)], [CGPoint(x: 12, y: 48), CGPoint(x: 22, y: 40)], 20)
         case .resting:
-            ([CGPoint(x: 70, y: 28)], [CGPoint(x: 16, y: 32), CGPoint(x: 32, y: 28), CGPoint(x: 74, y: 38)], 20)
+            ([CGPoint(x: 68, y: 34)], [CGPoint(x: 16, y: 36), CGPoint(x: 32, y: 30), CGPoint(x: 74, y: 40)], 22)
         default:
-            ([CGPoint(x: 15, y: 30), CGPoint(x: 85, y: 30)],
-             [CGPoint(x: 30, y: 30), CGPoint(x: 50, y: 30), CGPoint(x: 70, y: 30)], 28)
+            ([CGPoint(x: 16, y: 42), CGPoint(x: 84, y: 42)],
+             [CGPoint(x: 28, y: 34), CGPoint(x: 50, y: 28), CGPoint(x: 72, y: 34)], 28)
         }
     }
 
@@ -878,15 +878,28 @@ struct DollHitShape: Shape {
 /// `canSwing` 时可以左右拖着荡：以头顶挂环为支点整只转（用变换，不重画，也不会被画布边缘裁掉），
 /// 影子留在地上；松手后用弹簧来回摆几下停住。拖动的状态只在这个视图里，不牵动外面的页面
 struct AnimatedDoll: View {
+    /// 轻点偶人时的布偶弹性脉冲：放进 AnimatedDoll 里让地面影子留在原地不跟着缩。
+    /// `direction` 左右交替微歪；`fromPress` 表示按住已压扁过，松手直接弹起不二次下压；
+    /// `step` 是本轮连点第几下（1/2/3），第 3 下偶人开口，幅度和触感都加一点
+    struct TapPulse: Equatable, Sendable {
+        var count = 0
+        var direction: Double = 1
+        var fromPress = false
+        var step = 1
+        /// 第 3 下（DollEasterEgg.tapsForLine）；这个文件也编进手表和小组件，那边没有 DollEasterEgg
+        var emphasis: Bool { step >= 3 }
+    }
+
     let pose: DollView.Pose
     var size: CGFloat = 170
     var expression: DollView.Expression? = nil
     var canSwing = false
     /// 是否正在屏幕上可见：切到别页、弹出半屏卡或切后台时暂停呼吸/眨眼/小动作，省电并避免无效重绘
     var isActive = true
-    /// 递增触发：晕了转两圈、完成训练庆祝蹦两下（挂在影子内侧，地面影子留在地上不动/同步缩淡）
+    /// 递增触发：晕了转两圈、完成训练庆祝蹦两下、轻点软弹挤压（都挂在影子内侧，地面影子留在地上不动/同步缩淡）
     var spins = 0
     var jumps = 0
+    var tapPulse = TapPulse()
     /// 递增触发：节日帽子在头上晃两下（点偶人）、从上面落下来戴上（当天第一次见面）
     var hatHops = 0
     var hatDrops = 0
@@ -920,6 +933,9 @@ struct AnimatedDoll: View {
     @State private var hatWobble: Double = 0
     @State private var wobbleTask: Task<Void, Never>?
     @State private var hatTask: Task<Void, Never>?
+    /// 轻点偶人时围巾尾端跟着轻轻甩一下，随后弹簧回正
+    @State private var tapScarf: Double = 0
+    @State private var tapScarfTask: Task<Void, Never>?
     /// 看向一边时身子跟着歪一点（度），光挪眼珠太不明显
     @State private var lean: Double = 0
     /// 外面正给偶人换表情（被点赞、晕了……）：这时不做小动作。expression 是传进来的值，
@@ -952,7 +968,7 @@ struct AnimatedDoll: View {
         MovingDoll(
             pose: pose, size: size, expression: expression ?? (blinking ? .blink : .normal),
             leftArm: leftArm ?? arms.left, rightArm: rightArm ?? arms.right,
-            gazeX: gaze.x, gazeY: gaze.y, scarfSway: -totalSwing * 0.35, hatLift: hatLift,
+            gazeX: gaze.x, gazeY: gaze.y, scarfSway: -totalSwing * 0.35 + tapScarf, hatLift: hatLift,
             hatWobble: hatWobble)
             // 呼吸缩放在影子之前、摆动之前：不把地上的影子一起拉长，也不在歪着荡时把偶人竖向压扁
             .scaleEffect(x: breathing ? 0.99 : 1.01, y: breathing ? 1.025 : 0.99, anchor: .bottom)
@@ -981,6 +997,8 @@ struct AnimatedDoll: View {
                 CubicKeyframe(-size * 0.07, duration: 0.14)
                 SpringKeyframe(0, duration: 0.3, spring: .bouncy)
             }
+            // 轻点：软布偶式横鼓纵压再轻弹起、微微歪一下；挂在影子内侧，脚底影子留在原地不跟着缩
+            .modifier(TapBounceModifier(pulse: tapPulse, still: still, resting: resting))
             .background {
                 DollShadow(pose: pose, size: size)
                     .scaleEffect(x: shadowScale, y: shadowScale)
@@ -1012,6 +1030,7 @@ struct AnimatedDoll: View {
             }
             .sensoryFeedback(.impact(weight: .light), trigger: swingReleases)
             .onChange(of: hatHops) { wobbleHat() }
+            .onChange(of: tapPulse) { _, pulse in kickScarf(pulse) }
             // 戴帽子：从画布外落下来，啪嗒落在头上弹两下
             .onChange(of: hatDrops) { hatBounce(from: -46, delay: 0.35) }
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: hatLanded)
@@ -1021,7 +1040,11 @@ struct AnimatedDoll: View {
                         breathing = true
                     }
                 } else {
-                    withAnimation(.easeOut(duration: 0.2)) { breathing = false }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        breathing = false
+                        tapScarf = 0
+                    }
+                    tapScarfTask?.cancel()
                     blinking = false
                     settle()
                 }
@@ -1100,6 +1123,19 @@ struct AnimatedDoll: View {
                 guard !Task.isCancelled else { return }
             }
             withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { hatWobble = 0 }
+        }
+    }
+
+    /// 轻点偶人：围巾尾端随身体微歪轻轻一甩再回正
+    private func kickScarf(_ pulse: TapPulse) {
+        guard !reduceMotion, pose != .resting else { return }
+        tapScarfTask?.cancel()
+        let kick = pulse.direction * (pulse.emphasis ? 13.0 : 9.0)
+        tapScarfTask = Task {
+            withAnimation(.easeOut(duration: 0.09)) { tapScarf = kick }
+            try? await Task.sleep(for: .seconds(0.09))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.48)) { tapScarf = 0 }
         }
     }
 
@@ -1234,5 +1270,48 @@ struct AnimatedDoll: View {
                 withAnimation(.interpolatingSpring(stiffness: 90, damping: 3.5)) { swing = 0 }
                 onSwingEnd(swingPeak)
             }
+    }
+}
+
+/// 轻点偶人时的布偶软弹挤压与微歪动画（拆成独立 Modifier，避免长链条拖慢编译器类型推断）
+private struct TapBounceModifier: ViewModifier {
+    let pulse: AnimatedDoll.TapPulse
+    let still: Bool
+    let resting: Bool
+
+    private struct Frame: Sendable {
+        var scaleX = 1.0
+        var scaleY = 1.0
+        var tilt = 0.0
+    }
+
+    func body(content: Content) -> some View {
+        let p = pulse
+        let downX = p.fromPress ? 0.99 : 1.06
+        let downY = p.fromPress ? 1.015 : 0.91
+        let downDuration = p.fromPress ? 0.03 : 0.08
+        let peakY = p.emphasis ? 1.045 : 1.028
+        let tiltAmp = p.emphasis ? 3.2 : 2.2
+        content.keyframeAnimator(initialValue: Frame(), trigger: p) { doll, frame in
+            doll
+                .scaleEffect(x: still ? 1 : frame.scaleX, y: still ? 1 : frame.scaleY, anchor: .bottom)
+                .rotationEffect(.degrees(still || resting ? 0 : frame.tilt), anchor: .bottom)
+        } keyframes: { _ in
+            KeyframeTrack(\.scaleX) {
+                SpringKeyframe(downX, duration: downDuration)
+                SpringKeyframe(0.975, duration: 0.12)
+                SpringKeyframe(1.0, duration: 0.30, spring: .bouncy)
+            }
+            KeyframeTrack(\.scaleY) {
+                SpringKeyframe(downY, duration: downDuration)
+                SpringKeyframe(peakY, duration: 0.12)
+                SpringKeyframe(1.0, duration: 0.30, spring: .bouncy)
+            }
+            KeyframeTrack(\.tilt) {
+                SpringKeyframe(p.direction * tiltAmp, duration: 0.11)
+                SpringKeyframe(-p.direction * tiltAmp * 0.35, duration: 0.15)
+                SpringKeyframe(0.0, duration: 0.24, spring: .bouncy)
+            }
+        }
     }
 }

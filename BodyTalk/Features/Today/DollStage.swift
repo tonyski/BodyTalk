@@ -20,6 +20,8 @@ struct DollStage: View {
     var thinking = false
     /// 抱一下时让人「摸到」的心跳：按这个速度震几下，偶人跟着一下一下地鼓。没有静息心率时 nil，抱一下照旧
     var heartbeat: DollEasterEgg.Heartbeat? = nil
+    /// 右肩上方正浮着未读周日来信时，点赞避开右侧，避免和信封重叠
+    var avoidRightFloater = false
     /// 心跳开始、停下时告诉首页：首页在气泡下面放「你的心跳」标签（见 HeartbeatTag）
     var onHeartShown: (Bool) -> Void = { _ in }
     /// 演示：一天一次的事只记在这次打开里，不占真实数据那天的份
@@ -28,8 +30,9 @@ struct DollStage: View {
     let say: (String) -> Void
 
     @State private var bag = DollEasterEgg.Bag()
-    /// 一直往上加的触发器：点一下（回弹、轻震）、晕了（转两圈、重震）、抱一下（压扁、软震）
-    @State private var taps = 0
+    /// 轻点脉冲（传进 AnimatedDoll 在影子内侧做软布偶挤压、微歪与围巾轻甩，同时驱动 1→2→3 渐进触感）
+    @State private var tapPulse = AnimatedDoll.TapPulse()
+    /// 晕了（转两圈、重震）、抱一下（压扁、软震）、庆祝（蹦两下）
     @State private var spins = 0
     @State private var hugs = 0
     @State private var jumps = 0
@@ -85,6 +88,7 @@ struct DollStage: View {
             isActive: isActive,
             spins: spins,
             jumps: jumps,
+            tapPulse: tapPulse,
             hatHops: hatHops,
             hatDrops: hatDrops,
             thinking: thinking,
@@ -107,13 +111,6 @@ struct DollStage: View {
                 face = nil
             })
             // 减弱动态效果时下面这些动画幅度都是 0，只留震动
-            // 被点到时缩一下再弹回来
-            .keyframeAnimator(initialValue: 1.0, trigger: taps) { doll, scale in
-                doll.scaleEffect(still ? 1 : scale, anchor: .bottom)
-            } keyframes: { _ in
-                SpringKeyframe(0.92, duration: 0.08)
-                SpringKeyframe(1.0, duration: 0.35, spring: .bouncy)
-            }
             // 抱一下：左右压扁一点再弹回来
             .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: hugs) { doll, squash in
                 doll.scaleEffect(still ? CGSize(width: 1, height: 1) : squash, anchor: .bottom)
@@ -144,7 +141,7 @@ struct DollStage: View {
             }
             .overlay(alignment: .top) {
                 ZStack {
-                    ForEach(floaters) { FloatingIcon(floater: $0, iconSize: max(18, size * 0.13)) }
+                    ForEach(floaters) { FloatingIcon(floater: $0, iconSize: max(16, size * 0.11)) }
                 }
                 .allowsHitTesting(false)
             }
@@ -157,7 +154,14 @@ struct DollStage: View {
                 onBegan: touchBegan,
                 onMoved: touchMoved,
                 onEnded: touchEnded))
-            .sensoryFeedback(.impact(weight: .light), trigger: taps)
+            .sensoryFeedback(trigger: tapPulse) { _, pulse in
+                let intensity = switch pulse.step {
+                case 1: 0.45
+                case 2: 0.65
+                default: 0.85
+                }
+                return .impact(weight: .light, intensity: intensity)
+            }
             .sensoryFeedback(.impact(weight: .heavy), trigger: spins)
             .sensoryFeedback(.impact(flexibility: .soft), trigger: hugs)
             .sensoryFeedback(.impact(weight: .medium, intensity: 0.9), trigger: lubs)
@@ -196,13 +200,19 @@ struct DollStage: View {
         if pose != .resting { showFace(.happy, for: 1.6) }
     }
 
-    private func tap() {
-        taps += 1
-        if !locksFace { showFace(.happy, for: 0.5) }
+    private func tap(fromPress: Bool = false) {
+        let reaction = bag.tap(weather: weather, canSpeak: canSpeak)
+        let step = reaction != nil ? DollEasterEgg.tapsForLine : (canSpeak && bag.taps == 2 ? 2 : 1)
+        tapPulse = AnimatedDoll.TapPulse(
+            count: tapPulse.count + 1,
+            direction: tapPulse.count.isMultiple(of: 2) ? -1 : 1,
+            fromPress: fromPress,
+            step: step)
+        if !locksFace { showFace(.happy, for: 0.8) }
         if wearsHat { hatHops += 1 }
         // 节日冒节日的小东西（雪花、月亮、礼花、烟花），平时点赞
-        float(.thumbsUp)
-        switch bag.tap(weather: weather, canSpeak: canSpeak) {
+        float(.thumbsUp, streakStep: step)
+        switch reaction {
         case let .line(line):
             // 深夜被戳醒：打个哈欠再说话
             if Calendar.current.component(.hour, from: .now) < 5 { showFace(.yawn, for: 1.6) }
@@ -297,12 +307,13 @@ struct DollStage: View {
     }
 
     private func touchEnded(cancelled: Bool) {
+        let wasPressed = pressed
         holdTimer?.cancel()
         pressed = false
         holdingHeart = false
         let ended = touch
         touch = nil
-        if !cancelled, let ended, !ended.moved, !ended.hugged { tap() }
+        if !cancelled, let ended, !ended.moved, !ended.hugged { tap(fromPress: wasPressed) }
     }
 
     /// 切页、弹窗或页面消失时收尾按住计时与飘浮图标；页面销毁时顺带复位表情
@@ -368,23 +379,84 @@ struct DollStage: View {
     /// 点赞、抱抱的一串心
     private enum Floating { case thumbsUp, hearts }
 
-    /// 点赞从手边、小心心从头上冒出来，往上飘一小段就淡掉，飘完就删掉。位置见 DollView.floatSpots
-    private func float(_ kind: Floating) {
+    /// 点赞从手边、小心心从头上冒出来，快弹入、微倾轻漂再淡掉。位置见 DollView.floatSpots
+    private func float(_ kind: Floating, streakStep: Int = 1) {
         let spots = DollView.floatSpots(pose)
-        let points = switch kind {
-        case .thumbsUp: [spots.thumbs.randomElement()!].map { CGPoint(x: $0.x + .random(in: -4...4), y: $0.y) }
-        case .hearts: spots.hearts
-        }
         // 节日里点一下冒的是节日的小东西：雪花、月亮、礼花、烟花
         let symbol = kind == .thumbsUp ? (outfit?.floatSymbol ?? "hand.thumbsup.fill") : "heart.fill"
         // 单位坐标 → 点：画布宽 100 = 偶人的宽
         let unit = size / 100
-        for point in points {
-            let floater = DollFloater(
-                symbol: symbol, dx: (point.x - 50) * unit, startY: point.y * unit, rise: spots.rise * unit)
+        let spawned: [DollFloater]
+        switch kind {
+        case .thumbsUp:
+            // 第几下点赞：交替换位置和扇形轨道，避免连点堆成一竖列
+            let slot = tapPulse.count - 1
+            let base: CGPoint
+            let lane: Int
+            let singleSide = spots.thumbs.count == 1 || avoidRightFloater
+            if singleSide {
+                base = spots.thumbs[0]
+                lane = slot % 3
+            } else {
+                base = spots.thumbs[slot % spots.thumbs.count]
+                lane = (slot / spots.thumbs.count) % 3
+            }
+            let sideSign: Double = base.x < 50 ? -1 : 1
+            // 三条错开的扇形轨道（间距大过单个图标宽），连按时自然散开不叠成一坨
+            let lanes: [(dx: Double, dy: Double, drift: Double)] = singleSide
+                ? [(13, 5, 11), (-5, -2, 2.5), (4, 2, 7)]
+                : [(10, 4, 10), (-4, -2, 3), (3, 1, 6.5)]
+            let pick = lanes[lane]
+            let point = CGPoint(
+                x: base.x + sideSign * pick.dx + .random(in: -1.5...1.5),
+                y: base.y + pick.dy + .random(in: -1.5...1.5))
+            let startTilt = sideSign * .random(in: 7...13)
+            let endTilt = startTilt + sideSign * .random(in: -4...5)
+            let scale: Double = switch streakStep {
+            case 3...: 1.1
+            case 2: 1.02
+            default: .random(in: 0.92...1.0)
+            }
+            let duration = pose == .umbrella ? 0.72 : 0.78
+            spawned = [DollFloater(
+                symbol: symbol,
+                dx: (point.x - 50) * unit,
+                driftX: sideSign * pick.drift * unit,
+                startY: point.y * unit,
+                rise: spots.rise * unit,
+                startTilt: startTilt,
+                endTilt: endTilt,
+                scale: scale,
+                delay: 0,
+                duration: duration,
+                sparkles: streakStep >= DollEasterEgg.tapsForLine)]
+        case .hearts:
+            let scales = [0.92, 1.08, 0.88]
+            let duration = pose == .umbrella ? 0.88 : 1.05
+            spawned = spots.hearts.enumerated().map { index, point in
+                let sideSign: Double = point.x < 46 ? -1 : (point.x > 54 ? 1 : (index.isMultiple(of: 2) ? -0.35 : 0.35))
+                return DollFloater(
+                    symbol: symbol,
+                    dx: (point.x - 50) * unit,
+                    driftX: sideSign * 6.5 * unit,
+                    startY: point.y * unit,
+                    rise: spots.rise * unit,
+                    startTilt: sideSign * 9,
+                    endTilt: sideSign * 14,
+                    scale: scales[index % scales.count],
+                    delay: Double(index) * 0.085,
+                    duration: duration,
+                    sparkles: false)
+            }
+        }
+        // 疯狂连点时控制同屏数量，保持画面清爽不拥挤
+        let overflow = floaters.count + spawned.count - 6
+        if overflow > 0 { floaters.removeFirst(overflow) }
+        for floater in spawned {
             floaters.append(floater)
+            let lifetime = floater.delay + floater.duration + 0.14
             Task {
-                try? await Task.sleep(for: .seconds(1.1))
+                try? await Task.sleep(for: .seconds(lifetime))
                 floaters.removeAll { $0.id == floater.id }
             }
         }
@@ -544,36 +616,117 @@ private struct DollTouchRecognizer: UIGestureRecognizerRepresentable {
     }
 }
 
-private struct DollFloater: Identifiable {
+private struct DollFloater: Identifiable, Sendable {
     let id = UUID()
     let symbol: String
     let dx: Double
+    /// 上飘过程中的轻微横向外漂
+    let driftX: Double
     /// 离偶人顶端多远出现，往上飘多少
     let startY: Double
     let rise: Double
+    /// 起飘与末段的轻倾角（度）
+    let startTilt: Double
+    let endTilt: Double
+    let scale: Double
+    /// 抱抱多颗心错峰起飞的延迟
+    let delay: Double
+    let duration: Double
+    /// 连点开口瞬间附带极轻的暖米白/柔橙小星点微爆
+    let sparkles: Bool
 }
 
-/// 点赞 / 小心心：冒出来，边放大边往上飘、淡掉。减弱动态效果时只原地淡出
+/// 点赞 / 小心心：弹簧快弹入、清晰滞留后柔和上飘淡出，用与偶人、信封一致的暖米白。减弱动态效果时原地柔和显隐
 private struct FloatingIcon: View {
     let floater: DollFloater
     let iconSize: CGFloat
-    @State private var gone = false
+    @State private var started = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private struct Motion: Sendable {
+        var scale = 0.35
+        var opacity = 0.0
+        var progress = 0.0
+        var sway = 0.0
+    }
+
+    /// 开口瞬间的 3 颗微尘小光点：极轻的暖米白与柔橙，不抢偶人的戏
+    private static let sparkSpecs: [(angle: Double, distance: Double, size: CGFloat, warm: Bool)] = [
+        (-130, 14, 3.0, false),
+        (-52, 16, 2.4, true),
+        (16, 12, 2.6, false),
+    ]
+
     var body: some View {
-        Image(systemName: floater.symbol)
-            .font(.system(size: iconSize, weight: .semibold))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-            // 先看得清，快飘到顶才淡掉
-            .opacity(gone ? 0 : 1)
-            .animation(.easeIn(duration: 1), value: gone)
-            .scaleEffect(reduceMotion ? 1 : (gone ? 1.15 : 0.5))
-            .offset(
-                x: floater.dx,
-                y: floater.startY - (reduceMotion || !gone ? 0 : floater.rise))
-            .onAppear {
-                withAnimation(.easeOut(duration: 1)) { gone = true }
+        let still = reduceMotion
+        let f = floater
+        let d = f.duration
+        ZStack {
+            if f.sparkles, !still {
+                sparkBurst
             }
+            Image(systemName: f.symbol)
+                .font(.system(size: iconSize, weight: .semibold))
+                .foregroundStyle(Color.cream)
+                .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
+        }
+        .keyframeAnimator(initialValue: Motion(), trigger: started) { content, m in
+            let p = still ? 0 : m.progress
+            let angle = still ? 0 : f.startTilt + (f.endTilt - f.startTilt) * p + m.sway * 2.5
+            let x = f.dx + (still ? 0 : f.driftX * p + m.sway * 2.2)
+            let y = f.startY - (still ? 0 : f.rise * p)
+            content
+                .scaleEffect((still ? 1.0 : m.scale) * f.scale)
+                .rotationEffect(.degrees(angle))
+                .opacity(m.opacity)
+                .offset(x: x, y: y)
+        } keyframes: { _ in
+            KeyframeTrack(\.scale) {
+                SpringKeyframe(1.15, duration: 0.12, spring: .snappy(extraBounce: 0.22))
+                SpringKeyframe(1.0, duration: 0.14, spring: .smooth)
+                LinearKeyframe(1.0, duration: max(d - 0.54, 0.06))
+                CubicKeyframe(0.86, duration: 0.28)
+            }
+            KeyframeTrack(\.opacity) {
+                CubicKeyframe(1.0, duration: 0.06)
+                LinearKeyframe(1.0, duration: max(d - 0.44, 0.10))
+                CubicKeyframe(0.0, duration: 0.38)
+            }
+            KeyframeTrack(\.progress) {
+                CubicKeyframe(0.46, duration: d * 0.26)
+                CubicKeyframe(1.0, duration: d * 0.74)
+            }
+            KeyframeTrack(\.sway) {
+                CubicKeyframe(1.0, duration: d * 0.38)
+                CubicKeyframe(-0.6, duration: d * 0.62)
+            }
+        }
+        // 起始透明度是 0，晚一帧开始看不出来
+        .task {
+            if floater.delay > 0 { try? await Task.sleep(for: .seconds(floater.delay)) }
+            guard !Task.isCancelled else { return }
+            started = true
+        }
+    }
+
+    private var sparkBurst: some View {
+        let mirror: Double = floater.driftX < 0 ? -1 : 1
+        return KeyframeAnimator(initialValue: 0.0, trigger: started) { p in
+            ZStack {
+                ForEach(Self.sparkSpecs.indices, id: \.self) { index in
+                    let spec = Self.sparkSpecs[index]
+                    let rad = spec.angle * .pi / 180
+                    let r = spec.distance * p
+                    Circle()
+                        .fill(spec.warm ? Color.alertOnSky : Color.cream)
+                        .frame(width: spec.size, height: spec.size)
+                        .scaleEffect(max(0.2, 1.15 - p * 0.9))
+                        .opacity(sin(p * .pi) * 0.85)
+                        .offset(x: cos(rad) * r * mirror, y: sin(rad) * r)
+                }
+            }
+        } keyframes: { _ in
+            CubicKeyframe(1.0, duration: 0.38)
+        }
     }
 }

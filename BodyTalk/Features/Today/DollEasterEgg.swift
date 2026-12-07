@@ -129,7 +129,8 @@ enum DollEasterEgg {
 
     /// 连点的计数和抽台词的袋子。台词一袋抽完才重来，免得连着两次听到同一句。
     struct Bag {
-        private var taps = 0
+        /// 本轮连点已攒下的次数（0..<tapsForLine），用于给第 1/2/3 下做克制的节奏递进
+        private(set) var taps = 0
         private var lastTap: Date?
         private var streakRounds = 0
         private var lastLine: Date?
