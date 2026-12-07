@@ -33,6 +33,8 @@ struct HomePager: View {
     @State private var showLettersArchive = false
     /// 当前居中浮现展示的那一封信；nil = 未展开
     @State private var activeLetter: Letter?
+    /// 这封信是从历史列表点开的：收起后回到列表，接着翻下一封
+    @State private var letterOpenedFromArchive = false
     /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
     @State private var pendingLetterID: Letter.ID?
     /// 点训练页顶栏右上角偏好胶囊时递增，交给 PlanPage 打开「训练偏好」以保留偏好变更提示与动画暂停
@@ -193,14 +195,17 @@ struct HomePager: View {
                 letters: model.letters,
                 hasUnreadLatest: model.hasUnreadLetter
             ) { letter in
-                openLetter(letter)
+                openLetter(letter, fromArchive: true)
             }
         }
         // 从小组件点进来：深链接只在这里处理一次。先收起所有弹窗和信纸（信纸叠在最上层，不收会盖住目标页），
         // 再直接落到目标页，不带翻页动画——从外面点进来应该一下就到，而不是看着从上次停的页滑过去
         .onOpenURL { url in
             guard let route = Self.route(for: url) else { return }
-            if activeLetter != nil { closeLetter() }
+            if activeLetter != nil {
+                letterOpenedFromArchive = false
+                closeLetter()
+            }
             showSettings = false
             showLettersArchive = false
             dismissChildSheetsRequest += 1
@@ -266,8 +271,9 @@ struct HomePager: View {
 
     /// 居中展开指定的一封周日来信；若当前有其他弹窗正在收起，先收起再浮现信纸
     /// 已经开着另一封（比如翻旧信时收到新信通知）就直接换成这封
-    private func openLetter(_ letter: Letter) {
+    private func openLetter(_ letter: Letter, fromArchive: Bool = false) {
         guard activeLetter?.id != letter.id, pendingLetterID == nil else { return }
+        letterOpenedFromArchive = fromArchive
         let needsDelay = recordsSheet || todaySheet || trainingSheet || showSettings || showLettersArchive
         showSettings = false
         showLettersArchive = false
@@ -289,6 +295,11 @@ struct HomePager: View {
     private func closeLetter() {
         let wasLatest = activeLetter?.id == model.letters.first?.id
         activeLetter = nil
+        // 从列表点开的信收起后回到列表；去会员页时不回（两个 sheet 会抢）
+        if letterOpenedFromArchive, !showLetterPaywall {
+            showLettersArchive = true
+        }
+        letterOpenedFromArchive = false
         // 兜底：点开后极快收起时补标已读
         if wasLatest, model.hasUnreadLetter {
             model.markLettersSeen()

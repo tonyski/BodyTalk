@@ -30,6 +30,11 @@ private enum LetterFormat {
         }
         return letter.text.replacingOccurrences(of: "\n", with: "")
     }
+
+    /// 数字后面的空格换成不断行空格：「1 天有雨」不会在「1」后面折行，把数字和单位拆到两行
+    static func keepNumbersTogether(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(\d) "#, with: "$1\u{00A0}", options: .regularExpression)
+    }
 }
 
 /// 印在纸面上的细线条天气图标：单色墨迹风格，浅深纸底都清晰克制
@@ -159,6 +164,8 @@ struct LetterPaperOverlay: View {
     @State private var revealed = false
     @State private var dismissing = false
     @State private var bodyHeight: CGFloat = 300
+    /// 正文已滑到底（或根本不用滑）：纸底渐隐只在下面还有字时出现
+    @State private var scrolledToEnd = true
     @State private var shareImage: Image?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -250,11 +257,10 @@ struct LetterPaperOverlay: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(PressScaleButtonStyle())
-                                // 点击区 44pt，排版仍按 36pt 算
-                                .padding(.vertical, -4)
+                                // 点击区 44pt，排版只按文字高度算，和附言的距离与段落间距一致
+                                .padding(.vertical, -12)
                                 Spacer()
                             }
-                            .padding(.top, 6)
                         }
                         .padding(.horizontal, 26)
                         .padding(.top, 10)
@@ -263,6 +269,22 @@ struct LetterPaperOverlay: View {
                     }
                     .scrollIndicators(.hidden)
                     .scrollBounceBehavior(.basedOnSize)
+                    .onScrollGeometryChange(for: Bool.self) { geometry in
+                        geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 4
+                    } action: { _, atEnd in
+                        withAnimation(.easeOut(duration: 0.2)) { scrolledToEnd = atEnd }
+                    }
+                    // 下面还有字时，正文在纸底柔和淡出，提示还能往下读；滑到底就收掉
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                colors: [.black, .black.opacity(scrolledToEnd ? 1 : 0)],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                            .frame(height: 40)
+                        }
+                    }
                     .frame(height: scrollHeight)
                 }
                 .modifier(PaperSheet())
@@ -342,8 +364,8 @@ struct LetterPaperOverlay: View {
                 Text("收起")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.9))
-                    .padding(.horizontal, 22)
-                    .frame(height: 42)
+                    .frame(minWidth: Self.capsuleSegmentWidth, minHeight: 42)
+                    .padding(.horizontal, 6)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressScaleButtonStyle())
@@ -357,12 +379,15 @@ struct LetterPaperOverlay: View {
         .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
     }
 
+    /// 胶囊两段等宽：「分享」带图标、「收起」不带，按内容撑开会让分隔线偏到一边
+    private static let capsuleSegmentWidth: CGFloat = 92
+
     private var shareLabel: some View {
         Label("分享", systemImage: "square.and.arrow.up")
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.white.opacity(0.9))
-            .padding(.horizontal, 20)
-            .frame(height: 42)
+            .frame(minWidth: Self.capsuleSegmentWidth, minHeight: 42)
+            .padding(.horizontal, 6)
             .contentShape(Rectangle())
     }
 
@@ -399,7 +424,7 @@ struct LetterPaperOverlay: View {
     @ViewBuilder
     private func paperText(_ parts: Highlights.LetterParts) -> some View {
         ForEach(Array(parts.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-            Text(paragraph)
+            Text(LetterFormat.keepNumbersTogether(paragraph))
                 .font(.system(.body, design: .serif))
                 .lineSpacing(8)
                 .foregroundStyle(inkColor.opacity(0.92))
@@ -421,7 +446,7 @@ struct LetterPaperOverlay: View {
 
         // 「本周之最」作信末手写批注感附言，自然收在印章之下
         if let bestOf = parts.bestOf {
-            Text(bestOf)
+            Text(LetterFormat.keepNumbersTogether(bestOf))
                 .font(.system(.footnote, design: .serif))
                 .lineSpacing(5)
                 .foregroundStyle(mutedInk)
@@ -501,8 +526,9 @@ struct LetterPaperOverlay: View {
         }
         Task {
             try? await Task.sleep(for: .milliseconds(Int(duration * 1000)))
-            onDismissComplete()
+            // 先执行去向（比如打开会员页），再通知收起：外层据此判断要不要回到来信列表
             action?()
+            onDismissComplete()
         }
     }
 }
