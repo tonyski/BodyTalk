@@ -102,9 +102,9 @@ struct PlanBuilderSheet: View {
                     en: "Dollman's planned a lot today · Plans from your picks"
                 )
                 : L10n.pick(
-                    zhHans: "免费 AI 排课已体验过，这次按你选的在本机排",
-                    zhHant: "免費 AI 排課已體驗過，這次按你選的在本機排",
-                    en: "Free AI plan trial used · Plans on your iPhone from your picks"
+                    zhHans: "免费 AI 排课已体验过，按你选的排，每天照样跟着身体天气调",
+                    zhHant: "免費 AI 排課已體驗過，按你選的排，每天照樣跟著身體天氣調",
+                    en: "Free AI plan trial used · Built from your picks, still adapts daily"
                 )
         }
         if AIConsent.current == .unknown {

@@ -25,7 +25,6 @@ enum AIError: Error, Equatable {
     case unauthorized
     case rateLimited
     case planMembershipRequired
-    case letterMembershipRequired
     case badResponse(status: Int)
     /// 后台今天的新设备名额满了（重装、换机也算新设备）：今天连不上，明天再试，不是网络问题
     case registrationPaused

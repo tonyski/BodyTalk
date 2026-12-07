@@ -27,8 +27,6 @@ struct HomePager: View {
     @State private var todaySheet = false
     @State private var trainingSheet = false
     @State private var showSettings = false
-    /// 从周日来信叠层唤起偶人会员页
-    @State private var showLetterPaywall = false
     /// 记录页顶栏「来信」打开的历史信件列表
     @State private var showLettersArchive = false
     /// 当前居中浮现展示的那一封信；nil = 未展开
@@ -59,7 +57,7 @@ struct HomePager: View {
         isReady && (model.snapshot?.summary.weather != nil || model.days.contains { $0.summary.weather != nil })
     }
     private var anySheetPresented: Bool {
-        recordsSheet || todaySheet || trainingSheet || showSettings || showLetterPaywall || showLettersArchive || activeLetter != nil
+        recordsSheet || todaySheet || trainingSheet || showSettings || showLettersArchive || activeLetter != nil
     }
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
@@ -173,9 +171,7 @@ struct HomePager: View {
 
             // 周日来信：不弹系统 sheet，由 LetterPaperOverlay 自主驱动全屏柔暗遮罩与信纸 3D 弹簧展开/收起
             if let letter = activeLetter {
-                LetterPaperOverlay(letter: letter, onUpgrade: {
-                    showLetterPaywall = true
-                }) {
+                LetterPaperOverlay(letter: letter) {
                     closeLetter()
                 }
                 .id(letter.id)
@@ -186,9 +182,6 @@ struct HomePager: View {
             Task { await model.load() }
         } content: {
             SettingsView(model: model)
-        }
-        .sheet(isPresented: $showLetterPaywall) {
-            PaywallView(reason: .letter)
         }
         .sheet(isPresented: $showLettersArchive) {
             LettersArchiveSheet(
@@ -295,8 +288,8 @@ struct HomePager: View {
     private func closeLetter() {
         let wasLatest = activeLetter?.id == model.letters.first?.id
         activeLetter = nil
-        // 从列表点开的信收起后回到列表；去会员页时不回（两个 sheet 会抢）
-        if letterOpenedFromArchive, !showLetterPaywall {
+        // 从列表点开的信收起后回到列表
+        if letterOpenedFromArchive {
             showLettersArchive = true
         }
         letterOpenedFromArchive = false

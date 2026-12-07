@@ -439,7 +439,6 @@ struct ChatProvider: AIProvider {
                 let error = http?.value(forHTTPHeaderField: "X-BodyTalk-Error")
                 switch error {
                 case "plan_membership_required": throw AIError.planMembershipRequired
-                case "letter_membership_required": throw AIError.letterMembershipRequired
                 default: throw AIError.rateLimited
                 }
             case let status:

@@ -1,4 +1,4 @@
-export type UsageKind = "chat" | "plan" | "letter" | "followup" | "system" | "suggestions";
+export type UsageKind = "chat" | "review" | "plan" | "letter" | "followup" | "system" | "suggestions";
 
 export interface Device {
   id: string;

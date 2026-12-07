@@ -20,7 +20,7 @@ In Settings, select Delete All Data. This clears the history, letters, and setti
 
 ### What is Dollman Pro? Can I use Dollman without it?
 
-Yes. Body Weather, Sunday Letters, and workout logs are free. You can also ask Dollman one question a day and have Dollman plan your week once a week. Planning on your own has no limit, and post-workout reviews don't use up your daily question. With Dollman Pro, you can ask and plan anytime.
+Yes. Body Weather, Sunday Letters, workout logs, and the 30-day rhythm are free. You can ask Dollman one question a day, and post-workout reviews don't use it up. New users can also have Dollman plan once for free (planning on your own has no limit). With Dollman Pro, you can ask and plan anytime and see all of your personal body patterns.
 
 ### How do I cancel or restore Dollman Pro?
 

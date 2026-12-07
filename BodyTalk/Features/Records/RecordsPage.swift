@@ -14,7 +14,7 @@ struct RecordsPage: View {
     /// HomePager 打开周日来信前递增，单向收起本页弹窗
     var dismissSheetRequest = 0
 
-    @State private var windowDays = 14
+    @State private var windowDays = 30
     @State private var sheet: Sheet?
     /// 当前面板关掉后接力弹出的下一个面板（如从单日详情转去「问问偶人」），避免叠双层弹窗
     @State private var nextSheet: Sheet?
@@ -25,8 +25,8 @@ struct RecordsPage: View {
     @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
     private var allowsAI: Bool { AIAccess.isAvailable && aiConsentRaw != AIConsent.denied.rawValue }
-    /// 演示模式与偶人会员完整开放 30 天节奏与全部个人规律；免费用户默认看 14 天与首条规律预览
-    private var hasFullInsights: Bool { model.isDemo || Membership.shared.hasProInsights }
+    /// 14 天、30 天节奏人人都能看；全部个人规律是会员的（演示模式也全开），免费只看第一条
+    private var showsAllPatterns: Bool { model.isDemo || Membership.shared.hasProInsights }
 
     private enum Sheet: Identifiable {
         case dayDetail(DayRecord)
@@ -57,8 +57,7 @@ struct RecordsPage: View {
         let today = calendar.startOfDay(for: Date())
         let allDays = allWeatherDays
         let showsRangeToggle = allDays.count > 14
-        let desiredWindow = hasFullInsights ? windowDays : 14
-        let effectiveWindow = showsRangeToggle ? desiredWindow : max(allDays.count, 14)
+        let effectiveWindow = showsRangeToggle ? windowDays : max(allDays.count, 14)
         let recentSlice = BodyPatterns.slice(allDays, windowDays: effectiveWindow, today: today, calendar: calendar)
         // 老用户超过窗口期未打开后回归：回退到最新一条历史记录为锚点，避免主区画出空卡
         let slice = recentSlice.isEmpty && !allDays.isEmpty
@@ -84,8 +83,7 @@ struct RecordsPage: View {
                         )
                         patternsCard(
                             patterns: patterns, sampleDays: slice.count,
-                            hasMetrics: slice.contains { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil },
-                            hasLongerHistory: showsRangeToggle)
+                            hasMetrics: slice.contains { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil })
                         if !keyDays.isEmpty {
                             keyDaysCard(keyDays: keyDays, allCount: allDays.count, today: today)
                         } else if allDays.count > 1 {
@@ -110,18 +108,9 @@ struct RecordsPage: View {
                 Color.clear.frame(height: 44)
             }
         }
-        .onAppear {
-            windowDays = hasFullInsights ? 30 : 14
-        }
-        // 顶部「30 天」锁胶囊与规律解锁行都会唤起付费墙：进入记录页时一并备好价格和「前 1 周免费」
-        .task(id: hasFullInsights) {
-            if !hasFullInsights { await Membership.shared.loadSavingsIfNeeded() }
-        }
-        .onChange(of: hasFullInsights) { _, unlocked in
-            windowDays = unlocked ? 30 : 14
-        }
-        .onChange(of: model.isDemo) {
-            windowDays = hasFullInsights ? 30 : 14
+        // 规律解锁行会唤起付费墙：进入记录页时先备好价格和「前 1 周免费」
+        .task(id: showsAllPatterns) {
+            if !showsAllPatterns { await Membership.shared.loadSavingsIfNeeded() }
         }
         .onChange(of: sheet != nil || showingPaywall) { _, presented in isSheetPresented = presented }
         .onChange(of: dismissSheetRequest) {
@@ -130,11 +119,7 @@ struct RecordsPage: View {
             showingPaywall = false
         }
         .sheet(isPresented: $showingPaywall) {
-            PaywallView(reason: .patterns) {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    windowDays = 30
-                }
-            }
+            PaywallView(reason: .patterns)
         }
         .onChange(of: sheet?.id) { _, _ in if let sheet { lastSheet = sheet } }
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
@@ -229,38 +214,24 @@ struct RecordsPage: View {
     }
 
     private func rangePill(_ days: Int, title: LocalizedStringKey) -> some View {
-        let locked = days == 30 && !hasFullInsights
-        let active = !locked && (hasFullInsights ? windowDays == days : days == 14)
+        let active = windowDays == days
         return Button {
-            if locked {
-                showingPaywall = true
-            } else {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    windowDays = days
-                }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                windowDays = days
             }
         } label: {
-            HStack(spacing: 3) {
-                if locked {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 9, weight: .semibold))
-                }
-                Text(title)
-            }
-            .font(.caption.weight(.semibold))
-            .monospacedDigit()
-            .opacity(active ? 1 : 0.65)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(active ? .white.opacity(0.22) : .clear, in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .opacity(active ? 1 : 0.65)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(active ? .white.opacity(0.22) : .clear, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityAddTraits(active ? .isSelected : [])
-        .task(id: locked) {
-            if locked { await Membership.shared.loadSavingsIfNeeded() }
-        }
     }
 
     private var emptyHeader: some View {
@@ -277,10 +248,7 @@ struct RecordsPage: View {
     // MARK: - 灵魂：偶人观察到的规律
 
     /// `hasMetrics`：这段时间有没有睡眠或心率数据。只有体感时不说「继续记录会看到更细的」：那句话会让人一直等下去
-    /// `hasLongerHistory`：记录超过 14 天，开通后 30 天的窗口真能多看到东西
-    private func patternsCard(
-        patterns: [BodyPatterns.Pattern], sampleDays: Int, hasMetrics: Bool, hasLongerHistory: Bool
-    ) -> some View {
+    private func patternsCard(patterns: [BodyPatterns.Pattern], sampleDays: Int, hasMetrics: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("偶人观察到的规律")
                 .font(.caption.weight(.semibold))
@@ -310,7 +278,7 @@ struct RecordsPage: View {
                     }
                 }
             } else {
-                let visible = hasFullInsights ? patterns : Array(patterns.prefix(1))
+                let visible = showsAllPatterns ? patterns : Array(patterns.prefix(1))
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { idx, pattern in
                         if idx > 0 {
@@ -331,8 +299,9 @@ struct RecordsPage: View {
                             patternRow(pattern, tappable: false)
                         }
                     }
-                    // 真有锁住的东西才引导解锁：还不到 15 天、规律也只有这一条时，开通了页面也不会变
-                    if !hasFullInsights, patterns.count > visible.count || hasLongerHistory {
+                    // 真有没显示的规律才引导解锁：只有这一条时，开通了页面也不会变
+                    let hidden = patterns.count - visible.count
+                    if hidden > 0 {
                         Rectangle()
                             .fill(.white.opacity(0.08))
                             .frame(height: 0.5)
@@ -344,11 +313,11 @@ struct RecordsPage: View {
                                 Image(systemName: "lock.fill")
                                     .font(.caption.weight(.semibold))
                                     .opacity(0.75)
-                                // 不写「还有 N 条」：免费这边按 14 天算出的条数，和开通后按 30 天看到的对不上
+                                // 不写条数：最多只藏一两条，写出来显得小气
                                 Text(L10n.pick(
-                                    zhHans: "30 天节奏和更多个人规律 · 会员解锁",
-                                    zhHant: "30 天節奏和更多個人規律 · 會員解鎖",
-                                    en: "30-day rhythm & more body patterns · Pro"
+                                    zhHans: "更多个人规律 · 会员解锁",
+                                    zhHant: "更多個人規律 · 會員解鎖",
+                                    en: "More body patterns · Pro"
                                 ))
                                     .font(.footnote.weight(.medium))
                                     .opacity(0.85)

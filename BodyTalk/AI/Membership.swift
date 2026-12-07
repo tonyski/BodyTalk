@@ -12,18 +12,14 @@ final class Membership {
     static let freeDailyQuestions = 1
     /// 免费体验几次 AI 排课：以后台 `freePlansLimit` 为准，没取到时按 1 次
     var freePlanTrials: Int { usage?.freePlansLimit ?? 1 }
-    /// 免费体验几封 AI 周日来信：以后台 `freeLettersLimit` 为准，没取到时按 2 封
-    var freeLetterTrials: Int { usage?.freeLettersLimit ?? 2 }
 
     struct Usage: Decodable, Equatable {
         let questionsRemaining: Int
         let plansRemaining: Int
-        let lettersRemaining: Int?
         let memberQuestionsLimit: Int
         let memberPlansLimit: Int
         let freeQuestionsLimit: Int?
         let freePlansLimit: Int?
-        let freeLettersLimit: Int?
         let resetAt: Double
         /// AI 排课次数的重置时间：会员每天重置，免费一次性体验不重置（nil）
         let plansResetAt: Double?
@@ -35,7 +31,7 @@ final class Membership {
         var plansReset: Date? { plansResetAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
     }
 
-    /// 本地/离线权益（30 天节奏、完整个人身体规律等）：StoreKit 或后台任一确认有效即解锁
+    /// 本地/离线权益（完整个人身体规律）：StoreKit 或后台任一确认有效即解锁
     var hasProInsights: Bool { isPro || isActivated }
 
     /// 今日提问次数已用完（按最近一次从后台取的额度）；过了重置时间就当作已恢复，等后台确认

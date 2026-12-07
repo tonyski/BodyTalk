@@ -1,12 +1,18 @@
 import SwiftUI
 
+/// 要复盘哪一次训练：问题文字带「今天/昨天」会跨天变化，记住复盘用的是训练 id
+struct WorkoutReviewRequest: Hashable {
+    let workoutID: String
+    let question: String
+}
+
 /// 单次训练简报：纯本地算出的数据对比、练后恢复、补给方向与下一步建议。
 /// 无 AI 或离线时完整可用；开通 AI 后可一键带上下文转去「问问偶人」细聊。
 struct WorkoutDetailView: View {
     let workout: RecentTraining.RecordedWorkout
     let context: WorkoutRecovery.Context
     let allowsAI: Bool
-    var onAskReview: ((String) -> Void)? = nil
+    var onAskReview: ((WorkoutReviewRequest) -> Void)? = nil
     var onToggleIgnore: ((_ id: String, _ ignored: Bool) -> Void)? = nil
     var onDeleteManual: ((_ id: String) -> Void)? = nil
 
@@ -76,7 +82,9 @@ struct WorkoutDetailView: View {
 
                 if allowsAI, let onAskReview {
                     AskDollListSection(title: L10n.pick(zhHans: "问偶人细聊这次", zhHant: "問偶人細聊這次", en: "Ask Dollman about this workout")) {
-                        onAskReview(WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar))
+                        onAskReview(WorkoutReviewRequest(
+                            workoutID: workout.id,
+                            question: WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar)))
                     }
                 }
             }

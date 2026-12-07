@@ -103,9 +103,9 @@ struct SettingsView: View {
             }
         } message: {
             Text(L10n.pick(
-                zhHans: "你当前是偶人会员。关闭后，AI 排课、问问偶人与定制周日来信会暂停使用（不会自动取消 App Store 订阅）。",
-                zhHant: "你目前是偶人會員。關閉後，AI 排課、問問偶人與客製週日來信會暫停使用（不會自動取消 App Store 訂閱）。",
-                en: "You have an active Dollman Pro subscription. Turning this off pauses AI planning, Ask Dollman, and custom Sunday Letters (it won't cancel your App Store subscription)."
+                zhHans: "你当前是偶人会员。关闭后，AI 排课和问问偶人会暂停使用（不会自动取消 App Store 订阅）。",
+                zhHant: "你目前是偶人會員。關閉後，AI 排課和問問偶人會暫停使用（不會自動取消 App Store 訂閱）。",
+                en: "You have an active Dollman Pro subscription. Turning this off pauses AI planning and Ask Dollman (it won't cancel your App Store subscription)."
             ))
         }
         .onChange(of: aiEnabled) { _, enabled in

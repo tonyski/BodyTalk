@@ -742,14 +742,14 @@ struct RecentWorkoutsSheet: View {
     let context: WorkoutRecovery.Context
     let allowsAI: Bool
     let isDemo: Bool
-    let onAskReview: (_ question: String) -> Void
+    let onAskReview: (WorkoutReviewRequest) -> Void
     let onToggleIgnore: (_ id: String, _ ignored: Bool) -> Void
     let onDeleteManual: (_ id: String) -> Void
     var onQuickLog: (() -> Void)? = nil
 
     @State private var toggleCount = 0
     @State private var selectedWorkout: RecentTraining.RecordedWorkout?
-    @State private var questionAfterDetail: String?
+    @State private var questionAfterDetail: WorkoutReviewRequest?
     /// 图标列跟着字号放大：固定 26pt 时大字号下哑铃图标会压到文字
     @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = 26
     private let calendar = Calendar.current

@@ -33,7 +33,7 @@ struct AskView: View {
 
     init(
         suggestions: [String], initialQuestion: String? = nil, isWorkoutReview: Bool = false,
-        weather: Weather? = nil, mood: Mood? = nil, isEvening: Bool = false,
+        reviewedWorkoutID: String? = nil, weather: Weather? = nil, mood: Mood? = nil, isEvening: Bool = false,
         planProgress: @escaping (WeekPlan) -> WeekPlan, onViewPlan: (() -> Void)? = nil
     ) {
         self.suggestions = suggestions
@@ -44,7 +44,7 @@ struct AskView: View {
         self.isEvening = isEvening
         self.onViewPlan = onViewPlan
         self.planProgress = planProgress
-        _model = State(initialValue: AskViewModel(isWorkoutReview: isWorkoutReview))
+        _model = State(initialValue: AskViewModel(isWorkoutReview: isWorkoutReview, reviewedWorkoutID: reviewedWorkoutID))
     }
 
     /// 提问之前要过的关：演示模式走离线剧本直接开放；真实模式需要可用通道且用户已同意。
@@ -245,26 +245,26 @@ struct AskView: View {
         if model.questionAwaitingMembership != nil, !Membership.shared.isActivated {
             membershipOffer(explains: false)
         } else if model.shouldPauseFollowUpsForFreeUser {
-            membershipOffer(explains: true)
+            // 复盘对话里不说「今天这一问问过了」：复盘本身不占这一问，用户在这里没问过，这句会让人以为复盘用掉了次数
+            membershipOffer(explains: !isWorkoutReview)
         }
-        if isWorkoutReview, let last = model.turns.last, !last.failed, !last.savedPlan,
-           model.turns.filter({ $0.role == .user }).count == 1 {
+        if model.offersWorkoutPlan {
             workoutPlanAction
         }
         let loading = model.isSuggesting && !model.isRefreshing
         // 用 isSuggesting 而不是 loading：选项为空时点「换一批」，转着的箭头也要留在原处
-        if model.isSuggesting || !model.options.isEmpty || model.note != nil {
+        if model.isSuggesting || !shownOptions.isEmpty || model.note != nil {
             VStack(alignment: .trailing, spacing: 8) {
                 if loading {
                     Text("想想你还会问什么…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if !model.options.isEmpty {
+                } else if !shownOptions.isEmpty {
                     Text(model.turns.last?.failed == true ? "再问一次" : "接着问")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(model.options, id: \.text) { option in
+                ForEach(shownOptions, id: \.text) { option in
                     Button {
                         optionTaps += 1
                         submitOption(option)
@@ -285,6 +285,11 @@ struct AskView: View {
             .padding(.top, 4)
             .transition(.opacity)
         }
+    }
+
+    /// 有了上面的排课入口，「接着问」里就不再放排课类问题（如「帮我排这周的训练」）：同一屏只留一个排课入口
+    private var shownOptions: [SuggestedQuestion] {
+        model.offersWorkoutPlan ? model.options.filter { $0.planIntent == nil } : model.options
     }
 
     @ViewBuilder private var workoutPlanAction: some View {
@@ -319,7 +324,10 @@ struct AskView: View {
             Button {
                 showingPaywall = true
             } label: {
-                optionLabel(L10n.pick(zhHans: "开通会员，接着问", zhHant: "開通會員，接著問", en: "Go Pro to keep asking"),
+                // 复盘更像在聊这次训练：说「接着聊」
+                optionLabel(isWorkoutReview
+                            ? L10n.pick(zhHans: "开通会员，接着聊", zhHant: "開通會員，接著聊", en: "Go Pro to keep chatting")
+                            : L10n.pick(zhHans: "开通会员，接着问", zhHant: "開通會員，接著問", en: "Go Pro to keep asking"),
                             fullWidth: false)
             }
             .buttonStyle(PressScaleButtonStyle())
@@ -349,7 +357,7 @@ struct AskView: View {
                              en: count == 1 ? "1 question left today" : "\(count) questions left today")
         }
         // 没有选项可点时不说
-        guard !model.options.isEmpty else { return nil }
+        guard !shownOptions.isEmpty else { return nil }
         return L10n.pick(zhHans: "今天这一问问过了，会员可以接着问", zhHant: "今天這一問問過了，會員可以接著問",
                          en: "You've asked today — go Pro to keep asking")
     }
@@ -357,7 +365,7 @@ struct AskView: View {
     /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
     private func placeholderCount(total: Int) -> Int {
         guard model.isSuggesting, !model.isRefreshing else { return 0 }
-        return max(0, total - model.options.count)
+        return max(0, total - shownOptions.count)
     }
 
     /// 选项下面：提示和「换一批」。淡的文字按钮，不和选项抢眼。
@@ -553,9 +561,13 @@ struct AskView: View {
         if !model.turns.isEmpty {
             position.scrollTo(edge: .bottom)
         }
+        // 同一次训练复盘过：直接看上次的对话，不再自动发一遍（重新生成既像忘了说过什么，又多扣一次）
+        if initialQuestion != nil, !initialQuestionSent, !model.turns.isEmpty {
+            initialQuestionSent = true
+        }
         if let question = initialQuestion, !initialQuestionSent {
             initialQuestionSent = true
-            // 今天那一问已经用掉（复盘也算）时不会真发出去：model 直接留下这一问，下面给开通会员，开通后接着发
+            // 今天那一问已经用掉时（复盘除外，复盘不占这一问）不会真发出去：model 直接留下这一问，下面给开通会员，开通后接着发
             model.submit(question)
         } else if model.options.isEmpty, !model.isSuggesting {
             model.loadOptions()

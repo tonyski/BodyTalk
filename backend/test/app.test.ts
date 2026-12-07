@@ -644,28 +644,34 @@ test("跨日流式结算保留新一天计数", async () => {
   assert.equal((await post("/chat", chatBody, chat)).status, 429);
 });
 
-test("练完复盘与普通提问统一计入每日提问次数（免费与会员口径一致）", async () => {
+test("练完复盘不占每天那一问：免费每天最多复盘 3 次，会员按提问上限", async () => {
   const { post, signIn, app } = setup({ dailyChatLimit: 1, dailyChatLimitPro: 2 });
   const { auth } = await signIn();
   const review = { ...auth, "x-bodytalk-purpose": "review" };
   const ask = { ...auth, "x-bodytalk-purpose": "ask" };
   const remaining = async (headers: Record<string, string>) =>
     (await (await app(new Request("http://localhost/usage", { headers }))).json() as { questionsRemaining: number }).questionsRemaining;
-  // 复盘拿得到续轮令牌，查数据的后续轮次照常走，但复盘本身占每天的提问额度
+  // 复盘拿得到续轮令牌，查数据的后续轮次照常走，且不占每天的提问额度
   const first = await post("/chat", chatBody, review);
   assert.equal(first.status, 200);
   const turn = first.headers.get("x-bodytalk-turn");
   assert.ok(turn);
   await first.text();
   assert.equal((await post("/chat", chatBody, { ...auth, "x-bodytalk-purpose": "tool-followup", "x-bodytalk-turn": turn })).status, 200);
-  assert.equal(await remaining(auth), 0);
+  assert.equal(await remaining(auth), 1);
+  assert.equal((await post("/chat", chatBody, ask)).status, 200);
   assert.equal((await post("/chat", chatBody, ask)).status, 429);
-  assert.equal((await post("/chat", chatBody, review)).status, 429);
+  // 当天那一问用掉之后照样能复盘，一天最多 3 次
+  assert.equal((await post("/chat", chatBody, review)).status, 200);
+  assert.equal((await post("/chat", chatBody, review)).status, 200);
+  const capped = await post("/chat", chatBody, review);
+  assert.equal(capped.status, 429);
+  assert.equal(capped.headers.get("x-bodytalk-error"), "daily_limit_reached");
 
   const member = await signIn();
   assert.equal((await post("/subscription", { transaction: transaction() }, member.auth)).status, 200);
   assert.equal((await post("/chat", chatBody, { ...member.auth, "x-bodytalk-purpose": "review" })).status, 200);
-  assert.equal(await remaining(member.auth), 1);
+  assert.equal(await remaining(member.auth), 2);
 });
 
 test("没答完的那一问当天可以重问两次，不另算；换个问题或换台设备不认", async () => {
@@ -725,8 +731,8 @@ test("免费 AI 排课为一次性体验（独立于提问次数），上游拒�
   assert.equal((await post("/chat", request, plan)).status, 200);
 });
 
-test("免费 AI 周日来信赠送 2 封体验，用完需开通会员", async () => {
-  const { app, post, signIn } = setup();
+test("AI 周日来信免费和会员一样每周都写，只有按日的防滥用上限", async () => {
+  const { post, signIn, clock } = setup({ dailySystemLimit: 2 });
   const { auth } = await signIn();
   const letter = { ...auth, "x-bodytalk-purpose": "letter" };
   const request = { ...chatBody, stream: false };
@@ -734,14 +740,9 @@ test("免费 AI 周日来信赠送 2 封体验，用完需开通会员", async (
   assert.equal((await post("/chat", request, letter)).status, 200);
   const blocked = await post("/chat", request, letter);
   assert.equal(blocked.status, 429);
-  assert.equal(blocked.headers.get("x-bodytalk-error"), "letter_membership_required");
-  const snapshot = await (await app(new Request("http://localhost/usage", { headers: auth }))).json() as {
-    lettersRemaining: number; freeLettersLimit: number;
-  };
-  assert.equal(snapshot.lettersRemaining, 0);
-  assert.equal(snapshot.freeLettersLimit, 2);
-  // 开通会员后即可正常写信
-  assert.equal((await post("/subscription", { transaction: transaction() }, auth)).status, 200);
+  assert.equal(blocked.headers.get("x-bodytalk-error"), "daily_limit_reached");
+  // 第二天又能写，不是一次性体验
+  clock.offset += 86_400_000;
   assert.equal((await post("/chat", request, letter)).status, 200);
 });
 

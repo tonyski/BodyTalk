@@ -80,7 +80,7 @@ struct PlanPage: View {
         case quickLog(returnToRecentWorkouts: Bool)
         case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
-        case ask(String)
+        case ask(WorkoutReviewRequest)
         /// 「想怎么调？」
         case adjust
         /// 过去的日子不开放编辑；可补标时点按问一句
@@ -237,9 +237,9 @@ struct PlanPage: View {
                             en: "Dollman's planned a lot today. Try again tomorrow, or change workouts & days to plan on your iPhone.")
         }
         return planned
-            ? L10n.pick(zhHans: "免费 AI 排课已体验过，这次按你选的在本机排好了。",
-                        zhHant: "免費 AI 排課已體驗過，這次按你選的在本機排好了。",
-                        en: "Free AI plan trial used, so this one was built on your iPhone.")
+            ? L10n.pick(zhHans: "免费 AI 排课已体验过，这次按你选的排好了，每天照样跟着身体天气调。",
+                        zhHant: "免費 AI 排課已體驗過，這次按你選的排好了，每天照樣跟著身體天氣調。",
+                        en: "Free AI plan trial used. Built from your picks, and it still adapts to your Body Weather daily.")
             : L10n.pick(zhHans: "免费 AI 排课已体验过。可以重新选类型和天数在本机排，或者开通会员让偶人帮你调。",
                         zhHant: "免費 AI 排課已體驗過。可以重新選類型和天數在本機排，或者開通會員讓偶人幫你調。",
                         en: "Free AI plan trial used. Change workouts & days to plan on your iPhone, or go Pro to have Dollman adjust.")
@@ -432,11 +432,12 @@ struct PlanPage: View {
             }
         case .profile:
             TrainingView()
-        case let .ask(question):
+        case let .ask(review):
             AskView(
                 suggestions: model.askSuggestions,
-                initialQuestion: question,
+                initialQuestion: review.question,
                 isWorkoutReview: true,
+                reviewedWorkoutID: review.workoutID,
                 weather: model.snapshot?.summary.weather,
                 mood: model.snapshot?.summary.mood,
                 isEvening: model.isEvening,
@@ -1315,8 +1316,8 @@ struct PlanPage: View {
     }
 
     // 训练记录列表和单条详情共用的三个动作
-    private func askAboutWorkout(_ question: String) {
-        nextSheet = .ask(question)
+    private func askAboutWorkout(_ review: WorkoutReviewRequest) {
+        nextSheet = .ask(review)
         sheet = nil
     }
 

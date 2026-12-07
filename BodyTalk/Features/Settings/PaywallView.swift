@@ -1,11 +1,11 @@
 import StoreKit
 import SwiftUI
 
-/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员四项核心权益 → 免费就有的一句脚注；
+/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员三项核心权益 → 免费就有的一句脚注；
 /// 方案、付款、价格和续费说明交给系统订阅页，不会漏。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
-    enum Reason { case general, questions, plan, patterns, letter }
+    enum Reason { case general, questions, plan, patterns }
 
     var reason: Reason = .general
     var onUnlocked: (() -> Void)? = nil
@@ -21,8 +21,8 @@ struct PaywallView: View {
     @State private var heroBeat = HeroBeat()
     private let membership = Membership.shared
 
-    /// 这次点进来要的东西到手了没有：30 天规律在本机算，StoreKit 一确认就能看；
-    /// 提问、排课、来信要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「确认会员」
+    /// 这次点进来要的东西到手了没有：身体规律在本机算，StoreKit 一确认就能看；
+    /// 提问、排课要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「确认会员」
     private var isUnlockedForReason: Bool {
         reason == .patterns ? membership.hasProInsights : membership.isActivated
     }
@@ -159,11 +159,10 @@ struct PaywallView: View {
 
     private var orderedBenefits: [Benefit] {
         switch reason {
-        case .questions: [.ask, .plan, .patterns, .letter]
-        case .plan: [.plan, .ask, .patterns, .letter]
-        case .patterns: [.patterns, .letter, .plan, .ask]
-        case .letter: [.letter, .patterns, .plan, .ask]
-        case .general: [.plan, .ask, .patterns, .letter]
+        case .questions: [.ask, .plan, .patterns]
+        case .plan: [.plan, .ask, .patterns]
+        case .patterns: [.patterns, .plan, .ask]
+        case .general: [.plan, .ask, .patterns]
         }
     }
 
@@ -171,8 +170,7 @@ struct PaywallView: View {
         switch reason {
         case .questions: L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?")
         case .plan: L10n.pick(zhHans: "让偶人当你的私人教练", zhHant: "讓偶人當你的私人教練", en: "Let Dollman coach your week")
-        case .patterns: L10n.pick(zhHans: "看懂你的长期身体规律", zhHant: "看懂你的長期身體規律", en: "See your long-term body patterns")
-        case .letter: L10n.pick(zhHans: "每周一封懂你的定制长信", zhHant: "每週一封懂你的客製長信", en: "A personalized letter every Sunday")
+        case .patterns: L10n.pick(zhHans: "看全偶人观察到的规律", zhHant: "看全偶人觀察到的規律", en: "See every pattern Dollman spots")
         case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }
@@ -224,7 +222,7 @@ struct PaywallView: View {
             .cardBackground(WhyStyle.card)
     }
 
-    private enum Benefit { case plan, ask, patterns, letter }
+    private enum Benefit { case plan, ask, patterns }
 
     /// 按顺序排几行权益，中间用缩进的分隔线隔开。showsFree：名字下面写免费版的额度（会员看不需要）
     private func benefitRows(_ order: [Benefit], showsFree: Bool, tight: Bool = false) -> some View {
@@ -236,26 +234,22 @@ struct PaywallView: View {
                            member: L10n.pick(zhHans: "随时排和调", zhHant: "隨時排和調", en: "Anytime"),
                            free: showsFree ? freePlansNote : nil, tight: tight)
             case .ask:
-                benefitRow(L10n.pick(zhHans: "问问偶人和复盘", zhHant: "問問偶人和複盤", en: "Ask & Review"), icon: "bubble.left.and.text.bubble.right",
+                benefitRow(L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"), icon: "bubble.left.and.text.bubble.right",
                            member: L10n.pick(zhHans: "想问就问", zhHant: "想問就問", en: "Anytime"),
                            free: showsFree ? freeQuestionsNote : nil, tight: tight)
             case .patterns:
-                benefitRow(L10n.pick(zhHans: "30 天节奏和规律", zhHant: "30 天節奏和規律", en: "30-Day Patterns"), icon: "chart.xyaxis.line",
-                           member: L10n.pick(zhHans: "完整解锁", zhHant: "完整解鎖", en: "Full access"),
-                           free: showsFree ? L10n.pick(zhHans: "免费看近 14 天节奏", zhHant: "免費看近 14 天節奏", en: "Free: 14-day rhythm") : nil, tight: tight)
-            case .letter:
-                benefitRow(L10n.pick(zhHans: "AI 周日来信", zhHant: "AI 週日來信", en: "AI Sunday Letters"), icon: "envelope",
-                           member: L10n.pick(zhHans: "每周定制", zhHant: "每週客製", en: "Personalized"),
-                           free: showsFree ? freeLettersNote : nil, tight: tight)
+                benefitRow(L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "All Body Patterns"), icon: "chart.xyaxis.line",
+                           member: L10n.pick(zhHans: "全部解锁", zhHant: "全部解鎖", en: "Full access"),
+                           free: showsFree ? L10n.pick(zhHans: "免费看第 1 条", zhHant: "免費看第 1 條", en: "Free: first pattern") : nil, tight: tight)
             }
         }
     }
 
     /// 免费就有的写在卡片下面，和设置页分组底下的说明一样
     private var freeFootnote: some View {
-        Text(L10n.pick(zhHans: "身体天气、每日调整、本地排课和记录一直免费。",
-                       zhHant: "身體天氣、每日調整、本機排課和記錄一直免費。",
-                       en: "Body Weather, daily adjustments, local plans and logs stay free."))
+        Text(L10n.pick(zhHans: "身体天气、每日调整、练完复盘和周日来信一直免费。",
+                       zhHant: "身體天氣、每日調整、練完複盤和週日來信一直免費。",
+                       en: "Body Weather, daily adjustments, workout reviews and Sunday Letters stay free."))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -270,13 +264,6 @@ struct PaywallView: View {
                          en: "Free: \(freePlans) trial · local plans always free")
     }
 
-    private var freeLettersNote: String {
-        let freeLetters = membership.freeLetterTrials
-        return L10n.pick(zhHans: "免费体验 \(freeLetters) 封 · 基础来信一直有",
-                         zhHant: "免費體驗 \(freeLetters) 封 · 基礎來信一直有",
-                         en: "Free: \(freeLetters) trials · template letters free")
-    }
-
     private var freeQuestionsNote: String {
         let freeQuestions = membership.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
         // 提问用完进来的：顺便告诉他免费的什么时候恢复
@@ -289,7 +276,7 @@ struct PaywallView: View {
     }
 
     /// 一样权益：左边图标和名字，名字下面一行小字是免费版的额度；右边是会员的用法（「想问就问」）。
-    /// 免费版：每天 1 问（含练完复盘）、AI 排课体验 1 次、AI 来信体验 2 封，本地排课和模板来信一直有；次数以后台 `/usage` 为准。
+    /// 免费版：每天 1 问（练完复盘另算、一直免费）、AI 排课体验 1 次，本地排课和 AI 周日来信一直有；次数以后台 `/usage` 为准。
     /// 会员：对外写「无限」「想问就问」，后台每天 200 问、20 次排课只是防滥用的上限，不在界面上写出来。
     /// 会员自己看时（free 为 nil）右边只打个勾：偶人头顶已经说了「想问就问，想排就排」，不再各写一遍
     private func benefitRow(_ title: String, icon: String, member: String, free: String?, tight: Bool = false) -> some View {
@@ -335,9 +322,9 @@ struct PaywallView: View {
             // 还在开通时顶栏已经写着「偶人会员」，下面那句说明也讲清了，不再另起标题
             if let title = memberHeadline.title { headlineBlock(title: title) }
             if aiConsentRaw != AIConsent.granted.rawValue {
-                Text(L10n.pick(zhHans: "30 天规律已解锁；开启「偶人 AI」即可使用 AI 排课、无限提问与定制周日来信。",
-                               zhHant: "30 天規律已解鎖；開啟「偶人 AI」即可使用 AI 排課、無限提問與客製週日來信。",
-                               en: "30-day patterns are active. Turn on Dollman AI to use AI planning, unlimited Ask, and custom Sunday Letters."))
+                Text(L10n.pick(zhHans: "全部个人规律已解锁；开启「偶人 AI」即可使用 AI 排课和无限提问。",
+                               zhHant: "全部個人規律已解鎖；開啟「偶人 AI」即可使用 AI 排課和無限提問。",
+                               en: "All body patterns are unlocked. Turn on Dollman AI to use AI planning and unlimited Ask."))
                     .font(.subheadline).foregroundStyle(.secondary)
                 // 开 AI 等于同意把健康摘要发给在线 AI：和对话页、排课弹窗一样，先把说明摆出来再让人点同意
                 Text(AIConsent.disclosure)
@@ -368,7 +355,7 @@ struct PaywallView: View {
                 }
             } else {
                 // 会员各项对外都不说上限次数
-                benefitCard { benefitRows([.plan, .ask, .patterns, .letter], showsFree: false) }
+                benefitCard { benefitRows([.plan, .ask, .patterns], showsFree: false) }
             }
         }
         .multilineTextAlignment(.center)

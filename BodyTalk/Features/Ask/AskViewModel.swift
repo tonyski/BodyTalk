@@ -24,7 +24,7 @@ final class AskViewModel {
     private(set) var turns: [Turn] = []
     private var answering: Task<Void, Never>?
     private let persistsSession: Bool
-    /// 练完复盘的对话：带进来的第一问按复盘发（后台记作 review），和普通提问一样算在每天的次数里
+    /// 练完复盘的对话：带进来的第一问按复盘发（后台记作 review），不占每天那一问；接着问的才算提问
     private let isWorkoutReview: Bool
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
@@ -78,17 +78,28 @@ final class AskViewModel {
         let shownThisRound: [String]
     }
     private static var sessionCache: SessionSnapshot?
+    /// 复盘按训练各记一份：关掉再点开同一次训练，接着看上次的复盘
+    private static var reviewCache: [String: SessionSnapshot] = [:]
+    /// 这次复盘的是哪次训练；普通提问是 nil
+    private let reviewKey: String?
 
     private static var sessionKey: String {
-        let mode = TodayPipeline.isDemo ? "demo:\(DemoScenario.current.rawValue)" : "live"
-        return "\(Fmt.isoDate(Date()))|\(L10n.code)|\(mode)"
+        "\(Fmt.isoDate(Date()))|\(modeKey)"
     }
 
-    init(isWorkoutReview: Bool = false) {
+    private static var modeKey: String {
+        let mode = TodayPipeline.isDemo ? "demo:\(DemoScenario.current.rawValue)" : "live"
+        return "\(L10n.code)|\(mode)"
+    }
+
+    init(isWorkoutReview: Bool = false, reviewedWorkoutID: String? = nil) {
         self.isWorkoutReview = isWorkoutReview
-        // 复盘是针对某一次训练的，不接着当天的对话，也不留给下次
+        // 复盘是针对某一次训练的，不接着当天的对话；按训练单独记（分语言和演示场景）
         persistsSession = !isWorkoutReview
-        if persistsSession, let cached = Self.sessionCache, cached.key == Self.sessionKey {
+        reviewKey = isWorkoutReview ? reviewedWorkoutID.map { "\($0)|\(Self.modeKey)" } : nil
+        let cached = reviewKey.flatMap { Self.reviewCache[$0] }
+            ?? (persistsSession ? Self.sessionCache.flatMap { $0.key == Self.sessionKey ? $0 : nil } : nil)
+        if let cached {
             turns = cached.turns
             options = cached.options
             canRefresh = cached.canRefresh
@@ -97,19 +108,22 @@ final class AskViewModel {
     }
 
     private func saveSession() {
-        guard persistsSession else { return }
-        guard !turns.isEmpty else {
-            Self.sessionCache = nil
-            return
+        // 复盘只记答成了的：没答上来的下次打开重新问
+        let keeps = reviewKey == nil ? !turns.isEmpty : turns.contains { $0.role == .assistant && !$0.failed }
+        let snapshot = keeps ? SessionSnapshot(
+            key: reviewKey ?? Self.sessionKey, turns: turns, options: options,
+            canRefresh: canRefresh, shownThisRound: shownThisRound) : nil
+        if let reviewKey {
+            Self.reviewCache[reviewKey] = snapshot
+        } else if persistsSession {
+            Self.sessionCache = snapshot
         }
-        Self.sessionCache = SessionSnapshot(
-            key: Self.sessionKey, turns: turns, options: options,
-            canRefresh: canRefresh, shownThisRound: shownThisRound)
     }
 
     /// 删除全部数据时清空内存里的对话和开场问题缓存
     static func clearMemoryCaches() {
         sessionCache = nil
+        reviewCache = [:]
         openingCache = nil
     }
 
@@ -122,6 +136,7 @@ final class AskViewModel {
         pinned = nil
         note = nil
         if persistsSession { Self.sessionCache = nil }
+        if let reviewKey { Self.reviewCache[reviewKey] = nil }
         loadOptions()
     }
 
@@ -229,6 +244,12 @@ final class AskViewModel {
         SuggestedQuestion(text: text, planIntent: SuggestedQuestion.resolvePlanIntent(rawIntent: nil, text: text))
     }
 
+    /// 复盘刚答完：回答下面放「安排这周 / 调整下一练」，选项里就不再放排课类问题，同一屏只留一个排课入口
+    var offersWorkoutPlan: Bool {
+        guard isWorkoutReview, let last = turns.last, last.role == .assistant, !last.failed, !last.savedPlan else { return false }
+        return turns.filter { $0.role == .user }.count == 1
+    }
+
     /// 免费用户今日提问额度已经用完且本轮刚答完：不再额外请求 AI 生成「接着问」选项，交给底部温和的会员引导
     var shouldPauseFollowUpsForFreeUser: Bool {
         !TodayPipeline.isDemo && !Membership.shared.isActivated && Membership.shared.aiQuestionsUsedUp
@@ -307,7 +328,14 @@ final class AskViewModel {
                 if !fresh.isEmpty {
                     let quick = isOpening && !refresh ? Array(localLeft.prefix(2)) : []
                     let quickTexts = Set(quick.map(\.text))
-                    self.options = Array(self.withPinned(quick + fresh.filter { !quickTexts.contains($0.text) }).prefix(isOpening ? 5 : 3))
+                    var list = self.withPinned(quick + fresh.filter { !quickTexts.contains($0.text) })
+                    // 复盘下面已经有排课入口：去掉排课类问题，少了的用本地问题补上，仍凑满 3 个
+                    if self.offersWorkoutPlan {
+                        list = list.filter { $0.planIntent == nil }
+                        let texts = Set(list.map(\.text))
+                        list += localLeft.filter { $0.planIntent == nil && !texts.contains($0.text) }
+                    }
+                    self.options = Array(list.prefix(isOpening ? 5 : 3))
                     self.shownThisRound += fresh.map(\.text)
                     self.canRefresh = true
                 } else if refresh {
@@ -395,11 +423,11 @@ final class AskViewModel {
             return
         }
 
-        // 已知今天的免费额度用完（复盘也算一问）：不发出去撞后台，直接按撞上额度处理，
+        // 已知今天的免费额度用完：不发出去撞后台，直接按撞上额度处理（复盘不占这一问，不拦），
         // 和后台回 429 走同一条路——这一问留在对话里，下面给开通会员，开通后接着发。
         // 排课不走这里：AI 排课用完就在本机排（见 makeDraft），和训练页一样。
         // 上次没答完的那一问（断网、中途关掉）也不拦：后台认重问凭据，当天能免费重问
-        if planIntent == nil, !TodayPipeline.isDemo, !Membership.shared.isActivated, Membership.shared.aiQuestionsUsedUp,
+        if planIntent == nil, !isReview, !TodayPipeline.isDemo, !Membership.shared.isActivated, Membership.shared.aiQuestionsUsedUp,
            UnfinishedQuestion.shared.key(for: question) == nil {
             update(id) { fail(&$0, with: AIError.rateLimited) }
             return
@@ -436,7 +464,7 @@ final class AskViewModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            update(id) { fail(&$0, with: error) }
+            update(id) { fail(&$0, with: error, isReview: isReview) }
         }
     }
 
@@ -532,7 +560,16 @@ final class AskViewModel {
     }
 
     /// 没答上来：写上原因，撞上额度的记下今天还能不能接着问
-    private func fail(_ turn: inout Turn, with error: Error) {
+    private func fail(_ turn: inout Turn, with error: Error, isReview: Bool = false) {
+        // 复盘撞上的是当天的复盘上限（防滥用，免费会员都有），开会员也解决不了：说明天再复盘
+        if isReview, case .rateLimited? = error as? AIError {
+            turn.text = L10n.pick(zhHans: "今天复盘好几次了，明天再来找我聊。",
+                                  zhHant: "今天複盤好幾次了，明天再來找我聊。",
+                                  en: "We've done a few reviews today — come chat again tomorrow.")
+            turn.failed = true
+            turn.blocked = .tomorrow
+            return
+        }
         let err = message(for: error)
         // 说到一半断了：保留已经说出来的部分，在后面补一句，而不是整段换成报错
         if turn.text.isEmpty {
