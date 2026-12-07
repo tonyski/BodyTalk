@@ -576,6 +576,20 @@ final class TodayViewModel {
         await reloadReusingRaw()
     }
 
+    /// 「都没有」：近期状态和心情一起取消。只写一次、只刷新一次，
+    /// 免得分两步时第一次刷新只带上一半改动，偶人按半截结果开口
+    func clearConditionAndMood() async {
+        guard let date = snapshot?.summary.date else { return }
+        SharedStore.saveCondition(nil, demo: isDemo)
+        conditionSpan = nil
+        SharedStore.update(date, demo: isDemo) {
+            $0.summary.condition = nil
+            $0.summary.mood = nil
+            $0.discardCopy()
+        }
+        await reloadReusingRaw()
+    }
+
     /// 问过「好点没」的那天：演示和真实分开记，免得演示里答过、当天真实数据就不问了
     private static func recoveryAskedKey(demo: Bool) -> String { demo ? "condition.askedDay.demo" : "condition.askedDay" }
     private var recoveryAskedDay: Date? {

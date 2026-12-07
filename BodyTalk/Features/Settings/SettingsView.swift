@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var isDeleting = false
     @State private var serverDeletionPending = false
     @State private var showingPaywall = false
+    @State private var syncOn = CloudSync.isEnabled
+    private let syncStatus = CloudSyncStatus.shared
     @State private var showingPrivacy = false
     @State private var showingHealthData = false
     #if DEBUG
@@ -57,6 +59,7 @@ struct SettingsView: View {
                     identityCard
                     if aiAvailable { aiSection }
                     notifySection
+                    syncSection
                     aboutSection
                     dataSection
                 }
@@ -76,13 +79,13 @@ struct SettingsView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
+            Text("清空这台手机上的历史、来信和设置，并删除 iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
         }
         // 本机已经清空，只是后台那条记录这次没删成：说清楚会自动补删，点「好」再关掉设置
         .alert("本机数据已清空", isPresented: $serverDeletionPending) {
             Button("好") { dismiss() }
         } message: {
-            Text("服务器上的设备记录这次没删成，下次联网时会自动删除。")
+            Text("iCloud 里的备份或服务器上的设备记录这次没删成，下次联网时会自动删除。")
         }
         .task {
             await syncNotificationStatus()
@@ -365,6 +368,90 @@ struct SettingsView: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: morningOn)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: notifyDenied)
+    }
+
+    // MARK: - iCloud 同步：默认开；状态短的放行右边，要解释的放卡片下面
+
+    private var syncSection: some View {
+        SettingsSection(footer: LocalizedStringKey(syncFooter)) {
+            HStack(spacing: 10) {
+                SettingsLabel(icon: "icloud", title: "iCloud 同步")
+                Spacer(minLength: 8)
+                if syncOn, let detail = syncDetail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .opacity(0.5)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .contentTransition(.opacity)
+                }
+                Toggle("iCloud 同步", isOn: $syncOn)
+                    .labelsHidden()
+                    .tint(Color.done)
+            }
+            .settingsRowFrame()
+        }
+        .onChange(of: syncOn) { _, on in
+            guard on != CloudSync.isEnabled else { return }
+            Task { await CloudSync.shared.setEnabled(on) }
+        }
+        // 用户在系统设置里清掉 iCloud 备份时同步会自己关掉：开关跟着拨回来
+        .onChange(of: syncStatus.phase) { syncOn = CloudSync.isEnabled }
+    }
+
+    /// 行右边的短状态
+    private var syncDetail: String? {
+        switch syncStatus.phase {
+        case .syncing:
+            return L10n.pick(zhHans: "同步中…", zhHant: "同步中…", en: "Syncing…")
+        case let .idle(lastSynced?):
+            let when: String
+            if Date().timeIntervalSince(lastSynced) < 60 {
+                when = L10n.pick(zhHans: "刚刚", zhHant: "剛剛", en: "just now")
+            } else if Calendar.current.isDateInToday(lastSynced) {
+                when = lastSynced.formatted(date: .omitted, time: .shortened)
+            } else {
+                when = lastSynced.formatted(.dateTime.month().day())
+            }
+            return L10n.pick(zhHans: "已同步 \(when)", zhHant: "已同步 \(when)", en: "Synced \(when)")
+        case .noAccount:
+            return L10n.pick(zhHans: "未登录", zhHant: "未登入", en: "Not signed in")
+        case .quotaExceeded:
+            return L10n.pick(zhHans: "空间不足", zhHant: "空間不足", en: "Storage full")
+        case .idle(nil), .off, .purged:
+            return nil
+        }
+    }
+
+    /// 卡片下面的说明：平时讲存了什么，出状况时讲怎么办
+    private var syncFooter: String {
+        switch syncStatus.phase {
+        case .purged where !syncOn:
+            return L10n.pick(
+                zhHans: "iCloud 里的备份已被清除，同步已自动关闭。重新打开会再备份一份。",
+                zhHant: "iCloud 裡的備份已被清除，同步已自動關閉。重新打開會再備份一份。",
+                en: "Your iCloud backup was removed, so sync was turned off. Turn it back on to back up again.")
+        case _ where !syncOn:
+            return L10n.pick(
+                zhHans: "已关闭：新的记录只留在这台 iPhone 上，删掉 App 后无法恢复。",
+                zhHant: "已關閉：新的記錄只留在這台 iPhone 上，刪掉 App 後無法復原。",
+                en: "Off: new records stay only on this iPhone and can't be restored if you delete the app.")
+        case .noAccount:
+            return L10n.pick(
+                zhHans: "在系统设置里登录 iCloud 后会自动同步。",
+                zhHant: "在系統設定裡登入 iCloud 後會自動同步。",
+                en: "Sign in to iCloud in Settings to start syncing.")
+        case .quotaExceeded:
+            return L10n.pick(
+                zhHans: "iCloud 空间不足，腾出空间后会自动继续。",
+                zhHant: "iCloud 空間不足，騰出空間後會自動繼續。",
+                en: "iCloud storage is full. Syncing resumes once there's space.")
+        default:
+            return L10n.pick(
+                zhHans: "每天的记录、来信、档案和训练安排存在你自己的 iCloud，换手机或删掉重装后自动恢复。",
+                zhHant: "每天的記錄、來信、檔案和訓練安排存在你自己的 iCloud，換手機或刪掉重裝後自動復原。",
+                en: "Your daily records, letters, profile, and plans are kept in your own iCloud and come back on a new iPhone or after reinstalling.")
+        }
     }
 
     // MARK: - 关于与支持

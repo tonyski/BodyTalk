@@ -1,6 +1,6 @@
 # Dollman Privacy Policy
 
-Last updated: December 5, 2026
+Last updated: December 7, 2026
 
 ## What we read
 
@@ -11,6 +11,10 @@ With your permission on iOS, Dollman reads heart rate variability (HRV), resting
 Dollman reads and processes this raw data on your iPhone to calculate your daily Body Weather. Raw health data is never uploaded to our servers or sent to a third party.
 
 Daily summaries, history, letters, and settings are saved on your phone. Any recent condition you select, including being on your period, is also saved on your phone. Dollman does not infer it from health data or read menstrual cycle records from Apple Health.
+
+## iCloud backup
+
+So your history can come back on a new iPhone or after reinstalling, Dollman syncs daily summaries and what you marked (how you felt, low mood, recent condition), Sunday Letters, Training Preferences, your weekly plan, and manually logged workouts to the private iCloud database of your own Apple Account by default. Apple stores this backup. Only your Apple Account can read it; we and our servers cannot. It is end-to-end encrypted if you turn on Advanced Data Protection for iCloud. Raw health data is not synced. You can turn off iCloud Sync in Settings, or delete the backup in iOS Settings under iCloud storage.
 
 ## What Dollman sends to DeepSeek
 
@@ -44,6 +48,7 @@ Our servers store:
 You can select Delete All Data in Settings. This:
 
 - Deletes the device record from our servers.
+- Deletes Dollman's backup in your iCloud.
 - Clears the history, letters, and settings on this iPhone.
 - Keeps the subscription record keyed by the original transaction ID so purchases can be restored and later subscription changes from Apple can be processed.
 - Leaves your Apple Health data intact.

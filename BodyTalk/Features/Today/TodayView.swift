@@ -737,8 +737,10 @@ struct TodayView: View {
             // 偶人按取消后的结果开口；什么都没标时和「就是累」一样，把压着的那句说出来
             let clears = !isFromTired && (current != nil || isLow)
             if clears {
-                if current != nil { changeCondition(nil) }
-                if isLow { changeMood(nil) }
+                // 只交代一句：标着近期状态时按「好了」说，否则按「心情好了」说
+                voice.expect(current != nil ? .condition(nil) : .mood(nil),
+                             weather: snapshot.summary.weather, action: model.action)
+                Task { await model.clearConditionAndMood() }
             }
             done()
             guard !clears else { return }

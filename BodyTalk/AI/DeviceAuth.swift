@@ -213,12 +213,14 @@ extension URLRequest {
     }
 }
 
-/// 设置里的「删除全部数据」：后台的设备记录、本机的历史、信件、设置一起清空。
-/// 本机这边不依赖网络：后台没删成也照样清，后台记录等下次联网自动补删。
+/// 设置里的「删除全部数据」：后台的设备记录、iCloud 里的备份、本机的历史、信件、设置一起清空。
+/// 本机这边不依赖网络：后台或 iCloud 没删成也照样清，等下次联网自动补删。
 enum AppData {
-    /// 返回后台的设备记录这次有没有删成
+    /// 返回后台的设备记录和 iCloud 里的备份这次是不是都删成了
     @discardableResult
     static func eraseAll() async -> Bool {
+        // 先停掉 iCloud 同步并删云端，免得本地清空的过程被当成改动传上去
+        let cloudErased = await CloudSync.shared.eraseCloud()
         let serverErased = await DeviceAuth.shared.eraseDevice(baseURL: AIConfig.backendURL)
         await MainActor.run {
             SharedStore.eraseAll()
@@ -229,7 +231,9 @@ enum AppData {
             }
             AskViewModel.clearMemoryCaches()
         }
+        // 本机清完、设置清回默认（同步开关也回到「开」）：放开同步，状态跟着对齐
+        await CloudSync.shared.finishErase()
         await Outputs.clear()
-        return serverErased
+        return serverErased && cloudErased
     }
 }

@@ -52,6 +52,8 @@ enum LetterService {
     static func generateIfDue(days: [DayRecord], now: Date = Date(), force: Bool = false) async -> Letter? {
         let scenario = DemoScenario.current
         let demo = scenario != .off
+        // 新装或重装后：先等 iCloud 把以前的信拉回来，免得这周的信重写一封、多耗一次免费来信
+        if !demo { await CloudSync.shared.waitForFirstFetch() }
         var letters = SharedStore.loadLetters(demo: demo)
         let calendar = Calendar.current
         let weekEnd = force ? calendar.startOfDay(for: now) : dueWeekEnd(now: now)
@@ -97,9 +99,17 @@ enum LetterService {
         let letter = Letter(
             id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },
             text: text, isAI: isAI, createdAt: now)
-        letters.removeAll { $0.weekEnd == weekEnd }
-        letters.append(letter)
-        SharedStore.saveLetters(letters, demo: demo)
-        return letter
+        // 写信要等 AI：这段时间 iCloud 可能已经把这周的信合并进来了。在锁里按最新的来信写回，
+        // 不是强制重写时留着已有的那封，不拿刚写的盖掉
+        var kept = letter
+        SharedStore.updateLetters(demo: demo) { letters in
+            if !force, let existing = letters.first(where: { $0.weekEnd == weekEnd }) {
+                kept = existing
+                return
+            }
+            letters.removeAll { $0.weekEnd == weekEnd }
+            letters.append(letter)
+        }
+        return kept
     }
 }

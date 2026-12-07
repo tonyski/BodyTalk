@@ -65,6 +65,9 @@ targets:
         # 只放行本机 / 局域网的 http，用于开发时连本地后台；公网仍然强制 https
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # iCloud 同步：另一台设备改了数据时，CloudKit 发静默推送叫醒 App 去拉
+        UIBackgroundModes:
+          - remote-notification
     entitlements:
       path: BodyTalk/BodyTalk.entitlements
       properties:
@@ -72,6 +75,13 @@ targets:
         com.apple.developer.healthkit.background-delivery: true
         com.apple.security.application-groups:
           - group.com.bodytalk.app
+        # iCloud 同步（CKSyncEngine，私有数据库）：容器、CloudKit，和云端有变化时的静默推送。
+        # aps-environment 写 development，打包上架时 Xcode 会按发布描述文件换成 production
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.bodytalk.app
+        com.apple.developer.icloud-services:
+          - CloudKit
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bodytalk.app
@@ -188,6 +198,9 @@ targets:
       # 偶人说的话：规则（连点、晕、今天值得说的事）有单元测试
       - BodyTalk/Features/Today/DollEasterEgg.swift
       - BodyTalk/Features/Today/DollVoice.swift
+      # iCloud 同步的切块与合并：纯函数，有单元测试
+      - BodyTalk/Sync/SyncModel.swift
+      - BodyTalk/Sync/SyncMerge.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

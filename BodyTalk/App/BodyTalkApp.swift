@@ -12,6 +12,9 @@ struct BodyTalkApp: App {
         WatchSync.shared.activate()
         // 读当前订阅、听续费和退款，并把凭证报给后台
         Membership.shared.start()
+        // iCloud 同步：本地写过文件就让它看看有没有要上传的；启动时先拉一轮云端
+        SharedStore.onWrite = { Task { await CloudSync.shared.noteLocalWrite() } }
+        Task { await CloudSync.shared.start() }
         // 手表同步了新的睡眠 / HRV / 体能训练时，在后台重算天气、刷新小组件和早安推送
         if HealthKitSource.isAvailable, !TodayPipeline.isDemo {
             HealthKitSource().startBackgroundUpdates {
@@ -30,6 +33,11 @@ struct BodyTalkApp: App {
                 }
                 // 开着 App 时在推送上答了体感：和手表同步来的一样，重读一遍
                 .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.didRecordFeeling)) { _ in
+                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
+                    Task { await today.load() }
+                }
+                // iCloud 拉到了别的设备（或重装前）的数据并写回了本地：重读一遍
+                .onReceive(NotificationCenter.default.publisher(for: CloudSync.didApplyRemote)) { _ in
                     guard scenePhase == .active, !TodayPipeline.isDemo else { return }
                     Task { await today.load() }
                 }
@@ -54,6 +62,7 @@ struct BodyTalkApp: App {
                     // 上次「删除全部数据」时后台没删成：这时补删（没有待删就什么都不做）
                     Task { try? await DeviceAuth.shared.finishPendingDeletion(baseURL: AIConfig.backendURL) }
                     Task { await Membership.shared.refresh() }
+                    Task { await CloudSync.shared.start() }
                     // 看过了：今天早上那条不用再推，已经送达的也收起
                     Task { await MorningNotifier.markSeen() }
                 }

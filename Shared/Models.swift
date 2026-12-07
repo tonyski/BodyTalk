@@ -412,6 +412,9 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var markedDone: Bool?
     /// 协调手机与手表的体感，延迟送达的旧编辑不覆盖新选择。
     var feelingUpdatedAt: Date? = nil
+    /// 用户最后一次改体感、心情、近期状态、练完（包括取消）的时间。iCloud 合并时这几项作为一组，谁新用谁，
+    /// 取消掉的标记不会被云端旧值带回来。由 `SharedStore` 写入时统一打上。可选：TestFlight 旧数据没有
+    var userEditedAt: Date? = nil
     var awaitingHealthSummary: Bool? = nil
     /// 当天的步数（今天是截至刷新时）。不放进 `summary`：步数一整天都在变，放进去会让当天那句话反复作废重写
     var steps: Int? = nil
@@ -423,6 +426,29 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var workoutLabel: String? = nil
 
     var id: Date { summary.date }
+
+    /// 用户自己标的几项：体感、心情、近期状态、练完。iCloud 合并按组处理
+    struct UserMarks: Equatable {
+        var feeling: Feeling?
+        var mood: Mood?
+        var condition: Condition?
+        var markedDone: Bool?
+        var feelingUpdatedAt: Date?
+    }
+
+    var userMarks: UserMarks {
+        get {
+            UserMarks(feeling: summary.feeling, mood: summary.mood, condition: summary.condition,
+                      markedDone: markedDone, feelingUpdatedAt: feelingUpdatedAt)
+        }
+        set {
+            summary.feeling = newValue.feeling
+            summary.mood = newValue.mood
+            summary.condition = newValue.condition
+            markedDone = newValue.markedDone
+            feelingUpdatedAt = newValue.feelingUpdatedAt
+        }
+    }
 
     /// 那句话作废：摘要、体感、心情、安排或主要运动变了，回到主屏时按新的重写
     mutating func discardCopy() {
@@ -440,6 +466,9 @@ struct Letter: Codable, Sendable, Equatable, Identifiable {
     let text: String
     let isAI: Bool
     let createdAt: Date
+    /// 收藏；`starUpdatedAt` 记最后一次收藏或取消的时间，iCloud 合并时谁新用谁。可选：旧数据没有
+    var isStarred: Bool? = nil
+    var starUpdatedAt: Date? = nil
 }
 
 /// 小组件和 Watch 读的那一份。

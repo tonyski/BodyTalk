@@ -275,6 +275,12 @@ struct PrivacyView: View {
             body: "原始数据只在这台 iPhone 上读取和计算，不上传。"
         ),
         PrivacyItem(
+            id: "icloud",
+            icon: "icloud",
+            title: "备份在你自己的 iCloud",
+            body: "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或重装后自动恢复，可在设置里关掉。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。"
+        ),
+        PrivacyItem(
             id: "summary-only",
             icon: "slider.horizontal.3",
             title: "哪些信息会发给 DeepSeek",
@@ -296,7 +302,7 @@ struct PrivacyView: View {
             id: "control",
             icon: "trash",
             title: "随时可关可删",
-            body: "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
+            body: "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
         ),
         PrivacyItem(
             id: "not-medical",

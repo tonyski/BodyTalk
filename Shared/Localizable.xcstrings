@@ -1,6 +1,75 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "备份在你自己的 iCloud" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backed up to your own iCloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份在你自己的 iCloud"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "備份在你自己的 iCloud"
+          }
+        }
+      }
+    },
+    "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或重装后自动恢复，可在设置里关掉。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your daily records, letters, profile, and plans sync to your own iCloud and come back on a new iPhone or after reinstalling. You can turn this off in Settings. Only your Apple Account can read this backup; Dollman's servers can't."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或重装后自动恢复，可在设置里关掉。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天的記錄、來信、檔案和訓練安排會同步到你自己的 iCloud，換手機或重裝後自動復原，可在設定裡關掉。這份備份只有你的 Apple 帳號能讀，偶人的伺服器看不到。"
+          }
+        }
+      }
+    },
+    "iCloud 同步" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Sync"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 同步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 同步"
+          }
+        }
+      }
+    },
     "·" : {
       "shouldTranslate" : false
     },
@@ -1284,25 +1353,25 @@
         }
       }
     },
-    "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。" : {
+    "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turning off \"Dollman AI\" stops the app from sending health summaries and questions. \"Delete All Data\" clears local data and removes the device record from our servers. Subscription records are kept to restore purchases."
+            "value" : "Turning off \"Dollman AI\" stops the app from sending health summaries and questions. \"Delete All Data\" clears local data, your iCloud backup, and the device record on our servers. Subscription records are kept to restore purchases."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
+            "value" : "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關掉「偶人 AI」後，不再傳送健康摘要和問題。「刪除全部資料」會清除本機資料及伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。"
+            "value" : "關掉「偶人 AI」後，不再傳送健康摘要和問題。「刪除全部資料」會清除本機資料、iCloud 裡的備份及伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。"
           }
         }
       }
@@ -3205,25 +3274,25 @@
         }
       }
     },
-    "服务器上的设备记录这次没删成，下次联网时会自动删除。" : {
+    "iCloud 里的备份或服务器上的设备记录这次没删成，下次联网时会自动删除。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The device record on our server couldn't be deleted this time. It will be deleted automatically next time you're online."
+            "value" : "Your iCloud backup or the device record on our server couldn't be deleted this time. It will be deleted automatically next time you're online."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "服务器上的设备记录这次没删成，下次联网时会自动删除。"
+            "value" : "iCloud 里的备份或服务器上的设备记录这次没删成，下次联网时会自动删除。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "伺服器上的裝置記錄這次沒刪成，下次連網時會自動刪除。"
+            "value" : "iCloud 裡的備份或伺服器上的裝置記錄這次沒刪成，下次連網時會自動刪除。"
           }
         }
       }
@@ -3757,25 +3826,25 @@
         }
       }
     },
-    "清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。" : {
+    "清空这台手机上的历史、来信和设置，并删除 iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clears history, letters, and settings on this iPhone and removes the device record from our servers. Subscription records are kept to restore purchases. Apple Health data is unchanged."
+            "value" : "Clears history, letters, and settings on this iPhone, and removes your iCloud backup and the device record from our servers. Subscription records are kept to restore purchases. Apple Health data is unchanged."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空这台手机上的历史、来信和设置，并删除服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。"
+            "value" : "清空这台手机上的历史、来信和设置，并删除 iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空這台手機上的歷史、來信和設定，並刪除伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。「健康」裡的資料會保留。"
+            "value" : "清空這台手機上的歷史、來信和設定，並刪除 iCloud 裡的備份和伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。「健康」裡的資料會保留。"
           }
         }
       }

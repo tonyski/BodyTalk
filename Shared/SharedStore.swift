@@ -1,9 +1,15 @@
 import Foundation
 
 /// App、小组件共用的本地存储：几份小 JSON 文件，放在 App Group 容器里。
-/// 只存在这台设备上，不上云。
+/// 不能重新算出来的那几份（每天记录、来信、档案、安排……）由 App 里的 iCloud 同步另外备份到用户自己的 iCloud，见 `CloudSync`。
 enum SharedStore {
     static let appGroup = "group.com.bodytalk.app"
+
+    /// 写过会同步到 iCloud 的那几份真实数据后调一下：App 用它提醒 iCloud 同步看看有没有要上传的。小组件和手表扩展里不设
+    nonisolated(unsafe) static var onWrite: (@Sendable () -> Void)?
+
+    /// 写了要提醒同步的文件，从 `SyncedFile` 来；其余文件（今天的快照、小组件、推算的运动、演示数据……）写了不提醒
+    private static let syncedFiles = Set(SyncedFile.allCases.map(\.fileName))
 
     private static let directory: URL = {
         let fm = FileManager.default
@@ -34,6 +40,7 @@ enum SharedStore {
             guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil,
                   (try? data.write(to: url, options: .atomic)) != nil else { return false }
         }
+        if syncedFiles.contains(name) { onWrite?() }
         return true
     }
 
@@ -47,7 +54,8 @@ enum SharedStore {
     }
 
     private static func remove(_ name: String) {
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        guard (try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))) != nil else { return }
+        if syncedFiles.contains(name) { onWrite?() }
     }
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
@@ -60,21 +68,28 @@ enum SharedStore {
     // MARK: - 每日记录
 
     /// 每日记录是整份文件读出来、改完再整份写回去。主线程的点按（体感、心情、练完）和后台刷新会同时改它：
-    /// 不排队的话，后写的会把先写的盖掉。所有「读—改—写」都在这把锁里做（可重入：merge 里还会调 loadDays/saveDays）
-    private static let daysLock = NSRecursiveLock()
+    /// 不排队的话，后写的会把先写的盖掉。所有「读—改—写」都在这把锁里做（可重入：merge 里还会调 loadDays/saveDays）。
+    /// iCloud 会同步的其他几份（来信、档案、记忆、安排、近期状态、手动训练、忽略的训练）写入也排在这把锁上，
+    /// iCloud 合并时整段「读—合并—写」持锁，用户这时的改动不会被合并结果盖掉
+    private static let storeLock = NSRecursiveLock()
 
     private static func daysFile(demo: Bool) -> String { DemoFile.days.name(demo: demo) }
 
+    /// 在存储锁里做一整段「读—改—写」（iCloud 合并云端数据时用）
+    static func withStoreLock<T>(_ body: () -> T) -> T {
+        storeLock.withLock(body)
+    }
+
     /// 从旧到新。
     static func loadDays(demo: Bool = false) -> [DayRecord] {
-        daysLock.withLock {
+        storeLock.withLock {
             (load([DayRecord].self, from: daysFile(demo: demo)) ?? []).sorted { $0.id < $1.id }
         }
     }
 
     @discardableResult
     static func saveDays(_ days: [DayRecord], demo: Bool = false) -> Bool {
-        daysLock.withLock {
+        storeLock.withLock {
             // 留一年，够回看也够调阈值
             save(Array(days.sorted { $0.id < $1.id }.suffix(366)), to: daysFile(demo: demo))
         }
@@ -90,7 +105,7 @@ enum SharedStore {
         in window: Set<Date> = [],
         demo: Bool = false
     ) -> [DayRecord] {
-        daysLock.withLock {
+        storeLock.withLock {
             let existing = loadDays(demo: demo)
             var days = merged(existing, with: snapshots, today: today)
             if !window.isEmpty {
@@ -160,11 +175,16 @@ enum SharedStore {
 
     /// 改某天的记录并存盘；返回改完后的全部记录（从旧到新），调用方不用再读一遍
     @discardableResult
-    static func update(_ date: Date, demo: Bool = false, _ change: (inout DayRecord) -> Void) -> [DayRecord] {
-        daysLock.withLock {
+    static func update(
+        _ date: Date, demo: Bool = false, now: Date = Date(), _ change: (inout DayRecord) -> Void
+    ) -> [DayRecord] {
+        storeLock.withLock {
             var days = loadDays(demo: demo)
             guard let index = days.firstIndex(where: { $0.id == date }) else { return days }
+            let marks = days[index].userMarks
             change(&days[index])
+            // 用户标的几项变了（包括取消）就记下时间：iCloud 合并靠它判断谁新
+            if days[index].userMarks != marks { days[index].userEditedAt = now }
             saveDays(days, demo: demo)
             return days
         }
@@ -177,17 +197,28 @@ enum SharedStore {
         return Set(map.keys)
     }
 
+    /// 忽略的训练连同忽略时间（iCloud 同步用）
+    static func loadIgnoredWorkouts(demo: Bool = false) -> [String: Date] {
+        load([String: Date].self, from: DemoFile.ignored.name(demo: demo)) ?? [:]
+    }
+
+    static func saveIgnoredWorkouts(_ map: [String: Date], demo: Bool = false) {
+        storeLock.withLock { save(map.isEmpty ? nil : map, orRemove: DemoFile.ignored.name(demo: demo)) }
+    }
+
     static func setWorkoutIgnored(_ id: String, ignored: Bool, demo: Bool = false, now: Date = Date()) {
-        let file = DemoFile.ignored.name(demo: demo)
-        var map = load([String: Date].self, from: file) ?? [:]
-        let cutoff = now.addingTimeInterval(-60 * 86_400)
-        map = map.filter { $0.value >= cutoff }
-        if ignored {
-            map[id] = now
-        } else {
-            map.removeValue(forKey: id)
+        storeLock.withLock {
+            let file = DemoFile.ignored.name(demo: demo)
+            var map = load([String: Date].self, from: file) ?? [:]
+            let cutoff = now.addingTimeInterval(-60 * 86_400)
+            map = map.filter { $0.value >= cutoff }
+            if ignored {
+                map[id] = now
+            } else {
+                map.removeValue(forKey: id)
+            }
+            save(map.isEmpty ? nil : map, orRemove: file)
         }
-        save(map.isEmpty ? nil : map, orRemove: file)
     }
 
     // MARK: - 今天的快照（下次启动时先显示它，不用等数据读完）
@@ -208,7 +239,18 @@ enum SharedStore {
     }
 
     static func saveLetters(_ letters: [Letter], demo: Bool = false) {
-        save(letters, to: DemoFile.letters.name(demo: demo))
+        storeLock.withLock { _ = save(letters, to: DemoFile.letters.name(demo: demo)) }
+    }
+
+    /// 在锁里读出最新的来信、改完写回（写信要等 AI，等的这段时间 iCloud 可能合并进了别的信）
+    @discardableResult
+    static func updateLetters(demo: Bool = false, _ change: (inout [Letter]) -> Void) -> [Letter] {
+        storeLock.withLock {
+            var letters = loadLetters(demo: demo)
+            change(&letters)
+            save(letters, to: DemoFile.letters.name(demo: demo))
+            return letters
+        }
     }
 
     // MARK: - 小组件
@@ -236,7 +278,7 @@ enum SharedStore {
     /// 传 nil 或空列表表示改回「自动」。
     static func saveProfile(_ profile: Profile?) {
         let valid = profile.flatMap { $0.isEmpty ? nil : $0 }
-        save(valid, orRemove: "profile.json")
+        storeLock.withLock { save(valid, orRemove: "profile.json") }
     }
 
     /// 从训练记录推断出来的常练类型（支持多项，兼容旧版单值 sport.json）。
@@ -293,7 +335,7 @@ enum SharedStore {
     }
 
     static func saveMemory(_ memory: UserMemory) {
-        save(memory.isEmpty ? nil : memory, orRemove: "memory.json")
+        storeLock.withLock { save(memory.isEmpty ? nil : memory, orRemove: "memory.json") }
     }
 
     // MARK: - 最近这阵子（生病、酸痛……），只存一段
@@ -304,7 +346,7 @@ enum SharedStore {
 
     /// 传 nil 表示没有了
     static func saveCondition(_ span: ConditionSpan?, demo: Bool = false) {
-        save(span, orRemove: DemoFile.condition.name(demo: demo))
+        storeLock.withLock { save(span, orRemove: DemoFile.condition.name(demo: demo)) }
     }
 
     // MARK: - 本周安排
@@ -315,7 +357,7 @@ enum SharedStore {
 
     /// 传 nil 表示删掉这份安排。
     static func savePlan(_ plan: WeekPlan?, demo: Bool = false) {
-        save(plan, orRemove: DemoFile.plan.name(demo: demo))
+        storeLock.withLock { save(plan, orRemove: DemoFile.plan.name(demo: demo)) }
     }
 
     // MARK: - 近 7 天训练汇总（缓存，避免启动时训练页卡片突然插入）
@@ -336,19 +378,75 @@ enum SharedStore {
 
     @discardableResult
     static func addManualWorkout(_ workout: ManualWorkout, demo: Bool = false, now: Date = Date()) -> [ManualWorkout] {
-        let cutoff = Calendar.current.date(byAdding: .day, value: -(ManualWorkout.keepDays + 3), to: now) ?? now
-        var list = loadManualWorkouts(demo: demo).filter { $0.date >= cutoff && $0.id != workout.id }
-        list.append(workout)
-        list.sort { $0.date < $1.date }
-        save(list, to: DemoFile.manual.name(demo: demo))
-        return list
+        storeLock.withLock {
+            let cutoff = Calendar.current.date(byAdding: .day, value: -(ManualWorkout.keepDays + 3), to: now) ?? now
+            var list = loadManualWorkouts(demo: demo).filter { $0.date >= cutoff && $0.id != workout.id }
+            list.append(workout)
+            list.sort { $0.date < $1.date }
+            save(list, to: DemoFile.manual.name(demo: demo))
+            return list
+        }
+    }
+
+    /// 整份换掉（iCloud 合并后写回用）
+    static func saveManualWorkouts(_ list: [ManualWorkout], demo: Bool = false) {
+        storeLock.withLock {
+            save(list.isEmpty ? nil : list.sorted { $0.date < $1.date }, orRemove: DemoFile.manual.name(demo: demo))
+        }
     }
 
     @discardableResult
     static func deleteManualWorkout(id: String, demo: Bool = false) -> [ManualWorkout] {
-        let list = loadManualWorkouts(demo: demo).filter { $0.id != id }
-        save(list.isEmpty ? nil : list, orRemove: DemoFile.manual.name(demo: demo))
-        return list
+        storeLock.withLock {
+            let list = loadManualWorkouts(demo: demo).filter { $0.id != id }
+            save(list.isEmpty ? nil : list, orRemove: DemoFile.manual.name(demo: demo))
+            return list
+        }
+    }
+
+    // MARK: - iCloud 同步的那几份
+
+    /// 会同步到 iCloud 的真实数据（不含演示），只在这里列一次：写入提醒、同步时整份读写都从这里来。
+    /// 加一类时下面两个 switch 不补全就编译不过
+    enum SyncedFile: String, CaseIterable {
+        case days, letters, profile, memory, plan, condition, manual, ignored
+
+        var fileName: String { "\(rawValue).json" }
+    }
+
+    static func loadSyncData() -> SyncData {
+        var data = SyncData()
+        for file in SyncedFile.allCases {
+            switch file {
+            case .days: data.days = loadDays()
+            case .letters: data.letters = loadLetters()
+            case .profile: data.profile = loadProfile()
+            case .memory:
+                let memory = loadMemory()
+                data.memory = memory.isEmpty ? nil : memory
+            case .plan: data.plan = loadPlan()
+            case .condition: data.condition = loadCondition()
+            case .manual: data.manual = loadManualWorkouts()
+            case .ignored: data.ignored = loadIgnoredWorkouts()
+            }
+        }
+        return data
+    }
+
+    /// 合并后写回：只写变了的那几份
+    static func writeSyncData(_ merged: SyncData, replacing old: SyncData) {
+        for file in SyncedFile.allCases {
+            switch file {
+            case .days: if merged.days != old.days { saveDays(merged.days) }
+            case .letters: if merged.letters != old.letters { saveLetters(merged.letters) }
+            case .profile: if merged.profile != old.profile { saveProfile(merged.profile) }
+            case .memory: if merged.memory != old.memory { saveMemory(merged.memory ?? UserMemory()) }
+            case .plan: if merged.plan != old.plan { savePlan(merged.plan) }
+            case .condition: if merged.condition != old.condition { saveCondition(merged.condition) }
+            case .manual: if merged.manual != old.manual { saveManualWorkouts(merged.manual) }
+            case .ignored: if merged.ignored != old.ignored { saveIgnoredWorkouts(merged.ignored) }
+            }
+        }
     }
 
     // MARK: - 手表回传
@@ -366,7 +464,7 @@ enum SharedStore {
     /// 那天还没算过时先占一条，等下次读到「健康」再补齐摘要。
     @discardableResult
     static func recordFeeling(_ feeling: Feeling, at capturedAt: Date, calendar: Calendar = .current) -> Bool {
-        daysLock.withLock {
+        storeLock.withLock {
             let day = calendar.startOfDay(for: capturedAt)
             var days = loadDays()
             let index: Int
@@ -383,7 +481,8 @@ enum SharedStore {
             guard days[index].feelingUpdatedAt.map({ $0 < capturedAt }) ?? true else { return true }
             days[index].summary.feeling = feeling
             days[index].feelingUpdatedAt = capturedAt
-            if feeling != .tired { days[index].summary.mood = nil }
+            days[index].userEditedAt = max(days[index].userEditedAt ?? capturedAt, capturedAt)
+            // 心情和体感各记各的：和 App 里改体感一样，不顺手清掉已标的「心情不好」
             days[index].discardCopy()
             return saveDays(days)
         }
@@ -434,4 +533,17 @@ enum SharedStore {
     static func eraseAll() {
         try? FileManager.default.removeItem(at: directory)
     }
+}
+
+/// 要同步到 iCloud 的真实数据（不含演示数据），只放不能从「健康」重新算出来的东西。读写见 `SharedStore.SyncedFile`
+struct SyncData: Equatable, Sendable {
+    var days: [DayRecord] = []
+    var letters: [Letter] = []
+    var profile: Profile?
+    var memory: UserMemory?
+    var plan: WeekPlan?
+    var condition: ConditionSpan?
+    var manual: [ManualWorkout] = []
+    /// 忽略的训练：id → 忽略的时间
+    var ignored: [String: Date] = [:]
 }

@@ -80,9 +80,9 @@ struct QuickLogWorkoutSheet: View {
                 }
 
                 Text(L10n.pick(
-                    zhHans: "只记在本机，不写入「健康」",
-                    zhHant: "只記在本機，不寫入「健康」",
-                    en: "Saved on this device only. No changes to Apple Health."
+                    zhHans: "只记在偶人里，不写入「健康」",
+                    zhHant: "只記在偶人裡，不寫入「健康」",
+                    en: "Saved in Dollman only. No changes to Apple Health."
                 ))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
