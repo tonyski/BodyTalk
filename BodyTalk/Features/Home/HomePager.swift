@@ -1,4 +1,5 @@
 import Observation
+import StoreKit
 import SwiftUI
 
 /// 首页的三页：往左是过去（记录），中间是今天，往右是未来（训练）。
@@ -43,6 +44,7 @@ struct HomePager: View {
     @State private var pageFeedbackArmed = false
     @State private var pageChangeHaptics = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requestReview) private var requestReview
 
     private struct Jump: Equatable {
         let page: HomePage
@@ -172,7 +174,7 @@ struct HomePager: View {
             // 周日来信：不弹系统 sheet，由 LetterPaperOverlay 自主驱动全屏柔暗遮罩与信纸 3D 弹簧展开/收起
             if let letter = activeLetter {
                 LetterPaperOverlay(letter: letter) {
-                    closeLetter()
+                    closeLetter(byUser: true)
                 }
                 .id(letter.id)
                 .zIndex(10)
@@ -285,17 +287,33 @@ struct HomePager: View {
         }
     }
 
-    private func closeLetter() {
+    /// `byUser`：用户自己关上的（点小组件跳转时收起的不算）
+    private func closeLetter(byUser: Bool = false) {
         let wasLatest = activeLetter?.id == model.letters.first?.id
+        let fromArchive = letterOpenedFromArchive
         activeLetter = nil
         // 从列表点开的信收起后回到列表
-        if letterOpenedFromArchive {
+        if fromArchive {
             showLettersArchive = true
         }
         letterOpenedFromArchive = false
         // 兜底：点开后极快收起时补标已读
         if wasLatest, model.hasUnreadLetter {
             model.markLettersSeen()
+        }
+        // 在首页读完最新一封来信、自己关上时，是请人评分最自然的时候。
+        // 从信箱打开的不问（关上后信箱会重新弹出）
+        if byUser, wasLatest, !fromArchive {
+            requestReviewIfFitting()
+        }
+    }
+
+    private func requestReviewIfFitting() {
+        guard ReviewPrompt.consume(days: model.days, today: model.snapshot?.summary, isDemo: model.isDemo) else { return }
+        // 信纸收起动画已经播完，稍等一下让画面稳住再弹
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            requestReview()
         }
     }
 }
