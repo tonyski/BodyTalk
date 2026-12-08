@@ -26,6 +26,8 @@ final class AskViewModel {
 
     private(set) var turns: [Turn] = []
     private var answering: Task<Void, Never>?
+    /// 正在流式写入的那条回答的缓冲
+    @ObservationIgnored private var streaming: StreamBuffer?
     private let persistsSession: Bool
     /// 练完复盘的对话：带进来的第一问按复盘发（后台记作 review），不占每天那一问；接着问的才算提问
     private let isWorkoutReview: Bool
@@ -197,6 +199,12 @@ final class AskViewModel {
         let wasAnswering = answering != nil
         answering?.cancel()
         answering = nil
+        // 攒着还没写上的字先写上，再关掉缓冲：不然等着的那次写入会在「没说完就关掉了」后面再追加几个字
+        if let streaming {
+            drain(streaming)
+            streaming.closed = true
+            self.streaming = nil
+        }
         // 正在回答中途被关掉：还没说出字的，连同那一问一起去掉；说了一半的，标成没说完，
         // 下次打开时选项里给「再问一次」，不把半截话当成完整回答
         if wasAnswering, let last = turns.last, last.role == .assistant {
@@ -456,15 +464,13 @@ final class AskViewModel {
         }
         // 模型一秒能吐几十上百个字片，每片都改一次 turns 会让整页对话跟着重排那么多次：
         // 攒 1/30 秒一起写，看起来一样顺
-        let incoming = StreamBuffer()
-        // 页面关掉后 cancel() 已经收拾过这条回答，不再往里写（还在等的那次写入也作废）
-        defer { incoming.closed = true }
-        func flush() {
-            guard !incoming.text.isEmpty else { return }
-            let text = incoming.text
-            incoming.text = ""
-            update(id) { $0.text += text }
+        let incoming = StreamBuffer(turnID: id)
+        streaming = incoming
+        defer {
+            incoming.closed = true
+            if streaming === incoming { streaming = nil }
         }
+        func flush() { drain(incoming) }
         do {
             for try await piece in provider.ask(question, history: history, isWorkoutReview: isReview) {
                 guard !Task.isCancelled else { return }
@@ -500,10 +506,23 @@ final class AskViewModel {
     /// 流式回答里还没写到界面上的字
     @MainActor
     private final class StreamBuffer {
+        let turnID: Turn.ID
         var text = ""
         var flushScheduled = false
         /// 这次回答结束了（答完、出错或页面关掉）：还在等的写入不再执行
         var closed = false
+
+        init(turnID: Turn.ID) {
+            self.turnID = turnID
+        }
+    }
+
+    /// 把攒着的字写进那条回答
+    private func drain(_ stream: StreamBuffer) {
+        guard !stream.text.isEmpty else { return }
+        let text = stream.text
+        stream.text = ""
+        update(stream.turnID) { $0.text += text }
     }
 
     private func makeDraft(for question: String, intent: PlanIntent, history: [ChatMessage], answerID: UUID) async {

@@ -31,7 +31,8 @@ struct WeatherAmbience: View {
         // 云每帧只挪一点点，却要对几朵半屏大的云各做一次虚化，是这层动画里最贵的一步。
         // 云的大小只跟画布宽度有关：量到宽度后把每朵云虚化好存成图，之后每帧只是把图挪个位置
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvasWidth = $0 }
-        .task(id: canvasWidth) {
+        // 宽度和云的朵数任一变了都重做：天气在同一个视图上换了（晴转多云、多云转雨）也跟得上
+        .task(id: [canvasWidth, CGFloat(Self.cloudCount(for: weather))]) {
             clouds = CloudSprites.make(canvasWidth: canvasWidth, count: Self.cloudCount(for: weather))
         }
         #endif
@@ -149,10 +150,14 @@ struct WeatherAmbience: View {
     ) {
         // 有现成虚化好的图（而且就是按这个画布宽度做的）就直接贴，不用每帧再虚化一遍
         let ready = sprites.flatMap { $0.matches(canvasWidth: size.width, count: count) ? $0 : nil }
-        var cloud = context.resolve(Image(systemName: "cloud.fill"))
-        cloud.shading = .color(.white)
         var context = context
-        if ready == nil { context.addFilter(.blur(radius: CloudSprites.blur)) }
+        var cloud: GraphicsContext.ResolvedImage?
+        if ready == nil {
+            var symbol = context.resolve(Image(systemName: "cloud.fill"))
+            symbol.shading = .color(.white)
+            cloud = symbol
+            context.addFilter(.blur(radius: CloudSprites.blur))
+        }
         for i in 0 ..< count {
             let width = cloudWidth(i, canvasWidth: size.width)
             let height = width * 0.68
@@ -167,7 +172,7 @@ struct WeatherAmbience: View {
             if let ready {
                 // 图四周留了虚化晕开的边，贴的时候往外扩同样多
                 layer.draw(ready.images[i], in: frame.insetBy(dx: -CloudSprites.margin, dy: -CloudSprites.margin))
-            } else {
+            } else if let cloud {
                 layer.draw(cloud, in: frame)
             }
         }

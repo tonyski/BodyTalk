@@ -179,6 +179,7 @@ struct TodayView: View {
             if now == .today { speakUp() }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.didEnterBackground() }
             // 回到首页：之前点了要推送、通知被拒，去系统设置打开后回来，直接开上并说一声
             if phase == .active {
                 Task {

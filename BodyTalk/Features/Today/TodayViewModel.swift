@@ -318,23 +318,33 @@ final class TodayViewModel {
 
     // MARK: - 加载
 
-    /// 最近一遍读完的时刻；还没读完过是 nil
+    /// 最近一遍读到数据的时刻；还没读完过、或者那一遍撞上手机锁着没读成，是 nil
     @ObservationIgnored private var lastLoadFinishedAt: ContinuousClock.Instant?
+    /// 这一遍撞上手机锁着：不算读过，解锁回来要再读
+    @ObservationIgnored private var lastReadWasLocked = false
+    /// 进过后台：回到前台一定重读
+    @ObservationIgnored private var wasInBackground = false
 
     func load() async {
         await queueLoad().value
     }
 
     /// 首页出现、App 变成前台时用。冷启动时这两件事前后脚发生，各读一遍就重复了：
-    /// 第一遍还没读完时搭它的车；刚读完几秒内也不再读（从后台回来不可能这么快，只会是启动那一下）
+    /// 第一遍还没读完时搭它的车，刚读完几秒内也不再读。
+    /// 真从后台回来、或者上一遍撞上手机锁着没读成，照常重读
     func loadOnAppear() async {
-        if lastLoadFinishedAt == nil, let loadTask {
-            await loadTask.value
-        } else if let lastLoadFinishedAt, ContinuousClock.now - lastLoadFinishedAt < .seconds(5) {
-            return
-        } else {
+        if wasInBackground {
+            wasInBackground = false
             await load()
+            return
         }
+        if lastLoadFinishedAt == nil, let loadTask { await loadTask.value }
+        if let lastLoadFinishedAt, ContinuousClock.now - lastLoadFinishedAt < .seconds(5) { return }
+        await load()
+    }
+
+    func didEnterBackground() {
+        wasInBackground = true
     }
 
     /// 只是换了标记、体感这类本地改动：沿用刚读过的「健康」数据重算，不再读一遍
@@ -355,9 +365,10 @@ final class TodayViewModel {
             await loadInitialCache()
             repeat {
                 reloadRequested = false
+                lastReadWasLocked = false
                 await performLoad()
             } while reloadRequested
-            lastLoadFinishedAt = .now
+            lastLoadFinishedAt = lastReadWasLocked ? nil : .now
             loadTask = nil
         }
         loadTask = task
@@ -417,7 +428,7 @@ final class TodayViewModel {
             if MorningNotifier.isEnabled { await MorningNotifier.reschedule() }
         case .dataLocked:
             // 手机锁着读不了「健康」（比如从锁屏点进来还没解锁）：保留上次的结果，解锁回到前台时会再读一遍
-            break
+            lastReadWasLocked = true
         case let .ready(snapshot, days, raw):
             // 复用时也要换成这次的 raw（里面合并了刚补记/删除的手动训练），但读取时间不变，不延长复用窗口
             lastRaw = (raw, reusable == nil ? Date() : (lastRaw?.at ?? Date()), scenario)
