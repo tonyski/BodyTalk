@@ -318,12 +318,27 @@ final class TodayViewModel {
 
     // MARK: - 加载
 
+    /// 最近一遍读完的时刻；还没读完过是 nil
+    @ObservationIgnored private var lastLoadFinishedAt: ContinuousClock.Instant?
+
     func load() async {
         await queueLoad().value
     }
 
+    /// 首页出现、App 变成前台时用。冷启动时这两件事前后脚发生，各读一遍就重复了：
+    /// 第一遍还没读完时搭它的车；刚读完几秒内也不再读（从后台回来不可能这么快，只会是启动那一下）
+    func loadOnAppear() async {
+        if lastLoadFinishedAt == nil, let loadTask {
+            await loadTask.value
+        } else if let lastLoadFinishedAt, ContinuousClock.now - lastLoadFinishedAt < .seconds(5) {
+            return
+        } else {
+            await load()
+        }
+    }
+
     /// 只是换了标记、体感这类本地改动：沿用刚读过的「健康」数据重算，不再读一遍
-    private func reloadReusingRaw() async {
+    func reloadReusingRaw() async {
         reuseRawRequested = true
         await load()
     }
@@ -342,6 +357,7 @@ final class TodayViewModel {
                 reloadRequested = false
                 await performLoad()
             } while reloadRequested
+            lastLoadFinishedAt = .now
             loadTask = nil
         }
         loadTask = task
@@ -372,7 +388,7 @@ final class TodayViewModel {
             // 在演示里启动的那次不会注册后台监听（见 BodyTalkApp）：回到真实数据时补上，
             // 不然要等下一次冷启动，手表夜里同步来的数据都不会更新小组件和早安推送
             if HealthKitSource.isAvailable {
-                HealthKitSource().startBackgroundUpdates { await Outputs.refreshInBackground() }
+                HealthKitSource().startBackgroundUpdates { await Outputs.healthChanged() }
             }
             guard requestedDemoScenario == nil else { return }
         }
@@ -446,7 +462,7 @@ final class TodayViewModel {
         let healthKit = HealthKitSource()
         try? await healthKit.requestAuthorization()
         // 授权之前注册的后台监听不会生效，授权后补注册一次
-        healthKit.startBackgroundUpdates { await Outputs.refreshInBackground() }
+        healthKit.startBackgroundUpdates { await Outputs.healthChanged() }
         await load()
     }
 

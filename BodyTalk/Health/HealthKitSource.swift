@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import UIKit
 
 protocol HealthDataSource: Sendable {
     func fetch(now: Date, lookbackDays: Int) async throws -> RawHealthData
@@ -7,7 +8,9 @@ protocol HealthDataSource: Sendable {
 
 /// HealthKit 封装：只读 HRV、静息心率、睡眠、体能训练、步数，按天聚合后交给 SummaryBuilder。
 struct HealthKitSource: HealthDataSource {
-    private let store = HKHealthStore()
+    /// 全 App 共用一个：每个 HKHealthStore 都各带一条到「健康」的连接，按苹果建议只留一个
+    private static let sharedStore = HKHealthStore()
+    private let store = HealthKitSource.sharedStore
     private let calendar = Calendar.current
 
     static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -144,6 +147,7 @@ struct HealthKitSource: HealthDataSource {
         let gate = RefreshGate(work: onChange)
         var started: [HKObserverQuery] = []
         for type in types {
+            let first = FirstCallback()
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
                 guard error == nil else {
                     completion()
@@ -151,7 +155,14 @@ struct HealthKitSource: HealthDataSource {
                 }
                 // HealthKit 的 completion 不是 Sendable，包一层带进 Task；必须调用，否则系统会停止唤醒
                 let done = CompletionBox(completion)
+                let isRegistrationEcho = first.take()
                 Task {
+                    // 监听一注册系统就先回调一次，不代表有新数据。App 开在前面时，注册它的那一刻本来就在读一遍
+                    // （冷启动、授权后、退出演示后），再跑一遍是重复的；被「健康」在后台唤起时，这一次就是要处理的那次
+                    if isRegistrationEcho, await MainActor.run(body: { UIApplication.shared.applicationState != .background }) {
+                        done.call()
+                        return
+                    }
                     await gate.refresh()
                     done.call()
                 }
@@ -412,6 +423,19 @@ private final class ObserverRegistry: @unchecked Sendable {
 
     func put(_ batch: Batch) {
         lock.withLock { current = batch }
+    }
+}
+
+/// 每个监听的第一次回调是注册时系统自动给的那一次
+private final class FirstCallback: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending = true
+
+    func take() -> Bool {
+        lock.withLock {
+            defer { pending = false }
+            return pending
+        }
     }
 }
 

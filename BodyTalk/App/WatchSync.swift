@@ -85,7 +85,8 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
         }
     }
 
-    func sessionWatchStateDidChange(_ session: WCSession) { flush(session) }
+    /// 换了表、刚装上手表 App：把现在的快照发过去。内容没变时首页不会再发，不能等下一次变化
+    func sessionWatchStateDidChange(_ session: WCSession) { send(SharedStore.loadWidgetSnapshot()) }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
 

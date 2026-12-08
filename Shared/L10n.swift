@@ -34,7 +34,12 @@ enum AppLanguage: String, CaseIterable, Sendable {
     }
 
     static var current: AppLanguage {
-        if let forced = overrideBox.get() { return forced }
+        overrideBox.get() ?? system
+    }
+
+    /// 系统给这个 App 定的语言。换语言时系统会重启 App，进程里不会变：只算一次，
+    /// 不然每取一句三语文案都要查一遍 Bundle
+    private static let system: AppLanguage = {
         if let preferred = L10n.moduleBundle.preferredLocalizations.first,
            let matched = Self.match(preferred) {
             return matched
@@ -44,7 +49,7 @@ enum AppLanguage: String, CaseIterable, Sendable {
             return matched
         }
         return .en
-    }
+    }()
 
     static func match(_ identifier: String) -> AppLanguage? {
         let lower = identifier.lowercased()
@@ -61,11 +66,15 @@ enum AppLanguage: String, CaseIterable, Sendable {
 
     var locale: Locale {
         switch self {
-        case .zhHans: Locale(identifier: "zh_Hans_CN")
-        case .zhHant: Locale(identifier: "zh_Hant_TW")
-        case .en: Locale(identifier: "en_US")
+        case .zhHans: Self.zhHansLocale
+        case .zhHant: Self.zhHantLocale
+        case .en: Self.enLocale
         }
     }
+
+    private static let zhHansLocale = Locale(identifier: "zh_Hans_CN")
+    private static let zhHantLocale = Locale(identifier: "zh_Hant_TW")
+    private static let enLocale = Locale(identifier: "en_US")
 
     var isEnglish: Bool { self == .en }
 
@@ -88,19 +97,25 @@ enum L10n {
     static var isEnglish: Bool { language.isEnglish }
 
     /// 当前代码所在目标的 Bundle（App / Extension / Watch / XCTest 均准确命中，不误读 xctest 宿主 Bundle）
-    static var moduleBundle: Bundle { Bundle(for: BundleToken.self) }
+    static let moduleBundle = Bundle(for: BundleToken.self)
 
     /// 主应用/扩展直接返回所在目标对应语言的 Bundle；在单元测试覆写语言时加载对应 `.lproj`。
-    static var bundle: Bundle {
-        let lang = AppLanguage.current
-        for base in [moduleBundle, Bundle.main] {
-            if let path = base.path(forResource: lang.rawValue, ofType: "lproj"),
-               let localized = Bundle(path: path) {
-                return localized
+    static var bundle: Bundle { bundles[AppLanguage.current] ?? moduleBundle }
+
+    /// 三种语言各自的 `.lproj`，找一次就记住：不用每查一句都去文件系统里找一遍
+    private static let bundles: [AppLanguage: Bundle] = {
+        var found: [AppLanguage: Bundle] = [:]
+        for language in AppLanguage.allCases {
+            for base in [moduleBundle, Bundle.main] {
+                if let path = base.path(forResource: language.rawValue, ofType: "lproj"),
+                   let localized = Bundle(path: path) {
+                    found[language] = localized
+                    break
+                }
             }
         }
-        return moduleBundle
-    }
+        return found
+    }()
 
     /// 查 `Localizable.xcstrings` 并格式化插值（显式传 `locale` 保证单复数与测试覆写一致）。
     static func t(_ value: String.LocalizationValue) -> String {

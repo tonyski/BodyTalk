@@ -8,6 +8,7 @@ struct BodyTalkApp: App {
     @State private var clockRevision = 0
 
     init() {
+        _ = Perf.launchedAt
         MorningNotifier.registerDelegate()
         WatchSync.shared.activate()
         // 读当前订阅、听续费和退款，并把凭证报给后台
@@ -18,7 +19,7 @@ struct BodyTalkApp: App {
         // 手表同步了新的睡眠 / HRV / 体能训练时，在后台重算天气、刷新小组件和早安推送
         if HealthKitSource.isAvailable, !TodayPipeline.isDemo {
             HealthKitSource().startBackgroundUpdates {
-                await Outputs.refreshInBackground()
+                await Outputs.healthChanged()
             }
         }
     }
@@ -33,6 +34,11 @@ struct BodyTalkApp: App {
                 }
                 // 开着 App 时在推送上答了体感：和手表同步来的一样，重读一遍
                 .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.didRecordFeeling)) { _ in
+                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
+                    Task { await today.load() }
+                }
+                // 开着 App 时手表把新的睡眠、训练同步进了「健康」：重读一遍，首页跟着更新
+                .onReceive(NotificationCenter.default.publisher(for: Outputs.healthDidChange)) { _ in
                     guard scenePhase == .active, !TodayPipeline.isDemo else { return }
                     Task { await today.load() }
                 }

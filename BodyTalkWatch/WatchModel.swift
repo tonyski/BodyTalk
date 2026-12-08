@@ -137,14 +137,21 @@ final class WatchModel {
 
     private func receive(snapshotData: Data?, receipts: WatchReceipts?) {
         if let data = snapshotData {
+            // 每次启动都会把上次收到的那份再过一遍：和手上的一样就不重写、不让表盘重载
+            let stored = SharedStore.loadWidgetSnapshot()
             if data.isEmpty {
                 snapshot = nil
-                SharedStore.removeWidgetSnapshot()
+                if stored != nil {
+                    SharedStore.removeWidgetSnapshot()
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
             } else if let decoded = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
                 snapshot = Self.debugSample ?? decoded
-                SharedStore.saveWidgetSnapshot(decoded)
+                if stored != decoded {
+                    SharedStore.saveWidgetSnapshot(decoded)
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
             }
-            WidgetCenter.shared.reloadAllTimelines()
         }
 
         if let receipts {

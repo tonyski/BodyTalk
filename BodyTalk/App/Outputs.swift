@@ -29,10 +29,22 @@ enum Outputs {
             watchRest: rests,
             mentionsPrivate: snapshot.summary.condition != nil || snapshot.summary.mood == .low
         )
-        SharedStore.saveWidgetSnapshot(widget)
-        WidgetCenter.shared.reloadAllTimelines()
-        WatchSync.shared.send(widget)
-        await MorningNotifier.reschedule()
+        // 内容和上次发出去的一样（只是又算了一遍）：不重写文件、不让小组件重载、不再推给手表
+        let span = Perf.begin("publish")
+        let changed = SharedStore.loadWidgetSnapshot()?.hasSameContent(as: widget) != true
+        if changed {
+            SharedStore.saveWidgetSnapshot(widget)
+            WidgetCenter.shared.reloadAllTimelines()
+            WatchSync.shared.send(widget)
+        }
+        // 在后台被唤起时要等通知排完，不然 App 可能先被挂起；开在前面时不用等，
+        // 首页接下来的事（偶人开口、写信）不该排在十几次通知调用后面
+        if UIApplication.shared.applicationState == .background {
+            await MorningNotifier.reschedule()
+        } else {
+            Task { await MorningNotifier.reschedule() }
+        }
+        Perf.end(span, changed ? "(widget reloaded)" : "(widget unchanged)")
     }
 
     private static func watchAction(for plan: PlanAdjuster.Today?) -> WatchAction? {
@@ -48,6 +60,19 @@ enum Outputs {
         }
         guard let sport, Profile.Sport.selectableCases.contains(sport) else { return nil }
         return WatchAction(sport: sport, minutes: plan.adjustedMinutes)
+    }
+
+    /// 「健康」里来了新数据、App 正开在前面：首页重读一遍（顺带更新小组件和推送）
+    static let healthDidChange = Notification.Name("BodyTalk.healthDidChange")
+
+    /// 「健康」的后台监听回调：App 开在前面时交给首页重读，界面跟着更新，也只算一遍；不在前面时在后台重算
+    @MainActor
+    static func healthChanged() async {
+        if UIApplication.shared.applicationState == .active {
+            NotificationCenter.default.post(name: healthDidChange, object: nil)
+        } else {
+            await refreshInBackground()
+        }
     }
 
     /// 后台被 HealthKit 唤醒时：重算、刷新小组件和今天的推送内容。不调 AI。
@@ -143,6 +168,8 @@ enum MorningNotifier {
     static let checkInCategory = "morning-check-in"
     private static let delegate = NotificationRouter()
     @MainActor private static var schedulingTask: Task<Void, Never>?
+    /// 上次排进系统的那批通知的内容。再排时内容一样就不动：不然每次刷新都要删掉重加十几条
+    @MainActor private static var scheduledFingerprint: String?
     /// 冷启动点周日来信通知时，先记下待跳转；等首页加载并生成完来信后再打开记录页
     @MainActor private static var pendingOpenWeek = false
 
@@ -336,12 +363,11 @@ enum MorningNotifier {
     /// 之后几天先放一条通用的，等那天早上后台算出结果再替换。
     @MainActor
     static func reschedule() async {
-        // 设置、后台刷新和 AI 可能同时更新通知。等旧任务退出再改排程。
+        // 设置、后台刷新和 AI 可能同时更新通知：一个接一个排，后来的按最新数据再比一遍。
+        // 不打断前一个：启动时几处前后脚来调，打断会让排到一半的那轮白做，后一轮又得整批重排
         let previous = schedulingTask
-        previous?.cancel()
         let task = Task {
             await previous?.value
-            guard !Task.isCancelled else { return }
             await schedule(now: Date())
         }
         schedulingTask = task
@@ -351,9 +377,14 @@ enum MorningNotifier {
     @MainActor
     private static func schedule(now: Date) async {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
-        guard isEnabled else { return }
-        registerCategories()
+        guard isEnabled else {
+            guard scheduledFingerprint != "off" else { return }
+            center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
+            scheduledFingerprint = "off"
+            return
+        }
+        // 先把要排的通知都算出来，和上次排的比一遍，不一样才动系统里的排程
+        var requests: [UNNotificationRequest] = []
 
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
@@ -368,7 +399,6 @@ enum MorningNotifier {
         let asksFeeling = !isDemo && SharedStore.loadToday(demo: isDemo)?.dataProfile != .wearable
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
         for offset in 0 ..< (morningEnabled ? scheduledDays : 0) {
-            guard !Task.isCancelled else { return }
             guard let day = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
             var components = calendar.dateComponents([.year, .month, .day], from: day)
             components.hour = time.hour
@@ -414,28 +444,50 @@ enum MorningNotifier {
             if !isDemo, offset > 0 || !feltToday {
                 content.categoryIdentifier = checkInCategory
             }
-            try? await center.add(UNNotificationRequest(
+            requests.append(UNNotificationRequest(
                 identifier: morningIDs[offset], content: content,
                 trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)))
         }
 
         // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
-        guard !Task.isCancelled, letterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
-              let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
-              LetterService.hasEnoughDays(
-                  endingOn: sunday, in: days)
-        else { return }
-        let letter = UNMutableNotificationContent()
-        letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
-        letter.body = letterTeaser(for: LetterService.week(endingOn: sunday, from: days).compactMap { $0?.summary.weather })
-        letter.sound = .default
-        letter.userInfo = ["route": "week"]
-        try? await center.add(UNNotificationRequest(
-            identifier: letterID, content: letter,
-            trigger: UNCalendarNotificationTrigger(
-                dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate),
-                repeats: false)))
+        if letterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
+           let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
+           LetterService.hasEnoughDays(endingOn: sunday, in: days) {
+            let letter = UNMutableNotificationContent()
+            letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
+            letter.body = letterTeaser(for: LetterService.week(endingOn: sunday, from: days).compactMap { $0?.summary.weather })
+            letter.sound = .default
+            letter.userInfo = ["route": "week"]
+            requests.append(UNNotificationRequest(
+                identifier: letterID, content: letter,
+                trigger: UNCalendarNotificationTrigger(
+                    dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate),
+                    repeats: false)))
+        }
+
+        let fingerprint = requests.map(Self.fingerprint(of:)).joined(separator: "\n")
+        guard fingerprint != scheduledFingerprint else { return }
+        let span = Perf.begin("notify.reschedule")
+        defer { Perf.end(span, "(\(requests.count) requests)") }
+        center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
+        registerCategories()
+        var allAdded = true
+        for request in requests {
+            do { try await center.add(request) } catch { allAdded = false }
+        }
+        // 有一条没排上（比如系统通知权限刚被关）：不记，下次再来时整批重排
+        scheduledFingerprint = allAdded ? fingerprint : nil
+    }
+
+    /// 一条通知里会变的东西：哪一条、什么时候响、标题正文、带不带体感按钮、点开去哪
+    private static func fingerprint(of request: UNNotificationRequest) -> String {
+        let when = (request.trigger as? UNCalendarNotificationTrigger)?.dateComponents
+        let time = [when?.year, when?.month, when?.day, when?.hour, when?.minute].map { "\($0 ?? -1)" }.joined(separator: "-")
+        let content = request.content
+        let route = content.userInfo["route"] as? String ?? ""
+        return [request.identifier, time, content.title, content.body, content.categoryIdentifier, route]
+            .joined(separator: "\u{1F}")
     }
 }
 

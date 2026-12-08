@@ -454,13 +454,31 @@ final class AskViewModel {
                 }
             }
         }
+        // 模型一秒能吐几十上百个字片，每片都改一次 turns 会让整页对话跟着重排那么多次：
+        // 攒 1/30 秒一起写，看起来一样顺
+        let incoming = StreamBuffer()
+        // 页面关掉后 cancel() 已经收拾过这条回答，不再往里写（还在等的那次写入也作废）
+        defer { incoming.closed = true }
+        func flush() {
+            guard !incoming.text.isEmpty else { return }
+            let text = incoming.text
+            incoming.text = ""
+            update(id) { $0.text += text }
+        }
         do {
             for try await piece in provider.ask(question, history: history, isWorkoutReview: isReview) {
-                // 页面关掉后 cancel() 已经收拾过这条回答，不再往里写
                 guard !Task.isCancelled else { return }
-                update(id) { $0.text += piece }
+                incoming.text += piece
+                guard !incoming.flushScheduled else { continue }
+                incoming.flushScheduled = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(33))
+                    incoming.flushScheduled = false
+                    if !incoming.closed { flush() }
+                }
             }
             guard !Task.isCancelled else { return }
+            flush()
             update(id) {
                 if $0.text.isEmpty {
                     $0.text = L10n.pick(
@@ -473,8 +491,19 @@ final class AskViewModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
+            // 断在半路：已经收到的字先写上，再按失败处理
+            flush()
             update(id) { fail(&$0, with: error, isReview: isReview) }
         }
+    }
+
+    /// 流式回答里还没写到界面上的字
+    @MainActor
+    private final class StreamBuffer {
+        var text = ""
+        var flushScheduled = false
+        /// 这次回答结束了（答完、出错或页面关掉）：还在等的写入不再执行
+        var closed = false
     }
 
     private func makeDraft(for question: String, intent: PlanIntent, history: [ChatMessage], answerID: UUID) async {

@@ -22,6 +22,10 @@ enum TodayPipeline {
     /// `reusing`：刚读过的原始数据。只改了体感或心情时传进来，直接重算，不再查一遍「健康」
     @MainActor
     static func run(now: Date = Date(), reusing cached: RawHealthData? = nil) async -> Result {
+        // 整条管线的耗时，其中等「健康」返回的那段单独记：两者的差就是占着主线程的时间
+        let timing = Perf.begin("pipeline")
+        var healthMs = 0.0
+        defer { Perf.end(timing, "(healthkit \(Int(healthMs)) ms, \(cached == nil ? "fresh" : "reused"))") }
         let scenario = DemoScenario.current
         let isDemo = scenario != .off
         if !isDemo {
@@ -50,7 +54,10 @@ enum TodayPipeline {
             healthRaw = DemoSource(scenario: scenario).fetch(now: now, lookbackDays: lookbackDays)
         } else {
             // 读到一半锁屏也一样：整次作废
-            guard let read = await readHealthKit(now: now, lookbackDays: lookbackDays) else { return .dataLocked }
+            let reading = Perf.begin("pipeline.healthkit")
+            let read = await readHealthKit(now: now, lookbackDays: lookbackDays)
+            healthMs = Perf.end(reading, "(\(lookbackDays) days)")
+            guard let read else { return .dataLocked }
             healthRaw = read
         }
         var raw = mergingManualWorkouts(into: healthRaw, now: now, demo: isDemo)

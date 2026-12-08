@@ -120,7 +120,8 @@ struct TodayView: View {
             sheetContent(activeSheet)
         }
         .task {
-            await model.load()
+            await model.loadOnAppear()
+            Perf.sinceLaunch("first-load-done")
             voice.rememberFirstMeeting(isDemo: model.isDemo)
             if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
                 // 周日来信的通知点进来：停在首页并直接打开最新来信
@@ -182,7 +183,7 @@ struct TodayView: View {
             if phase == .active {
                 Task {
                     let notifyTurnedOn = await MorningNotifier.enableIfNowAuthorized()
-                    await model.load()
+                    await model.loadOnAppear()
                     if notifyTurnedOn {
                         voice.say(L10n.pick(
                             zhHans: "通知打开了，明天早上见。",
@@ -288,7 +289,8 @@ struct TodayView: View {
 
     private func sheetDismissed() {
         Task {
-            await model.load()
+            // 对话、详情、呼吸这几页只会改本机记的东西：沿用刚读过的「健康」数据重算就够（读了太久的会自动重读）
+            await model.reloadReusingRaw()
             // 关掉一页回到首页：看看有没有下一件事要说（接着又打开了对话就不说）
             if sheet == nil { speakUp() }
         }

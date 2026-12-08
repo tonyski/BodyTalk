@@ -58,6 +58,8 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
+/** 等上游响应头最多这么久。客户端整次请求 90 秒就放弃，正常情况头几秒内就回 */
+const UPSTREAM_HEADER_TIMEOUT_MS = 60_000;
 const FREE_PLAN_TRIALS = 1;
 // 免费用户让偶人调整已有安排：单独计次、一次性不重置，不占上面那 1 次完整排课体验；会员的调整和排课共用每天的上限
 const FREE_PLAN_ADJUSTS = 2;
@@ -454,17 +456,23 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     }
 
     let upstream: Response;
+    // 上游迟迟不回响应头（连上了却挂住）：到点放弃，不让这一问一直占着预留的额度。
+    // 只管等响应头这一段，头回来就撤掉；之后的正文照常流，长回答不会被掐断
+    const headerTimeout = new AbortController();
+    const headerTimer = setTimeout(() => headerTimeout.abort(), UPSTREAM_HEADER_TIMEOUT_MS);
     try {
       upstream = await fetchImpl(`${config.deepSeekBaseUrl}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${config.deepSeekApiKey}` },
         body: payload,
-        signal: request.signal,
+        signal: AbortSignal.any([request.signal, headerTimeout.signal]),
       });
     } catch {
       // The provider may have started processing. Keep the reserved tokens, refund the user-facing request.
       await store.settleRequest(reservation, reservation.tokens, true);
       return json(502, { error: "upstream_unreachable" });
+    } finally {
+      clearTimeout(headerTimer);
     }
     if (!upstream.ok || !upstream.body) {
       await upstream.body?.cancel().catch(() => {});
@@ -540,7 +548,9 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
           const { done, value } = await reader.read();
           if (done) {
             pending += decoder.decode();
-            await record();
+            // 正文已经全部发完：先关流，结算交给 waitUntil 在后面做完，客户端不用多等这一趟
+            if (deps.waitUntil) record().catch(() => {});
+            else await record();
             controller.close();
             return;
           }

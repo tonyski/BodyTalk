@@ -54,7 +54,9 @@ struct WeatherProvider: TimelineProvider {
         if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
             entries.append(WeatherEntry(date: midnight, snapshot: snapshot))
         }
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
+        // 内容只跟着 App 写的快照变，App 每次写完都会主动让小组件重载：不用定时自己醒来重读同一份文件，
+        // 省下的系统刷新额度留给训练后、早上那几次真正的更新。走完零点那一条再排下一天的
+        completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
 

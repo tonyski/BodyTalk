@@ -15,15 +15,26 @@ struct WeatherAmbience: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// 虚化好的云（只有 iPhone 首页用）：没准备好时是 nil，照旧每帧现虚化
+    @State private var clouds: CloudSprites?
+    @State private var canvasWidth: CGFloat = 0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: Self.frameInterval(for: weather), paused: paused || reduceMotion || scenePhase != .active)) { timeline in
             // 减弱动态效果：固定在 t = 0 这一帧
             let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
-                Self.draw(&context, size, weather: weather, t: t, flashes: !reduceMotion)
+                Self.draw(&context, size, weather: weather, t: t, flashes: !reduceMotion, clouds: clouds)
             }
         }
+        #if os(iOS)
+        // 云每帧只挪一点点，却要对几朵半屏大的云各做一次虚化，是这层动画里最贵的一步。
+        // 云的大小只跟画布宽度有关：量到宽度后把每朵云虚化好存成图，之后每帧只是把图挪个位置
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvasWidth = $0 }
+        .task(id: canvasWidth) {
+            clouds = CloudSprites.make(canvasWidth: canvasWidth, count: Self.cloudCount(for: weather))
+        }
+        #endif
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -42,18 +53,22 @@ struct WeatherAmbience: View {
     /// 画一帧。小组件不会动，直接拿 t = 0 这一帧当背景（见 `Still`）。
     /// 粒子多少、光晕大小按宽度缩放：首页按 iPhone 宽（390）调的，手表和小组件窄得多，原样画会糊成一片。
     /// 只在比最窄的 iPhone 还窄时缩，各尺寸 iPhone 的首页保持原样
-    static func draw(_ context: inout GraphicsContext, _ size: CGSize, weather: Weather, t: Double, flashes: Bool) {
+    static func draw(
+        _ context: inout GraphicsContext, _ size: CGSize, weather: Weather, t: Double, flashes: Bool,
+        clouds: CloudSprites? = nil
+    ) {
         let k = size.width < 320 ? size.width / 390 : 1
+        let count = cloudCount(for: weather)
         switch weather {
         case .sunny:
             drawSun(&context, size, t, scale: k)
         case .cloudy:
-            drawClouds(&context, size, t, count: 4, opacity: 0.22)
+            drawClouds(&context, size, t, count: count, opacity: 0.22, sprites: clouds)
         case .showers:
-            drawClouds(&context, size, t, count: 3, opacity: 0.16)
+            drawClouds(&context, size, t, count: count, opacity: 0.16, sprites: clouds)
             drawRain(&context, size, t, drops: Int(60 * k), speed: 520 * k, opacity: 0.22, width: 1.1)
         case .storm:
-            drawClouds(&context, size, t, count: 3, opacity: 0.12)
+            drawClouds(&context, size, t, count: count, opacity: 0.12, sprites: clouds)
             drawRain(&context, size, t, drops: Int(130 * k), speed: 860 * k, opacity: 0.26, width: 1.4)
             if flashes { drawFlash(&context, size, t) }
         }
@@ -114,14 +129,32 @@ struct WeatherAmbience: View {
 
     // MARK: - 云
 
-    private static func drawClouds(_ context: inout GraphicsContext, _ size: CGSize, _ t: Double, count: Int, opacity: Double) {
+    /// 天上有几朵云
+    static func cloudCount(for weather: Weather) -> Int {
+        switch weather {
+        case .sunny: 0
+        case .cloudy: 4
+        case .showers, .storm: 3
+        }
+    }
+
+    /// 第 i 朵云有多宽（高是宽的 0.68）
+    fileprivate static func cloudWidth(_ index: Int, canvasWidth: CGFloat) -> CGFloat {
+        canvasWidth * (0.38 + 0.3 * rnd(index, 5))
+    }
+
+    private static func drawClouds(
+        _ context: inout GraphicsContext, _ size: CGSize, _ t: Double, count: Int, opacity: Double,
+        sprites: CloudSprites? = nil
+    ) {
+        // 有现成虚化好的图（而且就是按这个画布宽度做的）就直接贴，不用每帧再虚化一遍
+        let ready = sprites.flatMap { $0.matches(canvasWidth: size.width, count: count) ? $0 : nil }
         var cloud = context.resolve(Image(systemName: "cloud.fill"))
         cloud.shading = .color(.white)
-        // 所有云画在一层里一起虚化：边缘软，像真的云，也不和前面的卡片抢轮廓
         var context = context
-        context.addFilter(.blur(radius: 14))
+        if ready == nil { context.addFilter(.blur(radius: CloudSprites.blur)) }
         for i in 0 ..< count {
-            let width = size.width * (0.38 + 0.3 * rnd(i, 5))
+            let width = cloudWidth(i, canvasWidth: size.width)
             let height = width * 0.68
             // 从右往左飘，飘出去从右边再进来；每朵速度、高度不同
             let speed = 5 + 9 * rnd(i, 6)
@@ -130,7 +163,13 @@ struct WeatherAmbience: View {
             let y = size.height * (0.02 + 0.32 * rnd(i, 8))
             var layer = context
             layer.opacity = opacity * (0.6 + 0.4 * rnd(i, 9))
-            layer.draw(cloud, in: CGRect(x: x, y: y, width: width, height: height))
+            let frame = CGRect(x: x, y: y, width: width, height: height)
+            if let ready {
+                // 图四周留了虚化晕开的边，贴的时候往外扩同样多
+                layer.draw(ready.images[i], in: frame.insetBy(dx: -CloudSprites.margin, dy: -CloudSprites.margin))
+            } else {
+                layer.draw(cloud, in: frame)
+            }
         }
     }
 
@@ -173,8 +212,47 @@ struct WeatherAmbience: View {
     // MARK: - 伪随机
 
     /// 同一个序号、同一个用途永远得到同一个 0..<1 的数：粒子不用存状态，每帧按时间算出位置。
-    private static func rnd(_ index: Int, _ salt: Int) -> Double {
+    fileprivate static func rnd(_ index: Int, _ salt: Int) -> Double {
         let x = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43758.5453
         return x - x.rounded(.down)
+    }
+}
+
+/// 一组虚化好的云图：和每帧现虚化用的是同一段画法，只是提前画一次存下来
+struct CloudSprites {
+    /// 云的虚化半径：边缘软，像真的云，也不和前面的卡片抢轮廓
+    static let blur: CGFloat = 14
+    /// 图四周给虚化留的边：晕开的范围比半径大，留 3 倍不会被裁出硬边
+    static let margin: CGFloat = blur * 3
+
+    let canvasWidth: CGFloat
+    let images: [Image]
+
+    /// 是不是按这个画布宽度、这么多朵云做的；对不上就照旧每帧现虚化
+    func matches(canvasWidth: CGFloat, count: Int) -> Bool {
+        images.count == count && abs(self.canvasWidth - canvasWidth) < 0.5
+    }
+
+    /// 虚化过的图没有细节，按 1 倍存再放大看不出差别，内存只有按屏幕倍数存的九分之一
+    @MainActor
+    static func make(canvasWidth: CGFloat, count: Int) -> CloudSprites? {
+        guard canvasWidth > 0, count > 0 else { return nil }
+        var images: [Image] = []
+        for index in 0 ..< count {
+            let width = WeatherAmbience.cloudWidth(index, canvasWidth: canvasWidth)
+            let height = width * 0.68
+            let renderer = ImageRenderer(content: Canvas { context, _ in
+                var cloud = context.resolve(Image(systemName: "cloud.fill"))
+                cloud.shading = .color(.white)
+                var context = context
+                context.addFilter(.blur(radius: blur))
+                context.draw(cloud, in: CGRect(x: margin, y: margin, width: width, height: height))
+            }
+            .frame(width: width + margin * 2, height: height + margin * 2))
+            renderer.scale = 1
+            guard let image = renderer.cgImage else { return nil }
+            images.append(Image(decorative: image, scale: 1))
+        }
+        return CloudSprites(canvasWidth: canvasWidth, images: images)
     }
 }

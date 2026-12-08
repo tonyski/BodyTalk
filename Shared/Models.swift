@@ -482,7 +482,7 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     let weather: Weather?
     private(set) var headline: String
     private(set) var action: String
-    let updatedAt: Date
+    private(set) var updatedAt: Date
     /// 演示数据：小组件和手表在标题旁标一个小「演示」，不再往这句话前面塞「（演示）」占地方。
     /// 可选：旧版本 iPhone 同步来的快照没有这一项
     var isDemo: Bool? = nil
@@ -497,6 +497,13 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// 这句话提到了用户自己说的近期状态（生病、生理期……）或低落的心情：锁屏推送不能原样显示。
     /// 可选：兼容旧快照（旧快照算作不敏感）
     var mentionsPrivate: Bool? = nil
+
+    /// 除了生成时间，别的都一样：小组件、手表上看到的不会变，不用再发一遍
+    func hasSameContent(as other: Self) -> Bool {
+        var copy = self
+        copy.updatedAt = other.updatedAt
+        return copy == other
+    }
 
     static func checkInHeadline(language: AppLanguage = L10n.language) -> String {
         language.pick(
