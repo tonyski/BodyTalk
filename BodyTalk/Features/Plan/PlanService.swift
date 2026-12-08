@@ -42,7 +42,8 @@ enum PlanService {
         let logged = SharedStore.loadRecentTraining(demo: demo)?.workouts?.contains {
             !$0.isIgnored && $0.isFormal && Calendar.current.isDate($0.date, inSameDayAs: today)
         } ?? false
-        let marked = SharedStore.loadDays(demo: demo).contains { $0.id == today && $0.markedDone == true }
+        let todayKey = DayKey(today)
+        let marked = SharedStore.loadDays(demo: demo).contains { $0.dayKey == todayKey && $0.markedDone == true }
         return logged || marked ? [today] : []
     }
 

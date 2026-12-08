@@ -153,11 +153,15 @@ enum BodyPatterns {
         today: Date = Date(),
         calendar: Calendar = .current
     ) -> [DayRecord] {
-        let end = calendar.startOfDay(for: today)
-        guard let start = calendar.date(byAdding: .day, value: -(windowDays - 1), to: end) else { return [] }
+        let endKey = DayKey(today, calendar: calendar)
+        let startKey = endKey.adding(days: -(windowDays - 1))
         return days
-            .filter { $0.summary.weather != nil && $0.id >= start && $0.id <= end }
-            .sorted { $0.id < $1.id }
+            .filter {
+                guard $0.summary.weather != nil else { return false }
+                let key = $0.dayKey(in: calendar)
+                return key >= startKey && key <= endKey
+            }
+            .sorted { $0.dayKey(in: calendar) < $1.dayKey(in: calendar) }
     }
 
     static func isTrained(_ record: DayRecord) -> Bool {
@@ -433,20 +437,20 @@ enum BodyPatterns {
         let trainedDays = records.filter(isTrained)
         guard trainedDays.count >= 4 else { return nil }
 
-        let byDate = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let byDay = Dictionary(records.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
 
         // 检查连续训练 >= 3 天后的反应（严格要求日历连续，跳过缺测日时不误算连练）
         var streakRainy = 0
         var streakChecked = 0
         var runLength = 0
-        var previousDate: Date?
+        var previousKey: DayKey?
         for record in records {
-            let isConsecutive = previousDate.flatMap { calendar.date(byAdding: .day, value: 1, to: $0) } == record.id
+            let key = record.dayKey(in: calendar)
+            let isConsecutive = previousKey?.adding(days: 1) == key
             if isTrained(record) {
                 runLength = isConsecutive ? runLength + 1 : 1
                 if runLength >= 3,
-                   let nextDate = calendar.date(byAdding: .day, value: 1, to: record.id),
-                   let nextDay = byDate[nextDate],
+                   let nextDay = byDay[key.adding(days: 1)],
                    let w = nextDay.summary.weather {
                     streakChecked += 1
                     if !w.isFair { streakRainy += 1 }
@@ -454,7 +458,7 @@ enum BodyPatterns {
             } else {
                 runLength = 0
             }
-            previousDate = record.id
+            previousKey = key
         }
         // 连练之后至少看过 3 次、2 次以上掉状态才说，样本太少容易冤枉训练
         if streakChecked >= 3, streakRainy >= 2 {
@@ -480,8 +484,7 @@ enum BodyPatterns {
         var nextDayTotal = 0
         var nextDayFair = 0
         for record in trainedDays {
-            guard let nextDate = calendar.date(byAdding: .day, value: 1, to: record.id),
-                  let nextDay = byDate[nextDate],
+            guard let nextDay = byDay[record.dayKey(in: calendar).adding(days: 1)],
                   let weather = nextDay.summary.weather
             else { continue }
             nextDayTotal += 1

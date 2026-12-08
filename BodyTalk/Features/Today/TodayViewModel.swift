@@ -195,8 +195,8 @@ final class TodayViewModel {
     }
 
     var todayRecord: DayRecord? {
-        guard let date = snapshot?.summary.date else { return nil }
-        return days.last { $0.id == date }
+        guard let key = snapshot?.summary.resolvedDayKey() else { return nil }
+        return days.last { $0.dayKey == key }
     }
 
     /// 最近 7 天（含今天），从旧到新；没有记录的天 record 为 nil。
@@ -205,7 +205,8 @@ final class TodayViewModel {
         let today = snapshot?.summary.date ?? calendar.startOfDay(for: Date())
         return (0 ..< 7).reversed().compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            return (date, days.first { $0.id == date })
+            let key = DayKey(date, calendar: calendar)
+            return (date, days.first { $0.dayKey(in: calendar) == key })
         }
     }
 
@@ -695,7 +696,8 @@ final class TodayViewModel {
         SharedStore.addManualWorkout(workout, demo: isDemo)
         // 那天之前手动标过「没练」（比如标了练完又取消），顺手清掉，让刚记下的训练正常生效
         let day = Calendar.current.startOfDay(for: workout.date)
-        if days.first(where: { $0.id == day })?.markedDone == false {
+        let key = DayKey(day)
+        if days.first(where: { $0.dayKey == key })?.markedDone == false {
             days = SharedStore.update(day, demo: isDemo) { $0.markedDone = nil }
         }
         await reloadReusingRaw()

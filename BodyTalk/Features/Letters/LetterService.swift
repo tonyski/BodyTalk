@@ -40,9 +40,10 @@ enum LetterService {
 
     /// 以 `weekEnd` 结尾的 7 天，从周一到周日；没有记录的天是 nil。
     static func week(endingOn weekEnd: Date, from days: [DayRecord], calendar: Calendar = .current) -> [DayRecord?] {
-        (0 ..< 7).reversed().map { offset in
-            let date = calendar.date(byAdding: .day, value: -offset, to: weekEnd)
-            return days.first { $0.id == date }
+        let endKey = DayKey(weekEnd, calendar: calendar)
+        return (0 ..< 7).reversed().map { offset in
+            let key = endKey.adding(days: -offset)
+            return days.first { $0.dayKey(in: calendar) == key }
         }
     }
 
@@ -57,21 +58,26 @@ enum LetterService {
         var letters = SharedStore.loadLetters(demo: demo)
         let calendar = Calendar.current
         let weekEnd = force ? calendar.startOfDay(for: now) : dueWeekEnd(now: now)
-        guard let weekEnd, force || !letters.contains(where: { $0.weekEnd == weekEnd }) else { return nil }
+        guard let weekEnd else { return nil }
+        let weekEndKey = DayKey(weekEnd, calendar: calendar)
+        guard force || !letters.contains(where: { $0.resolvedWeekEndKey(in: calendar) == weekEndKey }) else { return nil }
 
         let week = week(endingOn: weekEnd, from: days)
         guard recordedDays(week) >= minDaysForLetter else { return nil }
         let summaries = week.compactMap { $0?.summary }
 
-        let previousText = letters.first(where: { $0.weekEnd < weekEnd })?.text
+        let previousText = letters.first(where: { $0.resolvedWeekEndKey(in: calendar) < weekEndKey })?.text
         let weathers = Dictionary(summaries.compactMap { s in s.weather.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
         let conditions = Dictionary(
             summaries.compactMap { s in s.condition.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
-        let weekStart = calendar.date(byAdding: .day, value: -6, to: weekEnd) ?? weekEnd
+        let weekStartKey = weekEndKey.adding(days: -6)
         // 只在计划确实覆盖了这一周时才带入完成进度，避免拿几周前的过期计划充当「本周安排」
         // 计划从哪天排起都有可能横跨两周：只数落在这一周里的那几天
         let planProgress: (done: Int, due: Int)? = SharedStore.loadPlan(demo: demo).flatMap { plan in
-            let inWeek = plan.items.filter { $0.date >= weekStart && $0.date <= weekEnd }
+            let inWeek = plan.items.filter {
+                let key = $0.resolvedDayKey(in: calendar)
+                return key >= weekStartKey && key <= weekEndKey
+            }
             guard !inWeek.isEmpty else { return nil }
             return WeekPlan(items: inWeek, createdAt: plan.createdAt).progress(today: weekEnd, weathers: weathers, conditions: conditions)
         }
@@ -95,16 +101,16 @@ enum LetterService {
 
         let letter = Letter(
             id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },
-            text: text, isAI: isAI, createdAt: now)
+            text: text, isAI: isAI, createdAt: now, weekEndKey: weekEndKey)
         // 写信要等 AI：这段时间 iCloud 可能已经把这周的信合并进来了。在锁里按最新的来信写回，
         // 不是强制重写时留着已有的那封，不拿刚写的盖掉
         var kept = letter
         SharedStore.updateLetters(demo: demo) { letters in
-            if !force, let existing = letters.first(where: { $0.weekEnd == weekEnd }) {
+            if !force, let existing = letters.first(where: { $0.resolvedWeekEndKey(in: calendar) == weekEndKey }) {
                 kept = existing
                 return
             }
-            letters.removeAll { $0.weekEnd == weekEnd }
+            letters.removeAll { $0.resolvedWeekEndKey(in: calendar) == weekEndKey }
             letters.append(letter)
         }
         return kept

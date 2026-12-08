@@ -40,13 +40,20 @@ enum SyncName {
     static let manual = "manual"
     static let ignored = "ignored"
 
+    static func days(_ key: DayKey) -> String {
+        "days-\(key.yearMonth)"
+    }
+
     static func days(_ date: Date, calendar: Calendar) -> String {
-        let parts = calendar.dateComponents([.year, .month], from: date)
-        return String(format: "days-%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+        days(DayKey(date, calendar: calendar))
+    }
+
+    static func letters(_ key: DayKey) -> String {
+        "letters-\(key.yearString)"
     }
 
     static func letters(_ weekEnd: Date, calendar: Calendar) -> String {
-        String(format: "letters-%04d", calendar.component(.year, from: weekEnd))
+        letters(DayKey(weekEnd, calendar: calendar))
     }
 
     static func isDays(_ name: String) -> Bool { name.hasPrefix("days-") }

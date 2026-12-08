@@ -1,5 +1,130 @@
 import Foundation
 
+/// 不带时区的日历日主键（例如 `2026-12-09`）：
+/// 跨时区出差或遇夏令时切换时，同一天不再因本地 0 点 UTC 时间戳不同而拆成两条记录或匹配不到计划。
+struct DayKey: Codable, Hashable, Comparable, Sendable, CustomStringConvertible {
+    let year: Int
+    let month: Int
+    let day: Int
+
+    var rawValue: String {
+        String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    var description: String { rawValue }
+    var yearMonth: String { String(format: "%04d-%02d", year, month) }
+    var yearString: String { String(format: "%04d", year) }
+
+    init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    /// 年月日一律按公历取，只沿用 `calendar` 的时区：系统日历设成佛历、和历时，
+    /// 取到的年份是 2567、6 这类，存下去和别的设备对不上，2 月 29 日还会解码失败、整份历史读不出来
+    init(_ date: Date, calendar: Calendar = .current) {
+        let c = Self.gregorian(in: calendar).dateComponents([.year, .month, .day], from: date)
+        self.year = c.year ?? 1970
+        self.month = c.month ?? 1
+        self.day = c.day ?? 1
+    }
+
+    init?(rawValue: String) {
+        let parts = rawValue.split(separator: "-")
+        guard parts.count == 3,
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
+              (1 ... 12).contains(m), (1 ... 31).contains(d)
+        else { return nil }
+        var comps = DateComponents()
+        comps.calendar = Self.gregorianUTC
+        comps.timeZone = Self.utc
+        comps.year = y
+        comps.month = m
+        comps.day = d
+        guard comps.isValidDate else { return nil }
+        self.year = y
+        self.month = m
+        self.day = d
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let parsed = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid DayKey: \(raw)")
+        }
+        self = parsed
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// 折算成指定日历（默认当前时区）下这一天的 0 点，供界面展示、排序与窗口计算使用
+    func startOfDay(in calendar: Calendar = .current) -> Date {
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        return Self.gregorian(in: calendar).date(from: comps) ?? Date(timeIntervalSince1970: 0)
+    }
+
+    /// 纯公历加减天数，不受夏令时 23/25 小时日影响
+    func adding(days: Int) -> DayKey {
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        guard let base = Self.gregorianUTC.date(from: comps),
+              let shifted = Self.gregorianUTC.date(byAdding: .day, value: days, to: base)
+        else { return self }
+        return DayKey(shifted, calendar: Self.gregorianUTC)
+    }
+
+    /// 两个日历日之间相差的天数（`other - self`）
+    func days(to other: DayKey) -> Int {
+        let a = startOfDay(in: Self.gregorianUTC)
+        let b = other.startOfDay(in: Self.gregorianUTC)
+        return Self.gregorianUTC.dateComponents([.day], from: a, to: b).day ?? 0
+    }
+
+    static func < (lhs: DayKey, rhs: DayKey) -> Bool {
+        (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
+    }
+
+    /// 按日历日把 `date` 折回 `calendar` 时区的 0 点；没有主键的旧记录先按 `date` 补上
+    static func anchor(_ date: inout Date, _ key: inout DayKey?, to calendar: Calendar) {
+        let resolved = key ?? DayKey(date, calendar: calendar)
+        key = resolved
+        date = resolved.startOfDay(in: calendar)
+    }
+
+    /// 和 `calendar` 同时区的公历；本来就是公历（绝大多数情况）就直接用，不新建
+    private static func gregorian(in calendar: Calendar) -> Calendar {
+        guard calendar.identifier != .gregorian else { return calendar }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = calendar.timeZone
+        return cal
+    }
+
+    private static let utc = TimeZone(secondsFromGMT: 0)!
+    /// UTC 公历：日期加减用它，也是 iCloud 上存日期的统一时区（见 `SyncChunker`）
+    static let gregorianUTC: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = utc
+        return cal
+    }()
+}
+
+extension Dictionary where Key == Date {
+    /// 按某天 0 点记的字典换成按日历日主键记
+    func keyedByDay(_ calendar: Calendar = .current) -> [DayKey: Value] {
+        Dictionary<DayKey, Value>(map { (DayKey($0.key, calendar: calendar), $0.value) }, uniquingKeysWith: { $1 })
+    }
+}
+
 enum Weather: String, Codable, CaseIterable, Sendable {
     case sunny, cloudy, showers, storm
 
@@ -21,7 +146,7 @@ enum Weather: String, Codable, CaseIterable, Sendable {
 }
 
 struct DailySummary: Codable, Sendable, Equatable {
-    let date: Date
+    var date: Date
     let hrv3d: Double?, hrvBaseline: Double?            // ms
     let restingHR: Double?, restingHRBaseline: Double?  // bpm
     let sleepHours: Double?, deepSleepRatio: Double?
@@ -39,6 +164,17 @@ struct DailySummary: Codable, Sendable, Equatable {
     /// 这天判定时的「平时睡多久」（夜数不够时是 nil）。回看过去某天的睡眠偏不偏少要跟那天的平时比，
     /// 不能拿今天的平时去套。旧记录没有这一项，回看时退回用今天的
     var sleepBaseline: Double? = nil
+    /// 不带时区的日历日主键；旧版本记录没有这一项，读取时按 `date` 回退推导
+    var dayKey: DayKey? = nil
+
+    func resolvedDayKey(in calendar: Calendar = .current) -> DayKey {
+        dayKey ?? DayKey(date, calendar: calendar)
+    }
+
+    /// 跨时区打开时，按日历日把 `date` 折回当前时区 0 点（旧记录顺手补上 `dayKey`）
+    mutating func reanchor(to calendar: Calendar = .current) {
+        DayKey.anchor(&date, &dayKey, to: calendar)
+    }
 
     /// 判定、「为什么」和那句话用的静息心率；旧记录判定时用的就是 `restingHR`
     var judgedRestingHR: Double? { weatherRestingHR ?? restingHR }
@@ -46,8 +182,8 @@ struct DailySummary: Codable, Sendable, Equatable {
     /// 那句话依据的东西一样：天气、用户自己说的、各项数据有没有到。
     /// 数值的小幅波动（手表一天进好几次 HRV）不算，同一天的话不该因此被反复重写
     /// 天气没变、但原因换了（比如 HRV 跌破了门槛、睡眠晚同步过来多了几小时）也要重写
-    func hasSameCopyBasis(as other: DailySummary, config: WeatherConfig = .standard) -> Bool {
-        date == other.date && weather == other.weather
+    func hasSameCopyBasis(as other: DailySummary, config: WeatherConfig = .standard, calendar: Calendar = .current) -> Bool {
+        resolvedDayKey(in: calendar) == other.resolvedDayKey(in: calendar) && weather == other.weather
             && feeling == other.feeling && mood == other.mood && condition == other.condition
             && hrvOff(config) == other.hrvOff(config)
             && restingHROff(config) == other.restingHROff(config)
@@ -175,29 +311,57 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
 /// 「最近这阵子」从哪天到哪天（都是当天 0 点，含首尾）
 struct ConditionSpan: Codable, Sendable, Equatable {
     let kind: Condition
-    let since: Date
+    var since: Date
     var until: Date
+    /// 不带时区的起止日历日主键；旧记录没有时按 `since` / `until` 回退推导
+    var sinceKey: DayKey? = nil
+    var untilKey: DayKey? = nil
 
     static let extensionDays = 2
 
+    func resolvedSinceKey(in calendar: Calendar = .current) -> DayKey {
+        sinceKey ?? DayKey(since, calendar: calendar)
+    }
+
+    func resolvedUntilKey(in calendar: Calendar = .current) -> DayKey {
+        untilKey ?? DayKey(until, calendar: calendar)
+    }
+
+    func reanchored(to calendar: Calendar = .current) -> ConditionSpan {
+        var next = self
+        DayKey.anchor(&next.since, &next.sinceKey, to: calendar)
+        DayKey.anchor(&next.until, &next.untilKey, to: calendar)
+        return next
+    }
+
     static func starting(_ kind: Condition, on day: Date, calendar: Calendar = .current) -> ConditionSpan {
-        let start = calendar.startOfDay(for: day)
-        let end = calendar.date(byAdding: .day, value: kind.days - 1, to: start) ?? start
-        return ConditionSpan(kind: kind, since: start, until: end)
+        let startKey = DayKey(day, calendar: calendar)
+        let endKey = startKey.adding(days: kind.days - 1)
+        return ConditionSpan(
+            kind: kind,
+            since: startKey.startOfDay(in: calendar),
+            until: endKey.startOfDay(in: calendar),
+            sinceKey: startKey,
+            untilKey: endKey
+        )
     }
 
     func covers(_ day: Date, calendar: Calendar = .current) -> Bool {
-        let day = calendar.startOfDay(for: day)
-        return day >= since && day <= until
+        let key = DayKey(day, calendar: calendar)
+        return key >= resolvedSinceKey(in: calendar) && key <= resolvedUntilKey(in: calendar)
     }
 
     func endsOn(_ day: Date, calendar: Calendar = .current) -> Bool {
-        calendar.startOfDay(for: day) == until
+        DayKey(day, calendar: calendar) == resolvedUntilKey(in: calendar)
     }
 
     func extended(calendar: Calendar = .current) -> ConditionSpan {
         var next = self
-        next.until = calendar.date(byAdding: .day, value: Self.extensionDays, to: until) ?? until
+        let startKey = resolvedSinceKey(in: calendar)
+        let newUntilKey = resolvedUntilKey(in: calendar).adding(days: Self.extensionDays)
+        next.sinceKey = startKey
+        next.untilKey = newUntilKey
+        next.until = newUntilKey.startOfDay(in: calendar)
         return next
     }
 }
@@ -431,6 +595,17 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var workoutLabel: String? = nil
 
     var id: Date { summary.date }
+    var dayKey: DayKey { summary.resolvedDayKey() }
+
+    func dayKey(in calendar: Calendar) -> DayKey {
+        summary.resolvedDayKey(in: calendar)
+    }
+
+    func reanchored(to calendar: Calendar = .current) -> DayRecord {
+        var copy = self
+        copy.summary.reanchor(to: calendar)
+        return copy
+    }
 
     /// 用户自己标的几项：体感、心情、近期状态、练完。iCloud 合并按组处理
     struct UserMarks: Equatable {
@@ -466,7 +641,7 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
 struct Letter: Codable, Sendable, Equatable, Identifiable {
     let id: UUID
     /// 这封信覆盖的 7 天里的最后一天（周日）
-    let weekEnd: Date
+    var weekEnd: Date
     let weathers: [Weather?]
     let text: String
     let isAI: Bool
@@ -474,6 +649,18 @@ struct Letter: Codable, Sendable, Equatable, Identifiable {
     /// 收藏；`starUpdatedAt` 记最后一次收藏或取消的时间，iCloud 合并时谁新用谁。可选：旧数据没有
     var isStarred: Bool? = nil
     var starUpdatedAt: Date? = nil
+    /// 不带时区的周日日历日主键；旧记录没有时按 `weekEnd` 回退推导
+    var weekEndKey: DayKey? = nil
+
+    func resolvedWeekEndKey(in calendar: Calendar = .current) -> DayKey {
+        weekEndKey ?? DayKey(weekEnd, calendar: calendar)
+    }
+
+    func reanchored(to calendar: Calendar = .current) -> Letter {
+        var copy = self
+        DayKey.anchor(&copy.weekEnd, &copy.weekEndKey, to: calendar)
+        return copy
+    }
 }
 
 /// 小组件和 Watch 读的那一份。
@@ -502,6 +689,12 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     var eveningAt: Date? = nil
     var eveningHeadline: String? = nil
     var eveningAction: String? = nil
+    /// 不带时区的日历日主键；旧快照没有时按 `date` 回退推导
+    var dayKey: DayKey? = nil
+
+    func resolvedDayKey(in calendar: Calendar = .current) -> DayKey {
+        dayKey ?? DayKey(date, calendar: calendar)
+    }
 
     /// 除了生成时间，别的都一样：小组件、手表上看到的不会变，不用再发一遍
     func hasSameContent(as other: Self) -> Bool {
@@ -533,7 +726,7 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     func forDisplay(
         on day: Date, language: AppLanguage = L10n.language, calendar: Calendar = .current
     ) -> Self? {
-        guard calendar.isDate(date, inSameDayAs: day) else { return nil }
+        guard resolvedDayKey(in: calendar) == DayKey(day, calendar: calendar) else { return nil }
         let current = atTime(day)
         guard (current.language ?? AppLanguage.zhHans.rawValue) != language.rawValue else { return current }
         var localized = current

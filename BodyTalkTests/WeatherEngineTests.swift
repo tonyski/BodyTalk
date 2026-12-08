@@ -290,7 +290,8 @@ struct SummaryBuilderTests {
         let copy = WeatherCopy(headline: "h", action: "a")
 
         // 昨天和今天各有一条带文案的记录
-        var stored = SharedStore.merged([], with: [snapshot(on: yesterday, hrv: 50), snapshot(on: today, hrv: 50)], today: today)
+        var stored = SharedStore.merged(
+            [], with: [snapshot(on: yesterday, hrv: 50), snapshot(on: today, hrv: 50)], today: today, calendar: calendar)
         #expect(stored.count == 2)
         for index in stored.indices {
             stored[index].copy = copy
@@ -299,7 +300,7 @@ struct SummaryBuilderTests {
 
         // 数据更新后重算：两天的摘要都变了
         let merged = SharedStore.merged(
-            stored, with: [snapshot(on: yesterday, hrv: 40), snapshot(on: today, hrv: 40)], today: today)
+            stored, with: [snapshot(on: yesterday, hrv: 40), snapshot(on: today, hrv: 40)], today: today, calendar: calendar)
 
         // 昨天：原样保留
         #expect(merged[0] == stored[0])
@@ -309,18 +310,18 @@ struct SummaryBuilderTests {
         #expect(merged[1].copyIsAI == true)
 
         // 摘要没变时什么都不动
-        #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today) == merged)
+        #expect(SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40)], today: today, calendar: calendar) == merged)
 
         // 天气没变、但 HRV 跌破了门槛：原因换了，那句话也作废
-        var slightlyLow = SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40, recent: 38)], today: today)
+        var slightlyLow = SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40, recent: 38)], today: today, calendar: calendar)
         #expect(slightlyLow[1].summary.weather == .cloudy) // 0 项偏离，HRV 只是略低
         slightlyLow[1].copy = copy
-        let reason = SharedStore.merged(slightlyLow, with: [snapshot(on: today, hrv: 40, recent: 34)], today: today)
+        let reason = SharedStore.merged(slightlyLow, with: [snapshot(on: today, hrv: 40, recent: 34)], today: today, calendar: calendar)
         #expect(reason[1].summary.weather == .cloudy)     // HRV 偏离一项，仍是多云
         #expect(reason[1].copy == nil)
 
         // 天气变了：那句话作废
-        let changed = SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40, recent: 20)], today: today)
+        let changed = SharedStore.merged(merged, with: [snapshot(on: today, hrv: 40, recent: 20)], today: today, calendar: calendar)
         #expect(changed[1].summary.weather != merged[1].summary.weather)
         #expect(changed[1].copy == nil)
         #expect(changed[1].copyIsAI == false)
@@ -332,20 +333,20 @@ struct SummaryBuilderTests {
         for offset in -30 ... 0 { raw.hrvDaily[calendar.date(byAdding: .day, value: offset, to: today)!] = 50 }
         // 重算开始时读到的：没说心情
         let stale = SummaryBuilder.build(from: raw, now: today.addingTimeInterval(3600), calendar: calendar)
-        var stored = SharedStore.merged([], with: [stale], today: today)
+        var stored = SharedStore.merged([], with: [stale], today: today, calendar: calendar)
         // 重算途中用户点了「心情不好」「累」或「生病了」，已经写进本地
         stored[0].summary.mood = .low
         stored[0].summary.feeling = .tired
         stored[0].summary.condition = .sick
-        let merged = SharedStore.merged(stored, with: [stale], today: today)
+        let merged = SharedStore.merged(stored, with: [stale], today: today, calendar: calendar)
         #expect(merged[0].summary.mood == .low)
         #expect(merged[0].summary.feeling == .tired)
         #expect(merged[0].summary.condition == .sick)
 
         // 只改了 condition 时同样不能被旧快照覆盖
-        var onlyCondition = SharedStore.merged([], with: [stale], today: today)
+        var onlyCondition = SharedStore.merged([], with: [stale], today: today, calendar: calendar)
         onlyCondition[0].summary.condition = .sore
-        let mergedCondition = SharedStore.merged(onlyCondition, with: [stale], today: today)
+        let mergedCondition = SharedStore.merged(onlyCondition, with: [stale], today: today, calendar: calendar)
         #expect(mergedCondition[0].summary.condition == .sore)
     }
 

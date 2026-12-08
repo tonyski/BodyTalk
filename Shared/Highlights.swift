@@ -119,18 +119,21 @@ enum Highlights {
     /// 只认看得见的事实：自己标了没练；或「健康」里那天没有够数的训练，而且近两周里记到过训练
     /// （从来不记训练的人，没记到不等于没练，不说）。自己标了练完、或「健康」里有够数的训练，都不算歇着。
     static func restedYesterday(_ days: [DayRecord], calendar: Calendar = .current) -> Bool {
-        guard let last = days.last,
-              let yesterdayDate = calendar.date(byAdding: .day, value: -1, to: last.id),
-              let yesterday = days.last(where: { $0.id == yesterdayDate })
-        else { return false }
+        guard let last = days.last else { return false }
+        let lastKey = last.dayKey(in: calendar)
+        let yesterdayKey = lastKey.adding(days: -1)
+        guard let yesterday = days.last(where: { $0.dayKey(in: calendar) == yesterdayKey }) else { return false }
         func trained(_ day: DayRecord) -> Bool? {
             if let marked = day.markedDone { return marked }
             return day.workoutMinutes.map { TrainingDone.counts(Double($0), planned: nil) }
         }
         if let marked = yesterday.markedDone { return !marked }
         if trained(yesterday) == true { return false }
-        guard let since = calendar.date(byAdding: .day, value: -trainingEvidenceDays, to: last.id) else { return false }
-        return days.contains { $0.id >= since && $0.id < last.id && trained($0) == true }
+        let sinceKey = lastKey.adding(days: -trainingEvidenceDays)
+        return days.contains {
+            let key = $0.dayKey(in: calendar)
+            return key >= sinceKey && key < lastKey && trained($0) == true
+        }
     }
 
     /// 周日来信末尾的「本周之最」：一条确定的事实，本地算好，不交给 AI 写。
@@ -260,12 +263,11 @@ enum Highlights {
     /// 从 `end` 往前数，日期一天不断的那一段记录，从旧到新。
     private static func consecutive(_ days: [DayRecord], endingOn end: Date, calendar: Calendar) -> [DayRecord] {
         var chain: [DayRecord] = []
-        var expected = end
+        var expected = DayKey(end, calendar: calendar)
         for day in days.reversed() {
-            guard day.id == expected else { break }
+            guard day.dayKey(in: calendar) == expected else { break }
             chain.insert(day, at: 0)
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: expected) else { break }
-            expected = previous
+            expected = expected.adding(days: -1)
         }
         return chain
     }

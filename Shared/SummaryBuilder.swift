@@ -86,7 +86,8 @@ enum SummaryBuilder {
             mood: mood,
             condition: condition,
             weatherRestingHR: restingHR,
-            sleepBaseline: input.sleepBaseline
+            sleepBaseline: input.sleepBaseline,
+            dayKey: DayKey(today, calendar: calendar)
         )
         return TodaySnapshot(
             summary: summary,

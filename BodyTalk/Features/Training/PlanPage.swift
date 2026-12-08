@@ -1500,8 +1500,9 @@ struct PlanPage: View {
     }
 
     private func canMark(_ item: PlanItem, weathers: [Date: Weather]) -> Bool {
-        item.date <= today
-            && model.days.contains { $0.id == item.date }
+        let itemKey = item.resolvedDayKey(in: calendar)
+        return itemKey <= DayKey(today, calendar: calendar)
+            && model.days.contains { $0.dayKey(in: calendar) == itemKey }
             && TrainingDone.canMark(
                 weather: weathers[item.date],
                 // 生病改成休息的日子和雷雨、休息日一样：没练不给标，和首页一致

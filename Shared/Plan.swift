@@ -117,7 +117,7 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
         var isDefaultSession = false
     }
     /// 当天 0 点
-    let date: Date
+    var date: Date
     /// 例如「间歇跑」「上肢力量」「休息」
     let title: String
     let minutes: Int?
@@ -138,8 +138,20 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     var recordedIsManual: Bool? = nil
     /// 用户自己标的练没练（见 DayRecord.markedDone）：true 练完、false 没练、nil 跟着「健康」
     var markedDone: Bool? = nil
+    /// 不带时区的日历日主键；旧安排没有时按 `date` 回退推导
+    var dayKey: DayKey? = nil
 
     var id: Date { date }
+
+    func resolvedDayKey(in calendar: Calendar = .current) -> DayKey {
+        dayKey ?? DayKey(date, calendar: calendar)
+    }
+
+    func reanchored(to calendar: Calendar = .current) -> PlanItem {
+        var copy = self
+        DayKey.anchor(&copy.date, &copy.dayKey, to: calendar)
+        return copy
+    }
 
     var usesDefaultTitle: Bool {
         guard intensity != .rest else { return false }
@@ -206,15 +218,19 @@ struct WeekPlan: Codable, Sendable, Equatable {
     let items: [PlanItem]
     let createdAt: Date
 
+    func reanchored(to calendar: Calendar = .current) -> WeekPlan {
+        WeekPlan(items: items.map { $0.reanchored(to: calendar) }, createdAt: createdAt)
+    }
+
     func item(on date: Date, calendar: Calendar = .current) -> PlanItem? {
-        let day = calendar.startOfDay(for: date)
-        return items.first { $0.date == day }
+        let key = DayKey(date, calendar: calendar)
+        return items.first { $0.resolvedDayKey(in: calendar) == key }
     }
 
     /// 最后一天已经过去：这份安排过完了
     func isOver(today: Date, calendar: Calendar = .current) -> Bool {
-        guard let last = items.last?.date else { return true }
-        return last < calendar.startOfDay(for: today)
+        guard let last = items.last else { return true }
+        return last.resolvedDayKey(in: calendar) < DayKey(today, calendar: calendar)
     }
 
     /// 用「健康」里的训练记录标出哪几天练过。只看到今天为止的日子。
@@ -231,11 +247,16 @@ struct WeekPlan: Codable, Sendable, Equatable {
         today: Date,
         calendar: Calendar = .current
     ) -> WeekPlan {
-        let end = calendar.startOfDay(for: today)
-        let byDay = Dictionary(grouping: workouts) { calendar.startOfDay(for: $0.date) }
+        let endKey = DayKey(today, calendar: calendar)
+        let byDay = Dictionary(grouping: workouts) { DayKey($0.date, calendar: calendar) }
+        let marksByKey = marks.keyedByDay(calendar)
+        let weathersByKey = weathers.keyedByDay(calendar)
+        let moodsByKey = moods.keyedByDay(calendar)
+        let conditionsByKey = conditions.keyedByDay(calendar)
         let items = items.map { item -> PlanItem in
             var item = item
-            guard item.date <= end else {
+            let itemKey = item.resolvedDayKey(in: calendar)
+            guard itemKey <= endKey else {
                 item.doneMinutes = nil
                 item.recordedMinutes = nil
                 item.actualSport = nil
@@ -245,7 +266,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
                 return item
             }
 
-            let dayWorkouts = byDay[item.date] ?? []
+            let dayWorkouts = byDay[itemKey] ?? []
             let plannedSport = item.resolvedSport
             let eligible = TrainingDone.eligibleWorkouts(dayWorkouts, for: plannedSport)
             let eligibleMinutes = eligible.reduce(0) { $0 + $1.minutes }
@@ -267,9 +288,9 @@ struct WeekPlan: Codable, Sendable, Equatable {
                 item.recordedIsManual = nil
             }
 
-            let adjusted = weathers[item.date].map {
+            let adjusted = weathersByKey[itemKey].map {
                 PlanAdjuster.adjust(
-                    item, weather: $0, mood: moods[item.date], condition: conditions[item.date], sport: sport)
+                    item, weather: $0, mood: moodsByKey[itemKey], condition: conditionsByKey[itemKey], sport: sport)
             }
             // 雷雨、生病改成休息的日子，和原本的休息日一样不自动打勾
             let isRestOrStorm = item.intensity == .rest || (adjusted?.restsInstead ?? false)
@@ -283,7 +304,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
                     item.doneMinutes = nil
                 }
             }
-            item.markedDone = marks[item.date]
+            item.markedDone = marksByKey[itemKey]
             return item
         }
         return WeekPlan(items: items, createdAt: createdAt)
@@ -296,24 +317,27 @@ struct WeekPlan: Codable, Sendable, Equatable {
         today: Date, weathers: [Date: Weather] = [:], conditions: [Date: Condition] = [:],
         calendar: Calendar = .current
     ) -> (done: Int, due: Int) {
-        let day = calendar.startOfDay(for: today)
+        let dayKey = DayKey(today, calendar: calendar)
+        let weathersByKey = weathers.keyedByDay(calendar)
+        let conditionsByKey = conditions.keyedByDay(calendar)
         let due = items.filter { item in
             guard item.intensity != .rest else { return false }
-            if item.isDone { return item.date <= day }
-            let rested = (weathers[item.date].map(PlanAdjuster.restsOn) ?? false)
-                || PlanAdjuster.restsOn(conditions[item.date], intensity: item.intensity)
-            return item.date < day && !rested
+            let itemKey = item.resolvedDayKey(in: calendar)
+            if item.isDone { return itemKey <= dayKey }
+            let rested = (weathersByKey[itemKey].map(PlanAdjuster.restsOn) ?? false)
+                || PlanAdjuster.restsOn(conditionsByKey[itemKey], intensity: item.intensity)
+            return itemKey < dayKey && !rested
         }
         return (due.filter(\.isDone).count, due.count)
     }
 
     /// 把两天的安排内容互换（支持任意两天互换，不仅限于休息日）。日期、已完成状态保留各自当天。
     func swapping(_ dateA: Date, with dateB: Date, calendar: Calendar = .current) -> WeekPlan {
-        let dayA = calendar.startOfDay(for: dateA)
-        let dayB = calendar.startOfDay(for: dateB)
-        guard dayA != dayB,
-              let idxA = items.firstIndex(where: { $0.date == dayA }),
-              let idxB = items.firstIndex(where: { $0.date == dayB })
+        let keyA = DayKey(dateA, calendar: calendar)
+        let keyB = DayKey(dateB, calendar: calendar)
+        guard keyA != keyB,
+              let idxA = items.firstIndex(where: { $0.resolvedDayKey(in: calendar) == keyA }),
+              let idxB = items.firstIndex(where: { $0.resolvedDayKey(in: calendar) == keyB })
         else { return self }
         var next = items
         let a = items[idxA], b = items[idxB]
@@ -321,19 +345,21 @@ struct WeekPlan: Codable, Sendable, Equatable {
             date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity, sport: b.sport,
             isDefaultSession: b.isDefaultSession,
             doneMinutes: a.doneMinutes, recordedMinutes: a.recordedMinutes, actualSport: a.actualSport,
-            actualLabel: a.actualLabel, recordedIsManual: a.recordedIsManual, markedDone: a.markedDone)
+            actualLabel: a.actualLabel, recordedIsManual: a.recordedIsManual, markedDone: a.markedDone,
+            dayKey: a.resolvedDayKey(in: calendar))
         next[idxB] = PlanItem(
             date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity, sport: a.sport,
             isDefaultSession: a.isDefaultSession,
             doneMinutes: b.doneMinutes, recordedMinutes: b.recordedMinutes, actualSport: b.actualSport,
-            actualLabel: b.actualLabel, recordedIsManual: b.recordedIsManual, markedDone: b.markedDone)
+            actualLabel: b.actualLabel, recordedIsManual: b.recordedIsManual, markedDone: b.markedDone,
+            dayKey: b.resolvedDayKey(in: calendar))
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
     /// 替换某一天的训练内容，保留当天的日期与已完成状态。
     func replacing(_ date: Date, with draft: PlanItem.Draft, calendar: Calendar = .current) -> WeekPlan {
-        let day = calendar.startOfDay(for: date)
-        guard let index = items.firstIndex(where: { $0.date == day }) else { return self }
+        let key = DayKey(date, calendar: calendar)
+        guard let index = items.firstIndex(where: { $0.resolvedDayKey(in: calendar) == key }) else { return self }
         var next = items
         let current = items[index]
         let isRest = draft.intensity == .rest
@@ -353,17 +379,18 @@ struct WeekPlan: Codable, Sendable, Equatable {
             actualSport: current.actualSport,
             actualLabel: current.actualLabel,
             recordedIsManual: current.recordedIsManual,
-            markedDone: current.markedDone
+            markedDone: current.markedDone,
+            dayKey: current.resolvedDayKey(in: calendar)
         )
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
     /// 标记或取消某一天的「练完了」状态。
     func marking(_ date: Date, done: Bool, calendar: Calendar = .current) -> WeekPlan {
-        let day = calendar.startOfDay(for: date)
+        let key = DayKey(date, calendar: calendar)
         let next = items.map { item -> PlanItem in
             var item = item
-            if item.date == day { item.markedDone = done }
+            if item.resolvedDayKey(in: calendar) == key { item.markedDone = done }
             return item
         }
         return WeekPlan(items: next, createdAt: createdAt)
@@ -417,7 +444,7 @@ struct WeekPlan: Codable, Sendable, Equatable {
             byDate[date] = PlanItem(
                 date: date, title: title,
                 minutes: intensity == .rest ? nil : minutes, intensity: intensity, sport: sport,
-                isDefaultSession: false)
+                isDefaultSession: false, dayKey: DayKey(date, calendar: calendar))
         }
         return WeekPlan(items: byDate.values.sorted { $0.date < $1.date }, createdAt: Date())
     }
@@ -496,7 +523,7 @@ struct PlanDraft: Sendable, Equatable {
             let existing = isAdjustment ? original?.items ?? [] : []
             let replacements = Dictionary(proposed.map { ($0.date, $0) }, uniquingKeysWith: { _, latest in latest })
             let changedDates = Set(proposed.filter { candidate in
-                guard let old = original?.item(on: candidate.date), isAdjustment else { return true }
+                guard let old = original?.item(on: candidate.date, calendar: calendar), isAdjustment else { return true }
                 if old.intensity == .rest && candidate.intensity == .rest { return false }
                 return candidate.displayTitle != old.displayTitle || candidate.minutes != old.minutes
                     || candidate.intensity != old.intensity || candidate.resolvedSport != old.resolvedSport
@@ -520,7 +547,7 @@ struct PlanDraft: Sendable, Equatable {
                 guard first.intensity == .hard, second.intensity == .hard,
                       changedDates.contains(first.date) || changedDates.contains(second.date)
                 else { continue }
-                if calendar.dateComponents([.day], from: first.date, to: second.date).day == 1 {
+                if first.resolvedDayKey(in: calendar).days(to: second.resolvedDayKey(in: calendar)) == 1 {
                     throw ValidationError.invalidSchedule
                 }
             }
@@ -834,8 +861,9 @@ enum PlanTemplate {
             !allowed.contains($0.date) && $0.intensity == .hard
         }.map(\.date))
         let items = target.dates.map { date -> PlanItem in
+            let key = DayKey(date, calendar: target.calendar)
             guard let workout = training[date] else {
-                return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest)
+                return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest, dayKey: key)
             }
             let neighbors = [-1, 1].compactMap { target.calendar.date(byAdding: .day, value: $0, to: date) }
             let intensity: PlanIntensity
@@ -849,11 +877,11 @@ enum PlanTemplate {
             if workout.isDefaultSession == false {
                 let mins = intensity == .easy ? min(workout.minutes ?? 30, 30) : (workout.minutes ?? 45)
                 return PlanItem(date: date, title: workout.title, minutes: mins,
-                                intensity: intensity, sport: workout.sport, isDefaultSession: false)
+                                intensity: intensity, sport: workout.sport, isDefaultSession: false, dayKey: key)
             }
             let session = (workout.sport ?? .mixed).defaultSession(for: intensity)
             return PlanItem(date: date, title: session.title, minutes: session.minutes,
-                            intensity: intensity, sport: workout.sport, isDefaultSession: true)
+                            intensity: intensity, sport: workout.sport, isDefaultSession: true, dayKey: key)
         }
         return try target.draft(from: WeekPlan(items: items, createdAt: target.today), note: note)
     }
@@ -907,8 +935,9 @@ enum PlanTemplate {
         }
         let items = (0 ..< 7).compactMap { offset -> PlanItem? in
             guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            let key = DayKey(date, calendar: calendar)
             guard let index = trainingDays.firstIndex(of: offset) else {
-                return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest)
+                return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest, dayKey: key)
             }
             if keepTodayAsDone, offset == 0, let todayWorkout {
                 let actualSport = (todayWorkout.sport == .mixed) ? nil : todayWorkout.sport
@@ -928,7 +957,8 @@ enum PlanTemplate {
                     doneMinutes: todayWorkout.minutes,
                     recordedMinutes: todayWorkout.minutes,
                     actualSport: actualSport,
-                    actualLabel: title
+                    actualLabel: title,
+                    dayKey: key
                 )
             }
             // 蛇形轮排（跑、力、力、跑……）：强度顺序固定为中、轻、高、轻，单纯轮流会让第二项永远落在轻松日
@@ -946,7 +976,8 @@ enum PlanTemplate {
                     minutes: session.minutes,
                     intensity: intensity,
                     sport: chosenSport == .mixed ? nil : chosenSport,
-                    isDefaultSession: true
+                    isDefaultSession: true,
+                    dayKey: key
                 )
             case let .custom(name):
                 let intensity: PlanIntensity = (avoidHard && rawIntensity == .hard) ? .moderate : rawIntensity
@@ -957,7 +988,8 @@ enum PlanTemplate {
                     minutes: minutes,
                     intensity: intensity,
                     sport: nil,
-                    isDefaultSession: false
+                    isDefaultSession: false,
+                    dayKey: key
                 )
             }
         }

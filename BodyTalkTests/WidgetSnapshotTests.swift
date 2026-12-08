@@ -139,4 +139,22 @@ struct WidgetSnapshotTests {
         let late = day.addingTimeInterval(23 * 3600)
         #expect(snapshot.forDisplay(on: late, language: .zhHans) == snapshot)
     }
+
+    @Test func snapshotWithDayKeyMatchesSameCalendarDayAcrossTimezones() {
+        var beijing = Calendar(identifier: .gregorian)
+        beijing.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        var sf = Calendar(identifier: .gregorian)
+        sf.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+
+        let dec9Key = DayKey(year: 2026, month: 12, day: 9)
+        let snapshot = WidgetSnapshot(
+            date: dec9Key.startOfDay(in: beijing), weather: .sunny, headline: "晴。", action: "跑步",
+            updatedAt: dec9Key.startOfDay(in: beijing), language: AppLanguage.zhHans.rawValue,
+            dayKey: dec9Key
+        )
+        let sfNoon = dec9Key.startOfDay(in: sf).addingTimeInterval(12 * 3600)
+        #expect(snapshot.forDisplay(on: sfNoon, language: .zhHans, calendar: sf) != nil)
+        let sfPrevDay = DayKey(year: 2026, month: 12, day: 8).startOfDay(in: sf).addingTimeInterval(12 * 3600)
+        #expect(snapshot.forDisplay(on: sfPrevDay, language: .zhHans, calendar: sf) == nil)
+    }
 }

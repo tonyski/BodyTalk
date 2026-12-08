@@ -33,7 +33,8 @@ enum Outputs {
             mentionsPrivate: snapshot.summary.condition != nil || snapshot.summary.mood == .low,
             eveningAt: tonight == nil ? nil : eveningAt,
             eveningHeadline: tonight?.headline,
-            eveningAction: tonight?.action
+            eveningAction: tonight?.action,
+            dayKey: snapshot.summary.resolvedDayKey()
         )
         // 内容和上次发出去的一样（只是又算了一遍）：不重写文件、不让小组件重载、不再推给手表
         let span = Perf.begin("publish")
@@ -87,7 +88,8 @@ enum Outputs {
         let scenario = DemoScenario.current
         guard case let .ready(snapshot, days, raw) = await TodayPipeline.run(),
               scenario == DemoScenario.current else { return }
-        let todayRecord = days.last { $0.id == snapshot.summary.date }
+        let todayKey = snapshot.summary.resolvedDayKey()
+        let todayRecord = days.last { $0.dayKey == todayKey }
         let planToday = PlanService.today(for: snapshot.summary)
         let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: TodayPipeline.isDemo)
         let activeWorkouts = raw.workouts.filter { !ignored.contains($0.stableID) }
@@ -405,8 +407,9 @@ enum MorningNotifier {
             lastSeen: UserDefaults.standard.object(forKey: seenKey) as? Date, now: now, calendar: calendar)
         let isDemo = TodayPipeline.isDemo
         let days = SharedStore.loadDays(demo: isDemo)  // 体感按钮和来信提醒共用，读一次
+        let todayKey = DayKey(now, calendar: calendar)
         // 今天已经说过体感（比如在手表上）就不再带按钮；以后几天还不知道，先都带上
-        let feltToday = days.contains { $0.id == startOfToday && $0.summary.feeling != nil }
+        let feltToday = days.contains { $0.dayKey(in: calendar) == todayKey && $0.summary.feeling != nil }
         // 没戴表的人每天要先说体感才出天气：推送直接问这一句，长按就能答
         let asksFeeling = !isDemo && SharedStore.loadToday(demo: isDemo)?.dataProfile != .wearable
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults

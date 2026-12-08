@@ -80,19 +80,44 @@ enum SharedStore {
         storeLock.withLock(body)
     }
 
-    /// 从旧到新。
+    /// 从旧到新。跨时区打开时按 `DayKey` 折算回当前时区 0 点并去重，消除历史遗留的同日双记录。
     static func loadDays(demo: Bool = false) -> [DayRecord] {
         storeLock.withLock {
-            (load([DayRecord].self, from: daysFile(demo: demo)) ?? []).sorted { $0.id < $1.id }
+            let loaded = load([DayRecord].self, from: daysFile(demo: demo)) ?? []
+            return deduplicatedDays(loaded.map { $0.reanchored(to: .current) })
         }
     }
 
     @discardableResult
     static func saveDays(_ days: [DayRecord], demo: Bool = false) -> Bool {
         storeLock.withLock {
+            let normalized = deduplicatedDays(days.map { $0.reanchored(to: .current) })
             // 留一年，够回看也够调阈值
-            save(Array(days.sorted { $0.id < $1.id }.suffix(366)), to: daysFile(demo: demo))
+            return save(Array(normalized.suffix(366)), to: daysFile(demo: demo))
         }
+    }
+
+    /// 按日历日去重并从旧到新排好：若旧版本跨时区留了同一天两条记录，保留非占位、有文案或编辑较新的那条
+    private static func deduplicatedDays(_ days: [DayRecord], calendar: Calendar = .current) -> [DayRecord] {
+        var byKey: [DayKey: DayRecord] = [:]
+        for record in days {
+            let key = record.dayKey(in: calendar)
+            guard let existing = byKey[key] else {
+                byKey[key] = record
+                continue
+            }
+            let existingAwaiting = existing.awaitingHealthSummary == true
+            let recordAwaiting = record.awaitingHealthSummary == true
+            let preferNew: Bool = if existingAwaiting != recordAwaiting {
+                !recordAwaiting
+            } else if (existing.copy != nil) != (record.copy != nil) {
+                record.copy != nil
+            } else {
+                (record.userEditedAt ?? .distantPast) >= (existing.userEditedAt ?? .distantPast)
+            }
+            if preferNew { byKey[key] = record }
+        }
+        return byKey.values.sorted { $0.dayKey(in: calendar) < $1.dayKey(in: calendar) }
     }
 
     /// 用新算出的摘要更新历史并存盘；同时可选同步回填窗口内的训练摘要（一次加锁、一次读盘、有变更才写盘）。
@@ -106,13 +131,17 @@ enum SharedStore {
         demo: Bool = false
     ) -> [DayRecord] {
         storeLock.withLock {
+            let calendar = Calendar.current
             let existing = loadDays(demo: demo)
-            var days = merged(existing, with: snapshots, today: today)
+            var days = merged(existing, with: snapshots, today: today, calendar: calendar)
             if !window.isEmpty {
+                let windowKeys = Set(window.map { DayKey($0, calendar: calendar) })
+                let workoutsByKey = workoutSummaries.keyedByDay(calendar)
+                let stepsByKey = steps.keyedByDay(calendar)
                 for index in days.indices {
-                    let day = days[index].id
-                    guard window.contains(day) else { continue }
-                    let summary = workoutSummaries[day]
+                    let key = days[index].dayKey(in: calendar)
+                    guard windowKeys.contains(key) else { continue }
+                    let summary = workoutsByKey[key]
                     let minutes = summary?.minutes
                     let sports: [Profile.Sport]? = (summary?.sports.isEmpty == false) ? summary?.sports : nil
                     let label = sports == nil ? summary?.label : nil
@@ -124,7 +153,7 @@ enum SharedStore {
                         days[index].workoutLabel = label
                     }
                     // 步数随数据更新，不动那天的天气和那句话；这次没读到（锁屏时读不了「健康」）就保留上次的
-                    if let count = steps[day], days[index].steps != count { days[index].steps = count }
+                    if let count = stepsByKey[key], days[index].steps != count { days[index].steps = count }
                 }
             }
             if days != existing { saveDays(days, demo: demo) }
@@ -133,39 +162,45 @@ enum SharedStore {
     }
 
     /// 合并规则（纯函数）：只有今天的记录会随数据更新；过去的日子一旦记下就不再改写，
-    /// 那天的天气和那句话保持用户当天实际看到的样子。
-    static func merged(_ existing: [DayRecord], with snapshots: [TodaySnapshot], today: Date) -> [DayRecord] {
-        var byDate = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    /// 那天的天气和那句话保持用户当天实际看到的样子。按日历日 `DayKey` 匹配，跨时区不拆重复记录。
+    static func merged(
+        _ existing: [DayRecord], with snapshots: [TodaySnapshot], today: Date, calendar: Calendar = .current
+    ) -> [DayRecord] {
+        let todayKey = DayKey(today, calendar: calendar)
+        // 两边都按同一时区折算、补齐主键，摘要才比得出「一样」
+        var byKey = Dictionary(existing.map { ($0.dayKey(in: calendar), $0.reanchored(to: calendar)) }, uniquingKeysWith: { $1 })
         for snapshot in snapshots {
-            let date = snapshot.summary.date
-            guard var record = byDate[date] else {
-                byDate[date] = DayRecord(summary: snapshot.summary)
+            var summary = snapshot.summary
+            summary.reanchor(to: calendar)
+            let key = summary.resolvedDayKey(in: calendar)
+            guard var record = byKey[key] else {
+                byKey[key] = DayRecord(summary: summary)
                 continue
             }
             // 体感、心情、近期状态只有用户点按会改，重算只是把它们带回去。和本地记的对不上，说明这次重算读完之后用户又点了：
             // 这份摘要已经过时，不拿它覆盖（点按那边会再刷新一次），免得把刚点的又改回去
-            let canRefresh = date == today || record.awaitingHealthSummary == true
-            if canRefresh, record.summary.feeling != snapshot.summary.feeling
-                || record.summary.mood != snapshot.summary.mood
-                || record.summary.condition != snapshot.summary.condition {
+            let canRefresh = key == todayKey || record.awaitingHealthSummary == true
+            if canRefresh, record.summary.feeling != summary.feeling
+                || record.summary.mood != summary.mood
+                || record.summary.condition != summary.condition {
                 continue
             }
-            if canRefresh, record.summary != snapshot.summary || record.awaitingHealthSummary == true {
+            if canRefresh, record.summary != summary || record.awaitingHealthSummary == true {
                 // 结论或数据有没有到变了，原来的文案作废；只是数值小幅波动就留着那句话
-                if record.awaitingHealthSummary == true || !record.summary.hasSameCopyBasis(as: snapshot.summary) {
+                if record.awaitingHealthSummary == true || !record.summary.hasSameCopyBasis(as: summary, calendar: calendar) {
                     record.discardCopy()
                 }
-                record.summary = snapshot.summary
+                record.summary = summary
                 record.awaitingHealthSummary = nil
-                byDate[date] = record
-            } else if date == today, record.copy != nil,
+                byKey[key] = record
+            } else if key == todayKey, record.copy != nil,
                       !record.copyMatchesCurrentLanguage {
                 // 系统语言变了，今天的文案按新语言重写（兼容老版本 nil 视作简体中文）
                 record.discardCopy()
-                byDate[date] = record
+                byKey[key] = record
             }
         }
-        return byDate.values.sorted { $0.id < $1.id }
+        return byKey.values.sorted { $0.dayKey(in: calendar) < $1.dayKey(in: calendar) }
     }
 
     /// 某天的那句话作废（今天的安排、主要运动变了时用）
@@ -179,8 +214,9 @@ enum SharedStore {
         _ date: Date, demo: Bool = false, now: Date = Date(), _ change: (inout DayRecord) -> Void
     ) -> [DayRecord] {
         storeLock.withLock {
+            let targetKey = DayKey(date)
             var days = loadDays(demo: demo)
-            guard let index = days.firstIndex(where: { $0.id == date }) else { return days }
+            guard let index = days.firstIndex(where: { $0.dayKey == targetKey }) else { return days }
             let marks = days[index].userMarks
             change(&days[index])
             // 用户标的几项变了（包括取消）就记下时间：iCloud 合并靠它判断谁新
@@ -235,7 +271,9 @@ enum SharedStore {
 
     /// 从新到旧。
     static func loadLetters(demo: Bool = false) -> [Letter] {
-        (load([Letter].self, from: DemoFile.letters.name(demo: demo)) ?? []).sorted { $0.weekEnd > $1.weekEnd }
+        (load([Letter].self, from: DemoFile.letters.name(demo: demo)) ?? [])
+            .map { $0.reanchored(to: .current) }
+            .sorted { $0.resolvedWeekEndKey() > $1.resolvedWeekEndKey() }
     }
 
     static func saveLetters(_ letters: [Letter], demo: Bool = false) {
@@ -341,23 +379,25 @@ enum SharedStore {
     // MARK: - 最近这阵子（生病、酸痛……），只存一段
 
     static func loadCondition(demo: Bool = false) -> ConditionSpan? {
-        load(ConditionSpan.self, from: DemoFile.condition.name(demo: demo))
+        load(ConditionSpan.self, from: DemoFile.condition.name(demo: demo))?
+            .reanchored(to: .current)
     }
 
     /// 传 nil 表示没有了
     static func saveCondition(_ span: ConditionSpan?, demo: Bool = false) {
-        storeLock.withLock { save(span, orRemove: DemoFile.condition.name(demo: demo)) }
+        storeLock.withLock { save(span?.reanchored(to: .current), orRemove: DemoFile.condition.name(demo: demo)) }
     }
 
     // MARK: - 本周安排
 
     static func loadPlan(demo: Bool = false) -> WeekPlan? {
-        load(WeekPlan.self, from: DemoFile.plan.name(demo: demo))
+        load(WeekPlan.self, from: DemoFile.plan.name(demo: demo))?
+            .reanchored(to: .current)
     }
 
     /// 传 nil 表示删掉这份安排。
     static func savePlan(_ plan: WeekPlan?, demo: Bool = false) {
-        storeLock.withLock { save(plan, orRemove: DemoFile.plan.name(demo: demo)) }
+        storeLock.withLock { save(plan?.reanchored(to: .current), orRemove: DemoFile.plan.name(demo: demo)) }
     }
 
     // MARK: - 近 7 天训练汇总（缓存，避免启动时训练页卡片突然插入）
@@ -465,16 +505,18 @@ enum SharedStore {
     @discardableResult
     static func recordFeeling(_ feeling: Feeling, at capturedAt: Date, calendar: Calendar = .current) -> Bool {
         storeLock.withLock {
-            let day = calendar.startOfDay(for: capturedAt)
+            let key = DayKey(capturedAt, calendar: calendar)
+            let day = key.startOfDay(in: calendar)
             var days = loadDays()
             let index: Int
-            if let existing = days.firstIndex(where: { $0.id == day }) {
+            if let existing = days.firstIndex(where: { $0.dayKey(in: calendar) == key }) {
                 index = existing
             } else {
                 index = days.count
                 days.append(DayRecord(summary: DailySummary(
                     date: day, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
-                    sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: nil
+                    sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: nil,
+                    dayKey: key
                 )))
                 days[index].awaitingHealthSummary = true
             }
