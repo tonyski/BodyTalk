@@ -133,7 +133,7 @@ enum Prompts {
             Rules for data:
             - Only use the numbers provided. Never invent or estimate missing numbers; ignore missing fields.
             - Call baseline "your usual" in conversation — avoid clinical jargon like "baseline", "deviation", or "threshold".
-            - Make numbers human: express ratios as percentages (0.18 → 18%), keep sleep to one decimal place, round HRV and heart rate to whole numbers.\(Fmt.usesMiles ? "\n            - Use miles (mi) and min/mi for running, walking, and cycling distances (convert km from tool results; keep swimming in m/km)." : "")
+            - Make numbers human: express ratios as percentages (0.18 → 18%), keep sleep to one decimal place, round HRV and heart rate to whole numbers.\(Fmt.usesMiles ? "\n- Use miles (mi) and min/mi for running, walking, and cycling distances (convert km from tool results; keep swimming in m/km)." : "")
             - Lower HRV or higher resting heart rate than usual means the body is still recovering; the reverse means good recovery.
             - Training load is relative: never quote the raw load number — compare it to usual (e.g., percentage more/less, or a multiple like 1.5x).
             - These metrics only reflect physical recovery and load, never emotions. Never infer happiness, anxiety, or sadness from metrics — only rely on self_reported_mood or what the user explicitly says.
