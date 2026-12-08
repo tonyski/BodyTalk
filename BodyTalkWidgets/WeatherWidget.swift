@@ -191,7 +191,7 @@ struct WeatherWidgetView: View {
                 : "\(weather.stateText) · \(today.action)"
         }
         return today.showsDemoTag
-            ? L10n.pick(zhHans: "演示 · \(text)", zhHant: "演示 · \(text)", en: "Demo · \(text)")
+            ? L10n.pick(zhHans: "演示 · \(text)", zhHant: "示範 · \(text)", en: "Demo · \(text)")
             : text
     }
 }

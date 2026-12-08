@@ -337,7 +337,7 @@ struct HealthKitSource: HealthDataSource {
         case .coreTraining: L10n.pick(zhHans: "核心训练", zhHant: "核心訓練", en: "Core Training")
         case .crossTraining: L10n.pick(zhHans: "交叉训练", zhHant: "交叉訓練", en: "Cross Training")
         case .highIntensityIntervalTraining: "HIIT"
-        case .cycling: L10n.pick(zhHans: "骑行", zhHant: "騎行", en: "Cycling")
+        case .cycling: L10n.pick(zhHans: "骑行", zhHant: "騎車", en: "Cycling")
         case .swimming: L10n.pick(zhHans: "游泳", zhHant: "游泳", en: "Swimming")
         case .walking: L10n.pick(zhHans: "步行", zhHant: "步行", en: "Walking")
         case .hiking: L10n.pick(zhHans: "徒步", zhHant: "健行", en: "Hiking")

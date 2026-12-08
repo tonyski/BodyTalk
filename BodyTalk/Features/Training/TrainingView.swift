@@ -272,7 +272,7 @@ struct TrainingView: View {
                     placeholder: entry.placeholder,
                     text: $draft,
                     limit: limit,
-                    submitTitle: L10n.pick(zhHans: "添加", zhHant: "添加", en: "Add"),
+                    submitTitle: L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"),
                     onSubmit: { add(draft) },
                     onCancel: { adding = nil }
                 )

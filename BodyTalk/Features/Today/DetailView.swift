@@ -560,7 +560,7 @@ private struct SignalReading {
                 let days = min(snapshot.baselineDays, c.minBaselineDays)
                 caption = L10n.pick(
                     zhHans: "攒满 \(c.minBaselineDays) 天才参与判定，已有 \(days) 天",
-                    zhHant: "攢滿 \(c.minBaselineDays) 天才參與判定，已有 \(days) 天",
+                    zhHant: "累積滿 \(c.minBaselineDays) 天才參與判定，已有 \(days) 天",
                     en: "Counts after \(c.minBaselineDays) days · \(days) so far"
                 )
                 progress = Double(days) / Double(c.minBaselineDays)

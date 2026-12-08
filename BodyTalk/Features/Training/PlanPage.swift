@@ -225,32 +225,22 @@ struct PlanPage: View {
     }
 
     /// 让偶人调整的次数已知用完（演示不限）：「调整」里不放偶人的几种调法，只说一句、留「重新选类型和天数」在本机排。
-    /// 免费用户的调整单独计次，不占那 1 次完整排课体验
+    /// 免费用户的调整和排课共用一次性的那几次
     private var adjustQuotaUsedUp: Bool {
         !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiAdjustsUsedUp
     }
 
     private var adjustNote: String? {
         if adjustQuotaUsedUp { return Self.adjustQuotaNote }
-        guard !model.isDemo, AIConsent.current == .granted, let left = Membership.shared.freeAdjustsLeft else { return nil }
-        return L10n.pick(zhHans: "免费还能让偶人调 \(left) 次。",
-                         zhHant: "免費還能讓偶人調 \(left) 次。",
-                         en: left == 1 ? "1 free Dollman adjustment left." : "\(left) free Dollman adjustments left.")
+        guard !model.isDemo, AIConsent.current == .granted, let left = Membership.shared.freePlansLeft else { return nil }
+        return L10n.pick(zhHans: "免费还能让偶人排 \(left) 次。",
+                         zhHant: "免費還能讓偶人排 \(left) 次。",
+                         en: left == 1 ? "1 free Dollman plan left." : "\(left) free Dollman plans left.")
     }
 
     /// 让偶人调整的次数用完时的说明：原安排保留，可以在本机重排
     private static var adjustQuotaNote: String {
-        if Membership.shared.isActivated { return planQuotaNote(planned: false) }
-        let total = Membership.shared.freeAdjusts
-        // 那 1 次完整排课体验还没用时，重新选类型和天数仍由偶人来排：不说成「在本机排」
-        if Membership.shared.hasFreeAIPlan {
-            return L10n.pick(zhHans: "免费的 \(total) 次调整用完了。可以重新选类型和天数让偶人重排一次，或者开通会员让偶人帮你调。",
-                             zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數讓偶人重排一次，或者開通會員讓偶人幫你調。",
-                             en: "Your \(total) free adjustments are used. Change workouts & days to have Dollman replan once, or go Pro to have Dollman adjust.")
-        }
-        return L10n.pick(zhHans: "免费的 \(total) 次调整用完了。可以重新选类型和天数直接排，或者开通会员让偶人帮你调。",
-                         zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數直接排，或者開通會員讓偶人幫你調。",
-                         en: "Your \(total) free adjustments are used. Change workouts & days to plan it yourself, or go Pro to have Dollman adjust.")
+        planQuotaNote(planned: false)
     }
 
     /// AI 排课次数用完时的说明。`planned`：已经在本机排好了（新排一周）；否则是重排时原安排保留
@@ -265,12 +255,12 @@ struct PlanPage: View {
                             en: "Dollman's planned a lot today. Try again tomorrow, or change workouts & days to plan it yourself.")
         }
         return planned
-            ? L10n.pick(zhHans: "免费 AI 排课已体验过，这次按你选的排好了，每天照样跟着身体天气调。",
-                        zhHant: "免費 AI 排課已體驗過，這次按你選的排好了，每天照樣跟著身體天氣調。",
-                        en: "Free AI plan trial used. Built from your picks, and it still adapts to your Body Weather daily.")
-            : L10n.pick(zhHans: "免费 AI 排课已体验过。可以重新选类型和天数直接排，或者开通会员让偶人帮你调。",
-                        zhHant: "免費 AI 排課已體驗過。可以重新選類型和天數直接排，或者開通會員讓偶人幫你調。",
-                        en: "Free AI plan trial used. Change workouts & days to plan it yourself, or go Pro to have Dollman adjust.")
+            ? L10n.pick(zhHans: "免费次数用完了，这次按你选的排好了，每天照样跟着身体天气调。",
+                        zhHant: "免費次數用完了，這次按你選的排好了，每天照樣跟著身體天氣調。",
+                        en: "Free AI plans used. Built from your picks, and it still adapts to your Body Weather daily.")
+            : L10n.pick(zhHans: "免费次数用完了。可以重新选类型和天数直接排，或者开通会员让偶人帮你调。",
+                        zhHant: "免費次數用完了。可以重新選類型和天數直接排，或者開通會員讓偶人幫你調。",
+                        en: "Free AI plans used. Change workouts & days to plan it yourself, or go Pro to have Dollman adjust.")
     }
 
     /// 「想怎么调」的选项：能用 AI 时是几种调法，最后一项回到「安排这周」重新选类型和天数；
@@ -534,7 +524,13 @@ struct PlanPage: View {
                 // 句末的「让偶人重排剩下几天」是句子里的链接，点了在这里接住，不跳出 App
                 .environment(\.openURL, OpenURLAction { url in
                     guard url == Self.reworkURL else { return .systemAction }
-                    requestAdjustment(Self.adjustments[0])
+                    // 免费的调整一共只有几次、用了不退：不在句子里一点就花掉一次，
+                    // 先开「想怎么调？」，那里写着还剩几次；会员和演示照旧直接重排
+                    if adjustNote != nil {
+                        openAdjust()
+                    } else {
+                        requestAdjustment(Self.adjustments[0])
+                    }
                     return .handled
                 })
 

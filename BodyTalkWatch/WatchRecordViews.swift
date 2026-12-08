@@ -154,9 +154,9 @@ struct WatchFinishView: View {
                         .frame(maxWidth: .infinity, minHeight: 26)
                 }
                 NavigationLink {
-                    WatchEffortView(title: L10n.pick(zhHans: "练后感受", zhHant: "練後感受", en: "Effort")) { onSave($0) }
+                    WatchEffortView(title: L10n.pick(zhHans: "练后感受", zhHant: "練後感受", en: "How it felt")) { onSave($0) }
                 } label: {
-                    Text(L10n.pick(zhHans: "记感受并保存", zhHant: "記感受並儲存", en: "Add effort and save"))
+                    Text(L10n.pick(zhHans: "记感受并保存", zhHant: "記感受並儲存", en: "Add how it felt and save"))
                         .font(.footnote.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 26)
                 }

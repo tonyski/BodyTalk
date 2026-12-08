@@ -142,7 +142,7 @@ enum WorkoutRecovery {
             : L10n.pick(zhHans: "下次怎么练", zhHant: "下次怎麼練", en: "")
         return L10n.pick(
             zhHans: "复盘一下\(dayPrefix)\(time.map { " \($0) " } ?? "")那次 \(detail)：练得怎么样、怎么恢复和吃、\(nextPhrase)？",
-            zhHant: "複盤一下\(dayPrefix)\(time.map { " \($0) " } ?? "")那次 \(detail)：練得怎麼樣、怎麼恢復和吃、\(nextPhrase)？",
+            zhHant: "回顧一下\(dayPrefix)\(time.map { " \($0) " } ?? "")那次 \(detail)：練得怎麼樣、怎麼恢復和吃、\(nextPhrase)？",
             en: ""
         )
     }
@@ -171,19 +171,19 @@ enum WorkoutRecovery {
     ) -> String {
         let name = workout.name
         if calendar.isDate(workout.date, inSameDayAs: today) {
-            return L10n.pick(zhHans: "复盘一下今天的\(name)", zhHant: "複盤一下今天的\(name)",
+            return L10n.pick(zhHans: "复盘一下今天的\(name)", zhHant: "回顧一下今天的\(name)",
                              en: "Review today's \(inlineEnglishName(name))")
         }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: today)),
            calendar.isDate(workout.date, inSameDayAs: yesterday) {
-            return L10n.pick(zhHans: "复盘一下昨天的\(name)", zhHant: "複盤一下昨天的\(name)",
+            return L10n.pick(zhHans: "复盘一下昨天的\(name)", zhHant: "回顧一下昨天的\(name)",
                              en: "Review yesterday's \(inlineEnglishName(name))")
         }
         let day = Fmt.weekdayName(workout.date, timeZone: calendar.timeZone)
         let date = L10n.isEnglish
             ? Fmt.monthDay(workout.date, timeZone: calendar.timeZone)
             : Fmt.date(workout.date, "M/d", timeZone: calendar.timeZone)
-        return L10n.pick(zhHans: "复盘一下 \(date) \(day)的\(name)", zhHant: "複盤一下 \(date) \(day)的\(name)",
+        return L10n.pick(zhHans: "复盘一下 \(date) \(day)的\(name)", zhHant: "回顧一下 \(date) \(day)的\(name)",
                          en: "Review my \(inlineEnglishName(name)) on \(day), \(date)")
     }
 

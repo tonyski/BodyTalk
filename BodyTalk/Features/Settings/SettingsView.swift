@@ -420,6 +420,11 @@ struct SettingsView: View {
                 zhHans: "iCloud 空间不足，腾出空间后会自动继续同步。",
                 zhHant: "iCloud 空間不足，騰出空間後會自動繼續同步。",
                 en: "iCloud storage is full. Syncing resumes once there's space.")
+        case .unreachable:
+            return L10n.pick(
+                zhHans: "暂时连不上 iCloud，这次没同步上。下次打开偶人时会再试。",
+                zhHant: "暫時連不上 iCloud，這次沒同步上。下次打開偶人時會再試。",
+                en: "Can't reach iCloud right now, so nothing synced this time. It tries again the next time you open Dollman.")
         case .syncing:
             return promise + L10n.pick(zhHans: "正在同步…", zhHant: "正在同步…", en: " Syncing…")
         case let .idle(lastSynced?):

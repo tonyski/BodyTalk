@@ -189,7 +189,7 @@ enum BodyPatterns {
                 // 记了几天只在下面「偶人观察到的规律」的进度条里说一次，这里不重复报数
                 L10n.pick(
                     zhHans: "再攒几天数据，我就能看出你的睡眠、训练和恢复规律。",
-                    zhHant: "再攢幾天資料，我就能看出你的睡眠、訓練和恢復規律。",
+                    zhHant: "再累積幾天資料，我就能看出你的睡眠、訓練和恢復規律。",
                     en: "Give me a few more days and I'll spot your sleep, training, and recovery patterns."
                 )
             } else {

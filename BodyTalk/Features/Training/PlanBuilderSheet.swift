@@ -83,7 +83,7 @@ struct PlanBuilderSheet: View {
     private var planModeHint: String {
         if TodayPipeline.isDemo {
             return L10n.pick(zhHans: "演示模式 · 按你选的类型与天数生成示例安排",
-                             zhHant: "演示模式 · 按你選的類型與天數產生範例安排",
+                             zhHant: "示範模式 · 按你選的類型與天數產生範例安排",
                              en: "Demo mode · Builds a sample plan from your picks")
         }
         guard allowsAI else {
@@ -108,9 +108,9 @@ struct PlanBuilderSheet: View {
                     en: "Dollman's planned a lot today · Plans from your picks"
                 )
                 : L10n.pick(
-                    zhHans: "免费 AI 排课已体验过，按你选的排，每天照样跟着身体天气调",
-                    zhHant: "免費 AI 排課已體驗過，按你選的排，每天照樣跟著身體天氣調",
-                    en: "Free AI plan trial used · Built from your picks, still adapts daily"
+                    zhHans: "免费次数用完了，按你选的排，每天照样跟着身体天气调",
+                    zhHant: "免費次數用完了，按你選的排，每天照樣跟著身體天氣調",
+                    en: "Free AI plans used · Built from your picks, still adapts daily"
                 )
         }
         if AIConsent.current == .unknown {
@@ -125,9 +125,9 @@ struct PlanBuilderSheet: View {
             zhHant: "用 AI 結合近 4 週訓練來排",
             en: "AI plans from your last 4 weeks"
         )
-        // 免费用户先知道这是 1 次免费体验
-        guard Membership.shared.hasFreeAIPlan else { return hint }
-        return hint + L10n.pick(zhHans: " · 免费体验 1 次", zhHant: " · 免費體驗 1 次", en: " · 1 free trial")
+        // 免费用户先知道还剩几次
+        guard let left = Membership.shared.freePlansLeft else { return hint }
+        return hint + L10n.pick(zhHans: " · 免费还剩 \(left) 次", zhHant: " · 免費還剩 \(left) 次", en: " · \(left) free left")
     }
 
     private var sportsHint: String {

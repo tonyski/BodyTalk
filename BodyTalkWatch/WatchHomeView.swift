@@ -32,7 +32,7 @@ private enum WatchHomeMode: Equatable {
         switch self {
         case .completed: L10n.pick(zhHans: "今天收工啦", zhHant: "今天收工啦", en: "Done for today")
         case .evening: L10n.pick(zhHans: "今晚慢一拍", zhHant: "今晚慢一拍", en: "Time to wind down")
-        case .rest: L10n.pick(zhHans: "今天就歇会儿", zhHant: "今天就歇一下", en: "Take a breather")
+        case .rest: L10n.pick(zhHans: "今天就歇会儿", zhHant: "今天就歇一下", en: "Rest day")
         case .training: weather?.stateText ?? L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman")
         }
     }
@@ -192,12 +192,24 @@ struct WatchHomeView: View {
                 case .completed:
                     EmptyView()
                 case .rest, .evening:
-                    Text(L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "A minute together"))
+                    Text(L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "Breathe with me · 1 min"))
                 case let .training(action, advice):
-                    if model.canSave {
-                        homeAction(action, advice: advice)
+                    if snapshot == nil {
+                        // 今天的建议还没从 iPhone 传过来（过了零点、或 iPhone 还没算）：不摆一行没头没尾的
+                        // 「步行 · 自由计时」让人当成今天的建议，说清楚去哪看；下面照样能右滑计时
+                        Text(L10n.pick(zhHans: "在 iPhone 上打开偶人，看今天的建议",
+                                       zhHant: "在 iPhone 上打開偶人，看今天的建議",
+                                       en: "Open Dollman on iPhone for today's plan"))
+                    } else if !model.canSave {
+                        // 演示里滑条是灰的：先说为什么不能记，排在「先说体感」前面
+                        Text(L10n.pick(zhHans: "在 iPhone 退出演示后可记录", zhHant: "在 iPhone 退出示範後可記錄", en: "Exit demo on iPhone to save"))
+                    } else if snapshot?.weather == nil, snapshot?.watchAction == nil {
+                        // 没戴表的人要先说体感才出天气
+                        Text(L10n.pick(zhHans: "先在 iPhone 上说一句今天的感觉",
+                                       zhHant: "先在 iPhone 上說一句今天的感覺",
+                                       en: "Tell Dollman how you feel on iPhone first"))
                     } else {
-                        Text(L10n.pick(zhHans: "在 iPhone 退出演示后可记录", zhHant: "在 iPhone 退出演示後可記錄", en: "Exit demo on iPhone to save"))
+                        homeAction(action, advice: advice)
                     }
                 }
             }
@@ -241,7 +253,7 @@ struct WatchHomeView: View {
             ? L10n.pick(zhHans: "步行", zhHant: "步行", en: "Walk")
             : action.sport.title
         guard let minutes = action.minutes else {
-            return L10n.pick(zhHans: "\(sport) · 自由计时", zhHant: "\(sport) · 自由計時", en: "\(sport) · No time goal")
+            return L10n.pick(zhHans: "\(sport) · 不限时", zhHant: "\(sport) · 不限時", en: "\(sport) · No goal")
         }
         return L10n.pick(
             zhHans: "\(sport) · \(minutes) 分钟", zhHant: "\(sport) · \(minutes) 分鐘", en: "\(sport) · \(minutes) min"
@@ -275,7 +287,7 @@ struct WatchHomeView: View {
                 savingHealthWithEffort = false
                 workout.requestFinish()
             }
-            Button(L10n.pick(zhHans: "保存并记感受", zhHant: "儲存並記感受", en: "Save and add effort")) {
+            Button(L10n.pick(zhHans: "保存并记感受", zhHant: "儲存並記感受", en: "Save and add how it felt")) {
                 savingHealthWithEffort = true
                 workout.requestFinish()
             }
@@ -363,6 +375,8 @@ struct WatchHomeView: View {
                     .disabled(!model.canSave)
                 watchButton(L10n.pick(zhHans: "用「健康」记录", zhHant: "用「健康」記錄", en: "Track with Apple Health"), icon: "heart") { route = .healthStart }
                     .disabled(!model.canSave)
+                // 首页只在休息日和晚上给呼吸；晴天白天、练完以后想做 1 分钟的，从这里进
+                watchButton(L10n.pick(zhHans: "呼吸 1 分钟", zhHant: "呼吸 1 分鐘", en: "Breathe · 1 min"), icon: "wind") { route = .breathe }
             }
             .padding(.horizontal, 5)
             .padding(.bottom, 5)
@@ -375,9 +389,16 @@ struct WatchHomeView: View {
         case .breathe:
             WatchBreatheView()
         case .timer, .healthStart:
+            // 「用健康记录」先填今天的建议（跑步 30 分钟），不用到第二页再把项目和时长重选一遍；
+            // 没有建议（休息日、晚上、还没同步）或自定计时，照旧填上次用的
+            // 建议的项目「健康」记录不支持时（游泳、瑜伽……）不拿它的时长去配别的项目，整个照旧填上次用的
+            let suggested = current == .healthStart
+                ? model.today(at: Date())?.watchAction.flatMap { WatchWorkout.sports.contains($0.sport) ? $0 : nil }
+                : nil
             WatchActivityPicker(
                 mode: current == .timer ? .timer : .health,
-                sport: model.preferredSport, minutes: model.preferredMinutes, busy: workout.busy
+                sport: suggested?.sport ?? model.preferredSport,
+                minutes: suggested?.minutes ?? model.preferredMinutes, busy: workout.busy
             ) { sport, minutes, outdoor in
                 let action = WatchAction(sport: sport, minutes: minutes)
                 if current == .timer {

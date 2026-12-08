@@ -249,9 +249,11 @@ struct PaywallView: View {
     /// 免费就有的写在卡片下面，和设置页分组底下的说明一样
     private var freeFootnote: some View {
         // 「按偏好排课」：不联网、按选的类型和天数排的那种，用户不关心在哪排，不说「本机」
-        Text(L10n.pick(zhHans: "身体天气、每日调整、按偏好排课、练完复盘和周日来信一直免费。",
-                       zhHant: "身體天氣、每日調整、按偏好排課、練完複盤和週日來信一直免費。",
-                       en: "Body Weather, daily adjustments, plans from your picks, workout reviews and Sunday Letters stay free."))
+        // 「每天跟着天气减量」：阵雨降轻、雷雨改休息那种自动的。不叫「每日调整」：
+        // 「调整」在训练页指让偶人改这周（算在免费的那几次里），这里再叫调整会被当成同一件事
+        Text(L10n.pick(zhHans: "身体天气、每天跟着天气减量、按偏好排课、练完复盘和周日来信一直免费。",
+                       zhHant: "身體天氣、每天跟著天氣減量、按偏好排課、練完回顧和週日來信一直免費。",
+                       en: "Body Weather, automatic easing on rough days, plans from your picks, workout reviews and Sunday Letters stay free."))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -261,10 +263,9 @@ struct PaywallView: View {
 
     private var freePlansNote: String {
         let freePlans = membership.freePlanTrials
-        let freeAdjusts = membership.freeAdjusts
-        return L10n.pick(zhHans: "免费共排 \(freePlans) 次、调 \(freeAdjusts) 次",
-                         zhHant: "免費共排 \(freePlans) 次、調 \(freeAdjusts) 次",
-                         en: "Free: \(freePlans) plan, \(freeAdjusts) adjustments in total")
+        return L10n.pick(zhHans: "免费共 \(freePlans) 次",
+                         zhHant: "免費共 \(freePlans) 次",
+                         en: "Free: \(freePlans) in total")
     }
 
     private var freeQuestionsNote: String {

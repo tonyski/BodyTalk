@@ -76,10 +76,22 @@ enum DollEasterEgg {
     static let heartbeatKey = "hug.heartbeat"
     /// 摸到过心跳（永久）：之后不再邀请「按住我」
     static let heartbeatFeltKey = "doll.heartbeatFelt"
-    /// 邀请过一次「按住我」（永久）
+    /// 这次演示里邀请过「按住我」（演示只在内存里记，一次演示说一回）
     static let heartbeatInvitedKey = "doll.heartbeatInvited"
+    /// 上次邀请「按住我」是哪天：一直没摸过心跳的，隔一周再提一次
+    static let heartbeatInvitedAtKey = "doll.heartbeatInvitedAt"
+    /// 两次邀请之间至少隔这么多天
+    static let heartbeatInviteGapDays = 7
 
-    /// 有静息心率、还没摸过心跳的人，偶人邀请一次：抱一下这个手势从来没人教过，不说就没人知道
+    /// 该不该再邀请一次「按住我」：从没邀请过，或者离上次满一周了。摸过心跳的不走到这里
+    static func heartbeatInviteDue(last: Date?, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let last else { return true }
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
+        return days >= heartbeatInviteGapDays
+    }
+
+    /// 有静息心率、还没摸过心跳的人，偶人每周邀请一次，摸到过就不再提：抱一下这个手势从来没人教过，不说就没人知道
     static var heartbeatInvite: String {
         L10n.pick(
             zhHans: "按住我一会儿，给你感受个东西。",
@@ -245,7 +257,7 @@ enum DollEasterEgg {
         case let .steady(n):
             return L10n.pick(
                 zhHans: "连续 \(n) 天状态在线。稳，像个老送货员。",
-                zhHant: "連續 \(n) 天狀態在線。穩，像個老送貨員。",
+                zhHant: "連續 \(n) 天狀態很好。穩，像個老送貨員。",
                 en: "\(n) steady days in a row. Solid, like a seasoned porter."
             )
         case let .hrvBest(ms):

@@ -60,9 +60,9 @@ const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
 /** 等上游响应头最多这么久。客户端整次请求 90 秒就放弃，正常情况头几秒内就回 */
 const UPSTREAM_HEADER_TIMEOUT_MS = 60_000;
-const FREE_PLAN_TRIALS = 1;
-// 免费用户让偶人调整已有安排：单独计次、一次性不重置，不占上面那 1 次完整排课体验；会员的调整和排课共用每天的上限
-const FREE_PLAN_ADJUSTS = 2;
+// 免费用户让偶人排课和调整已有安排共用这几次：一次性、不重置。会员的调整和排课共用每天的上限。
+// 早先免费是「排 1 次、调 2 次」分开计（调整记在 adjust 下）：旧的 adjust 次数照样算进已用，没人因此多出或少掉次数
+const FREE_AI_PLANS = 3;
 // 练完复盘不占每天那一问：免费每天最多复盘几次（防滥用，App 里只说「一直免费」）；会员按提问上限
 const FREE_DAILY_REVIEWS = 3;
 const LIFETIME_KEY = "lifetime";
@@ -139,23 +139,23 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const pro = (device.proUntil ?? 0) > time;
     const scope = scopeFor(device, pro);
     const questionsLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
-    const plansLimit = pro ? config.dailyPlanLimitPro : FREE_PLAN_TRIALS;
+    const plansLimit = pro ? config.dailyPlanLimitPro : FREE_AI_PLANS;
     const resetAt = (Math.floor((time + offsetMs) / DAY_MS) + 1) * DAY_MS - offsetMs;
     const [questions, plans, adjusts] = await Promise.all([
       store.getUsage(day, scope, "chat"),
       store.getUsage(pro ? day : LIFETIME_KEY, scope, "plan"),
       pro ? 0 : store.getUsage(LIFETIME_KEY, scope, "adjust"),
     ]);
-    const plansRemaining = Math.max(0, plansLimit - plans);
+    const plansRemaining = Math.max(0, plansLimit - plans - adjusts);
     return {
       pro, questionsLimit, questionsRemaining: Math.max(0, questionsLimit - questions),
       plansLimit, plansRemaining,
-      // 调整已有安排：免费单独有几次（不重置），会员和排课共用每天的次数
-      adjustsRemaining: pro ? plansRemaining : Math.max(0, FREE_PLAN_ADJUSTS - adjusts),
-      freeAdjustsLimit: FREE_PLAN_ADJUSTS,
+      // 调整已有安排和排课共用次数：免费是一次性的那几次，会员是每天的次数。两个字段给同一个数，旧版 App 两个都读
+      adjustsRemaining: plansRemaining,
+      freeAdjustsLimit: FREE_AI_PLANS,
       freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
-      // 免费体验 AI 排课次数：客户端照这个写，不在客户端写死
-      freePlansLimit: FREE_PLAN_TRIALS, memberPlansLimit: config.dailyPlanLimitPro,
+      // 免费一共能让偶人排、调几次：客户端照这个写，不在客户端写死
+      freePlansLimit: FREE_AI_PLANS, memberPlansLimit: config.dailyPlanLimitPro,
       resetAt,
       // 免费的 AI 排课是新设备一次性体验（不重置）；会员的每天重置
       plansResetAt: pro ? resetAt : null,
@@ -384,7 +384,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
     // 提问计入 chat（免费每天 1 问、会员 200 次/天）；练完复盘单独计 review，不占每天那一问；
     // 周日来信走 letter，免费和会员一样每周都由 AI 写，按日兜底防滥用；
-    // 调整已有安排走 plan-adjust：免费单独计 adjust（不占那 1 次完整排课体验），会员仍计入 plan
+    // 调整已有安排走 plan-adjust：和排课一样计入 plan，免费的几次两样共用
     const kind: UsageKind = purpose === "chat" || purpose === "ask"
       ? "chat"
       : purpose === "review"
@@ -392,19 +392,21 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
         : purpose === "plan"
         ? "plan"
         : purpose === "plan-adjust"
-        ? (pro ? "plan" : "adjust")
+        ? "plan"
         : purpose === "letter"
           ? "letter"
           : isFollowup
             ? "followup"
             : purpose === "suggestions" ? "suggestions" : "system";
     // 没答完的那一问带着首轮的令牌重问：不占每天的次数，按那一问单独计
-    const isPlan = kind === "plan" || kind === "adjust";
+    const isPlan = kind === "plan";
+    // 免费的几次里要扣掉早先单独计的调整次数（见 FREE_AI_PLANS）
+    const legacyAdjusts = !pro && isPlan ? await store.getUsage(LIFETIME_KEY, scope, "adjust") : 0;
     const retry = kind === "chat" || kind === "review" ? retryClaims(request, deviceId, localOffset, body.messages) : null;
     const limits = {
       chat: chatLimit,
-      plan: pro ? config.dailyPlanLimitPro : FREE_PLAN_TRIALS,
-      adjust: FREE_PLAN_ADJUSTS,
+      plan: pro ? config.dailyPlanLimitPro : Math.max(0, FREE_AI_PLANS - legacyAdjusts),
+      adjust: 0,
       review: pro ? config.dailyChatLimitPro : FREE_DAILY_REVIEWS,
       letter: config.dailySystemLimit,
       followup: 3,

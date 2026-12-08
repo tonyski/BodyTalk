@@ -79,7 +79,7 @@ struct DesktopWeatherView: View {
         }
         switch weather {
         case .sunny:
-            return L10n.pick(zhHans: "今天有点劲", zhHant: "今天有點勁", en: "Feeling good")
+            return L10n.pick(zhHans: "今天有点劲", zhHant: "今天很有精神", en: "Feeling good")
         case .cloudy:
             return L10n.pick(zhHans: "今天挺稳", zhHant: "今天挺穩", en: "Nice and steady")
         case .showers:

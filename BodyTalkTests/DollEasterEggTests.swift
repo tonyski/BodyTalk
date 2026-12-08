@@ -207,4 +207,20 @@ struct DollEasterEggTests {
         #expect(DollView.keepingHat(top: -0.036, pose: .umbrella, outfit: .beanie) == -0.036)
         #expect(DollView.hatTop(.relaxed, outfit: nil) == nil)
     }
+
+    /// 「按住我」没试过的每周提一次：当天和一周内不重复，满 7 天再提
+    @Test func heartbeatInviteRepeatsWeekly() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func due(daysAgo: Double?) -> Bool {
+            DollEasterEgg.heartbeatInviteDue(
+                last: daysAgo.map { now.addingTimeInterval(-$0 * 86_400) }, now: now, calendar: calendar)
+        }
+        #expect(due(daysAgo: nil))
+        #expect(!due(daysAgo: 0))
+        #expect(!due(daysAgo: 6))
+        #expect(due(daysAgo: 7))
+        #expect(due(daysAgo: 30))
+    }
 }

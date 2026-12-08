@@ -55,7 +55,9 @@ extension Weather {
     /// 月历分布条与图例用的单色代表色：在半透明深色卡上彼此清晰区分，不因晴天蓝橙渐变与多云混淆。
     var barColor: Color {
         switch self {
-        case .sunny: Color(red: 0.96, green: 0.67, blue: 0.34)
+        // 晴用偏黄的金色，和「偏离」的橙（alertOnSky）拉开：两种点在节奏图上只隔一二十点，
+        // 原来几乎同色，一个是最好的天气、一个是不在平时水平，意思相反
+        case .sunny: Color(red: 0.99, green: 0.82, blue: 0.36)
         case .cloudy: Color(red: 0.56, green: 0.76, blue: 0.96)
         case .showers: Color(red: 0.44, green: 0.57, blue: 0.72)
         case .storm: Color(red: 0.45, green: 0.41, blue: 0.68)

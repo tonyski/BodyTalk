@@ -15,7 +15,7 @@ protocol AIProvider: Sendable {
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion]
     /// 生成可预览的一周安排。`adjustment` 可提供额外的调整要求。
     /// `countsAsAdjustment`：这次是调已有的安排（「调整」里的几种调法、调下一练），不是排一整周：
-    /// 免费用户单独计调整次数，不占那 1 次完整排课体验
+    /// 后台按调整记（`plan-adjust`）；免费用户的调整和排课共用一次性的那几次
     func generateWeekPlan(
         sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target,
         countsAsAdjustment: Bool
@@ -59,9 +59,9 @@ enum AIConsent: String, Sendable {
     /// 设置里「偶人 AI」开关下面那句：人已经在设置里，不用再说「去设置里关」
     static var settingsNote: String {
         L10n.pick(
-            zhHans: "开启后，只把健康摘要发给在线 AI，原始数据不上传。",
-            zhHant: "開啟後，只把健康摘要傳給線上 AI，原始資料不上傳。",
-            en: "When on, only health summaries go to an online AI. Raw data is never uploaded."
+            zhHans: "健康摘要、体感和提问会发给在线 AI，原始数据不上传。",
+            zhHant: "健康摘要、體感和提問會傳給線上 AI，原始資料不上傳。",
+            en: "Summaries, feelings and questions go to an online AI. Raw data stays on your iPhone."
         )
     }
 }
@@ -214,8 +214,8 @@ struct DemoAskProvider: AIProvider {
         let weather = SharedStore.loadToday(demo: true)?.summary.weather
         let limits = SharedStore.loadMemory().limits != nil
         let note = adjustment != nil
-            ? L10n.pick(zhHans: "演示模式已按你的要求把这周调顺了。", zhHant: "演示模式已按你的要求把這週調順了。", en: "Demo mode updated this week's plan for you.")
-            : L10n.pick(zhHans: "演示模式已按节奏排好这周，每天都会随天气自动调整。", zhHant: "演示模式已按節奏排好這週，每天都會隨天氣自動調整。", en: "Demo mode built this week's plan — each day adapts to your weather.")
+            ? L10n.pick(zhHans: "演示模式已按你的要求把这周调顺了。", zhHant: "示範模式已按你的要求把這週調順了。", en: "Demo mode updated this week's plan for you.")
+            : L10n.pick(zhHans: "演示模式已按节奏排好这周，每天都会随天气自动调整。", zhHant: "示範模式已按節奏排好這週，每天都會隨天氣自動調整。", en: "Demo mode built this week's plan — each day adapts to your weather.")
         // 「强度降一点」：本地模板只管天数和天气，不会降强度，照模板排会原样退回来。演示里照着要求把训练日降一档
         // 只在真的是调整时照原安排降：原安排已经过完（新排一周）时 original 仍在，但不能拿它来降
         if let adjustment, target.isAdjustment, let original = target.original, Self.asksLighter(adjustment) {
@@ -405,46 +405,46 @@ struct DemoAskProvider: AIProvider {
             let hours = Fmt.one(avg)
             return avg >= 7
                 ? L10n.pick(zhHans: "演示数据里这几天平均每晚睡 \(hours) 小时，在 7 小时以上，够用。比起偶尔补一个长觉，每天差不多时间躺下更能稳住恢复。",
-                            zhHant: "演示資料裡這幾天平均每晚睡 \(hours) 小時，在 7 小時以上，夠用。比起偶爾補一個長覺，每天差不多時間躺下更能穩住恢復。",
+                            zhHant: "示範資料裡這幾天平均每晚睡 \(hours) 小時，在 7 小時以上，夠用。比起偶爾補一個長覺，每天差不多時間躺下更能穩住恢復。",
                             en: "In this demo you've averaged \(hours) hrs a night — above 7, so you're covered. A steady bedtime does more for recovery than the occasional long sleep.")
                 : L10n.pick(zhHans: "演示数据里这几天平均每晚只睡 \(hours) 小时，比 7 小时少。今晚试着提前半小时躺下，睡前一小时放下手机，先把差的那点补回来。",
-                            zhHant: "演示資料裡這幾天平均每晚只睡 \(hours) 小時，比 7 小時少。今晚試著提前半小時躺下，睡前一小時放下手機，先把差的那點補回來。",
+                            zhHant: "示範資料裡這幾天平均每晚只睡 \(hours) 小時，比 7 小時少。今晚試著提前半小時躺下，睡前一小時放下手機，先把差的那點補回來。",
                             en: "In this demo you've averaged only \(hours) hrs a night — under 7. Try getting to bed 30 minutes earlier tonight and put the phone down an hour before.")
         case .stress, .rest:
             guard let hrv = today?.hrv3d, let base = today?.hrvBaseline, base > 0 else { break }
             let drop = Int(((base - hrv) / base * 100).rounded())
             if drop <= 0 {
                 return L10n.pick(zhHans: "演示数据里 HRV 比平时还高一些，身体没有明显压力。按平常的节奏练和休息就好。",
-                                 zhHant: "演示資料裡 HRV 比平時還高一些，身體沒有明顯壓力。按平常的節奏練和休息就好。",
+                                 zhHant: "示範資料裡 HRV 比平時還高一些，身體沒有明顯壓力。按平常的節奏練和休息就好。",
                                  en: "In this demo HRV is a bit above usual — no real strain. Keep your normal rhythm.")
             }
             if drop < 5 {
                 return L10n.pick(zhHans: "演示数据里 HRV 和平时差不多，身体没有明显压力。按平常的节奏练和休息就好。",
-                                 zhHant: "演示資料裡 HRV 和平時差不多，身體沒有明顯壓力。按平常的節奏練和休息就好。",
+                                 zhHant: "示範資料裡 HRV 和平時差不多，身體沒有明顯壓力。按平常的節奏練和休息就好。",
                                  en: "In this demo HRV is about usual — no real strain. Keep your normal rhythm.")
             }
             return L10n.pick(zhHans: "演示数据里 HRV 比平时低了 \(drop)%，身体在扛压力。先休息一两天，等 HRV 和静息心率回到平时附近再恢复训练，回来第一练从轻松的开始。",
-                             zhHant: "演示資料裡 HRV 比平時低了 \(drop)%，身體在扛壓力。先休息一兩天，等 HRV 和靜息心率回到平時附近再恢復訓練，回來第一練從輕鬆的開始。",
+                             zhHant: "示範資料裡 HRV 比平時低了 \(drop)%，身體在扛壓力。先休息一兩天，等 HRV 和靜息心率回到平時附近再恢復訓練，回來第一練從輕鬆的開始。",
                              en: "In this demo HRV is \(drop)% below usual — your body is under strain. Rest a day or two until HRV and resting heart rate settle back, then ease in.")
         case .heart:
             guard let hr = today?.restingHR, let base = today?.restingHRBaseline else { break }
             let rise = Int((hr - base).rounded())
             return rise <= 3
                 ? L10n.pick(zhHans: "演示数据里静息心率 \(Fmt.int(hr))，平时 \(Fmt.int(base))，没比平时高，身体没在扛额外的负担。",
-                            zhHant: "演示資料裡靜息心率 \(Fmt.int(hr))，平時 \(Fmt.int(base))，沒比平時高，身體沒在扛額外的負擔。",
+                            zhHant: "示範資料裡靜息心率 \(Fmt.int(hr))，平時 \(Fmt.int(base))，沒比平時高，身體沒在扛額外的負擔。",
                             en: "In this demo resting heart rate is \(Fmt.int(hr)), usual \(Fmt.int(base)) — not elevated, so your body isn't carrying extra strain.")
                 : L10n.pick(zhHans: "演示数据里静息心率比平时高了 \(rise) 次，常见于没睡好、练得累或快要生病。今天放轻一点，多喝水，早点睡。",
-                            zhHant: "演示資料裡靜息心率比平時高了 \(rise) 次，常見於沒睡好、練得累或快要生病。今天放輕一點，多喝水，早點睡。",
+                            zhHant: "示範資料裡靜息心率比平時高了 \(rise) 次，常見於沒睡好、練得累或快要生病。今天放輕一點，多喝水，早點睡。",
                             en: "In this demo resting heart rate is up \(rise) bpm — common after poor sleep, hard training, or a bug coming on. Go easy today, hydrate, and sleep early.")
         case .load:
             guard let load = today?.load7d, let avg = today?.load28dAvg, avg > 0 else { break }
             let high = load > avg * (1 + WeatherConfig.standard.loadSpikeRatio)
             return high
                 ? L10n.pick(zhHans: "演示数据里这 7 天的训练量比平时一周多出一截，偏多了。接下来两天放轻一点，让身体跟上。",
-                            zhHant: "演示資料裡這 7 天的訓練量比平時一週多出一截，偏多了。接下來兩天放輕一點，讓身體跟上。",
+                            zhHant: "示範資料裡這 7 天的訓練量比平時一週多出一截，偏多了。接下來兩天放輕一點，讓身體跟上。",
                             en: "In this demo the last 7 days ran well above your usual week — a bit much. Go easier for the next two days.")
                 : L10n.pick(zhHans: "演示数据里这 7 天的训练量和平时一周差不多，不算多。身体跟得上，按计划练就好。",
-                            zhHant: "演示資料裡這 7 天的訓練量和平時一週差不多，不算多。身體跟得上，按計劃練就好。",
+                            zhHant: "示範資料裡這 7 天的訓練量和平時一週差不多，不算多。身體跟得上，按計畫練就好。",
                             en: "In this demo the last 7 days are in line with your usual week — not too much. Stick with the plan.")
         case .food:
             return easyDay
@@ -465,22 +465,22 @@ struct DemoAskProvider: AIProvider {
         case .sunny:
             L10n.pick(
                 zhHans: "演示数据里你昨晚睡得很踏实，HRV 也稳在平时之上，身体恢复得很充分。今天适合安排一节有质量的训练，练完记得补水和碳水。",
-                zhHant: "演示資料裡你昨晚睡得很踏實，HRV 也穩在平時之上，身體恢復得很充分。今天適合安排一節有品質的訓練，練完記得補水和碳水。",
+                zhHant: "示範資料裡你昨晚睡得很踏實，HRV 也穩在平時之上，身體恢復得很充分。今天適合安排一節有品質的訓練，練完記得補水和碳水。",
                 en: "In this demo, your sleep was solid and HRV is above usual — you're well recovered for a quality session today.")
         case .cloudy:
             L10n.pick(
                 zhHans: "演示数据里各项指标基本和平时持平，没有明显透支。按平常节奏活动就好，晚上入睡时间往前挪一点，状态会更稳。",
-                zhHant: "演示資料裡各項指標基本和平時持平，沒有明顯透支。按平常節奏活動就好，晚上入睡時間往前挪一點，狀態會更穩。",
+                zhHant: "示範資料裡各項指標基本和平時持平，沒有明顯透支。按平常節奏活動就好，晚上入睡時間往前挪一點，狀態會更穩。",
                 en: "In this demo, your numbers are steady right around usual with no sign of strain. Stick to a normal session and aim for a slightly earlier bedtime.")
         case .showers:
             L10n.pick(
                 zhHans: "演示数据里身体还没完全缓过来，今天别硬顶高强度，换成 25～30 分钟轻松有氧或拉伸更划算。",
-                zhHant: "演示資料裡身體還沒完全緩過來，今天別硬頂高強度，換成 25～30 分鐘輕鬆有氧或伸展更划算。",
+                zhHant: "示範資料裡身體還沒完全緩過來，今天別硬撐高強度，換成 25～30 分鐘輕鬆有氧或伸展更划算。",
                 en: "In this demo, recovery is still catching up — swap heavy intensity for 25–30 min of easy cardio or stretching today.")
         case .storm:
             L10n.pick(
                 zhHans: "演示数据里今天多项指标偏离平时，身体在要休息。先停下训练，散步 15 分钟、早点躺下，给恢复留出整晚时间。",
-                zhHant: "演示資料裡今天多項指標偏離平時，身體在要休息。先停下訓練，散步 15 分鐘、早點躺下，給恢復留出整晚時間。",
+                zhHant: "示範資料裡今天多項指標偏離平時，身體在要休息。先停下訓練，散步 15 分鐘、早點躺下，給恢復留出整晚時間。",
                 en: "In this demo, multiple signals are off usual and your body is asking for rest. Skip training today, take a short walk, and get to bed early.")
         }
     }

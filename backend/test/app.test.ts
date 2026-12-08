@@ -699,7 +699,7 @@ test("没答完的那一问当天可以重问两次，不另算；换个问题�
   assert.equal((await post("/chat", chatBody, { ...ask, "x-bodytalk-retry": token })).status, 429);
 });
 
-test("免费 AI 排课为一次性体验（独立于提问次数），上游拒绝时返还，跨周不重置", async () => {
+test("免费 AI 排课是一次性的 3 次（独立于提问次数），上游拒绝时返还，跨周不重置", async () => {
   const { app, post, signIn, upstream, clock } = setup();
   const { auth } = await signIn();
   const plan = { ...auth, "x-bodytalk-purpose": "plan" };
@@ -710,6 +710,8 @@ test("免费 AI 排课为一次性体验（独立于提问次数），上游拒�
   assert.equal((await post("/chat", request, plan)).status, 502); // No valid plan returned
   upstream.content = JSON.stringify({ days: [{ date: beijingToday(), intensity: "rest" }] });
   assert.equal((await post("/chat", request, plan)).status, 200);
+  assert.equal((await post("/chat", request, plan)).status, 200);
+  assert.equal((await post("/chat", request, plan)).status, 200);
   const repeated = await post("/chat", request, plan);
   assert.equal(repeated.status, 429);
   assert.equal(repeated.headers.get("x-bodytalk-error"), "plan_membership_required");
@@ -719,7 +721,7 @@ test("免费 AI 排课为一次性体验（独立于提问次数），上游拒�
   };
   assert.equal(snapshot.questionsRemaining, 2);
   assert.equal(snapshot.plansRemaining, 0);
-  assert.equal(snapshot.freePlansLimit, 1);
+  assert.equal(snapshot.freePlansLimit, 3);
   assert.ok(snapshot.resetAt > Date.now());
   assert.equal(snapshot.plansResetAt, null);
   // 跨到下周不会重置免费体验次数
@@ -731,33 +733,33 @@ test("免费 AI 排课为一次性体验（独立于提问次数），上游拒�
   assert.equal((await post("/chat", request, plan)).status, 200);
 });
 
-test("免费调整已有安排单独计 2 次，不占那 1 次完整排课体验；会员的调整和排课共用每天的次数", async () => {
+test("免费的排课和调整共用一次性的 3 次；会员的调整和排课共用每天的次数", async () => {
   const { app, post, signIn, upstream, clock } = setup();
   const { auth } = await signIn();
   const plan = { ...auth, "x-bodytalk-purpose": "plan" };
   const adjust = { ...auth, "x-bodytalk-purpose": "plan-adjust" };
   const request = { ...chatBody, stream: false };
   const usage = async () =>
-    await (await app(new Request("http://localhost/usage", { headers: auth }))).json() as {
-      plansRemaining: number; adjustsRemaining: number; freeAdjustsLimit: number;
-    };
-  assert.deepEqual(
-    (({ plansRemaining, adjustsRemaining, freeAdjustsLimit }) => ({ plansRemaining, adjustsRemaining, freeAdjustsLimit }))(await usage()),
-    { plansRemaining: 1, adjustsRemaining: 2, freeAdjustsLimit: 2 },
-  );
+    (({ plansRemaining, adjustsRemaining, freePlansLimit, freeAdjustsLimit }) =>
+      ({ plansRemaining, adjustsRemaining, freePlansLimit, freeAdjustsLimit }))(
+      await (await app(new Request("http://localhost/usage", { headers: auth }))).json() as {
+        plansRemaining: number; adjustsRemaining: number; freePlansLimit: number; freeAdjustsLimit: number;
+      });
+  assert.deepEqual(await usage(), { plansRemaining: 3, adjustsRemaining: 3, freePlansLimit: 3, freeAdjustsLimit: 3 });
   // 没调成的不算
   assert.equal((await post("/chat", request, adjust)).status, 502);
   upstream.content = JSON.stringify({ days: [{ date: beijingToday(), intensity: "rest" }] });
   assert.equal((await post("/chat", request, adjust)).status, 200);
-  assert.equal((await post("/chat", request, adjust)).status, 200);
-  // 调整用完，完整排课的那 1 次还在
-  assert.equal((await usage()).adjustsRemaining, 0);
-  assert.equal((await usage()).plansRemaining, 1);
-  const blocked = await post("/chat", request, adjust);
-  assert.equal(blocked.status, 429);
-  assert.equal(blocked.headers.get("x-bodytalk-error"), "plan_membership_required");
+  // 调了 1 次，排课能用的也跟着少 1 次
+  assert.deepEqual(await usage(), { plansRemaining: 2, adjustsRemaining: 2, freePlansLimit: 3, freeAdjustsLimit: 3 });
   assert.equal((await post("/chat", request, plan)).status, 200);
-  assert.equal((await post("/chat", request, plan)).status, 429);
+  assert.equal((await post("/chat", request, adjust)).status, 200);
+  assert.equal((await usage()).plansRemaining, 0);
+  for (const headers of [adjust, plan]) {
+    const blocked = await post("/chat", request, headers);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get("x-bodytalk-error"), "plan_membership_required");
+  }
   // 不重置
   clock.offset += 8 * 86_400_000;
   upstream.content = JSON.stringify({ days: [{ date: beijingToday(clock.offset), intensity: "rest" }] });
@@ -769,6 +771,27 @@ test("免费调整已有安排单独计 2 次，不占那 1 次完整排课体�
   assert.equal((await post("/chat", request, plan)).status, 200);
   assert.equal((await usage()).adjustsRemaining, 0);
   assert.equal((await post("/chat", request, adjust)).status, 429);
+});
+
+test("早先单独计的免费调整次数算进共用的 3 次", async () => {
+  const { app, post, signIn, store, upstream } = setup();
+  const { auth, device } = await signIn();
+  const plan = { ...auth, "x-bodytalk-purpose": "plan" };
+  const request = { ...chatBody, stream: false };
+  // 旧版后台：调整记在 lifetime 的 adjust 下，用过 2 次
+  for (let i = 0; i < 2; i++) {
+    await store.reserveRequest({
+      day: "lifetime", scope: device.keyId, kind: "adjust", tokens: 0, limit: 2,
+      countDay: "lifetime", countScope: device.keyId, globalLimit: Number.MAX_SAFE_INTEGER,
+    });
+  }
+  const remaining = async () =>
+    (await (await app(new Request("http://localhost/usage", { headers: auth }))).json() as { plansRemaining: number }).plansRemaining;
+  assert.equal(await remaining(), 1);
+  upstream.content = JSON.stringify({ days: [{ date: beijingToday(), intensity: "rest" }] });
+  assert.equal((await post("/chat", request, plan)).status, 200);
+  assert.equal(await remaining(), 0);
+  assert.equal((await post("/chat", request, plan)).status, 429);
 });
 
 test("AI 周日来信免费和会员一样每周都写，只有按日的防滥用上限", async () => {
@@ -802,7 +825,8 @@ test("排课回包缺日期或训练天数错误时返还体验；有效草案�
   upstream.content = JSON.stringify({ days: [
     { date: dates[0], title: "Run", intensity: "easy", minutes: 30 }, rest(dates[1]!),
   ] });
-  assert.equal((await post("/chat", request, headers)).status, 200);
+  // 前两次失败都返还了：免费的 3 次都还能用，第 4 次才拦
+  for (let i = 0; i < 3; i++) assert.equal((await post("/chat", request, headers)).status, 200);
   assert.equal((await post("/chat", request, headers)).status, 429);
   assert.ok(upstreamCalls.every(({ body }) => body.plan_validation === undefined));
 });

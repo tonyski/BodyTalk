@@ -7,8 +7,8 @@ BodyTalk (偶人 / Dollman) - review notes for 1.4.
 No account or login, no shared user-generated content. The screen recording from 1.0 still applies: onboarding and Health read permissions are unchanged.
 
 2. IN-APP PURCHASE
-Open the paywall from Settings (gear, top right of "今天" Today) > "偶人 AI" section > "偶人会员" (always shown); when the free daily question is used up in "问问偶人" (Ask Dollman); when the free AI plan or adjustments are used up on "训练" (Training); or from the locked patterns row on "记录" (Records).
-Free: Body Weather, on-device daily adjustments and weekly planning, AI Sunday Letters, 14/30-day rhythm with the first observed pattern, post-workout reviews (fair-use cap 3/day), 1 question per day. Each install also gets a one-time 1 AI plan and 2 AI adjustments.
+Open the paywall from Settings (gear, top right of "今天" Today) > "偶人 AI" section > "偶人会员" (always shown); when the free daily question is used up in "问问偶人" (Ask Dollman); when the 3 free AI plans/adjustments are used up on "训练" (Training); or from the locked patterns row on "记录" (Records).
+Free: Body Weather, on-device daily adjustments and weekly planning, AI Sunday Letters, 14/30-day rhythm with the first observed pattern, post-workout reviews (fair-use cap 3/day), 1 question per day. Each install also gets 3 one-time AI plans or adjustments (shared).
 Members: unlimited AI plans and adjustments, unlimited questions, all observed patterns ("unlimited" has backend fair-use caps of 20 plans/adjustments and 200 questions per day).
 "恢复购买" (Restore Purchases) is at the top of the paywall; Terms of Use (Apple standard EULA) and Privacy Policy links are on the purchase screen. The demo ("先看演示") uses scripted answers and never calls the AI or uses the free trial.
 

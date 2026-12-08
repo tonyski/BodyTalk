@@ -93,7 +93,7 @@ struct WorkoutDetailView: View {
                 }
 
                 if allowsAI, let onAskReview {
-                    AskDollListSection(title: L10n.pick(zhHans: "问偶人细聊这次", zhHant: "問偶人細聊這次", en: "Ask Dollman about this workout")) {
+                    AskDollListSection(title: L10n.pick(zhHans: "和偶人复盘这次", zhHant: "和偶人回顧這次", en: "Review this workout with Dollman")) {
                         onAskReview(WorkoutReviewRequest(
                             workoutID: workout.id,
                             question: WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar),

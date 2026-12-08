@@ -10,8 +10,8 @@ final class Membership {
     static let productIDs = ["com.bodytalk.app.pro.yearly", "com.bodytalk.app.pro.monthly"]
     /// 后台没回额度时的兜底；以后台 `freeQuestionsLimit` 为准
     static let freeDailyQuestions = 1
-    /// 免费体验几次 AI 排课：以后台 `freePlansLimit` 为准，没取到时按 1 次
-    var freePlanTrials: Int { usage?.freePlansLimit ?? 1 }
+    /// 免费一共能让偶人排课、调整几次（两样共用，一次性不重置）：以后台 `freePlansLimit` 为准，没取到时按 3 次
+    var freePlanTrials: Int { usage?.freePlansLimit ?? 3 }
 
     struct Usage: Decodable, Equatable {
         let questionsRemaining: Int
@@ -20,9 +20,8 @@ final class Membership {
         let memberPlansLimit: Int
         let freeQuestionsLimit: Int?
         let freePlansLimit: Int?
-        /// 让偶人调整已有安排还剩几次：免费单独计（一次性、不重置），会员和排课共用每天的次数
+        /// 让偶人调整已有安排还剩几次：和排课共用次数，后台给的和 `plansRemaining` 是同一个数
         let adjustsRemaining: Int?
-        let freeAdjustsLimit: Int?
         let resetAt: Double
         /// AI 排课次数的重置时间：会员每天重置，免费一次性体验不重置（nil）
         let plansResetAt: Double?
@@ -50,23 +49,17 @@ final class Membership {
         return reset > Date()
     }
 
-    /// 让偶人调整已有安排的次数已用完：免费用户单独有几次，不占那 1 次完整排课体验；会员和排课共用每天的次数
+    /// 让偶人调整已有安排的次数已用完：免费用户和排课共用一次性的那几次，会员共用每天的次数
     var aiAdjustsUsedUp: Bool {
         guard !isActivated, let usage, let remaining = usage.adjustsRemaining else { return aiPlansUsedUp }
         return remaining <= 0
     }
 
-    /// 免费用户还能让偶人调几次；会员、额度没取到时是 nil（不提）
-    var freeAdjustsLeft: Int? {
-        guard !isActivated, let remaining = usage?.adjustsRemaining, remaining > 0 else { return nil }
+    /// 免费用户还能让偶人排、调几次；会员、额度没取到、用完了是 nil（不提）
+    var freePlansLeft: Int? {
+        guard !isActivated, let remaining = usage?.plansRemaining, remaining > 0 else { return nil }
         return remaining
     }
-
-    /// 免费一共能让偶人调几次：以后台 `freeAdjustsLimit` 为准，没取到时按 2 次
-    var freeAdjusts: Int { usage?.freeAdjustsLimit ?? 2 }
-
-    /// 免费用户还有一次性 AI 排课体验未用：提示「免费体验 1 次」。不知道额度时不提
-    var hasFreeAIPlan: Bool { !isActivated && usage != nil && !aiPlansUsedUp }
 
     private(set) var isPro = false
     private(set) var isActivated = false

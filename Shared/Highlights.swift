@@ -61,7 +61,7 @@ enum Highlights {
             case let .steady(n):
                 return L10n.pick(
                     zhHans: "连续 \(n) 天状态在线",
-                    zhHant: "連續 \(n) 天狀態在線",
+                    zhHant: "連續 \(n) 天狀態很好",
                     en: "\(n) steady days in a row"
                 )
             case .hrvBest, .clearedUp:

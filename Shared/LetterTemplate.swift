@@ -12,7 +12,7 @@ enum LetterTemplate {
         guard !weathers.isEmpty else {
             return L10n.pick(
                 zhHans: "这周我还没攒够数据，没法好好给你写信。\n\n下周多告诉我几次感觉怎么样，周日我再来。\n\n—— 偶人",
-                zhHant: "這週我還沒攢夠資料，沒法好好給你寫信。\n\n下週多告訴我幾次感覺怎麼樣，週日我再來。\n\n—— 偶人",
+                zhHant: "這週我的資料還不夠，沒法好好給你寫信。\n\n下週多告訴我幾次感覺怎麼樣，週日我再來。\n\n—— 偶人",
                 en: "I didn't gather enough data this week to write you a proper letter.\n\nCheck in with how you feel a few times next week, and I'll be back next Sunday.\n\n— Dollman"
             )
         }

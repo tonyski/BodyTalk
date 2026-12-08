@@ -180,7 +180,7 @@ actor CloudSync: CKSyncEngineDelegate {
         let account = await currentAccountID()
         guard stillRunning(epoch) else { return }
         guard let account else {
-            await setStatus(.idle(lastSynced: nil))
+            await setStatus(.unreachable)
             return
         }
         if let pending = ledger.pendingEraseAccountID {
@@ -190,7 +190,7 @@ actor CloudSync: CKSyncEngineDelegate {
                 guard stillRunning(epoch) else { return }
                 // 没删成（多半是断网）：不接着同步，免得旧备份又被拉回来；状态别停在「同步中」，下次再补删
                 guard deleted else {
-                    await setStatus(.idle(lastSynced: nil))
+                    await setStatus(.unreachable)
                     return
                 }
             }
@@ -213,7 +213,7 @@ actor CloudSync: CKSyncEngineDelegate {
         } catch {
             // 被停掉而取消的：停的那边已经设好了状态（备份被清除、未登录……），别盖掉
             guard stillRunning(epoch) else { return }
-            await setStatus(.idle(lastSynced: nil))
+            await setStatus(.unreachable)
             return
         }
         // 拉取期间同步可能被关掉、引擎被换掉（都会经过 stopAndForget）：别再动账本
@@ -368,7 +368,7 @@ actor CloudSync: CKSyncEngineDelegate {
 
         case .didSendChanges, .didFetchChanges:
             switch await status() {
-            case .syncing, .idle: await setStatus(.idle(lastSynced: Date()))
+            case .syncing, .idle, .unreachable: await setStatus(.idle(lastSynced: Date()))
             default: break
             }
 
@@ -542,6 +542,8 @@ final class CloudSyncStatus {
         case syncing
         case idle(lastSynced: Date?)
         case quotaExceeded
+        /// 这一轮没连上 iCloud（多半是断网）：没同步成，下次回前台或联网后自动再试
+        case unreachable
         /// iCloud 里的备份被清掉了（系统设置里清的，或另一台设备「删除全部数据」），同步已自动关闭
         case purged
     }

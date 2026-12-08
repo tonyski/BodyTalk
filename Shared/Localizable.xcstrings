@@ -311,7 +311,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HRV 資料 %1$@ / %2$@ 天，攢夠了我直接看資料"
+            "value" : "HRV 資料 %1$@ / %2$@ 天，累積夠了我直接看資料"
           }
         }
       }
@@ -334,7 +334,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HRV 資料 %lld / %lld 天，攢夠了我直接看資料"
+            "value" : "HRV 資料 %lld / %lld 天，累積夠了我直接看資料"
           }
         }
       }
@@ -831,7 +831,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dip"
+            "value" : "Off"
           }
         },
         "zh-Hans" : {
@@ -1176,7 +1176,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Research behind Dollman’s insights."
+            "value" : "The studies and guidelines behind Dollman’s advice. Tap one to open it."
           }
         },
         "zh-Hans" : {
@@ -1280,7 +1280,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先看演示"
+            "value" : "先看示範"
           }
         }
       }
@@ -1957,7 +1957,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What Counts as Off Usual"
+            "value" : "What Counts as Off Your Usual"
           }
         },
         "zh-Hans" : {
@@ -3936,7 +3936,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "演示"
+            "value" : "示範"
           }
         }
       }
@@ -3959,7 +3959,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "演示資料"
+            "value" : "示範資料"
           }
         }
       }
@@ -3982,7 +3982,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "演示模式，切換天氣或退出演示"
+            "value" : "示範模式，切換天氣或退出示範"
           }
         }
       }
@@ -4741,7 +4741,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有裝置？先看演示"
+            "value" : "還沒有裝置？先看示範"
           }
         }
       }
@@ -4994,7 +4994,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "退出演示"
+            "value" : "退出示範"
           }
         }
       }

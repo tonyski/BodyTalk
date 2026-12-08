@@ -348,7 +348,7 @@ struct TodayView: View {
                 actions: [
                     .init(title: L10n.pick(zhHans: "继续", zhHant: "繼續", en: "Continue")) { await model.requestAuthorization() },
                     // 还没决定要不要给「健康」权限的人：先看看偶人长什么样、会说什么。随时从左上角退出演示回到这里
-                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try Demo")) { model.selectDemoScenario(.sunny) },
+                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看示範", en: "Try Demo")) { model.selectDemoScenario(.sunny) },
                 ]
             )
         case .unavailable:
@@ -365,7 +365,7 @@ struct TodayView: View {
                     en: "Please use Dollman on iPhone."
                 ),
                 actions: [
-                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try Demo")) { model.selectDemoScenario(.sunny) },
+                    .init(title: L10n.pick(zhHans: "先看演示", zhHant: "先看示範", en: "Try Demo")) { model.selectDemoScenario(.sunny) },
                 ]
             )
         case .ready:
@@ -602,6 +602,23 @@ struct TodayView: View {
                 }
                 .glassCard(cornerRadius: SkyCard.stripRadius)
                 .padding(.top, 6)
+            } else {
+                // 读不到数据、又过了头几天：没有指标卡，「为什么」的入口也跟着没了。
+                // 这时天气全按体感定，更该能点进去看是怎么定的：留一行轻链接，不摆空卡
+                Button { sheet = .detail } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.pick(zhHans: "为什么是\(weather.name)", zhHant: "為什麼是\(weather.name)", en: "Why \(weather.name)"))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.75)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityHint("查看为什么是这个天气")
             }
             if let nudge = model.nudge, !showsStormNote, !showsHealthStrip {
                 NotifyBanner(nudge: nudge) {

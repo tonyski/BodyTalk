@@ -395,14 +395,16 @@ struct RecordsPage: View {
                     .opacity(0.75)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                // 点了会打开「问问偶人」并直接发问（免费每天只有一问）：写明是去问，
+                // 不只放一个像「看详情」的小箭头
+                if tappable {
+                    Text(L10n.pick(zhHans: "问偶人怎么调 ›", zhHant: "問偶人怎麼調 ›", en: "Ask Dollman how to adjust ›"))
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.92)
+                        .padding(.top, 3)
+                }
             }
-            if tappable {
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .opacity(0.32)
-                    .padding(.top, 9)
-            }
+            if tappable { Spacer(minLength: 0) }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

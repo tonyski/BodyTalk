@@ -779,7 +779,7 @@ struct Profile: Codable, Sendable, Equatable {
             switch self {
             case .running: L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "Running")
             case .strength: L10n.pick(zhHans: "力量训练", zhHant: "肌力訓練", en: "Strength")
-            case .cycling: L10n.pick(zhHans: "骑行", zhHant: "騎行", en: "Cycling")
+            case .cycling: L10n.pick(zhHans: "骑行", zhHant: "騎車", en: "Cycling")
             case .swimming: L10n.pick(zhHans: "游泳", zhHant: "游泳", en: "Swimming")
             case .ball: L10n.pick(zhHans: "球类", zhHant: "球類", en: "Ball Sports")
             case .yoga: L10n.pick(zhHans: "瑜伽", zhHant: "瑜珈", en: "Yoga")

@@ -35,7 +35,7 @@ struct DemoMenuButton: View {
                 }
                 // 胶囊只说「演示」：它是「你在看演示」的标记，三页顶栏一直在。具体哪个场景看图标、展开面板再看。
                 // 写场景名（「雷雨」）时紧挨着首页大标题像个天气筛选器，「只有手机」还会顶到「记录」
-                Text(L10n.pick(zhHans: "演示", zhHant: "演示", en: "Demo"))
+                Text(L10n.pick(zhHans: "演示", zhHant: "示範", en: "Demo"))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(isOpen ? -180 : 0))
@@ -106,7 +106,7 @@ private struct DemoSwitcherPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.pick(zhHans: "演示场景", zhHant: "演示場景", en: "Demo Scenario"))
+            Text(L10n.pick(zhHans: "演示场景", zhHant: "示範場景", en: "Demo Scenario"))
                 .font(.caption.weight(.semibold))
                 .opacity(0.6)
                 .padding(.horizontal, 14)
@@ -166,7 +166,7 @@ private struct DemoSwitcherPanel: View {
                         .frame(width: 26)
                     Text(isTrial
                          ? L10n.pick(zhHans: "用我的数据开始", zhHant: "用我的資料開始", en: "Start with My Data")
-                         : L10n.pick(zhHans: "退出演示", zhHant: "退出演示", en: "Exit Demo"))
+                         : L10n.pick(zhHans: "退出演示", zhHant: "退出示範", en: "Exit Demo"))
                         .font(.subheadline.weight(isTrial ? .semibold : .medium))
                     Spacer(minLength: 0)
                 }

@@ -543,9 +543,9 @@ final class AskViewModel {
         let preferredDays = daysPerWeek ?? 3
         let trainingDays = target.trainingDays ?? (target.isAdjustment ? days ?? preferredDays : preferredDays)
         // AI 排课次数用完（已知或撞上）：和训练页一样，直接按偏好在本机排一份，说一声。
-        // 只调下一练算调整：免费用户单独计次，不占那 1 次完整排课体验
+        // 只调下一练算调整：免费用户的调整和排课共用一次性的那几次
         func planLocally() {
-            update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays, adjusting: nextWorkout) }
+            update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays) }
         }
         if !demo, nextWorkout ? Membership.shared.aiAdjustsUsedUp : Membership.shared.aiPlansUsedUp {
             planLocally()
@@ -580,12 +580,9 @@ final class AskViewModel {
     }
 
     /// 在本机按偏好排一份草稿（AI 排课次数用完时）：和 AI 排的一样先看草稿再应用。
-    /// `adjusting`：用完的是免费的调整次数，不是那 1 次完整排课体验
-    private func localDraft(_ turn: inout Turn, target: PlanDraft.Target, profile: Profile?, trainingDays: Int, adjusting: Bool) {
+    private func localDraft(_ turn: inout Turn, target: PlanDraft.Target, profile: Profile?, trainingDays: Int) {
         let demo = TodayPipeline.isDemo
-        let freeUsed = adjusting
-            ? L10n.pick(zhHans: "免费的调整次数用完了", zhHant: "免費的調整次數用完了", en: "Your free adjustments are used")
-            : L10n.pick(zhHans: "免费 AI 排课已体验过", zhHant: "免費 AI 排課已體驗過", en: "Free AI plan trial used")
+        let freeUsed = L10n.pick(zhHans: "免费次数用完了", zhHant: "免費次數用完了", en: "Free AI plans used")
         let sports = profile?.sports ?? []
         let custom = profile?.custom ?? []
         do {
@@ -643,7 +640,7 @@ final class AskViewModel {
         // 复盘撞上的是当天的复盘上限（防滥用，免费会员都有），开会员也解决不了：说明天再复盘
         if isReview, case .rateLimited? = error as? AIError {
             turn.text = L10n.pick(zhHans: "今天复盘好几次了，明天再来找我聊。",
-                                  zhHant: "今天複盤好幾次了，明天再來找我聊。",
+                                  zhHant: "今天回顧好幾次了，明天再來找我聊。",
                                   en: "We've done a few reviews today — come chat again tomorrow.")
             turn.failed = true
             turn.blocked = .tomorrow

@@ -191,7 +191,7 @@ struct HealthDataView: View {
                     SettingsHairline().padding(.leading, 46)
                     Button(action: onDemo) {
                         link(icon: "play.circle",
-                             title: L10n.pick(zhHans: "看看演示", zhHant: "看看演示", en: "See the Demo"),
+                             title: L10n.pick(zhHans: "看看演示", zhHant: "看看示範", en: "See the Demo"),
                              accessory: "chevron.right")
                     }
                 }

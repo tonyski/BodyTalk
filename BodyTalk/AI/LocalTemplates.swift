@@ -259,7 +259,7 @@ enum LocalTemplates {
                 case let .sleepStreak(n):
                     return L10n.pick(
                         zhHans: "连着 \(n) 晚睡够了，底子攒得很厚，今天可以上强度。",
-                        zhHant: "連著 \(n) 晚睡夠了，底子攢得很厚，今天可以上強度。",
+                        zhHant: "連著 \(n) 晚睡夠了，底子很厚，今天可以上強度。",
                         en: "\(n) straight nights of solid sleep — you've banked a great base, go hard today."
                     )
                 case .steady, .hrvBest, .clearedUp:
@@ -276,7 +276,7 @@ enum LocalTemplates {
             }
             return L10n.pick(
                 zhHans: "各项都在线，恢复得很足，今天我不拦你。",
-                zhHant: "各項都在線，恢復得很足，今天我不攔你。",
+                zhHant: "各項都很穩，恢復得很足，今天我不攔你。",
                 en: "Everything looks strong and well recovered — I won't hold you back today."
             )
 
@@ -305,7 +305,7 @@ enum LocalTemplates {
                     case let .steady(n):
                         return L10n.pick(
                             zhHans: "连着 \(n) 天状态在线，今天照常来。",
-                            zhHant: "連著 \(n) 天狀態在線，今天照常來。",
+                            zhHant: "連著 \(n) 天狀態很好，今天照常來。",
                             en: "\(n) steady days in a row — business as usual today."
                         )
                     case .hrvBest, .clearedUp:
@@ -329,7 +329,7 @@ enum LocalTemplates {
             case .feeling:
                 return L10n.pick(
                     zhHans: "你说累，数据倒还稳，今天收着点练。",
-                    zhHant: "你說累，資料倒還穩，今天收著點練。",
+                    zhHant: "你說累，資料倒還穩，今天放輕一點練。",
                     en: "Metrics look steady, but since you feel tired, dial it back a notch."
                 )
             case .hrv:
@@ -343,13 +343,13 @@ enum LocalTemplates {
                     let delta = Fmt.int(hr - base)
                     return L10n.pick(
                         zhHans: "静息心率比平时高 \(delta) 下，今天收着点练。",
-                        zhHant: "靜息心率比平時高 \(delta) 下，今天收著點練。",
+                        zhHant: "靜息心率比平時高 \(delta) 下，今天放輕一點練。",
                         en: "Resting heart rate is \(delta) bpm above usual — keep today a bit controlled."
                     )
                 }
                 return L10n.pick(
                     zhHans: "静息心率偏高，今天收着点练。",
-                    zhHant: "靜息心率偏高，今天收著點練。",
+                    zhHant: "靜息心率偏高，今天放輕一點練。",
                     en: "Resting heart rate is running high — take it a bit easier today."
                 )
             case .load:
@@ -561,8 +561,8 @@ enum LocalTemplates {
             return L10n.pick(zhHans: "力量", zhHant: "肌力", en: "strength session")
         case "跑步", "running", "run":
             return L10n.pick(zhHans: "跑步", zhHant: "跑步", en: "run")
-        case "骑行", "騎行", "cycling", "ride":
-            return L10n.pick(zhHans: "骑行", zhHant: "騎行", en: "ride")
+        case "骑行", "騎行", "騎車", "cycling", "ride":
+            return L10n.pick(zhHans: "骑行", zhHant: "騎車", en: "ride")
         case "游泳", "swimming", "swim":
             return L10n.pick(zhHans: "游泳", zhHant: "游泳", en: "swim")
         case "瑜伽", "瑜珈", "yoga":

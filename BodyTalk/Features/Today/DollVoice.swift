@@ -95,13 +95,20 @@ final class DollVoice {
         return true
     }
 
-    /// 邀请一次「按住我」：没在说别的、没邀请过、也没摸过心跳时说，一辈子一次
+    /// 邀请「按住我」：没在说别的、还没摸过心跳时说。说了没试的，隔一周再提一次，摸到过就不再提；
+    /// 演示里一次演示只说一回
     @discardableResult
-    func inviteHeartbeat(isDemo: Bool) -> Bool {
+    func inviteHeartbeat(isDemo: Bool, now: Date = Date()) -> Bool {
         guard line == nil,
-              !DollEasterEgg.everHappened(DollEasterEgg.heartbeatFeltKey, isDemo: isDemo),
-              !DollEasterEgg.everHappened(DollEasterEgg.heartbeatInvitedKey, isDemo: isDemo, mark: true)
+              !DollEasterEgg.everHappened(DollEasterEgg.heartbeatFeltKey, isDemo: isDemo, defaults: defaults)
         else { return false }
+        if isDemo {
+            guard !DollEasterEgg.everHappened(DollEasterEgg.heartbeatInvitedKey, isDemo: true, mark: true) else { return false }
+        } else {
+            let last = defaults.object(forKey: DollEasterEgg.heartbeatInvitedAtKey) as? Date
+            guard DollEasterEgg.heartbeatInviteDue(last: last, now: now) else { return false }
+            defaults.set(now, forKey: DollEasterEgg.heartbeatInvitedAtKey)
+        }
         let text = DollEasterEgg.heartbeatInvite
         say(text, seconds: Self.readingTime(text))
         return true

@@ -438,7 +438,7 @@ enum MorningNotifier {
                 // 状态在前、天气在后：锁屏上只看到「阵雨」两个字，会被当成真的天气预报
                 content.title = "\(weather.stateText) · \(weather.name)"
                 let demoPrefix = today.showsDemoTag
-                    ? L10n.pick(zhHans: "（演示）", zhHant: "（演示）", en: "[Demo] ")
+                    ? L10n.pick(zhHans: "（演示）", zhHant: "（示範）", en: "[Demo] ")
                     : ""
                 // 锁屏上旁人看得到：提到生病、生理期、心情的那句话换成中性的
                 content.body = demoPrefix + today.lockScreenHeadline()

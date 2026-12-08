@@ -178,13 +178,22 @@ struct AskView: View {
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
             // 保持单行简短，让 5 个问题和「换一批」一屏稳稳放下
-            Text(pendingQuestion != nil
-                 ? "同意下面的说明后，会立刻发出这个问题"
-                 : gate != .open
-                     ? "开启后，按你今天的身体出几个问题"
-                     : model.isSuggesting && !model.isRefreshing
-                         ? "正在按你今天的身体想几个问题…"
-                         : "按你今天的身体想了几个问题")
+            Group {
+                // 免费每天一问：还能问几次、今天问过了没有，放在选题之前最显眼的这一行，
+                // 不留在选项底下最淡的那行（见 actionRow）
+                if let left = questionsLeftNote, pendingQuestion == nil, gate == .open,
+                   !(model.isSuggesting && !model.isRefreshing) {
+                    Text(left)
+                } else {
+                    Text(pendingQuestion != nil
+                         ? "同意下面的说明后，会立刻发出这个问题"
+                         : gate != .open
+                             ? "开启后，按你今天的身体出几个问题"
+                             : model.isSuggesting && !model.isRefreshing
+                                 ? "正在按你今天的身体想几个问题…"
+                                 : "按你今天的身体想了几个问题")
+                }
+            }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -307,9 +316,9 @@ struct AskView: View {
             followUpLink(icon: "calendar", title: LocalizedStringKey(title), color: .accentColor, topPadding: 0) {
                 let request = hasPlan
                     ? L10n.pick(zhHans: "根据这次训练复盘，帮我调整下一练。",
-                                zhHant: "根據這次訓練複盤，幫我調整下一練。", en: "Review this workout and adjust my next session.")
+                                zhHant: "根據這次訓練回顧，幫我調整下一練。", en: "Review this workout and adjust my next session.")
                     : L10n.pick(zhHans: "根据这次训练复盘，帮我安排这周。",
-                                zhHant: "根據這次訓練複盤，幫我安排這週。", en: "Build this week's plan using this workout review.")
+                                zhHant: "根據這次訓練回顧，幫我安排這週。", en: "Build this week's plan using this workout review.")
                 let option = SuggestedQuestion(text: request, planIntent: .nextWorkout)
                 submitOption(option)
             }
@@ -382,7 +391,8 @@ struct AskView: View {
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
             }
-            if let remaining = questionsLeftNote {
+            // 还没问过时这句已经写在「想问什么？」下面了，这里只在对话进行中再提
+            if let remaining = questionsLeftNote, !model.turns.isEmpty {
                 Text(remaining)
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
