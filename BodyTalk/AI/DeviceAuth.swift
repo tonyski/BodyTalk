@@ -216,6 +216,15 @@ extension URLRequest {
 /// 设置里的「删除全部数据」：后台的设备记录、iCloud 里的备份、本机的历史、信件、设置一起清空。
 /// 本机这边不依赖网络：后台或 iCloud 没删成也照样清，等下次联网自动补删。
 enum AppData {
+    /// 刚删完全部数据、还没重新开始。「健康」的授权删不掉，不拦一下的话关掉设置就会把近 30 天重新读回来、
+    /// 再传回 iCloud，看起来像没删掉。这期间停在引导页，不读「健康」、不同步，用户点「继续」才重新开始
+    private static let awaitingRestartKey = "data.erasedAwaitingRestart"
+
+    static var awaitingRestart: Bool {
+        get { UserDefaults.standard.bool(forKey: awaitingRestartKey) }
+        set { UserDefaults.standard.set(newValue, forKey: awaitingRestartKey) }
+    }
+
     /// 返回后台的设备记录和 iCloud 里的备份这次是不是都删成了
     @discardableResult
     static func eraseAll() async -> Bool {
@@ -229,9 +238,10 @@ enum AppData {
             if let domain = Bundle.main.bundleIdentifier {
                 UserDefaults.standard.removePersistentDomain(forName: domain)
             }
+            awaitingRestart = true
             AskViewModel.clearMemoryCaches()
         }
-        // 本机清完、设置清回默认（同步开关也回到「开」）：放开同步，状态跟着对齐
+        // 本机清完、设置清回默认（同步开关也回到「开」）：状态跟着对齐。真正重新同步要等用户在引导页点「继续」
         await CloudSync.shared.finishErase()
         await Outputs.clear()
         return serverErased && cloudErased

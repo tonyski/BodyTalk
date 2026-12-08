@@ -195,7 +195,13 @@ struct DayPlanEditorSheet: View {
                         }
 
                         if showsMarkButton {
-                            Button { isDone.toggle() } label: {
+                            // 点了就生效并收起（连同上面改过的类型和时长一起存）：按钮会变绿、有成功震动，
+                            // 再要求点一次「保存」的话，下滑关掉的人会以为标好了其实没有
+                            Button {
+                                isDone.toggle()
+                                onSave(draft, true)
+                                dismiss()
+                            } label: {
                                 Label(
                                     isDone ? "已练完" : "标记练完",
                                     systemImage: isDone ? "checkmark.circle.fill" : "checkmark.circle"

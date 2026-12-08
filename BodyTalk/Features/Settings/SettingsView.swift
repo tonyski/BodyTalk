@@ -186,8 +186,10 @@ struct SettingsView: View {
 
     private var todayWeather: Weather? { model.snapshot?.summary.weather }
 
-    /// 出过天气的天数：「已陪你 N 天」
-    private var companionDays: Int { model.days.filter { $0.summary.weather != nil }.count }
+    /// 从真正开始用那天起出过天气的天数：「已陪你 N 天」。首次回填的近 30 天不算陪过；演示里全算
+    private var companionDays: Int {
+        FirstDay.weatherDays(model.days, since: model.isDemo ? nil : (model.firstDay ?? Date()))
+    }
 
     private var identityCard: some View {
         identityCardContent

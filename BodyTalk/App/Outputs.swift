@@ -278,6 +278,18 @@ enum MorningNotifier {
         }
     }
 
+    /// 今天是周日时，20:00 那条来信提醒还要不要响：今天才开始用的这周没有信，不响；
+    /// 这周的信已经写好并读过的，也不再响一次
+    private static func remindsLetterToday(sunday: Date, calendar: Calendar) -> Bool {
+        let letters = SharedStore.loadLetters(demo: false)
+        let firstDay = FirstDay.resolve(
+            saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date, letters: letters, calendar: calendar)
+        guard FirstDay.allowsLetter(weekEnd: sunday, firstDay: firstDay) else { return false }
+        return !LetterReminder.hasReadLetter(
+            endingOn: sunday, letters: letters,
+            seenCount: UserDefaults.standard.integer(forKey: LetterReminder.seenCountKey), calendar: calendar)
+    }
+
     /// 读过最新一封来信：通知中心里「这周的信到了」就收起
     static func removeDeliveredLetter() {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [letterID])
@@ -466,9 +478,12 @@ enum MorningNotifier {
 
         // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
+        // 18:00 以后已经打开 App 读过这封信的，也不再响一次。
         if letterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
            let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
-           LetterService.hasEnoughDays(endingOn: sunday, in: days) {
+           LetterService.hasEnoughDays(endingOn: sunday, in: days),
+           // 只有周日当天才可能不排（信 18:00 才写；当天才装上的人这周没有信）：平时不用去读信箱
+           isDemo || !calendar.isDate(now, inSameDayAs: sunday) || Self.remindsLetterToday(sunday: sunday, calendar: calendar) {
             let letter = UNMutableNotificationContent()
             letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
             letter.body = letterTeaser(for: LetterService.week(endingOn: sunday, from: days).compactMap { $0?.summary.weather })

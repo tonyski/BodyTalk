@@ -61,6 +61,13 @@ enum LetterService {
         guard let weekEnd else { return nil }
         let weekEndKey = DayKey(weekEnd, calendar: calendar)
         guard force || !letters.contains(where: { $0.resolvedWeekEndKey(in: calendar) == weekEndKey }) else { return nil }
+        // 开始用的那天要早于这个周日才写信：首次回填会带回近 30 天，周一刚装上、或者周日当天才装上
+        // 就收到「这周我陪你过了 7 天」是假话。周日装的人下周日收第一封。演示数据不受限
+        if !force, !demo {
+            let firstDay = FirstDay.resolve(
+                saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date, letters: letters)
+            guard FirstDay.allowsLetter(weekEnd: weekEnd, firstDay: firstDay) else { return nil }
+        }
 
         let week = week(endingOn: weekEnd, from: days)
         guard recordedDays(week) >= minDaysForLetter else { return nil }

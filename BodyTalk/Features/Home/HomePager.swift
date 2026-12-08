@@ -309,7 +309,9 @@ struct HomePager: View {
     }
 
     private func requestReviewIfFitting() {
-        guard ReviewPrompt.consume(days: model.days, today: model.snapshot?.summary, isDemo: model.isDemo) else { return }
+        guard ReviewPrompt.consume(
+            days: model.days, today: model.snapshot?.summary, isDemo: model.isDemo,
+            since: model.firstDay ?? Date()) else { return }
         // 信纸收起动画已经播完，稍等一下让画面稳住再弹
         Task {
             try? await Task.sleep(for: .milliseconds(300))

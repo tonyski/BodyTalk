@@ -4,11 +4,13 @@ Last updated: December 8, 2026
 
 ## What we read
 
-With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, step count, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity, and step count only for display and Sunday Letters; it does not affect Body Weather. Dollman never writes to Apple Health.
+With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, step count, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity, and step count only for display and Sunday Letters; it does not affect Body Weather. The iPhone app does not write health data.
 
-## Health data stays on your iPhone
+On Apple Watch, sessions recorded with the plain timer stay in Dollman and sync to your paired iPhone when it connects. If you choose Track with Apple Health and grant permission, the watch can read your heart rate and distance during the workout and, when you choose to save, stores that workout in Apple Health through HealthKit. If you note how the workout felt when you finish, Dollman saves that on the watch and syncs it to your paired iPhone.
 
-Dollman reads and processes this raw data on your iPhone to calculate your daily Body Weather. Raw health data is never uploaded to our servers or sent to a third party.
+## Health data stays on your devices
+
+Your iPhone calculates your daily Body Weather locally. Live heart rate and distance during a workout are used on Apple Watch for display. Raw health data is never uploaded to our servers or sent to a third party.
 
 Daily summaries, history, letters, and settings are saved on your phone. Any recent condition you select, including being on your period, is also saved on your phone. Dollman does not infer it from health data or read menstrual cycle records from Apple Health.
 
@@ -51,7 +53,8 @@ You can select Delete All Data in Settings. This:
 - Deletes Dollman's backup in your iCloud.
 - Clears the history, letters, and settings on this iPhone.
 - Keeps the subscription record keyed by the original transaction ID so purchases can be restored and later subscription changes from Apple can be processed.
-- Leaves your Apple Health data intact.
+- Clears any unsynced Dollman records and saved feedback on your paired Apple Watch the next time it connects.
+- Leaves your Apple Health data intact, including workouts you chose to save to Apple Health.
 
 ## Notifications
 

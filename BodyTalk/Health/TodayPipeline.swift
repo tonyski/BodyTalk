@@ -30,6 +30,8 @@ enum TodayPipeline {
         let isDemo = scenario != .off
         if !isDemo {
             guard HealthKitSource.isAvailable else { return .unavailable }
+            // 刚删完全部数据：回引导页等用户点「继续」，不自己把「健康」重新读回来
+            if AppData.awaitingRestart { return .needsAuthorization }
             if await HealthKitSource().shouldRequestAuthorization() { return .needsAuthorization }
             // 手表多在夜里同步睡眠和 HRV，这时手机通常锁着。锁着读到的全是空的，
             // 当成「没数据」重算会把今天的天气、这周的训练和早安推送都改错

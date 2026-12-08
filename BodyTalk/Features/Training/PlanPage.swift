@@ -248,29 +248,29 @@ struct PlanPage: View {
                              zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數讓偶人重排一次，或者開通會員讓偶人幫你調。",
                              en: "Your \(total) free adjustments are used. Change workouts & days to have Dollman replan once, or go Pro to have Dollman adjust.")
         }
-        return L10n.pick(zhHans: "免费的 \(total) 次调整用完了。可以重新选类型和天数在本机排，或者开通会员让偶人帮你调。",
-                         zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數在本機排，或者開通會員讓偶人幫你調。",
-                         en: "Your \(total) free adjustments are used. Change workouts & days to plan on your iPhone, or go Pro to have Dollman adjust.")
+        return L10n.pick(zhHans: "免费的 \(total) 次调整用完了。可以重新选类型和天数直接排，或者开通会员让偶人帮你调。",
+                         zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數直接排，或者開通會員讓偶人幫你調。",
+                         en: "Your \(total) free adjustments are used. Change workouts & days to plan it yourself, or go Pro to have Dollman adjust.")
     }
 
     /// AI 排课次数用完时的说明。`planned`：已经在本机排好了（新排一周）；否则是重排时原安排保留
     private static func planQuotaNote(planned: Bool) -> String {
         if Membership.shared.isActivated {
             return planned
-                ? L10n.pick(zhHans: "今天让偶人排了好多回，这次按你选的在本机排好了。",
-                            zhHant: "今天讓偶人排了好多回，這次按你選的在本機排好了。",
-                            en: "Dollman's planned a lot today, so this one was built on your iPhone.")
-                : L10n.pick(zhHans: "今天让偶人排了好多回，明天再让偶人调；也可以重新选类型和天数在本机排。",
-                            zhHant: "今天讓偶人排了好多回，明天再讓偶人調；也可以重新選類型和天數在本機排。",
-                            en: "Dollman's planned a lot today. Try again tomorrow, or change workouts & days to plan on your iPhone.")
+                ? L10n.pick(zhHans: "今天让偶人排了好多回，这次按你选的排好了。",
+                            zhHant: "今天讓偶人排了好多回，這次按你選的排好了。",
+                            en: "Dollman's planned a lot today, so this one was built from your picks.")
+                : L10n.pick(zhHans: "今天让偶人排了好多回，明天再让偶人调；也可以重新选类型和天数直接排。",
+                            zhHant: "今天讓偶人排了好多回，明天再讓偶人調；也可以重新選類型和天數直接排。",
+                            en: "Dollman's planned a lot today. Try again tomorrow, or change workouts & days to plan it yourself.")
         }
         return planned
             ? L10n.pick(zhHans: "免费 AI 排课已体验过，这次按你选的排好了，每天照样跟着身体天气调。",
                         zhHant: "免費 AI 排課已體驗過，這次按你選的排好了，每天照樣跟著身體天氣調。",
                         en: "Free AI plan trial used. Built from your picks, and it still adapts to your Body Weather daily.")
-            : L10n.pick(zhHans: "免费 AI 排课已体验过。可以重新选类型和天数在本机排，或者开通会员让偶人帮你调。",
-                        zhHant: "免費 AI 排課已體驗過。可以重新選類型和天數在本機排，或者開通會員讓偶人幫你調。",
-                        en: "Free AI plan trial used. Change workouts & days to plan on your iPhone, or go Pro to have Dollman adjust.")
+            : L10n.pick(zhHans: "免费 AI 排课已体验过。可以重新选类型和天数直接排，或者开通会员让偶人帮你调。",
+                        zhHant: "免費 AI 排課已體驗過。可以重新選類型和天數直接排，或者開通會員讓偶人幫你調。",
+                        en: "Free AI plan trial used. Change workouts & days to plan it yourself, or go Pro to have Dollman adjust.")
     }
 
     /// 「想怎么调」的选项：能用 AI 时是几种调法，最后一项回到「安排这周」重新选类型和天数；

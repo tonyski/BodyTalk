@@ -59,9 +59,15 @@ struct PlanBuilderSheet: View {
         orderedSports.count + selectedCustomSports.count
     }
 
-    /// 联网与否都是偶人来排，只是排法不同：一个按钮，下方一行说明这次怎么排
+    /// 一个按钮，下方一行说明这次怎么排。「让偶人排」只留给真走 AI 的那次：次数用完或没开 AI 时
+    /// 按钮还写「让偶人排」，下面却说「按你选的排」、再下面又是「开通会员，随时让偶人排」，自相矛盾
     private var primaryButtonTitle: String {
-        hasExistingPlan
+        guard usesAI else {
+            return hasExistingPlan
+                ? L10n.pick(zhHans: "按我选的重新排", zhHant: "按我選的重新排", en: "Rebuild From My Picks")
+                : L10n.pick(zhHans: "按我选的排这周", zhHant: "按我選的排這週", en: "Plan From My Picks")
+        }
+        return hasExistingPlan
             ? L10n.pick(zhHans: "让偶人重新排", zhHant: "讓偶人重新排", en: "Have Dollman Rebuild")
             : L10n.pick(zhHans: "让偶人排这周", zhHant: "讓偶人排這週", en: "Have Dollman Plan")
     }
@@ -97,8 +103,8 @@ struct PlanBuilderSheet: View {
         if planQuotaUsedUp {
             return Membership.shared.isActivated
                 ? L10n.pick(
-                    zhHans: "今天让偶人排了好多回，这次按你选的在本机排",
-                    zhHant: "今天讓偶人排了好多回，這次按你選的在本機排",
+                    zhHans: "今天让偶人排了好多回，这次按你选的直接排",
+                    zhHant: "今天讓偶人排了好多回，這次按你選的直接排",
                     en: "Dollman's planned a lot today · Plans from your picks"
                 )
                 : L10n.pick(

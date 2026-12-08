@@ -523,6 +523,10 @@ struct RecordsPage: View {
             let recorded = LetterService.upcomingWeekEnd(now: today)
                 .map { LetterService.recordedDays(endingOn: $0, in: model.days) } ?? 0
             let showsCount = progressDays != recorded
+            // 今天是周日、今天才开始用：这周没有信（见 FirstDay.allowsLetter），如实说下周
+            let startsNextWeek = !model.isDemo && Calendar.current.component(.weekday, from: today) == 1
+                && !FirstDay.allowsLetter(
+                    weekEnd: Calendar.current.startOfDay(for: today), firstDay: model.firstDay ?? today)
             HStack(spacing: 12) {
                 Image(systemName: "envelope")
                     .font(.footnote.weight(.semibold))
@@ -532,7 +536,11 @@ struct RecordsPage: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("周日来信")
                         .font(.subheadline.weight(.semibold))
-                    Text(recorded >= needed
+                    Text(startsNextWeek
+                         ? L10n.pick(zhHans: "下周记满 \(needed) 天，周日晚上偶人给你写第一封信。",
+                                     zhHant: "下週記滿 \(needed) 天，週日晚上偶人給你寫第一封信。",
+                                     en: "Log \(needed) days next week and Dollman writes your first letter Sunday evening.")
+                         : recorded >= needed
                          ? L10n.pick(zhHans: "这周记够了，周日晚上偶人给你写一封信。",
                                      zhHant: "這週記夠了，週日晚上偶人給你寫一封信。",
                                      en: "You've logged enough this week — Dollman will write you a letter Sunday evening.")

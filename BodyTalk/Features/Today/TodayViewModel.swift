@@ -104,7 +104,7 @@ final class TodayViewModel {
     private var lastAIAttempt: (summary: DailySummary, language: String, at: Date)?
     /// AI 那句话被本地检查拦下过的摘要：同一份摘要不再问，免得每 10 分钟重试一次、耗掉当天的 AI 额度
     private var rejectedAICopy: (summary: DailySummary, language: String)?
-    private static let seenLettersKey = "letters.seenCount"
+    private static let seenLettersKey = LetterReminder.seenCountKey
     /// 演示里看过几封信只记在这次打开里：和真实的计数分开，免得看过演示信后，第一封真实来信没有小点
     private var demoSeenLetters = 0
 
@@ -475,6 +475,11 @@ final class TodayViewModel {
     }
 
     func requestAuthorization() async {
+        // 删除全部数据后重新开始：从这里起才重新读「健康」、重新同步
+        if AppData.awaitingRestart {
+            AppData.awaitingRestart = false
+            Task { await CloudSync.shared.start() }
+        }
         let healthKit = HealthKitSource()
         try? await healthKit.requestAuthorization()
         // 授权之前注册的后台监听不会生效，授权后补注册一次
@@ -722,6 +727,9 @@ final class TodayViewModel {
         demoSeenLetters = 0
         nudge = nil
         withMutation(keyPath: \.recoveryAskedStamp) { recoveryAskedStamp += 1 }
+        // 删完会停在引导页、不再马上重读：内存里的旧记录、旧信也得清掉，
+        // 不然设置页还显示「已陪你 N 天」，重新开始后「第一天」也会被旧信带偏
+        clearLoadedData()
     }
 
     /// 退出演示时清空界面，等真实数据或授权状态准备好再显示。
@@ -729,6 +737,11 @@ final class TodayViewModel {
         demoScenario = .off
         if pendingDemoScenario == .off { pendingDemoScenario = nil }
         demoScenarioRevision += 1
+        clearLoadedData()
+    }
+
+    /// 清掉已经读进内存的天气、记录、安排和来信，界面回到加载中，等下一次 `load()` 决定显示什么
+    private func clearLoadedData() {
         snapshot = nil
         baseCopy = nil
         copyIsAI = false
@@ -750,7 +763,14 @@ final class TodayViewModel {
 
     // MARK: - 偶人问推送
 
-    private static let firstWeatherDayKey = "nudge.firstWeatherDay"
+    private static let firstWeatherDayKey = FirstDay.key
+
+    /// 真正开始用的那天；还没出过天气时是 nil。「已陪你 N 天」和评分门槛从这天起算
+    var firstDay: Date? {
+        guard !isDemo else { return nil }
+        return FirstDay.resolve(
+            saved: UserDefaults.standard.object(forKey: Self.firstWeatherDayKey) as? Date, letters: letters)
+    }
 
     private func refreshNudge() {
         // 「通知没打开」是对用户刚才那一下的回应，等用户自己关掉；
@@ -867,6 +887,8 @@ final class TodayViewModel {
         seenLetters = letters.count
         hasUnreadLetter = false
         MorningNotifier.removeDeliveredLetter()
+        // 这周的信已经读过：还没响的那条来信提醒撤掉
+        if MorningNotifier.isEnabled { Task { await MorningNotifier.reschedule() } }
     }
 
     private var seenLetters: Int {

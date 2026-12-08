@@ -195,6 +195,12 @@ actor CloudSync: CKSyncEngineDelegate {
                 }
             }
             ledger.pendingEraseAccountID = nil
+            saveLedger()
+        }
+        // 刚删完全部数据、用户还没点「继续」重新开始：上面的补删照做，但不拉也不传
+        guard !AppData.awaitingRestart else {
+            await setStatus(.idle(lastSynced: nil))
+            return
         }
         ledger.accountID = account
         saveLedger()

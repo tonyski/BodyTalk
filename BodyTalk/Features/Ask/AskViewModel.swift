@@ -596,25 +596,25 @@ final class AskViewModel {
                 todayWeather: SharedStore.loadToday(demo: demo)?.summary.weather,
                 avoidHard: SharedStore.loadMemory().limits != nil, note: nil)
             turn.text = Membership.shared.isActivated
-                ? L10n.pick(zhHans: "今天让偶人排了好多回，这份是按你的偏好在本机排的，先看看。",
-                            zhHant: "今天讓偶人排了好多回，這份是按你的偏好在本機排的，先看看。",
-                            en: "Dollman's planned a lot today, so this draft was built on your iPhone from your preferences.")
-                : L10n.pick(zhHans: "\(freeUsed)，这份是按你的偏好在本机排的，先看看。",
-                            zhHant: "\(freeUsed)，這份是按你的偏好在本機排的，先看看。",
-                            en: "\(freeUsed), so this draft was built on your iPhone from your preferences.")
+                ? L10n.pick(zhHans: "今天让偶人排了好多回，这份是按你的偏好排的，先看看。",
+                            zhHant: "今天讓偶人排了好多回，這份是按你的偏好排的，先看看。",
+                            en: "Dollman's planned a lot today, so this draft was built from your preferences.")
+                : L10n.pick(zhHans: "\(freeUsed)，这份是按你的偏好排的，先看看。",
+                            zhHant: "\(freeUsed)，這份是按你的偏好排的，先看看。",
+                            en: "\(freeUsed), so this draft was built from your preferences.")
         } catch PlanDraft.ValidationError.empty {
             // 本机模板没读这句要求，排出来和现在一样：如实说是按偏好排的，不说成「偶人看过、原来的正合适」。
             // unchangedNote 只留给 AI 真看过要求、判断不用改的时候
             if Membership.shared.isActivated {
                 turn.text = L10n.pick(
-                    zhHans: "今天让偶人排了好多回。按你的偏好在本机排了一份，和现在的安排一样，先照着练；明天再让偶人按你说的调。",
-                    zhHant: "今天讓偶人排了好多回。按你的偏好在本機排了一份，和現在的安排一樣，先照著練；明天再讓偶人按你說的調。",
-                    en: "Dollman's planned a lot today. A plan built on your iPhone from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
+                    zhHans: "今天让偶人排了好多回。按你的偏好排了一份，和现在的安排一样，先照着练；明天再让偶人按你说的调。",
+                    zhHant: "今天讓偶人排了好多回。按你的偏好排了一份，和現在的安排一樣，先照著練；明天再讓偶人按你說的調。",
+                    en: "Dollman's planned a lot today. A plan built from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
             } else {
                 turn.text = L10n.pick(
-                    zhHans: "\(freeUsed)。按你的偏好在本机排了一份，和现在的安排一样，先照着练；开通会员可以让偶人按你说的调。",
-                    zhHant: "\(freeUsed)。按你的偏好在本機排了一份，和現在的安排一樣，先照著練；開通會員可以讓偶人按你說的調。",
-                    en: "\(freeUsed). A plan built on your iPhone from your preferences matches your current one. Go Pro to have Dollman adjust it your way.")
+                    zhHans: "\(freeUsed)。按你的偏好排了一份，和现在的安排一样，先照着练；开通会员可以让偶人按你说的调。",
+                    zhHant: "\(freeUsed)。按你的偏好排了一份，和現在的安排一樣，先照著練；開通會員可以讓偶人按你說的調。",
+                    en: "\(freeUsed). A plan built from your preferences matches your current one. Go Pro to have Dollman adjust it your way.")
                 // 下面给「开通会员」，开通后接着发这一问，偶人照着要求调
                 turn.blocked = .needsMembership
             }
