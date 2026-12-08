@@ -37,8 +37,13 @@ NSGradient(starting: top.blended(withFraction: 0.18, of: .black)!, ending: botto
 let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineSpacing = 8
 let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
 shadow.shadowBlurRadius = 12; shadow.shadowOffset = NSSize(width: 0, height: -3)
+// 其他语言用环境变量换字体和字号：繁体 FRAME_FONT=PingFangTC；英文 FRAME_FONT=system FRAME_TITLE_SIZE=76 FRAME_SUB_SIZE=44
+let env = ProcessInfo.processInfo.environment
+let family = env["FRAME_FONT"] ?? "PingFangSC"
+let titleSize = CGFloat(Double(env["FRAME_TITLE_SIZE"] ?? "") ?? 92)
+let subSize = CGFloat(Double(env["FRAME_SUB_SIZE"] ?? "") ?? 50)
 func draw(_ text: String, size: CGFloat, weight: NSFont.Weight, alpha: CGFloat, centerY: CGFloat) {
-    let font = NSFont(name: weight == .semibold ? "PingFangSC-Semibold" : "PingFangSC-Regular", size: size)
+    let font = NSFont(name: "\(family)-\(weight == .semibold ? "Semibold" : "Regular")", size: size)
         ?? .systemFont(ofSize: size, weight: weight)
     let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(alpha),
                                                 .paragraphStyle: para, .shadow: shadow]
@@ -47,8 +52,8 @@ func draw(_ text: String, size: CGFloat, weight: NSFont.Weight, alpha: CGFloat, 
     s.draw(with: NSRect(x: 60, y: H - centerY - box.height / 2, width: W - 120, height: box.height),
            options: [.usesLineFragmentOrigin])
 }
-draw(args[3], size: 92, weight: .semibold, alpha: 1, centerY: 250)
-draw(args[4], size: 50, weight: .regular, alpha: 0.86, centerY: 390)
+draw(args[3], size: titleSize, weight: .semibold, alpha: 1, centerY: 250)
+draw(args[4], size: subSize, weight: .regular, alpha: 0.86, centerY: 390)
 
 // 截图：缩到 78%，圆角加投影
 let scale: CGFloat = 0.78

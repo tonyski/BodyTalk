@@ -1,0 +1,10 @@
+# 1.4 商店截图·英文（同上；FRAME_FONT=system FRAME_TITLE_SIZE=80 FRAME_SUB_SIZE=46，原图在 ../raw-1.4-en）
+1-sunny     Sunny or rainy today? / One line each morning from Dollman
+2-rest      Rest when you need it / Late nights, sick days — it remembers
+3-why       Why sunny? Here's why / Compared only with your own normal
+4-plan      Your week, planned / Adjusted to each day's weather
+5-builder   Pick what you like to do / Running, strength, yoga and more
+6-review    Talk through every workout / How it went, and what to do next
+7-ask       Got a question? Just ask / Every answer comes with sources
+8-records   See your body's rhythm / 30 days of ups, downs and patterns
+9-letter    A letter every Sunday / How your week went

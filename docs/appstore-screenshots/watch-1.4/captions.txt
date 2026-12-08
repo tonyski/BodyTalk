@@ -1,0 +1,5 @@
+# 1.4 手表截图（Apple Watch Series 12 46mm 模拟器，416×496；Debug 启动参数 -debug.sample / -debug.action / -debug.done，三种语言各一套：watch-1.4、watch-1.4-en、watch-1.4-zh-Hant）
+1-sunny    晴天首页：恢复得好 / 节奏跑 40 分钟 / 右滑开始
+2-showers  阵雨首页：还没缓过来 / 轻松走 20 分钟
+3-workout  训练中：计时、目标 20 分钟、暂停 / 结束
+4-done     练完：今天收工啦 / 更多活动

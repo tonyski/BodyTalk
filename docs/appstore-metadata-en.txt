@@ -1,29 +1,44 @@
-# App Store Connect 英文元数据（英文区首次上架用）
+# App Store Connect 英文元数据（en-US，1.4 起；已填入 ASC 1.4 草稿）
 
 名称：Dollman: Body Weather
-副标题：HRV & sleep: train or rest
-关键词：recovery,readiness,resting heart rate,training,fatigue,stress,overtraining,apple watch,workout,hrv
-推广文本：Hi, I'm Dollman. I read your HRV, sleep and training, then tell you one thing each morning: is today sunny or rainy for your body? Now with 30-day body rhythm.
+副标题：Your body's daily forecast
+关键词：hrv,sleep,recovery,readiness,resting heart rate,fatigue,stress,energy,workout plan,ai coach,rest day
+推广文本：I'm Dollman. I read the numbers so you don't have to, and each morning I tell you one thing: is your body sunny or rainy today? Move when it's sunny, rest when it's not.
 辅助功能（iPhone）：Differentiate without color, Reduce Motion
-营销网址：https://bodytalk.twomoro.com
-支持网址：https://bodytalk.twomoro.com/support
-隐私网址：https://bodytalk.twomoro.com/privacy
+营销网址：https://bodytalk.twomoro.com/en/
+支持网址：https://bodytalk.twomoro.com/en/support
+隐私网址：https://bodytalk.twomoro.com/en/privacy
 
 ## 描述
 
-Hi, I'm Dollman. Each morning I look at your HRV, resting heart rate, sleep and training, compare them with your own normal, and tell you today's Body Weather:
+Hi, I'm Dollman. Each morning I tell you one thing: is your body sunny or rainy today?
 
-· Sunny - well recovered, go hard
-· Cloudy - normal, train as planned
-· Showers - not quite recovered, keep it light
-· Storm - rest today
+· Sunny - well recovered, go for it
+· Cloudy - all normal, carry on
+· Showers - still recovering, take it easy
+· Storm - rest up today
 
-No watch? No problem. Tell me how you feel each day, add the sleep and workouts on your phone, and I can still read your weather.
+I read your sleep, heart rate and activity, and compare them only with your own normal. Watch or no watch, just tell me how you feel each day.
 
-Tell me what you like to do and how many days a week, and I'll lay out your week, then adjust it to each day's weather. I'll review your workouts with you, ask what's up when you're tired, and send you a letter every Sunday.
+You can also ask me to:
+· Plan your week - tell me what you like to do and how often, and I'll adjust it to each day's weather
+· Talk through a workout - how it went, and what to do next
+· Answer your questions - why you're tired, whether to train today, always with sources
+· Write to you every Sunday - a letter about how your week went
+· Show your rhythm - 30 days of ups and downs, and the patterns I noticed
 
-Your raw health data stays on your iPhone. Body Weather is worked out on device, no account needed.
+Body Weather is on your Home Screen widgets and Apple Watch too. Your raw health data stays on your iPhone, Body Weather is worked out on device, and there's no account to create.
 
-Dollman Pro unlocks unlimited AI workout planning & mid-week adjustments, unlimited Ask Dollman, and all of your personal body patterns. New subscribers get the first week free, then it renews monthly or yearly until you cancel in your App Store account settings. Without it, Body Weather, daily weather adjustments, plans from your picks, the 30-day rhythm, workout reviews, Sunday Letters, and one question a day are always here.
+Dollman Pro: AI workout planning you can redo anytime, unlimited Ask Dollman, and all of your personal patterns. New subscribers get the first week free, then it renews monthly or yearly until you cancel in your App Store account settings. Without Pro, Body Weather, plans from your picks, workout reviews, Sunday Letters and one question a day are always free.
 
 Dollman is not a medical device. If you feel unwell, please see a doctor.
+
+## 此版本的新增内容（1.4）
+
+Dollman picked up a few new tricks:
+· Dollman Pro: AI workout planning you can redo anytime and unlimited Ask Dollman, first week free. Body Weather, workout reviews and Sunday Letters stay free
+· iCloud sync: new phone or reinstall, your records and letters come back
+· Now speaks English and Traditional Chinese
+· No watch? You still get your weather, and you can log workouts from yesterday or the day before
+· Fresh widgets and Apple Watch app, plus a gentler morning note
+· Press and hold Dollman to feel your own heartbeat
