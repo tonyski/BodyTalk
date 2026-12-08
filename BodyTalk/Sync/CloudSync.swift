@@ -187,7 +187,12 @@ actor CloudSync: CKSyncEngineDelegate {
             // 只补删当初那个账号的备份；登录的是别的 Apple ID，这条待删作废，不碰人家的数据
             if pending == account {
                 let deleted = await deleteZone()
-                guard deleted, stillRunning(epoch) else { return }
+                guard stillRunning(epoch) else { return }
+                // 没删成（多半是断网）：不接着同步，免得旧备份又被拉回来；状态别停在「同步中」，下次再补删
+                guard deleted else {
+                    await setStatus(.idle(lastSynced: nil))
+                    return
+                }
             }
             ledger.pendingEraseAccountID = nil
         }

@@ -54,6 +54,38 @@ struct WorkoutRecoveryTests {
         #expect(!decoded.isHardSession)
     }
 
+    @Test func pacePerMileConversion() {
+        // 42 分钟 7.2 公里：每公里 5'50"，每英里 350 × 1.609344 ≈ 563 秒 = 9'23"
+        #expect(Fmt.pace(minutes: 42, distanceMeters: 7200, sport: .running, perMile: false) == "5'50\"/km")
+        #expect(Fmt.pace(minutes: 42, distanceMeters: 7200, sport: .running, perMile: true) == "9'23\"/mi")
+        #expect(Fmt.pace(minutes: 42, distanceMeters: 7200, sport: .running, includeUnit: false, perMile: true) == "9'23\"")
+        // 25 分钟整 3.00 英里 = 精确 8'20"/mi，不能因先取整每公里秒数偏成 8'21"/mi
+        #expect(Fmt.pace(minutes: 25, distanceMeters: 3 * Fmt.metersPerMile, sport: .running, perMile: true) == "8'20\"/mi")
+        // GPS 漂移照样按每公里判断，换成英里也不出假配速
+        #expect(Fmt.pace(minutes: 10, distanceMeters: 20_000, sport: .running, perMile: true) == nil)
+    }
+
+    @Test func swimmingDistanceStaysMetric() {
+        AppLanguage.withOverride(.en) {
+            let run = Fmt.distanceParts(km: 7.2, sport: .running, usesMiles: true)
+            #expect(run.value == "4.5" && run.unit == "mi")
+
+            let longSwim = Fmt.distanceParts(km: 1.5, sport: .swimming, usesMiles: true)
+            #expect(longSwim.value == "1.5" && longSwim.unit == "km")
+
+            let shortSwim = Fmt.distanceParts(km: 0.8, sport: .swimming, usesMiles: true)
+            #expect(shortSwim.value == "800" && shortSwim.unit == "m")
+        }
+        AppLanguage.withOverride(.zhHans) {
+            let swim = RecentTraining.RecordedWorkout(
+                id: "s2", date: date(dayOffset: 0, hour: 12), minutes: 40,
+                sport: .swimming, name: "游泳", intensityLabel: "中等",
+                distanceMeters: 1500
+            )
+            #expect(swim.distanceText == "1.5 公里")
+        }
+    }
+
     @Test func distanceAndPaceFormatting() {
         let run = RecentTraining.RecordedWorkout(
             id: "r1", date: date(dayOffset: 0, hour: 7, minute: 30), minutes: 42,
@@ -303,6 +335,16 @@ struct WorkoutRecoveryTests {
         let easy = ManualWorkout(sport: .walking, minutes: 20, feel: .easy)
         #expect(!easy.asWorkoutEntry.isCasualActivity)
         #expect(!easy.asWorkoutEntry.isHardSession)
+    }
+
+    @Test func longEasySessionIsNotHard() {
+        // 50 分钟慢走：时长够了但强度是轻松档，不算较重
+        #expect(!WorkoutMetrics.isHard(minutes: 50, intensity: 0.78, effort: nil))
+        #expect(!ManualWorkout(sport: .walking, minutes: 60, feel: .easy).asWorkoutEntry.isHardSession)
+        // 中等强度练满 45 分钟、或者强度本身高、或者自评努力 ≥7，仍算较重
+        #expect(WorkoutMetrics.isHard(minutes: 45, intensity: 1.0, effort: nil))
+        #expect(WorkoutMetrics.isHard(minutes: 20, intensity: 1.4, effort: nil))
+        #expect(WorkoutMetrics.isHard(minutes: 20, intensity: 0.7, effort: 7))
     }
 
     @Test func latestReviewablePicksWithinTwoDaysAndSkipsIgnoredAndCasual() {

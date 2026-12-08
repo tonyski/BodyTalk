@@ -124,16 +124,45 @@ enum Fmt {
         return "\(self.shortMonthDayWeekday(date, timeZone: calendar.timeZone))\(time)"
     }
 
+    /// 距离按英里显示：英文界面、且系统地区用英制（美国、英国等）时。中文界面一律公里
+    static var usesMiles: Bool {
+        let system = Locale.current.measurementSystem
+        return L10n.isEnglish && (system == .us || system == .uk)
+    }
+
+    static let metersPerMile = 1609.344
+
+    /// 给人看的距离，数值和单位分开（简报页大字要分开排）：游泳不足 1 公里按米；
+    /// 游泳不换英里（泳池按米或码算，没人说游了 0.7 英里），其余在英里模式下按英里。
+    /// `abbreviated`：手表上地方小，中文也写 km、m
+    static func distanceParts(
+        km: Double, sport: Profile.Sport?, abbreviated: Bool = false, usesMiles: Bool = usesMiles
+    ) -> (value: String, unit: String) {
+        if sport == .swimming, km < 1 {
+            return ("\(Int((km * 1000).rounded()))", abbreviated ? "m" : L10n.pick(zhHans: "米", zhHant: "公尺", en: "m"))
+        }
+        if usesMiles, sport != .swimming { return (one(km * 1000 / metersPerMile), "mi") }
+        return (one(km), abbreviated ? "km" : L10n.pick(zhHans: "公里", zhHant: "公里", en: "km"))
+    }
+
+    /// 配速单位：「/公里」「/km」或「/mi」
+    static var paceUnit: String {
+        usesMiles ? "/mi" : L10n.pick(zhHans: "/公里", zhHant: "/公里", en: "/km")
+    }
+
     /// 跑步 / 徒步快走的平均配速（如「5'50"/km」或「5'50"」）；距离不足 500 米或明显 GPS 漂移时为 nil。
+    /// `perMile`：按每英里算，默认跟着 `usesMiles`；发给模型的一律按每公里
     static func pace(
-        minutes: Double, distanceMeters: Double?, sport: Profile.Sport?, includeUnit: Bool = true
+        minutes: Double, distanceMeters: Double?, sport: Profile.Sport?, includeUnit: Bool = true,
+        perMile: Bool = usesMiles
     ) -> String? {
         guard sport == .running || sport == .walking,
               let distanceMeters, distanceMeters >= 500, minutes > 0
         else { return nil }
-        let secPerKm = Int(((minutes * 60) / (distanceMeters / 1000)).rounded())
-        guard (120 ... 1800).contains(secPerKm) else { return nil }
-        let base = String(format: "%d'%02d\"", secPerKm / 60, secPerKm % 60)
-        return includeUnit ? "\(base)/km" : base
+        let rawSecPerKm = (minutes * 60) / (distanceMeters / 1000)
+        guard rawSecPerKm >= 119.5, rawSecPerKm < 1800.5 else { return nil }
+        let sec = Int((perMile ? rawSecPerKm * metersPerMile / 1000 : rawSecPerKm).rounded())
+        let base = String(format: "%d'%02d\"", sec / 60, sec % 60)
+        return includeUnit ? "\(base)\(perMile ? "/mi" : "/km")" : base
     }
 }

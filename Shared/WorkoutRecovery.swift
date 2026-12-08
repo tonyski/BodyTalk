@@ -220,11 +220,11 @@ enum WorkoutRecovery {
                 let avgKm = peerDistances.reduce(0, +) / Double(peerDistances.count)
                 let diffKm = km - avgKm
                 if abs(diffKm) >= 0.8 {
-                    let delta = Fmt.one(abs(diffKm))
+                    let delta = Fmt.distanceParts(km: abs(diffKm), sport: workout.sport)
                     parts.append(L10n.pick(
-                        zhHans: "距离比平时\(diffKm > 0 ? "多" : "少") \(delta) 公里",
-                        zhHant: "距離比平時\(diffKm > 0 ? "多" : "少") \(delta) 公里",
-                        en: "\(delta) km \(diffKm > 0 ? "longer" : "shorter") than usual"
+                        zhHans: "距离比平时\(diffKm > 0 ? "多" : "少") \(delta.value) \(delta.unit)",
+                        zhHant: "距離比平時\(diffKm > 0 ? "多" : "少") \(delta.value) \(delta.unit)",
+                        en: "\(delta.value) \(delta.unit) \(diffKm > 0 ? "longer" : "shorter") than usual"
                     ))
                 } else {
                     parts.append(L10n.pick(

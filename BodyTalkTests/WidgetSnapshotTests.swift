@@ -98,4 +98,45 @@ struct WidgetSnapshotTests {
         #expect(display?.weather == nil)
         #expect(display?.headline == WidgetSnapshot.checkInHeadline(language: .zhHant))
     }
+
+    @Test func switchesToTonightCopyAtEveningTime() throws {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 86_400 * 400))
+        let eveningAt = try #require(SummaryBuilder.eveningStart(on: day, eveningTrainer: false, calendar: calendar))
+        let action = WatchAction(sport: .running, minutes: 30)
+        let snapshot = WidgetSnapshot(
+            date: day, weather: .sunny, headline: "状态不错。", action: "间歇跑 40 分钟", updatedAt: day,
+            language: AppLanguage.zhHans.rawValue, watchAction: action,
+            eveningAt: eveningAt, eveningHeadline: "今天辛苦了。", eveningAction: "早点睡")
+
+        // 没到点：还是白天的话
+        let before = snapshot.forDisplay(on: eveningAt.addingTimeInterval(-60), language: .zhHans, calendar: calendar)
+        #expect(before?.headline == "状态不错。")
+        #expect(before?.watchAction == action)
+        #expect(before?.showsEvening == false)
+
+        // 到点：换成今晚的话，不再给手表派训练
+        let after = snapshot.forDisplay(on: eveningAt, language: .zhHans, calendar: calendar)
+        #expect(after?.headline == "今天辛苦了。")
+        #expect(after?.action == "早点睡")
+        #expect(after?.showsEvening == true)
+        #expect(after?.watchAction == nil)
+
+        // 换语言时说的是「今晚的建议」
+        let english = snapshot.forDisplay(on: eveningAt, language: .en, calendar: calendar)
+        #expect(english?.headline == "Open Dollman for tonight's advice.")
+
+        // 晚练党 22:30 才切
+        let late = try #require(SummaryBuilder.eveningStart(on: day, eveningTrainer: true, calendar: calendar))
+        #expect(calendar.component(.hour, from: late) == 22 && calendar.component(.minute, from: late) == 30)
+    }
+
+    @Test func snapshotWithoutTonightCopyStaysAsIs() {
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 86_400 * 400))
+        let snapshot = WidgetSnapshot(
+            date: day, weather: .cloudy, headline: "慢一点。", action: "散步 20 分钟", updatedAt: day,
+            language: AppLanguage.zhHans.rawValue)
+        let late = day.addingTimeInterval(23 * 3600)
+        #expect(snapshot.forDisplay(on: late, language: .zhHans) == snapshot)
+    }
 }

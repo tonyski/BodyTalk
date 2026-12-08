@@ -171,7 +171,7 @@ enum HealthToolbox {
                     ]
                     if workout.timeUnknown != true { entry["time"] = Fmt.date(workout.date, "HH:mm") }
                     if let km = workout.distanceKm { entry["distance_km"] = round1(km) }
-                    if let pace = workout.paceText(includeUnit: false) { entry["pace_min_per_km"] = pace }
+                    if let pace = workout.paceText(includeUnit: false, perMile: false) { entry["pace_min_per_km"] = pace }
                     if let kcal = workout.kcal, kcal >= 20 { entry["kcal"] = Int(kcal.rounded()) }
                     if ManualWorkout.isManualID(workout.stableID) {
                         entry["manual_log"] = true

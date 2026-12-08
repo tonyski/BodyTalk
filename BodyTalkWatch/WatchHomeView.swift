@@ -341,7 +341,10 @@ struct WatchHomeView: View {
                     if let heartRate {
                         Label("\(heartRate) bpm", systemImage: "heart.fill").foregroundStyle(Color.alertOnSky)
                     }
-                    if let distance { Text("\(Fmt.one(distance / 1000)) km") }
+                    if let distance {
+                        let parts = Fmt.distanceParts(km: distance / 1000, sport: action.sport, abbreviated: true)
+                        Text("\(parts.value) \(parts.unit)")
+                    }
                 }
                 .font(.caption)
                 .privacySensitive()

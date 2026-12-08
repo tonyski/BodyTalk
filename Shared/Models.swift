@@ -290,8 +290,8 @@ struct WorkoutEntry: Sendable, Equatable {
     var distanceKm: Double? { WorkoutMetrics.distanceKm(distanceMeters) }
 
     /// 跑步 / 徒步快走的平均配速文案
-    func paceText(includeUnit: Bool = true) -> String? {
-        Fmt.pace(minutes: minutes, distanceMeters: distanceMeters, sport: sport, includeUnit: includeUnit)
+    func paceText(includeUnit: Bool = true, perMile: Bool = Fmt.usesMiles) -> String? {
+        Fmt.pace(minutes: minutes, distanceMeters: distanceMeters, sport: sport, includeUnit: includeUnit, perMile: perMile)
     }
 
     /// 单次强度较高或时长较长：用于晚间收尾文案与恢复建议加码
@@ -497,6 +497,11 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// 这句话提到了用户自己说的近期状态（生病、生理期……）或低落的心情：锁屏推送不能原样显示。
     /// 可选：兼容旧快照（旧快照算作不敏感）
     var mentionsPrivate: Bool? = nil
+    /// 到这个时刻（当天 21:00，习惯晚练的人 22:30）小组件、手表、推送自己换成今晚的话：
+    /// App 不在前台时也能准点切换。白天发布时就把今晚的话一起备好；已经是晚间的快照没有这几项
+    var eveningAt: Date? = nil
+    var eveningHeadline: String? = nil
+    var eveningAction: String? = nil
 
     /// 除了生成时间，别的都一样：小组件、手表上看到的不会变，不用再发一遍
     func hasSameContent(as other: Self) -> Bool {
@@ -512,17 +517,30 @@ struct WidgetSnapshot: Codable, Sendable, Equatable {
             en: "Tell me how you feel today and I'll read your weather.")
     }
 
+    /// 到了晚间时刻的样子：换成备好的今晚的话，不再给手表派训练。没到点、没备好或已经是晚间时原样返回
+    func atTime(_ now: Date) -> Self {
+        guard !showsEvening, weather != nil, let eveningAt, now >= eveningAt, let eveningHeadline else { return self }
+        var evening = self
+        evening.headline = eveningHeadline
+        evening.action = eveningAction ?? ""
+        evening.isEvening = true
+        evening.watchAction = nil
+        return evening
+    }
+
+    /// `day` 是看的那一刻：不是当天的快照不显示；到了晚间时刻换成今晚的话。
     /// 天气和完成状态与语言无关。接收端只替换语言不匹配的文案。
     func forDisplay(
         on day: Date, language: AppLanguage = L10n.language, calendar: Calendar = .current
     ) -> Self? {
         guard calendar.isDate(date, inSameDayAs: day) else { return nil }
-        guard (self.language ?? AppLanguage.zhHans.rawValue) != language.rawValue else { return self }
-        var localized = self
+        let current = atTime(day)
+        guard (current.language ?? AppLanguage.zhHans.rawValue) != language.rawValue else { return current }
+        var localized = current
         localized.language = language.rawValue
-        localized.headline = if weather == nil {
+        localized.headline = if current.weather == nil {
             Self.checkInHeadline(language: language)
-        } else if showsEvening {
+        } else if current.showsEvening {
             language.pick(
                 zhHans: "打开偶人查看今晚的建议。",
                 zhHant: "打開偶人查看今晚的建議。",
@@ -804,13 +822,9 @@ struct RecentTraining: Codable, Sendable, Equatable {
         /// 距离（公里）；不足 100 米不展示
         var distanceKm: Double? { WorkoutMetrics.distanceKm(distanceMeters) }
 
-        /// 距离拆成数值和单位（简报页大字要分开排）：游泳不足 1 公里按米，其余按公里
+        /// 距离拆成数值和单位（口径见 `Fmt.distanceParts`）
         var distanceParts: (value: String, unit: String)? {
-            guard let km = distanceKm else { return nil }
-            if sport == .swimming, km < 1 {
-                return ("\(Int((km * 1000).rounded()))", L10n.pick(zhHans: "米", zhHant: "公尺", en: "m"))
-            }
-            return (Fmt.one(km), L10n.pick(zhHans: "公里", zhHant: "公里", en: "km"))
+            distanceKm.map { Fmt.distanceParts(km: $0, sport: sport) }
         }
 
         /// 给人看的距离：「7.2 公里」「800 米」
@@ -854,7 +868,7 @@ struct RecentTraining: Codable, Sendable, Equatable {
             return localizedIntensityLabel
         }
 
-        /// 本次训练是否较重（时长 ≥45 分钟、校准强度 ≥1.35 或努力分 ≥7）
+        /// 本次训练是否较重（口径见 `WorkoutMetrics.isHard`）
         var isHardSession: Bool {
             WorkoutMetrics.isHard(minutes: Double(minutes), intensity: intensity ?? 1, effort: effortScore.map(Double.init))
         }
@@ -914,9 +928,10 @@ enum WorkoutMetrics {
         return meters / 1000
     }
 
-    /// 较重的一次：时长 ≥45 分钟、校准强度 ≥1.35 或努力分 ≥7
+    /// 较重的一次：强度不算轻松（≥0.85）且时长 ≥45 分钟、校准强度 ≥1.35 或努力分 ≥7。
+    /// 轻松档的长时间散步、舒缓瑜伽不算：时长长不等于累
     static func isHard(minutes: Double, intensity: Double, effort: Double?) -> Bool {
-        minutes >= 45 || intensity >= 1.35 || (effort ?? 0) >= 7
+        (minutes >= 45 && intensity >= 0.85) || intensity >= 1.35 || (effort ?? 0) >= 7
     }
 }
 

@@ -314,9 +314,13 @@ enum SummaryBuilder {
 
     /// 判断当前是否进入晚间模式：平时 21:00，习惯晚间训练的人推迟到 22:30。
     static func isEvening(at now: Date = Date(), eveningTrainer: Bool, calendar: Calendar = .current) -> Bool {
-        let c = calendar.dateComponents([.hour, .minute], from: now)
-        let minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-        return minutes >= (eveningTrainer ? 22 * 60 + 30 : 21 * 60)
+        guard let start = eveningStart(on: now, eveningTrainer: eveningTrainer, calendar: calendar) else { return false }
+        return now >= start
+    }
+
+    /// 这一天切进晚间模式的时刻：平时 21:00，习惯晚间训练的人 22:30。
+    static func eveningStart(on day: Date, eveningTrainer: Bool, calendar: Calendar = .current) -> Date? {
+        calendar.date(bySettingHour: eveningTrainer ? 22 : 21, minute: eveningTrainer ? 30 : 0, second: 0, of: day)
     }
 
     /// 下一个可能切进晚间模式的时刻（21:00，习惯晚练的人 22:30）。
@@ -325,8 +329,8 @@ enum SummaryBuilder {
         let start = calendar.startOfDay(for: now)
         for offset in 0 ... 1 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: start) else { continue }
-            for (hour, minute) in [(21, 0), (22, 30)] {
-                if let time = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day), time > now {
+            for eveningTrainer in [false, true] {
+                if let time = eveningStart(on: day, eveningTrainer: eveningTrainer, calendar: calendar), time > now {
                     return time
                 }
             }

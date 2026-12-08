@@ -145,7 +145,7 @@ struct WorkoutDetailView: View {
                 kind: .pace,
                 label: L10n.pick(zhHans: "配速", zhHant: "配速", en: "Pace"),
                 value: pace,
-                unit: L10n.pick(zhHans: "/公里", zhHant: "/公里", en: "/km")
+                unit: Fmt.paceUnit
             ))
         }
         if list.count < 3 {

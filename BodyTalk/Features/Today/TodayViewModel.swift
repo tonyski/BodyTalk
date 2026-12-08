@@ -247,14 +247,8 @@ final class TodayViewModel {
 
     /// `includeHighlights`：小组件、手表听不到偶人单独说的好消息，发布给它们时把好消息带进这句话
     private func headline(includeHighlights: Bool) -> String? {
-        guard let snapshot, let weather = snapshot.summary.weather else { return nil }
-        if isEvening {
-            return LocalTemplates.tonightHeadline(
-                for: weather, mood: snapshot.summary.mood, condition: snapshot.summary.condition,
-                trained: showsDoneOutside, trainedHard: todayTrainedHard,
-                workoutName: todayActualWorkout?.label,
-                highlight: includeHighlights ? Highlights.moments(days).first : nil)
-        }
+        guard let snapshot, snapshot.summary.weather != nil else { return nil }
+        if isEvening { return tonightHeadline(for: snapshot, includeHighlights: includeHighlights) }
         // AI 写的话、或不需要去掉好消息时，原样用
         guard !includeHighlights, !copyIsAI,
               let plain = LocalTemplates.copy(for: snapshot, sport: sport, plan: planToday)
@@ -263,6 +257,16 @@ final class TodayViewModel {
         return PlanAdjuster.finalCopy(
             plain, plan: planToday, weather: summary.weather, mood: summary.mood,
             condition: summary.condition, sport: sport).headline
+    }
+
+    /// 今晚收尾的那句话（不管现在是不是晚间）：晚间显示在主屏，白天备给小组件和手表到点自己换
+    private func tonightHeadline(for snapshot: TodaySnapshot, includeHighlights: Bool) -> String? {
+        guard let weather = snapshot.summary.weather else { return nil }
+        return LocalTemplates.tonightHeadline(
+            for: weather, mood: snapshot.summary.mood, condition: snapshot.summary.condition,
+            trained: showsDoneOutside, trainedHard: todayTrainedHard,
+            workoutName: todayActualWorkout?.label,
+            highlight: includeHighlights ? Highlights.moments(days).first : nil)
     }
 
     /// 主屏上的建议动作：白天是今天能做的事，晚间换成今晚能做的事。
@@ -1052,11 +1056,14 @@ final class TodayViewModel {
     }
 
     private func publishCopy(for snapshot: TodaySnapshot) async {
-        let published: WeatherCopy? = if isEvening, let h = headline(includeHighlights: true), let a = action {
-            WeatherCopy(headline: h, action: a)
-        } else {
-            copy
+        let tonight = tonightHeadline(for: snapshot, includeHighlights: true).map {
+            WeatherCopy(headline: $0, action: LocalTemplates.tonightAction(for: snapshot, trainedHard: todayTrainedHard))
         }
-        await Outputs.publish(snapshot: snapshot, copy: published, isDone: showsDoneOutside, isEvening: isEvening)
+        let published = isEvening ? tonight : copy
+        let eveningAt = SummaryBuilder.eveningStart(
+            on: snapshot.summary.date, eveningTrainer: SharedStore.loadEveningTrainer(demo: isDemo))
+        await Outputs.publish(
+            snapshot: snapshot, copy: published, isDone: showsDoneOutside, isEvening: isEvening,
+            tonight: tonight, eveningAt: eveningAt)
     }
 }

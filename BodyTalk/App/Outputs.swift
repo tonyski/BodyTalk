@@ -7,8 +7,11 @@ import WidgetKit
 enum Outputs {
     @MainActor
     static func publish(
-        snapshot: TodaySnapshot, copy: WeatherCopy?, isDone: Bool = false, isEvening: Bool = false
+        snapshot: TodaySnapshot, copy: WeatherCopy?, isDone: Bool = false, isEvening: Bool = false,
+        tonight: WeatherCopy? = nil, eveningAt: Date? = nil
     ) async {
+        // 已经是晚间：发的就是今晚的话，不用再备
+        let tonight = isEvening ? nil : tonight
         // 还没给「健康」权限、从引导页进来先看演示的人：演示只在 App 里看，别让小组件和手表也显示演示天气
         guard !isTrialDemo else { return }
         let plan = PlanService.today(for: snapshot.summary)
@@ -27,7 +30,10 @@ enum Outputs {
             language: L10n.code,
             watchAction: rests || isDone || isEvening ? nil : watchAction(for: plan),
             watchRest: rests,
-            mentionsPrivate: snapshot.summary.condition != nil || snapshot.summary.mood == .low
+            mentionsPrivate: snapshot.summary.condition != nil || snapshot.summary.mood == .low,
+            eveningAt: tonight == nil ? nil : eveningAt,
+            eveningHeadline: tonight?.headline,
+            eveningAction: tonight?.action
         )
         // 内容和上次发出去的一样（只是又算了一遍）：不重写文件、不让小组件重载、不再推给手表
         let span = Perf.begin("publish")
@@ -106,14 +112,18 @@ enum Outputs {
             on: snapshot.summary.date, workouts: activeWorkouts, plannedSport: planToday?.planned.resolvedSport)?
             .workout.displayName
 
-        let published: WeatherCopy?
-        if isEvening, let weather = snapshot.summary.weather {
-            published = WeatherCopy(
+        // 今晚的话白天也备好：小组件、手表到点自己换，不用等 App 被打开
+        let tonight = snapshot.summary.weather.map { weather in
+            WeatherCopy(
                 headline: LocalTemplates.tonightHeadline(
                     for: weather, mood: snapshot.summary.mood, condition: snapshot.summary.condition,
                     trained: isDone, trainedHard: trainedHard,
                     workoutName: dominantWorkoutName, highlight: highlights.first),
                 action: LocalTemplates.tonightAction(for: snapshot, trainedHard: trainedHard))
+        }
+        let published: WeatherCopy?
+        if isEvening, let tonight {
+            published = tonight
         } else {
             let reusableCopy = todayRecord?.copyMatchesCurrentLanguage == true ? todayRecord?.copy : nil
             published = PlanService.applied(
@@ -122,7 +132,9 @@ enum Outputs {
                     restedYesterday: Highlights.restedYesterday(days)),
                 for: snapshot.summary)
         }
-        await publish(snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening)
+        await publish(
+            snapshot: snapshot, copy: published, isDone: isDone, isEvening: isEvening, tonight: tonight,
+            eveningAt: SummaryBuilder.eveningStart(on: snapshot.summary.date, eveningTrainer: eveningTrainer))
     }
 
     @MainActor

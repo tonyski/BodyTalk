@@ -49,8 +49,12 @@ struct WeatherProvider: TimelineProvider {
         let now = Date()
         let snapshot = SharedStore.loadWidgetSnapshot()
         var entries = [WeatherEntry(date: now, snapshot: snapshot)]
-        // 过了零点自动变成「还没更新」，不让昨天的天气留到今天
         let calendar = Calendar.current
+        // 到了晚间时刻换成今晚的话（快照里白天就备好了），不用等 App 被打开
+        if let eveningAt = snapshot?.eveningAt, eveningAt > now, calendar.isDate(eveningAt, inSameDayAs: now) {
+            entries.append(WeatherEntry(date: eveningAt, snapshot: snapshot))
+        }
+        // 过了零点自动变成「还没更新」，不让昨天的天气留到今天
         if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
             entries.append(WeatherEntry(date: midnight, snapshot: snapshot))
         }
@@ -67,14 +71,18 @@ struct WeatherWidgetView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var weather: Weather? { today?.weather }
-    private var pose: DollView.Pose { .init(weather: weather) }
+    private var isEvening: Bool { today?.showsEvening == true }
+    private var pose: DollView.Pose { isEvening ? .resting : .init(weather: weather) }
     private var isDone: Bool { today?.showsDone == true }
     private var dollExpression: DollView.Expression { isDone && pose != .resting ? .happy : .normal }
     /// 标题只说偶人的状态（「还没缓过来」），不单写「阵雨」：
     /// 桌面、锁屏和表盘上一个云雨图标加「阵雨」，会被当成真的天气预报。
     /// 天气由偶人的样子（打伞、躺平）和天空色带出来
     private var title: String {
-        weather?.stateText ?? (today == nil
+        if isEvening {
+            return L10n.pick(zhHans: "今晚慢一拍", zhHant: "今晚慢一拍", en: "Time to wind down")
+        }
+        return weather?.stateText ?? (today == nil
             ? L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman")
             : L10n.pick(zhHans: "等你一句话", zhHant: "等你一句話", en: "Check in"))
     }
@@ -106,8 +114,8 @@ struct WeatherWidgetView: View {
     @ViewBuilder private var content: some View {
         switch family {
         case .accessoryInline:
-            // 一行字里放不下偶人，已练完用对勾，平时用小人图标，不用天气图标
-            Label(inlineText, systemImage: isDone ? "checkmark.circle.fill" : "figure.stand")
+            // 一行字里放不下偶人，晚间用月亮、已练完用对勾，平时用小人图标，不用天气图标
+            Label(inlineText, systemImage: isEvening ? "moon.stars.fill" : (isDone ? "checkmark.circle.fill" : "figure.stand"))
                 .privacySensitive()
         case .accessoryCircular:
             ZStack {
@@ -172,9 +180,16 @@ struct WeatherWidgetView: View {
         guard let today, let weather else {
             return L10n.pick(zhHans: "偶人 · 点开看今天", zhHant: "偶人 · 點開看今天", en: "Dollman · Tap for today")
         }
-        let text = today.action.isEmpty
-            ? L10n.pick(zhHans: "偶人：\(weather.stateText)", zhHant: "偶人：\(weather.stateText)", en: "Dollman: \(weather.stateText)")
-            : "\(weather.stateText) · \(today.action)"
+        let text: String
+        if isEvening {
+            text = today.action.isEmpty
+                ? L10n.pick(zhHans: "偶人：\(title)", zhHant: "偶人：\(title)", en: "Dollman: \(title)")
+                : today.action
+        } else {
+            text = today.action.isEmpty
+                ? L10n.pick(zhHans: "偶人：\(weather.stateText)", zhHant: "偶人：\(weather.stateText)", en: "Dollman: \(weather.stateText)")
+                : "\(weather.stateText) · \(today.action)"
+        }
         return today.showsDemoTag
             ? L10n.pick(zhHans: "演示 · \(text)", zhHant: "演示 · \(text)", en: "Demo · \(text)")
             : text
