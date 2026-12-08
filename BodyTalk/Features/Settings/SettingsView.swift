@@ -79,10 +79,10 @@ struct SettingsView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("清空这台手机上的历史、来信和设置，并删除 iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。")
+            Text("会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。")
         }
         // 本机已经清空，只是后台那条记录这次没删成：说清楚会自动补删，点「好」再关掉设置
-        .alert("本机数据已清空", isPresented: $serverDeletionPending) {
+        .alert("这台 iPhone 上的数据已删除", isPresented: $serverDeletionPending) {
             Button("好") { dismiss() }
         } message: {
             Text("iCloud 里的备份或服务器上的设备记录这次没删成，下次联网时会自动删除。")
@@ -103,9 +103,9 @@ struct SettingsView: View {
             }
         } message: {
             Text(L10n.pick(
-                zhHans: "你当前是偶人会员。关闭后，AI 排课和问问偶人会暂停使用（不会自动取消 App Store 订阅）。",
-                zhHant: "你目前是偶人會員。關閉後，AI 排課和問問偶人會暫停使用（不會自動取消 App Store 訂閱）。",
-                en: "You have an active Dollman Pro subscription. Turning this off pauses AI planning and Ask Dollman (it won't cancel your App Store subscription)."
+                zhHans: "关闭后，AI 排课和问问偶人会停用。会员订阅不会取消，还会继续扣费。",
+                zhHant: "關閉後，AI 排課和問問偶人會停用。會員訂閱不會取消，還會繼續扣款。",
+                en: "Turning this off pauses AI planning and Ask Dollman. Your subscription isn't canceled and will keep billing."
             ))
         }
         .onChange(of: aiEnabled) { _, enabled in
@@ -370,21 +370,13 @@ struct SettingsView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: notifyDenied)
     }
 
-    // MARK: - iCloud 同步：默认开；状态短的放行右边，要解释的放卡片下面
+    // MARK: - iCloud 同步：默认开；行里只留开关，状态和上次同步时间都收在卡片下面
 
     private var syncSection: some View {
         SettingsSection(footer: LocalizedStringKey(syncFooter)) {
             HStack(spacing: 10) {
                 SettingsLabel(icon: "icloud", title: "iCloud 同步")
                 Spacer(minLength: 8)
-                if syncOn, let detail = syncDetail {
-                    Text(detail)
-                        .font(.subheadline)
-                        .opacity(0.5)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .contentTransition(.opacity)
-                }
                 Toggle("iCloud 同步", isOn: $syncOn)
                     .labelsHidden()
                     .tint(Color.done)
@@ -399,11 +391,35 @@ struct SettingsView: View {
         .onChange(of: syncStatus.phase) { syncOn = CloudSync.isEnabled }
     }
 
-    /// 行右边的短状态
-    private var syncDetail: String? {
+    /// 卡片下面的说明：平时一句用处加上次同步时间（前半句不变，只有句尾跟着状态换），出状况时讲怎么办
+    private var syncFooter: String {
+        let promise = L10n.pick(
+            zhHans: "换手机或重装也不会丢。",
+            zhHant: "換手機或重裝也不會丟。",
+            en: "Safe if you switch iPhones or reinstall.")
         switch syncStatus.phase {
+        case .purged where !syncOn:
+            return L10n.pick(
+                zhHans: "iCloud 里的备份已被清除，同步已自动关闭。重新开启会再备份一份。",
+                zhHant: "iCloud 裡的備份已被清除，同步已自動關閉。重新開啟會再備份一份。",
+                en: "Your iCloud backup was removed, so sync was turned off. Turn it back on to back up again.")
+        case _ where !syncOn:
+            return L10n.pick(
+                zhHans: "新记录只留在这台 iPhone 上，删掉 App 后无法恢复。",
+                zhHant: "新記錄只留在這台 iPhone 上，刪掉 App 後無法復原。",
+                en: "New records stay only on this iPhone and are lost if you delete the app.")
+        case .noAccount:
+            return L10n.pick(
+                zhHans: "还没登录 iCloud。在系统设置里登录后会自动同步。",
+                zhHant: "還沒登入 iCloud。在系統設定裡登入後會自動同步。",
+                en: "Not signed in to iCloud. Sign in from Settings and syncing starts on its own.")
+        case .quotaExceeded:
+            return L10n.pick(
+                zhHans: "iCloud 空间不足，腾出空间后会自动继续同步。",
+                zhHant: "iCloud 空間不足，騰出空間後會自動繼續同步。",
+                en: "iCloud storage is full. Syncing resumes once there's space.")
         case .syncing:
-            return L10n.pick(zhHans: "同步中…", zhHant: "同步中…", en: "Syncing…")
+            return promise + L10n.pick(zhHans: "正在同步…", zhHant: "正在同步…", en: " Syncing…")
         case let .idle(lastSynced?):
             let when: String
             if Date().timeIntervalSince(lastSynced) < 60 {
@@ -413,44 +429,10 @@ struct SettingsView: View {
             } else {
                 when = lastSynced.formatted(.dateTime.month().day())
             }
-            return L10n.pick(zhHans: "已同步 \(when)", zhHant: "已同步 \(when)", en: "Synced \(when)")
-        case .noAccount:
-            return L10n.pick(zhHans: "未登录", zhHant: "未登入", en: "Not signed in")
-        case .quotaExceeded:
-            return L10n.pick(zhHans: "空间不足", zhHant: "空間不足", en: "Storage full")
-        case .idle(nil), .off, .purged:
-            return nil
-        }
-    }
-
-    /// 卡片下面的说明：平时讲存了什么，出状况时讲怎么办
-    private var syncFooter: String {
-        switch syncStatus.phase {
-        case .purged where !syncOn:
-            return L10n.pick(
-                zhHans: "iCloud 里的备份已被清除，同步已自动关闭。重新打开会再备份一份。",
-                zhHant: "iCloud 裡的備份已被清除，同步已自動關閉。重新打開會再備份一份。",
-                en: "Your iCloud backup was removed, so sync was turned off. Turn it back on to back up again.")
-        case _ where !syncOn:
-            return L10n.pick(
-                zhHans: "已关闭：新的记录只留在这台 iPhone 上，删掉 App 后无法恢复。",
-                zhHant: "已關閉：新的記錄只留在這台 iPhone 上，刪掉 App 後無法復原。",
-                en: "Off: new records stay only on this iPhone and can't be restored if you delete the app.")
-        case .noAccount:
-            return L10n.pick(
-                zhHans: "在系统设置里登录 iCloud 后会自动同步。",
-                zhHant: "在系統設定裡登入 iCloud 後會自動同步。",
-                en: "Sign in to iCloud in Settings to start syncing.")
-        case .quotaExceeded:
-            return L10n.pick(
-                zhHans: "iCloud 空间不足，腾出空间后会自动继续。",
-                zhHant: "iCloud 空間不足，騰出空間後會自動繼續。",
-                en: "iCloud storage is full. Syncing resumes once there's space.")
+            return promise + L10n.pick(
+                zhHans: "上次同步：\(when)。", zhHant: "上次同步：\(when)。", en: " Last synced \(when).")
         default:
-            return L10n.pick(
-                zhHans: "每天的记录、来信、档案和训练安排存在你自己的 iCloud，换手机或删掉重装后自动恢复。",
-                zhHant: "每天的記錄、來信、檔案和訓練安排存在你自己的 iCloud，換手機或刪掉重裝後自動復原。",
-                en: "Your daily records, letters, profile, and plans are kept in your own iCloud and come back on a new iPhone or after reinstalling.")
+            return promise
         }
     }
 
@@ -469,8 +451,8 @@ struct SettingsView: View {
     // 免责跟着「依据与参考」走：说清建议从哪来，也说清它不是什么
     private var aboutSection: some View {
         SettingsSection(footer: LocalizedStringKey(L10n.pick(
-            zhHans: "偶人不能代替医生，不舒服请去看医生。",
-            zhHant: "偶人不能代替醫生，不舒服請去看醫生。",
+            zhHans: "偶人不能代替医生，身体不舒服请去看医生。",
+            zhHant: "偶人不能代替醫生，身體不舒服請去看醫生。",
             en: "Dollman isn't a doctor. If you feel unwell, see one."
         ))) {
             if !aiAvailable {
@@ -663,12 +645,12 @@ private struct PlanTag: View {
         Text(isMember
              ? L10n.pick(zhHans: "会员", zhHant: "會員", en: "Pro")
              : L10n.pick(zhHans: "免费", zhHant: "免費", en: "Free"))
-            // 会员石墨实底白字，免费浅灰实底灰字，一眼分得出主次
+            // 会员石墨实底白字；免费用石墨压淡的灰底配深灰字，在带天色的卡片上也看得清，主次仍分得出
             .font(.caption2.weight(.bold))
-            .foregroundStyle(isMember ? Color.white : Color.settingsInk.opacity(0.6))
+            .foregroundStyle(isMember ? Color.white : Color.settingsInk.opacity(0.72))
             .padding(.horizontal, 7)
             .padding(.vertical, 2.5)
-            .background(isMember ? Color.settingsInk : Color.settingsPaper, in: Capsule())
+            .background(isMember ? Color.settingsInk : Color.settingsInk.opacity(0.1), in: Capsule())
             .contentTransition(.opacity)
     }
 }

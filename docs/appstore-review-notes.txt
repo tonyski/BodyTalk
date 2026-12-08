@@ -26,7 +26,7 @@ It is not a medical device and provides no medical advice.
 4. EXTERNAL SERVICES
 - Apple HealthKit: the iPhone app only reads. The Apple Watch app saves a workout only when the user chooses to record it with Apple Health. All weather calculations run on-device; raw Health data never leaves the phone.
 - Apple App Attest: anonymously verifies requests come from a genuine copy of the app.
-- Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional Dollman AI requests and enforces per-device daily limits. Stores only an anonymous device ID, daily usage counts and the free AI plan trial count; never stores health summaries or messages.
+- Our backend (bodytalk.twomoro.com, Cloudflare Workers): routes optional Dollman AI requests and enforces per-device daily limits. Stores only an anonymous device ID, daily usage counts, and lifetime counts of the free AI plan trial (1) and free plan adjustments (2); never stores health summaries or messages.
 - Dollman uses the DeepSeek API to write daily messages, answer questions in "问问偶人", plan workouts, and write Sunday Letters. After the user opts in, our backend forwards health summaries and information the user provides, such as training preferences and selected questions, to DeepSeek. Raw Health records stay on the phone. With Dollman AI off, the app works fully using built-in local text.
 - Local notifications for the optional morning reminder.
 Payments go through Apple In-App Purchase only. No other payment processors, analytics SDKs, ad SDKs, or third-party logins.

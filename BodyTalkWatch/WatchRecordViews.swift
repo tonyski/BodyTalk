@@ -50,7 +50,7 @@ struct WatchActivityPicker: View {
     private var title: String {
         switch mode {
         case .timer: L10n.pick(zhHans: "开始计时", zhHant: "開始計時", en: "Timer")
-        case .health: L10n.pick(zhHans: "健康训练", zhHant: "健康訓練", en: "Health workout")
+        case .health: L10n.pick(zhHans: "「健康」训练", zhHant: "「健康」訓練", en: "Health workout")
         }
     }
 

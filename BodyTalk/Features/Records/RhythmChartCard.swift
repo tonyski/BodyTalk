@@ -350,7 +350,7 @@ struct RhythmChartCard: View {
                                 .opacity(0.7)
                         }
                         Spacer()
-                        Text("轻点图表查单日")
+                        Text("点图表查单日")
                             .font(.caption2)
                             .opacity(0.45)
                     }

@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员三项核心权益 → 免费就有的一句脚注；
+/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员三项权益（AI 排课、问问偶人在前，个人规律排最后）→ 免费就有的一句脚注；
 /// 方案、付款、价格和续费说明交给系统订阅页，不会漏。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
@@ -22,7 +22,7 @@ struct PaywallView: View {
     private let membership = Membership.shared
 
     /// 这次点进来要的东西到手了没有：身体规律在本机算，StoreKit 一确认就能看；
-    /// 提问、排课要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「确认会员」
+    /// 提问、排课要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「再确认一次」
     private var isUnlockedForReason: Bool {
         reason == .patterns ? membership.hasProInsights : membership.isActivated
     }
@@ -51,14 +51,15 @@ struct PaywallView: View {
                         switch result {
                         case .success(.success(let verification)):
                             guard case .verified = verification else {
-                                feedback = unavailableMessage
+                                feedback = purchaseFailedMessage
                                 return
                             }
                             if await syncing({ await membership.handle(verification) }) { unlocked() }
                         case .success(.pending):
-                            feedback = L10n.pick(zhHans: "购买还在等待批准。", zhHant: "購買仍在等待批准。", en: "Your purchase is awaiting approval.")
+                            feedback = L10n.pick(zhHans: "购买还在等待批准，批准后会员自动生效。", zhHant: "購買仍在等待批准，批准後會員自動生效。",
+                                                 en: "Your purchase is awaiting approval. Dollman Pro activates once it's approved.")
                         case .failure:
-                            feedback = unavailableMessage
+                            feedback = purchaseFailedMessage
                         default:
                             break
                         }
@@ -127,7 +128,7 @@ struct PaywallView: View {
         case tight
     }
 
-    /// 从上到下只有四层：一小块天（偶人说话）→ 一句标题 → 四行权益 → 一句脚注；价格和按钮交给系统
+    /// 从上到下只有四层：一小块天（偶人说话）→ 一句标题 → 三行权益 → 一句脚注；价格和按钮交给系统
     private func offerLayout(_ density: Density) -> some View {
         let roomy = density == .roomy
         // 外层不加间距：弹性空白两边要是各算一次间距，最小高度会平白多出一截，明明放得下也会退到紧凑档
@@ -160,17 +161,17 @@ struct PaywallView: View {
     private var orderedBenefits: [Benefit] {
         switch reason {
         case .questions: [.ask, .plan, .patterns]
-        case .plan: [.plan, .ask, .patterns]
         case .patterns: [.patterns, .plan, .ask]
-        case .general: [.plan, .ask, .patterns]
+        // 个人规律排最后：主推排课和提问
+        case .plan, .general: [.plan, .ask, .patterns]
         }
     }
 
     private var headline: String {
         switch reason {
         case .questions: L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?")
-        case .plan: L10n.pick(zhHans: "让偶人当你的私人教练", zhHant: "讓偶人當你的私人教練", en: "Let Dollman coach your week")
-        case .patterns: L10n.pick(zhHans: "看全偶人观察到的规律", zhHant: "看全偶人觀察到的規律", en: "See every pattern Dollman spots")
+        case .plan: L10n.pick(zhHans: "让偶人帮你排好每一周", zhHant: "讓偶人幫你排好每一週", en: "Let Dollman plan your week")
+        case .patterns: L10n.pick(zhHans: "看看偶人发现的全部规律", zhHant: "看看偶人發現的全部規律", en: "See every pattern Dollman spots")
         case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }
@@ -231,14 +232,14 @@ struct PaywallView: View {
             switch benefit {
             case .plan:
                 benefitRow(L10n.pick(zhHans: "AI 排课", zhHant: "AI 排課", en: "AI Workout Plans"), icon: "calendar",
-                           member: L10n.pick(zhHans: "随时排和调", zhHant: "隨時排和調", en: "Anytime"),
+                           member: L10n.pick(zhHans: "想排就排", zhHant: "想排就排", en: "Plan anytime"),
                            free: showsFree ? freePlansNote : nil, tight: tight)
             case .ask:
                 benefitRow(L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"), icon: "bubble.left.and.text.bubble.right",
-                           member: L10n.pick(zhHans: "想问就问", zhHant: "想問就問", en: "Anytime"),
+                           member: L10n.pick(zhHans: "想问就问", zhHant: "想問就問", en: "Ask anytime"),
                            free: showsFree ? freeQuestionsNote : nil, tight: tight)
             case .patterns:
-                benefitRow(L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "All Body Patterns"), icon: "chart.xyaxis.line",
+                benefitRow(L10n.pick(zhHans: "个人规律", zhHant: "個人規律", en: "Body Patterns"), icon: "chart.xyaxis.line",
                            member: L10n.pick(zhHans: "全部解锁", zhHant: "全部解鎖", en: "Full access"),
                            free: showsFree ? L10n.pick(zhHans: "免费看第 1 条", zhHant: "免費看第 1 條", en: "Free: first pattern") : nil, tight: tight)
             }
@@ -247,9 +248,10 @@ struct PaywallView: View {
 
     /// 免费就有的写在卡片下面，和设置页分组底下的说明一样
     private var freeFootnote: some View {
-        Text(L10n.pick(zhHans: "身体天气、每日调整、练完复盘和周日来信一直免费。",
-                       zhHant: "身體天氣、每日調整、練完複盤和週日來信一直免費。",
-                       en: "Body Weather, daily adjustments, workout reviews and Sunday Letters stay free."))
+        // 「按偏好排课」：不联网、按选的类型和天数排的那种，用户不关心在哪排，不说「本机」
+        Text(L10n.pick(zhHans: "身体天气、每日调整、按偏好排课、练完复盘和周日来信一直免费。",
+                       zhHant: "身體天氣、每日調整、按偏好排課、練完複盤和週日來信一直免費。",
+                       en: "Body Weather, daily adjustments, plans from your picks, workout reviews and Sunday Letters stay free."))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -259,24 +261,25 @@ struct PaywallView: View {
 
     private var freePlansNote: String {
         let freePlans = membership.freePlanTrials
-        return L10n.pick(zhHans: "免费体验 \(freePlans) 次 · 本地排课一直有",
-                         zhHant: "免費體驗 \(freePlans) 次 · 本機排課一直有",
-                         en: "Free: \(freePlans) trial · local plans always free")
+        let freeAdjusts = membership.freeAdjusts
+        return L10n.pick(zhHans: "免费共排 \(freePlans) 次、调 \(freeAdjusts) 次",
+                         zhHant: "免費共排 \(freePlans) 次、調 \(freeAdjusts) 次",
+                         en: "Free: \(freePlans) plan, \(freeAdjusts) adjustments in total")
     }
 
     private var freeQuestionsNote: String {
         let freeQuestions = membership.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
         // 提问用完进来的：顺便告诉他免费的什么时候恢复
         if reason == .questions, let usage = membership.usage {
-            return L10n.pick(zhHans: "免费每天 \(freeQuestions) 次 · \(usage.resetTime) 恢复",
-                             zhHant: "免費每天 \(freeQuestions) 次 · \(usage.resetTime) 恢復",
+            return L10n.pick(zhHans: "免费每天 \(freeQuestions) 问 · \(usage.resetTime) 恢复",
+                             zhHant: "免費每天 \(freeQuestions) 問 · \(usage.resetTime) 恢復",
                              en: "Free: \(freeQuestions) a day · resets \(usage.resetTime)")
         }
-        return L10n.pick(zhHans: "免费每天 \(freeQuestions) 次", zhHant: "免費每天 \(freeQuestions) 次", en: "Free: \(freeQuestions) a day")
+        return L10n.pick(zhHans: "免费每天 \(freeQuestions) 问", zhHant: "免費每天 \(freeQuestions) 問", en: "Free: \(freeQuestions) a day")
     }
 
     /// 一样权益：左边图标和名字，名字下面一行小字是免费版的额度；右边是会员的用法（「想问就问」）。
-    /// 免费版：每天 1 问（练完复盘另算、一直免费）、AI 排课体验 1 次，本地排课和 AI 周日来信一直有；次数以后台 `/usage` 为准。
+    /// 免费版：每天 1 问（练完复盘另算、一直免费）、AI 排课体验 1 次、让偶人调整 2 次，本地排课和 AI 周日来信一直有；次数以后台 `/usage` 为准。
     /// 会员：对外写「无限」「想问就问」，后台每天 200 问、20 次排课只是防滥用的上限，不在界面上写出来。
     /// 会员自己看时（free 为 nil）右边只打个勾：偶人头顶已经说了「想问就问，想排就排」，不再各写一遍
     private func benefitRow(_ title: String, icon: String, member: String, free: String?, tight: Bool = false) -> some View {
@@ -322,9 +325,9 @@ struct PaywallView: View {
             // 还在开通时顶栏已经写着「偶人会员」，下面那句说明也讲清了，不再另起标题
             if let title = memberHeadline.title { headlineBlock(title: title) }
             if aiConsentRaw != AIConsent.granted.rawValue {
-                Text(L10n.pick(zhHans: "全部个人规律已解锁；开启「偶人 AI」即可使用 AI 排课和无限提问。",
-                               zhHant: "全部個人規律已解鎖；開啟「偶人 AI」即可使用 AI 排課和無限提問。",
-                               en: "All body patterns are unlocked. Turn on Dollman AI to use AI planning and unlimited Ask."))
+                Text(L10n.pick(zhHans: "个人规律已经全部解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
+                               zhHant: "個人規律已經全部解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
+                               en: "All body patterns are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
                     .font(.subheadline).foregroundStyle(.secondary)
                 // 开 AI 等于同意把健康摘要发给在线 AI：和对话页、排课弹窗一样，先把说明摆出来再让人点同意
                 Text(AIConsent.disclosure)
@@ -349,7 +352,7 @@ struct PaywallView: View {
                     Text(L10n.pick(zhHans: "购买已确认，会员权益还在开通中。", zhHant: "購買已確認，會員權益還在開通中。",
                                    en: "Purchase confirmed. Dollman Pro is still activating."))
                         .font(.subheadline).foregroundStyle(.secondary)
-                    PrimarySheetButton(title: L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm Dollman Pro")) {
+                    PrimarySheetButton(title: L10n.pick(zhHans: "再确认一次", zhHant: "再確認一次", en: "Check Again")) {
                         Task { await sync() }
                     }
                 }
@@ -378,6 +381,12 @@ struct PaywallView: View {
     private var unavailableMessage: String {
         L10n.pick(zhHans: "暂时连不上，请稍后再试。", zhHant: "暫時連不上，請稍後再試。",
                   en: "Couldn't connect. Try again shortly.")
+    }
+
+    /// 购买没成：不说成「连不上」，那样分不清有没有扣费；真扣了的话恢复购买能找回来
+    private var purchaseFailedMessage: String {
+        L10n.pick(zhHans: "这次没有买成。如果已经扣费，点「恢复购买」。", zhHant: "這次沒有買成。如果已經扣款，點「恢復購買」。",
+                  en: "The purchase didn't go through. If you were charged, tap Restore Purchases.")
     }
 
     /// 和后台确认期间顶栏转圈（同时挡住再点一次）
@@ -499,9 +508,9 @@ private struct HeroScene: View {
     private var lines: [String] {
         [
             L10n.pick(zhHans: "睡了 8 小时，今天可以练一练", zhHant: "睡了 8 小時，今天可以練一練", en: "8 h of sleep. Good day to train"),
-            L10n.pick(zhHans: "心率 56，很稳，状态在线", zhHant: "心率 56，很穩，狀態在線", en: "Heart rate 56. You're on form"),
+            L10n.pick(zhHans: "静息心率 56，很稳", zhHant: "靜息心率 56，很穩", en: "Resting heart rate 56. Steady"),
             L10n.pick(zhHans: "HRV 60，恢复得不错，试试节奏跑", zhHant: "HRV 60，恢復得不錯，試試節奏跑", en: "HRV 60. Try a tempo run"),
-            L10n.pick(zhHans: "这周练了 3 次，刚好，别加太多", zhHant: "這週練了 3 次，剛好，別加太多", en: "3 workouts this week. Just right"),
+            L10n.pick(zhHans: "这周练了 3 天，刚好，别加太多", zhHant: "這週練了 3 天，剛好，別加太多", en: "3 workouts this week. Just right"),
         ]
     }
 

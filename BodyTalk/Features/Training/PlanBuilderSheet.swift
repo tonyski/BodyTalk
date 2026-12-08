@@ -83,8 +83,8 @@ struct PlanBuilderSheet: View {
         guard allowsAI else {
             if AIAccess.isAvailable, AIConsent.current == .denied {
                 return L10n.pick(
-                    zhHans: "偶人 AI 已关闭，按你选的直接排",
-                    zhHant: "偶人 AI 已關閉，按你選的直接排",
+                    zhHans: "「偶人 AI」已关闭，按你选的直接排",
+                    zhHant: "「偶人 AI」已關閉，按你選的直接排",
                     en: "Dollman AI is off · Plans from your picks"
                 )
             }
@@ -213,7 +213,7 @@ struct PlanBuilderSheet: View {
 
             if confirmingConsent {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("开启偶人 AI，结合近 4 周记录帮你排")
+                    Text("开启「偶人 AI」，结合近 4 周记录帮你排")
                         .font(.subheadline.weight(.semibold))
                     Text(AIConsent.disclosure)
                         .font(.footnote)

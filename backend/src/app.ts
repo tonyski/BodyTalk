@@ -59,6 +59,8 @@ const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const TURN_TTL_MS = 5 * 60 * 1000;
 const FREE_PLAN_TRIALS = 1;
+// 免费用户让偶人调整已有安排：单独计次、一次性不重置，不占上面那 1 次完整排课体验；会员的调整和排课共用每天的上限
+const FREE_PLAN_ADJUSTS = 2;
 // 练完复盘不占每天那一问：免费每天最多复盘几次（防滥用，App 里只说「一直免费」）；会员按提问上限
 const FREE_DAILY_REVIEWS = 3;
 const LIFETIME_KEY = "lifetime";
@@ -137,13 +139,18 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const questionsLimit = pro ? config.dailyChatLimitPro : config.dailyChatLimit;
     const plansLimit = pro ? config.dailyPlanLimitPro : FREE_PLAN_TRIALS;
     const resetAt = (Math.floor((time + offsetMs) / DAY_MS) + 1) * DAY_MS - offsetMs;
-    const [questions, plans] = await Promise.all([
+    const [questions, plans, adjusts] = await Promise.all([
       store.getUsage(day, scope, "chat"),
       store.getUsage(pro ? day : LIFETIME_KEY, scope, "plan"),
+      pro ? 0 : store.getUsage(LIFETIME_KEY, scope, "adjust"),
     ]);
+    const plansRemaining = Math.max(0, plansLimit - plans);
     return {
       pro, questionsLimit, questionsRemaining: Math.max(0, questionsLimit - questions),
-      plansLimit, plansRemaining: Math.max(0, plansLimit - plans),
+      plansLimit, plansRemaining,
+      // 调整已有安排：免费单独有几次（不重置），会员和排课共用每天的次数
+      adjustsRemaining: pro ? plansRemaining : Math.max(0, FREE_PLAN_ADJUSTS - adjusts),
+      freeAdjustsLimit: FREE_PLAN_ADJUSTS,
       freeQuestionsLimit: config.dailyChatLimit, memberQuestionsLimit: config.dailyChatLimitPro,
       // 免费体验 AI 排课次数：客户端照这个写，不在客户端写死
       freePlansLimit: FREE_PLAN_TRIALS, memberPlansLimit: config.dailyPlanLimitPro,
@@ -374,23 +381,28 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const turn = isFollowup ? turnClaims(request, deviceId, localOffset) : null;
     if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
     // 提问计入 chat（免费每天 1 问、会员 200 次/天）；练完复盘单独计 review，不占每天那一问；
-    // 周日来信走 letter，免费和会员一样每周都由 AI 写，按日兜底防滥用
+    // 周日来信走 letter，免费和会员一样每周都由 AI 写，按日兜底防滥用；
+    // 调整已有安排走 plan-adjust：免费单独计 adjust（不占那 1 次完整排课体验），会员仍计入 plan
     const kind: UsageKind = purpose === "chat" || purpose === "ask"
       ? "chat"
       : purpose === "review"
         ? "review"
         : purpose === "plan"
         ? "plan"
+        : purpose === "plan-adjust"
+        ? (pro ? "plan" : "adjust")
         : purpose === "letter"
           ? "letter"
           : isFollowup
             ? "followup"
             : purpose === "suggestions" ? "suggestions" : "system";
     // 没答完的那一问带着首轮的令牌重问：不占每天的次数，按那一问单独计
+    const isPlan = kind === "plan" || kind === "adjust";
     const retry = kind === "chat" || kind === "review" ? retryClaims(request, deviceId, localOffset, body.messages) : null;
     const limits = {
       chat: chatLimit,
       plan: pro ? config.dailyPlanLimitPro : FREE_PLAN_TRIALS,
+      adjust: FREE_PLAN_ADJUSTS,
       review: pro ? config.dailyChatLimitPro : FREE_DAILY_REVIEWS,
       letter: config.dailySystemLimit,
       followup: 3,
@@ -415,13 +427,13 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     if (body.response_format && typeof body.response_format === "object") {
       upstreamBody.response_format = body.response_format;
     }
-    const validation = kind === "plan" ? planValidation(body.plan_validation) : undefined;
-    if (kind === "plan" && body.plan_validation !== undefined && (isStream || !validation)) {
+    const validation = isPlan ? planValidation(body.plan_validation) : undefined;
+    if (isPlan && body.plan_validation !== undefined && (isStream || !validation)) {
       return json(400, { error: "invalid_plan_validation" });
     }
     const payload = JSON.stringify(upstreamBody);
     const tokens = Buffer.byteLength(payload) + body.messages.length * 16 + 64 + maxTokens;
-    const isLifetimeTrial = !pro && kind === "plan";
+    const isLifetimeTrial = !pro && isPlan;
     const reservation: Reservation = {
       day, scope, kind, tokens, limit: retry ? RETRIES_PER_QUESTION : limits[kind],
       countDay: turn?.day ?? (isLifetimeTrial ? LIFETIME_KEY : localDay),
@@ -433,7 +445,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     if (blocked === "global_budget_exhausted") return json(503, { error: blocked });
     if (blocked) {
       const error = !pro && blocked === "daily_limit_reached"
-        ? (kind === "plan" ? "plan_membership_required" : blocked)
+        ? (isPlan ? "plan_membership_required" : blocked)
         : blocked;
       return Response.json({ error, limit: limits[kind], ...(await quota(device)) }, {
         status: 429,
@@ -460,7 +472,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       return json(502, { error: "upstream_error", status: upstream.status });
     }
 
-    if (kind === "plan" && !isStream) {
+    if (isPlan && !isStream) {
       let billed = reservation.tokens;
       let raw: string;
       let check: PlanCheck;
@@ -552,7 +564,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
 
     // 令牌里带上这一问的根 id 和问题指纹：没答完时凭它重问；重问沿用同一个根，重问次数不会越续越多
     const turnId = randomBytes(16).toString("hex");
-    const nextTurn = (kind === "chat" || kind === "review" || kind === "plan") && isStream
+    const nextTurn = (kind === "chat" || kind === "review" || isPlan) && isStream
       ? signSession(`${deviceId}\n${turnId}\n${startedAt}\n${retry?.rootId ?? turnId}\n${questionHash(body.messages)}`, turnSecret, startedAt)
       : undefined;
     return new Response(stream, {

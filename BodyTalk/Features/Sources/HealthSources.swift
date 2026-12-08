@@ -9,7 +9,7 @@ enum SourceTopic: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .hrv: L10n.pick(zhHans: "HRV（心率变异性）", zhHant: "HRV（心率變異性）", en: "HRV (Heart Rate Variability)")
+        case .hrv: L10n.pick(zhHans: "心率变异性（HRV）", zhHant: "心率變異性（HRV）", en: "HRV (Heart Rate Variability)")
         case .restingHR: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting Heart Rate")
         case .sleep: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep")
         case .load: L10n.pick(zhHans: "训练量", zhHant: "訓練量", en: "Training Load")

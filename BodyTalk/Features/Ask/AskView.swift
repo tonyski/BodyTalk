@@ -146,7 +146,7 @@ struct AskView: View {
             start()
             if gate == .open, !TodayPipeline.isDemo, !needsUsageFirst { await membership.loadUsage() }
         }
-        // 在这一页里点了「同意并打开」：若是老会员，先把凭证报给后台再发问题，避免首次撞 429
+        // 在这一页里点了「同意并开启」：若是老会员，先把凭证报给后台再发问题，避免首次撞 429
         .onChange(of: gate) { _, new in
             guard new == .open else { return }
             if Membership.shared.isPro {
@@ -174,14 +174,14 @@ struct AskView: View {
                 .background(
                     LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom),
                     in: Circle())
-            Text(pendingQuestion != nil ? "开启偶人 AI 后，马上帮你回答" : "想问什么？")
+            Text(pendingQuestion != nil ? "开启「偶人 AI」后，马上帮你回答" : "想问什么？")
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
             // 保持单行简短，让 5 个问题和「换一批」一屏稳稳放下
             Text(pendingQuestion != nil
                  ? "同意下面的说明后，会立刻发出这个问题"
                  : gate != .open
-                     ? "打开后，按你今天的身体出几个问题"
+                     ? "开启后，按你今天的身体出几个问题"
                      : model.isSuggesting && !model.isRefreshing
                          ? "正在按你今天的身体想几个问题…"
                          : "按你今天的身体想了几个问题")
@@ -584,18 +584,18 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch gate {
             case .consent:
-                Text("开启偶人 AI 后，我才能回答你")
+                Text("开启「偶人 AI」后，我才能回答你")
                     .font(.subheadline.weight(.semibold))
                 Text(AIConsent.disclosure)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                PrimarySheetButton(title: L10n.pick(zhHans: "同意并打开", zhHant: "同意並開啟", en: "Agree & Enable")) {
+                PrimarySheetButton(title: L10n.pick(zhHans: "同意并开启", zhHant: "同意並開啟", en: "Agree & Enable")) {
                     AIConsent.current = .granted
                     gate = .current
                 }
                 .padding(.top, 2)
             case .unavailable, .open:
-                Text("这个版本还没开通提问。")
+                Text("这个版本还不能提问。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

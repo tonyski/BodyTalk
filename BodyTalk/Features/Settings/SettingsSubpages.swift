@@ -191,7 +191,7 @@ struct HealthDataView: View {
                     SettingsHairline().padding(.leading, 46)
                     Button(action: onDemo) {
                         link(icon: "play.circle",
-                             title: L10n.pick(zhHans: "先看演示", zhHant: "先看演示", en: "Try the Demo"),
+                             title: L10n.pick(zhHans: "看看演示", zhHant: "看看演示", en: "See the Demo"),
                              accessory: "chevron.right")
                     }
                 }
@@ -271,44 +271,44 @@ struct PrivacyView: View {
         PrivacyItem(
             id: "on-device",
             icon: "iphone",
-            title: "健康数据留在手机上",
+            title: "健康数据留在这台 iPhone 上",
             body: "原始数据只在这台 iPhone 上读取和计算，不上传。"
         ),
         PrivacyItem(
             id: "icloud",
             icon: "icloud",
             title: "备份在你自己的 iCloud",
-            body: "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或重装后自动恢复，可在设置里关掉。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。"
+            body: "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或删掉重装后自动恢复，可在设置里关闭。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。"
         ),
         PrivacyItem(
             id: "summary-only",
             icon: "slider.horizontal.3",
-            title: "哪些信息会发给 DeepSeek",
-            body: "你同意后，偶人会通过自己的服务器把健康摘要（如「HRV 3 日均值 48 ms」）、你选的体感、心情和近期状态、训练信息和本周安排，以及你点的问题和前几轮问答发给在线 AI 服务 DeepSeek。不会发送逐条健康记录、姓名或位置。"
+            title: "哪些信息会发给在线 AI",
+            body: "你同意后，偶人会通过自己的服务器把这些发给在线 AI 服务 DeepSeek：健康摘要（如「HRV 3 日均值 48 ms」），你选的体感、心情和近期状态，训练信息和本周安排，你问的问题和前几轮问答。不发逐条健康记录、姓名和位置。"
         ),
         PrivacyItem(
             id: "transparent",
             icon: "eye",
-            title: "能看到它查了什么",
+            title: "能看到偶人查了什么",
             body: "在「问问偶人」里，每次回答的上方都会列出这次查了哪些数据、查的是哪几天。"
         ),
         PrivacyItem(
             id: "no-account",
             icon: "person.crop.circle.badge.xmark",
             title: "不需要账号",
-            body: "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。"
+            body: "偶人不用登录。服务器只记一个匿名的设备标识和使用次数，不保存健康摘要和对话。"
         ),
         PrivacyItem(
             id: "control",
             icon: "trash",
             title: "随时可关可删",
-            body: "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
+            body: "关闭「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会删除这台 iPhone 上的数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
         ),
         PrivacyItem(
             id: "not-medical",
             icon: "heart.text.square",
             title: "不是医疗产品",
-            body: "偶人不做诊断。"
+            body: "偶人不做诊断，也不能代替医生。"
         ),
     ]
 

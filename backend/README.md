@@ -58,7 +58,7 @@ App 第一次使用时生成一把设备密钥，由 Apple 出具证明。后台
 
 **没答完可以重问。** 提问首轮返回的 `X-BodyTalk-Turn` 令牌里带着这一问的根 id 和问题指纹。断网、中途关掉、答了个空时，App 再问同一个问题会带上 `X-BodyTalk-Retry: <那个令牌>`；后台只认本机、当天、同一个问题，不占每天的次数，每一问最多重问 2 次。
 
-排课请求使用 `X-BodyTalk-Purpose: plan`，练完复盘的第一问使用 `review`（单独计次，不占每天那一问），周日来信使用 `letter`（旧版 App 的来信仍走 `system`）。问答首轮返回短期续轮凭据，之后用 `tool-followup` 和 `X-BodyTalk-Turn` 继续。旧版 App 的问答请求仍可使用原接口。
+排课请求使用 `X-BodyTalk-Purpose: plan`，调整已有安排使用 `plan-adjust`（免费单独有 2 次、不重置，不占那 1 次完整排课体验；会员和排课共用每天的次数；`GET /usage` 里是 `adjustsRemaining`、`freeAdjustsLimit`），练完复盘的第一问使用 `review`（单独计次，不占每天那一问），周日来信使用 `letter`（旧版 App 的来信仍走 `system`）。问答首轮返回短期续轮凭据，之后用 `tool-followup` 和 `X-BodyTalk-Turn` 继续。旧版 App 的问答请求仍可使用原接口。
 
 Durable Object 在转发前将次数和保守 token 估算一起预留。流式响应结束后以实际用量结算，供应商明确拒绝时释放预留。跨日请求按发出日期结算。每日全局预算默认 500 万 token，其中默认 20% 为付费请求保留，可用 `DAILY_TOKENS_RESERVED_PRO` 调整。上线前按 TestFlight 的实际单次用量、峰值用量和模型扣费核定正式预算与额度。
 

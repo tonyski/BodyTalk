@@ -24,7 +24,7 @@
         }
       }
     },
-    "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或重装后自动恢复，可在设置里关掉。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。" : {
+    "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或删掉重装后自动恢复，可在设置里关闭。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -36,13 +36,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或重装后自动恢复，可在设置里关掉。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。"
+            "value" : "每天的记录、来信、档案和训练安排会同步到你自己的 iCloud，换手机或删掉重装后自动恢复，可在设置里关闭。这份备份只有你的 Apple 账户能读，偶人的服务器看不到。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天的記錄、來信、檔案和訓練安排會同步到你自己的 iCloud，換手機或重裝後自動復原，可在設定裡關掉。這份備份只有你的 Apple 帳號能讀，偶人的伺服器看不到。"
+            "value" : "每天的記錄、來信、檔案和訓練安排會同步到你自己的 iCloud，換手機或刪掉重裝後自動復原，可在設定裡關閉。這份備份只有你的 Apple 帳號能讀，偶人的伺服器看不到。"
           }
         }
       }
@@ -107,7 +107,7 @@
     },
     "%@ km" : {
 
-    },
+},
     "%@ 分钟" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -143,7 +143,7 @@
     },
     "%@%%" : {
 
-    },
+},
     "%@走势图，共 %lld 天" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -664,25 +664,25 @@
         }
       }
     },
-    "你同意后，偶人会通过自己的服务器把健康摘要（如「HRV 3 日均值 48 ms」）、你选的体感、心情和近期状态、训练信息和本周安排，以及你点的问题和前几轮问答发给在线 AI 服务 DeepSeek。不会发送逐条健康记录、姓名或位置。" : {
+    "你同意后，偶人会通过自己的服务器把这些发给在线 AI 服务 DeepSeek：健康摘要（如「HRV 3 日均值 48 ms」），你选的体感、心情和近期状态，训练信息和本周安排，你问的问题和前几轮问答。不发逐条健康记录、姓名和位置。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "With your consent, Dollman sends health summaries (for example, “3-day average HRV: 48 ms”), your check-ins, mood and selected recent conditions, your training information and weekly plan, and your selected questions and recent exchanges to DeepSeek through Dollman’s servers. Dollman does not send individual health records, your name, or your location."
+            "value" : "With your consent, Dollman sends these to DeepSeek through its own servers: health summaries (for example, “3-day average HRV: 48 ms”); your check-ins, mood, and recent conditions; your training information and weekly plan; your questions and recent exchanges. It never sends individual health records, your name, or your location."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你同意后，偶人会通过自己的服务器把健康摘要（如「HRV 3 日均值 48 ms」）、你选的体感、心情和近期状态、训练信息和本周安排，以及你点的问题和前几轮问答发给在线 AI 服务 DeepSeek。不会发送逐条健康记录、姓名或位置。"
+            "value" : "你同意后，偶人会通过自己的服务器把这些发给在线 AI 服务 DeepSeek：健康摘要（如「HRV 3 日均值 48 ms」），你选的体感、心情和近期状态，训练信息和本周安排，你问的问题和前几轮问答。不发逐条健康记录、姓名和位置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你同意後，偶人會透過自己的伺服器把健康摘要（如「HRV 3 日均值 48 ms」）、你選的體感、心情和近期狀態、訓練資訊和本週安排，以及你選的問題和前幾輪問答傳給線上 AI 服務 DeepSeek。不會傳送逐筆健康資料、姓名或位置。"
+            "value" : "你同意後，偶人會透過自己的伺服器把這些傳給線上 AI 服務 DeepSeek：健康摘要（如「HRV 3 日均值 48 ms」），你選的體感、心情和近期狀態，訓練資訊和本週安排，你問的問題和前幾輪問答。不傳逐筆健康資料、姓名和位置。"
           }
         }
       }
@@ -894,25 +894,25 @@
         }
       }
     },
-    "健康数据留在手机上" : {
+    "健康数据留在这台 iPhone 上" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Health data stays on your iPhone"
+            "value" : "Health data stays on this iPhone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "健康数据留在手机上"
+            "value" : "健康数据留在这台 iPhone 上"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "健康資料留在手機上"
+            "value" : "健康資料留在這台 iPhone 上"
           }
         }
       }
@@ -1009,25 +1009,25 @@
         }
       }
     },
-    "偶人不做诊断。" : {
+    "偶人不做诊断，也不能代替医生。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dollman does not diagnose medical conditions."
+            "value" : "Dollman doesn't diagnose and isn't a substitute for a doctor."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "偶人不做诊断。"
+            "value" : "偶人不做诊断，也不能代替医生。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "偶人不做診斷。"
+            "value" : "偶人不做診斷，也不能代替醫生。"
           }
         }
       }
@@ -1055,25 +1055,25 @@
         }
       }
     },
-    "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。" : {
+    "偶人不用登录。服务器只记一个匿名的设备标识和使用次数，不保存健康摘要和对话。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No sign-in needed. Our server only tracks an anonymous device ID and daily usage count — never storing your numbers or chats."
+            "value" : "No sign-in needed. Our server only keeps an anonymous device ID and usage counts. It never stores your health summaries or chats."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "偶人不用登录。服务器只记一个匿名的设备标识和当天的使用次数，不保存这些数字和对话。"
+            "value" : "偶人不用登录。服务器只记一个匿名的设备标识和使用次数，不保存健康摘要和对话。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "偶人不用登入。伺服器只記一個匿名的裝置識別碼和當天的使用次數，不保存這些數字和對話。"
+            "value" : "偶人不用登入。伺服器只記一個匿名的裝置識別碼和使用次數，不保存健康摘要和對話。"
           }
         }
       }
@@ -1353,7 +1353,7 @@
         }
       }
     },
-    "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。" : {
+    "关闭「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会删除这台 iPhone 上的数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1365,13 +1365,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关掉「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会清除本机数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
+            "value" : "关闭「偶人 AI」后，不再发送健康摘要和问题。「删除全部数据」会删除这台 iPhone 上的数据、iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關掉「偶人 AI」後，不再傳送健康摘要和問題。「刪除全部資料」會清除本機資料、iCloud 裡的備份及伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。"
+            "value" : "關閉「偶人 AI」後，不再傳送健康摘要和問題。「刪除全部資料」會刪除這台 iPhone 上的資料、iCloud 裡的備份及伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。"
           }
         }
       }
@@ -1928,25 +1928,25 @@
         }
       }
     },
-    "哪些信息会发给 DeepSeek" : {
+    "哪些信息会发给在线 AI" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What Dollman sends to DeepSeek"
+            "value" : "What goes to the online AI"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "哪些信息会发给 DeepSeek"
+            "value" : "哪些信息会发给在线 AI"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "哪些資訊會傳給 DeepSeek"
+            "value" : "哪些資訊會傳給線上 AI"
           }
         }
       }
@@ -2469,7 +2469,7 @@
         }
       }
     },
-    "开启偶人 AI 后，我才能回答你" : {
+    "开启「偶人 AI」后，我才能回答你" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2481,18 +2481,18 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启偶人 AI 后，我才能回答你"
+            "value" : "开启「偶人 AI」后，我才能回答你"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟偶人 AI 後，我才能回答你"
+            "value" : "開啟「偶人 AI」後，我才能回答你"
           }
         }
       }
     },
-    "开启偶人 AI 后，马上帮你回答" : {
+    "开启「偶人 AI」后，马上帮你回答" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2504,18 +2504,18 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启偶人 AI 后，马上帮你回答"
+            "value" : "开启「偶人 AI」后，马上帮你回答"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟偶人 AI 後，馬上幫你回答"
+            "value" : "開啟「偶人 AI」後，馬上幫你回答"
           }
         }
       }
     },
-    "开启偶人 AI，帮你调整？" : {
+    "开启「偶人 AI」，帮你调整？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2527,18 +2527,18 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启偶人 AI，帮你调整？"
+            "value" : "开启「偶人 AI」，帮你调整？"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟偶人 AI，幫你調整？"
+            "value" : "開啟「偶人 AI」，幫你調整？"
           }
         }
       }
     },
-    "开启偶人 AI，结合近 4 周记录帮你排" : {
+    "开启「偶人 AI」，结合近 4 周记录帮你排" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2550,13 +2550,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启偶人 AI，结合近 4 周记录帮你排"
+            "value" : "开启「偶人 AI」，结合近 4 周记录帮你排"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟偶人 AI，結合近 4 週記錄幫你排"
+            "value" : "開啟「偶人 AI」，結合近 4 週記錄幫你排"
           }
         }
       }
@@ -2929,7 +2929,7 @@
         }
       }
     },
-    "打开后，按你今天的身体出几个问题" : {
+    "开启后，按你今天的身体出几个问题" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2941,13 +2941,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开后，按你今天的身体出几个问题"
+            "value" : "开启后，按你今天的身体出几个问题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開後，按你今天的身體出幾個問題"
+            "value" : "開啟後，按你今天的身體出幾個問題"
           }
         }
       }
@@ -3297,7 +3297,7 @@
         }
       }
     },
-    "本机数据已清空" : {
+    "这台 iPhone 上的数据已删除" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3309,13 +3309,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本机数据已清空"
+            "value" : "这台 iPhone 上的数据已删除"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本機資料已清空"
+            "value" : "這台 iPhone 上的資料已刪除"
           }
         }
       }
@@ -3826,25 +3826,25 @@
         }
       }
     },
-    "清空这台手机上的历史、来信和设置，并删除 iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。" : {
+    "会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clears history, letters, and settings on this iPhone, and removes your iCloud backup and the device record from our servers. Subscription records are kept to restore purchases. Apple Health data is unchanged."
+            "value" : "Deletes records, letters, and settings on this iPhone, your iCloud backup, and the device record on our servers. Your subscription and Apple Health data aren't affected."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空这台手机上的历史、来信和设置，并删除 iCloud 里的备份和服务器上的设备记录。订阅记录会保留，用于恢复购买。「健康」里的数据不受影响。"
+            "value" : "会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空這台手機上的歷史、來信和設定，並刪除 iCloud 裡的備份和伺服器上的裝置記錄。訂閱記錄會保留，用於恢復購買。「健康」裡的資料會保留。"
+            "value" : "會刪掉這台 iPhone 上的記錄、來信和設定，iCloud 裡的備份，以及伺服器上的裝置記錄。訂閱和「健康」裡的資料不受影響。"
           }
         }
       }
@@ -4263,7 +4263,7 @@
         }
       }
     },
-    "能看到它查了什么" : {
+    "能看到偶人查了什么" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4275,13 +4275,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "能看到它查了什么"
+            "value" : "能看到偶人查了什么"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "能看到它查了什麼"
+            "value" : "能看到偶人查了什麼"
           }
         }
       }
@@ -4631,7 +4631,7 @@
         }
       }
     },
-    "轻点图表查单日" : {
+    "点图表查单日" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4643,13 +4643,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点图表查单日"
+            "value" : "点图表查单日"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "輕點圖表查單日"
+            "value" : "點圖表查單日"
           }
         }
       }
@@ -4769,25 +4769,25 @@
         }
       }
     },
-    "这个版本还没开通提问。" : {
+    "这个版本还不能提问。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Asking Dollman isn't enabled in this build yet."
+            "value" : "Asking Dollman isn't available in this build yet."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这个版本还没开通提问。"
+            "value" : "这个版本还不能提问。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這個版本還沒開通提問。"
+            "value" : "這個版本還不能提問。"
           }
         }
       }

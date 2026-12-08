@@ -423,9 +423,9 @@ final class AskViewModel {
             // 正常情况下到不了这里：没同意时，对话页不显示问题选项
             update(id) {
                 $0.text = L10n.pick(
-                    zhHans: "这个版本还没开通提问。",
-                    zhHant: "這個版本還沒開通提問。",
-                    en: "Asking Dollman isn't enabled in this build yet."
+                    zhHans: "这个版本还不能提问。",
+                    zhHant: "這個版本還不能提問。",
+                    en: "Asking Dollman isn't available in this build yet."
                 )
                 $0.failed = true
             }
@@ -494,11 +494,12 @@ final class AskViewModel {
         let days = target.original?.items.filter { $0.intensity != .rest }.count
         let preferredDays = daysPerWeek ?? 3
         let trainingDays = target.trainingDays ?? (target.isAdjustment ? days ?? preferredDays : preferredDays)
-        // AI 排课次数用完（已知或撞上）：和训练页一样，直接按偏好在本机排一份，说一声
+        // AI 排课次数用完（已知或撞上）：和训练页一样，直接按偏好在本机排一份，说一声。
+        // 只调下一练算调整：免费用户单独计次，不占那 1 次完整排课体验
         func planLocally() {
-            update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays) }
+            update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays, adjusting: nextWorkout) }
         }
-        if !demo, Membership.shared.aiPlansUsedUp {
+        if !demo, nextWorkout ? Membership.shared.aiAdjustsUsedUp : Membership.shared.aiPlansUsedUp {
             planLocally()
             return
         }
@@ -510,7 +511,7 @@ final class AskViewModel {
             let draft = try await AIAccess.provider().generateWeekPlan(
                 sports: profile?.sports ?? [], customSports: profile?.custom ?? [],
                 daysPerWeek: trainingDays,
-                adjustment: request, target: target
+                adjustment: request, target: target, countsAsAdjustment: nextWorkout
             )
             guard !Task.isCancelled, TodayPipeline.isDemo == demo else { return }
             update(answerID) {
@@ -530,9 +531,13 @@ final class AskViewModel {
         }
     }
 
-    /// 在本机按偏好排一份草稿（AI 排课次数用完时）：和 AI 排的一样先看草稿再应用
-    private func localDraft(_ turn: inout Turn, target: PlanDraft.Target, profile: Profile?, trainingDays: Int) {
+    /// 在本机按偏好排一份草稿（AI 排课次数用完时）：和 AI 排的一样先看草稿再应用。
+    /// `adjusting`：用完的是免费的调整次数，不是那 1 次完整排课体验
+    private func localDraft(_ turn: inout Turn, target: PlanDraft.Target, profile: Profile?, trainingDays: Int, adjusting: Bool) {
         let demo = TodayPipeline.isDemo
+        let freeUsed = adjusting
+            ? L10n.pick(zhHans: "免费的调整次数用完了", zhHant: "免費的調整次數用完了", en: "Your free adjustments are used")
+            : L10n.pick(zhHans: "免费 AI 排课已体验过", zhHant: "免費 AI 排課已體驗過", en: "Free AI plan trial used")
         let sports = profile?.sports ?? []
         let custom = profile?.custom ?? []
         do {
@@ -546,9 +551,9 @@ final class AskViewModel {
                 ? L10n.pick(zhHans: "今天让偶人排了好多回，这份是按你的偏好在本机排的，先看看。",
                             zhHant: "今天讓偶人排了好多回，這份是按你的偏好在本機排的，先看看。",
                             en: "Dollman's planned a lot today, so this draft was built on your iPhone from your preferences.")
-                : L10n.pick(zhHans: "免费 AI 排课已体验过，这份是按你的偏好在本机排的，先看看。",
-                            zhHant: "免費 AI 排課已體驗過，這份是按你的偏好在本機排的，先看看。",
-                            en: "Free AI plan trial used, so this draft was built on your iPhone from your preferences.")
+                : L10n.pick(zhHans: "\(freeUsed)，这份是按你的偏好在本机排的，先看看。",
+                            zhHant: "\(freeUsed)，這份是按你的偏好在本機排的，先看看。",
+                            en: "\(freeUsed), so this draft was built on your iPhone from your preferences.")
         } catch PlanDraft.ValidationError.empty {
             // 本机模板没读这句要求，排出来和现在一样：如实说是按偏好排的，不说成「偶人看过、原来的正合适」。
             // unchangedNote 只留给 AI 真看过要求、判断不用改的时候
@@ -559,9 +564,9 @@ final class AskViewModel {
                     en: "Dollman's planned a lot today. A plan built on your iPhone from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
             } else {
                 turn.text = L10n.pick(
-                    zhHans: "免费 AI 排课已体验过。按你的偏好在本机排了一份，和现在的安排一样，先照着练；开通会员可以让偶人按你说的调。",
-                    zhHant: "免費 AI 排課已體驗過。按你的偏好在本機排了一份，和現在的安排一樣，先照著練；開通會員可以讓偶人按你說的調。",
-                    en: "Free AI plan trial used. A plan built on your iPhone from your preferences matches your current one. Go Pro to have Dollman adjust it your way.")
+                    zhHans: "\(freeUsed)。按你的偏好在本机排了一份，和现在的安排一样，先照着练；开通会员可以让偶人按你说的调。",
+                    zhHant: "\(freeUsed)。按你的偏好在本機排了一份，和現在的安排一樣，先照著練；開通會員可以讓偶人按你說的調。",
+                    en: "\(freeUsed). A plan built on your iPhone from your preferences matches your current one. Go Pro to have Dollman adjust it your way.")
                 // 下面给「开通会员」，开通后接着发这一问，偶人照着要求调
                 turn.blocked = .needsMembership
             }

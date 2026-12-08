@@ -14,8 +14,11 @@ protocol AIProvider: Sendable {
     /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion]
     /// 生成可预览的一周安排。`adjustment` 可提供额外的调整要求。
+    /// `countsAsAdjustment`：这次是调已有的安排（「调整」里的几种调法、调下一练），不是排一整周：
+    /// 免费用户单独计调整次数，不占那 1 次完整排课体验
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target,
+        countsAsAdjustment: Bool
     ) async throws -> PlanDraft
 }
 
@@ -47,8 +50,8 @@ enum AIConsent: String, Sendable {
     /// 请用户同意时的说明：问问偶人、训练页、排课弹窗都用这一句，发什么、用来做什么、怎么关，说法一致
     static var disclosure: String {
         L10n.pick(
-            zhHans: "偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。",
-            zhHant: "偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。",
+            zhHans: "偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在这台 iPhone 上。随时可以在设置里关闭「偶人 AI」。",
+            zhHant: "偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在這台 iPhone 上。你可以隨時在設定裡關閉「偶人 AI」。",
             en: "Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
         )
     }
@@ -56,9 +59,9 @@ enum AIConsent: String, Sendable {
     /// 设置里「偶人 AI」开关下面那句：人已经在设置里，不用再说「去设置里关」
     static var settingsNote: String {
         L10n.pick(
-            zhHans: "打开后，健康摘要会发给在线 AI。原始健康数据只留在手机上。",
-            zhHant: "打開後，健康摘要會傳給線上 AI。原始健康資料只留在手機上。",
-            en: "When on, health summaries go to an online AI. Raw health data stays on your iPhone."
+            zhHans: "开启后，只把健康摘要发给在线 AI，原始数据不上传。",
+            zhHant: "開啟後，只把健康摘要傳給線上 AI，原始資料不上傳。",
+            en: "When on, only health summaries go to an online AI. Raw data is never uploaded."
         )
     }
 }
@@ -204,7 +207,8 @@ struct DemoAskProvider: AIProvider {
     }
 
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target,
+        countsAsAdjustment: Bool
     ) async throws -> PlanDraft {
         try await Task.sleep(for: .milliseconds(450))
         let weather = SharedStore.loadToday(demo: true)?.summary.weather
@@ -375,8 +379,8 @@ struct DemoAskProvider: AIProvider {
         if topic == .stress || topic == .heart || topic == .rest, let hr = today?.restingHR, let base = today?.restingHRBaseline {
             cards.append(Evidence(
                 title: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting heart rate"),
-                lines: [L10n.pick(zhHans: "\(Fmt.int(hr)) 次/分，平时 \(Fmt.int(base))",
-                                  zhHant: "\(Fmt.int(hr)) 次/分，平時 \(Fmt.int(base))",
+                lines: [L10n.pick(zhHans: "\(Fmt.int(hr)) bpm，平时 \(Fmt.int(base))",
+                                  zhHant: "\(Fmt.int(hr)) bpm，平時 \(Fmt.int(base))",
                                   en: "\(Fmt.int(hr)) bpm · usual \(Fmt.int(base))")],
                 topics: [.restingHR]))
         }
@@ -530,7 +534,8 @@ struct FakeAskProvider: AIProvider {
     }
 
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target,
+        countsAsAdjustment: Bool
     ) async throws -> PlanDraft {
         try await Task.sleep(for: .milliseconds(700))
         let note = adjustment != nil ? "按你的要求把这周的安排调顺了。" : "按你近几周的节奏排了这周，每天我会随天气帮你调。"

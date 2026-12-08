@@ -137,7 +137,7 @@ struct WatchBreatheView: View {
 
     private var instruction: String {
         switch breath.phase {
-        case .ready: L10n.pick(zhHans: "再陪我呼吸一轮？", zhHant: "再陪我呼吸一輪？", en: "Breathe with me again?")
+        case .ready: L10n.pick(zhHans: "再跟我呼吸一轮？", zhHant: "再跟我呼吸一輪？", en: "Breathe with me again?")
         case .inhale: L10n.pick(zhHans: "慢慢吸气", zhHant: "慢慢吸氣", en: "Breathe in")
         case .exhale: L10n.pick(zhHans: "慢慢呼气", zhHant: "慢慢呼氣", en: "Breathe out")
         case .done: L10n.pick(zhHans: "好啦，慢慢来", zhHant: "好啦，慢慢來", en: "All done. Take it easy.")

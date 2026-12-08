@@ -731,6 +731,46 @@ test("免费 AI 排课为一次性体验（独立于提问次数），上游拒�
   assert.equal((await post("/chat", request, plan)).status, 200);
 });
 
+test("免费调整已有安排单独计 2 次，不占那 1 次完整排课体验；会员的调整和排课共用每天的次数", async () => {
+  const { app, post, signIn, upstream, clock } = setup();
+  const { auth } = await signIn();
+  const plan = { ...auth, "x-bodytalk-purpose": "plan" };
+  const adjust = { ...auth, "x-bodytalk-purpose": "plan-adjust" };
+  const request = { ...chatBody, stream: false };
+  const usage = async () =>
+    await (await app(new Request("http://localhost/usage", { headers: auth }))).json() as {
+      plansRemaining: number; adjustsRemaining: number; freeAdjustsLimit: number;
+    };
+  assert.deepEqual(
+    (({ plansRemaining, adjustsRemaining, freeAdjustsLimit }) => ({ plansRemaining, adjustsRemaining, freeAdjustsLimit }))(await usage()),
+    { plansRemaining: 1, adjustsRemaining: 2, freeAdjustsLimit: 2 },
+  );
+  // 没调成的不算
+  assert.equal((await post("/chat", request, adjust)).status, 502);
+  upstream.content = JSON.stringify({ days: [{ date: beijingToday(), intensity: "rest" }] });
+  assert.equal((await post("/chat", request, adjust)).status, 200);
+  assert.equal((await post("/chat", request, adjust)).status, 200);
+  // 调整用完，完整排课的那 1 次还在
+  assert.equal((await usage()).adjustsRemaining, 0);
+  assert.equal((await usage()).plansRemaining, 1);
+  const blocked = await post("/chat", request, adjust);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get("x-bodytalk-error"), "plan_membership_required");
+  assert.equal((await post("/chat", request, plan)).status, 200);
+  assert.equal((await post("/chat", request, plan)).status, 429);
+  // 不重置
+  clock.offset += 8 * 86_400_000;
+  upstream.content = JSON.stringify({ days: [{ date: beijingToday(clock.offset), intensity: "rest" }] });
+  assert.equal((await post("/chat", request, adjust)).status, 429);
+  // 会员：调整和排课共用每天的次数（测试里每天 2 次）
+  assert.equal((await post("/subscription", { transaction: transaction({ expiresDate: Date.now() + clock.offset + 86_400_000 }) }, auth)).status, 200);
+  assert.equal((await usage()).adjustsRemaining, 2);
+  assert.equal((await post("/chat", request, adjust)).status, 200);
+  assert.equal((await post("/chat", request, plan)).status, 200);
+  assert.equal((await usage()).adjustsRemaining, 0);
+  assert.equal((await post("/chat", request, adjust)).status, 429);
+});
+
 test("AI 周日来信免费和会员一样每周都写，只有按日的防滥用上限", async () => {
   const { post, signIn, clock } = setup({ dailySystemLimit: 2 });
   const { auth } = await signIn();

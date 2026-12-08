@@ -192,7 +192,7 @@ struct WatchHomeView: View {
                 case .completed:
                     EmptyView()
                 case .rest, .evening:
-                    Text(L10n.pick(zhHans: "陪我呼吸 1 分钟", zhHant: "陪我呼吸 1 分鐘", en: "A minute together"))
+                    Text(L10n.pick(zhHans: "跟我呼吸 1 分钟", zhHant: "跟我呼吸 1 分鐘", en: "A minute together"))
                 case let .training(action, advice):
                     if model.canSave {
                         homeAction(action, advice: advice)
@@ -271,7 +271,7 @@ struct WatchHomeView: View {
             L10n.pick(zhHans: "结束这次训练？", zhHant: "結束這次訓練？", en: "End this workout?"),
             isPresented: $confirmingHealthEnd, titleVisibility: .visible
         ) {
-            Button(L10n.pick(zhHans: "结束并存入健康", zhHant: "結束並存入健康", en: "End and save")) {
+            Button(L10n.pick(zhHans: "结束并存入「健康」", zhHant: "結束並存入「健康」", en: "End and save")) {
                 savingHealthWithEffort = false
                 workout.requestFinish()
             }
@@ -358,7 +358,7 @@ struct WatchHomeView: View {
                     .accessibilityAddTraits(.isHeader)
                 watchButton(L10n.pick(zhHans: "自定计时", zhHant: "自訂計時", en: "Custom timer"), icon: "timer") { route = .timer }
                     .disabled(!model.canSave)
-                watchButton(L10n.pick(zhHans: "用健康记录", zhHant: "用健康記錄", en: "Track with Apple Health"), icon: "heart") { route = .healthStart }
+                watchButton(L10n.pick(zhHans: "用「健康」记录", zhHant: "用「健康」記錄", en: "Track with Apple Health"), icon: "heart") { route = .healthStart }
                     .disabled(!model.canSave)
             }
             .padding(.horizontal, 5)

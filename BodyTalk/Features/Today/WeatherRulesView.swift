@@ -173,8 +173,8 @@ struct WeatherRulesView: View {
                 zhHant: "訓練、睡眠、喝酒、生病、壓力都會影響 HRV 和心率。資料看得出身體在扛事，看不出扛的是哪件。",
                 en: "Training, sleep, alcohol, illness and stress all move HRV. Data shows strain, not the cause.")),
             ("cross.case", L10n.pick(zhHans: "不是医疗产品", zhHant: "不是醫療產品", en: "Not a medical product"), L10n.pick(
-                zhHans: "天气只在你的手机上算，用来安排训练，不能代替诊断。身体不舒服请去看医生。",
-                zhHant: "天氣只在你的手機上算，用來安排訓練，不能代替診斷。身體不舒服請去看醫生。",
+                zhHans: "天气只在这台 iPhone 上算，用来安排训练，不能代替诊断。身体不舒服请去看医生。",
+                zhHant: "天氣只在這台 iPhone 上算，用來安排訓練，不能代替診斷。身體不舒服請去看醫生。",
                 en: "Calculated on your iPhone to guide training, not diagnose. If you feel unwell, see a doctor.")),
         ]
     }

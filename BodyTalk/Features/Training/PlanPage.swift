@@ -146,7 +146,7 @@ struct PlanPage: View {
             // 额度先取好：次数用完时「调整」里直接说明，不用先转一圈「生成中」
             .task { if !model.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() } }
             .alert(
-                "开启偶人 AI，帮你调整？",
+                "开启「偶人 AI」，帮你调整？",
                 isPresented: Binding(get: { pendingConsentAdjustment != nil }, set: { if !$0 { pendingConsentAdjustment = nil } })
             ) {
                 Button("同意并调整") {
@@ -224,20 +224,36 @@ struct PlanPage: View {
         )
     }
 
-    /// AI 排课次数已知用完（演示不限）：「调整」里不放偶人的几种调法，只说一句、留「重新选类型和天数」在本机排
-    private var planQuotaUsedUp: Bool {
-        !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiPlansUsedUp
+    /// 让偶人调整的次数已知用完（演示不限）：「调整」里不放偶人的几种调法，只说一句、留「重新选类型和天数」在本机排。
+    /// 免费用户的调整单独计次，不占那 1 次完整排课体验
+    private var adjustQuotaUsedUp: Bool {
+        !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiAdjustsUsedUp
     }
 
     private var adjustNote: String? {
-        if planQuotaUsedUp { return Self.planQuotaNote(planned: false) }
-        guard !model.isDemo, AIConsent.current == .granted, Membership.shared.hasFreeAIPlan else { return nil }
-        return L10n.pick(zhHans: "让偶人调会用掉免费体验的 1 次 AI 排课。",
-                         zhHant: "讓偶人調會用掉免費體驗的 1 次 AI 排課。",
-                         en: "Asking Dollman to adjust uses your 1 free AI plan trial.")
+        if adjustQuotaUsedUp { return Self.adjustQuotaNote }
+        guard !model.isDemo, AIConsent.current == .granted, let left = Membership.shared.freeAdjustsLeft else { return nil }
+        return L10n.pick(zhHans: "免费还能让偶人调 \(left) 次。",
+                         zhHant: "免費還能讓偶人調 \(left) 次。",
+                         en: left == 1 ? "1 free Dollman adjustment left." : "\(left) free Dollman adjustments left.")
     }
 
-    /// AI 排课次数用完时的说明。`planned`：已经在本机排好了（新排一周）；否则是「调整」里提前说明
+    /// 让偶人调整的次数用完时的说明：原安排保留，可以在本机重排
+    private static var adjustQuotaNote: String {
+        if Membership.shared.isActivated { return planQuotaNote(planned: false) }
+        let total = Membership.shared.freeAdjusts
+        // 那 1 次完整排课体验还没用时，重新选类型和天数仍由偶人来排：不说成「在本机排」
+        if Membership.shared.hasFreeAIPlan {
+            return L10n.pick(zhHans: "免费的 \(total) 次调整用完了。可以重新选类型和天数让偶人重排一次，或者开通会员让偶人帮你调。",
+                             zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數讓偶人重排一次，或者開通會員讓偶人幫你調。",
+                             en: "Your \(total) free adjustments are used. Change workouts & days to have Dollman replan once, or go Pro to have Dollman adjust.")
+        }
+        return L10n.pick(zhHans: "免费的 \(total) 次调整用完了。可以重新选类型和天数在本机排，或者开通会员让偶人帮你调。",
+                         zhHant: "免費的 \(total) 次調整用完了。可以重新選類型和天數在本機排，或者開通會員讓偶人幫你調。",
+                         en: "Your \(total) free adjustments are used. Change workouts & days to plan on your iPhone, or go Pro to have Dollman adjust.")
+    }
+
+    /// AI 排课次数用完时的说明。`planned`：已经在本机排好了（新排一周）；否则是重排时原安排保留
     private static func planQuotaNote(planned: Bool) -> String {
         if Membership.shared.isActivated {
             return planned
@@ -267,7 +283,7 @@ struct PlanPage: View {
             icon: "slider.horizontal.3",
             choice: .rebuild
         )
-        if planQuotaUsedUp {
+        if adjustQuotaUsedUp {
             let membership = AdjustChoiceSheet<AdjustChoice>.Option(
                 title: L10n.pick(zhHans: "开通会员，让偶人帮你调", zhHant: "開通會員，讓偶人幫你調", en: "Go Pro to have Dollman adjust"),
                 icon: "crown",
@@ -581,8 +597,8 @@ struct PlanPage: View {
                 let progress = lastFinished.progress(today: today, weathers: weathers)
                 if progress.due > 0 {
                     return L10n.pick(
-                        zhHans: "上一周练了 \(progress.done) / \(progress.due) 次。要按这个节奏继续排这周吗？",
-                        zhHant: "上一週練了 \(progress.done) / \(progress.due) 次。要按這個節奏繼續排這週嗎？",
+                        zhHans: "上一周练了 \(progress.done) / \(progress.due) 天。要按这个节奏继续排这周吗？",
+                        zhHant: "上一週練了 \(progress.done) / \(progress.due) 天。要按這個節奏繼續排這週嗎？",
                         en: "You finished \(progress.done) of \(progress.due) sessions last week. Want to keep this rhythm going?"
                     )
                 }
@@ -635,8 +651,8 @@ struct PlanPage: View {
         case (0, 0): break
         case (0, _):
             lines.append(L10n.pick(
-                zhHans: "这周还有 \(left) 次训练。",
-                zhHant: "這週還有 \(left) 次訓練。",
+                zhHans: "这周还有 \(left) 天要练。",
+                zhHant: "這週還有 \(left) 天要練。",
                 en: "\(left) \(left == 1 ? "session" : "sessions") left this week."
             ))
         case (_, 0):
@@ -647,8 +663,8 @@ struct PlanPage: View {
             ))
         default:
             lines.append(L10n.pick(
-                zhHans: "这周练了 \(done) 次，还剩 \(left) 次。",
-                zhHant: "這週練了 \(done) 次，還剩 \(left) 次。",
+                zhHans: "这周练了 \(done) 天，还剩 \(left) 天。",
+                zhHant: "這週練了 \(done) 天，還剩 \(left) 天。",
                 en: "\(done) done, \(left) left this week."
             ))
         }
@@ -1344,11 +1360,11 @@ struct PlanPage: View {
     }
 
     /// 今天被身体天气改了、这周后面还有要练的日子：顶部那句话末尾接一个「让偶人重排剩下几天」。
-    /// 免费次数这周已用完就不挂，免得每个坏天气都在推会员（「调整」里照常能点到说明）
+    /// 调整次数已用完就不挂，免得每个坏天气都在推会员（「调整」里照常能点到说明）
     private var showsReworkLink: Bool {
         guard allowsAI, let plan, model.planToday?.changed == true,
               plan.item(on: today)?.isDone != true,
-              !isGeneratingPlan, preview == nil, !planQuotaUsedUp
+              !isGeneratingPlan, preview == nil, !adjustQuotaUsedUp
         else { return false }
         return plan.items.contains { $0.date > today && $0.intensity != .rest && !$0.isDone }
     }
@@ -1437,7 +1453,8 @@ struct PlanPage: View {
             do {
                 let draft = try await AIAccess.provider().generateWeekPlan(
                     sports: request.sports, customSports: request.customSports, daysPerWeek: target.trainingDays ?? request.days,
-                    adjustment: request.adjustment?.instruction, target: target
+                    adjustment: request.adjustment?.instruction, target: target,
+                    countsAsAdjustment: request.adjustment != nil
                 )
                 guard !Task.isCancelled, model.demoScenarioRevision == scenarioRevision else { return }
                 // 和本机排一致：第一份安排直接生效（随时能重排或点某天改），重新排才先看预览再应用
@@ -1452,7 +1469,7 @@ struct PlanPage: View {
                 // AI 排课次数用完：和「安排这周」里提前知道用完一样，新排一周直接在本机排；调整就保留原安排，说一声
                 if (error as? AIError) == .rateLimited || (error as? AIError) == .planMembershipRequired {
                     if target.isAdjustment {
-                        planNote = Self.planQuotaNote(planned: false)
+                        planNote = request.adjustment != nil ? Self.adjustQuotaNote : Self.planQuotaNote(planned: false)
                     } else {
                         makeTemplatePlan(request, note: Self.planQuotaNote(planned: true))
                     }
@@ -1553,9 +1570,9 @@ struct PlanPage: View {
         let hasLimits = SharedStore.loadMemory().limits != nil
         let effectiveNote: String? = note ?? (hasLimits
             ? L10n.pick(
-                zhHans: "已按本地模板避开高强度；想针对伤病精细排课，可用偶人 AI。",
-                zhHant: "已按本機範本避開高強度；想針對傷病精細排課，可用偶人 AI。",
-                en: "Built locally without hard sessions. Use Dollman AI to tailor around injuries."
+                zhHans: "已经帮你避开高强度。想按伤病排得更细，可以让偶人来排。",
+                zhHant: "已經幫你避開高強度。想按傷病排得更細，可以讓偶人來排。",
+                en: "Built without hard sessions. Have Dollman plan it to tailor around injuries."
             )
             : nil)
         planNote = effectiveNote

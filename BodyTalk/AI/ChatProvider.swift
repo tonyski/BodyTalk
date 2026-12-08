@@ -170,7 +170,8 @@ struct ChatProvider: AIProvider {
     }
 
     func generateWeekPlan(
-        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target
+        sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target,
+        countsAsAdjustment: Bool
     ) async throws -> PlanDraft {
         let today = try Self.todayContext()
         let workouts = await HealthToolbox.execute(name: "get_workouts", arguments: #"{"days":28}"#, now: target.today)
@@ -216,7 +217,7 @@ struct ChatProvider: AIProvider {
                 Message(role: "system", content: Prompts.weekPlan),
                 Message(role: "user", content: user),
             ],
-            jsonMode: true, maxTokens: 700, usage: "plan", planValidation: validation
+            jsonMode: true, maxTokens: 700, usage: countsAsAdjustment ? "plan-adjust" : "plan", planValidation: validation
         )
         guard let data = content.data(using: .utf8),
               var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
