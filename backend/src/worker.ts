@@ -6,8 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 import { createApp } from "./app.ts";
 import type { AppConfig } from "./app.ts";
 import { ConfigError, configFromEnv } from "./settings.ts";
-import { isNewerSubscription, reserve, settle } from "./store.ts";
-import type { Device, Ledger, Reservation, Store, Subscription, UsageKind } from "./store.ts";
+import { isNewerSubscription, mergeDay, reserve, settle, subscriptionStats, summarize } from "./store.ts";
+import type { DayStats, Device, Ledger, Reservation, Stats, Store, Subscription, UsageKind, UsageRow } from "./store.ts";
 
 interface WorkerEnv {
   STORE: DurableObjectNamespace<StoreObject>;
@@ -34,6 +34,7 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
         notification INTEGER NOT NULL, purchase_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS used_challenges (value TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS daily_stats (day TEXT PRIMARY KEY, data TEXT NOT NULL);
     `);
     // 1.4 加的会员到期时间：老库里没有这一列
     const columns = this.sql.exec<{ name: string }>("PRAGMA table_info(devices)").toArray();
@@ -62,12 +63,79 @@ export class StoreObject extends DurableObject<WorkerEnv> implements Store {
     // Only prune date-formatted daily rows (YYYY-MM-DD) and legacy weekly rows ("week:<Monday>").
     const previous = new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
     const lastWeek = new Date(Date.parse(day) - 8 * 86_400_000).toISOString().slice(0, 10);
+    // 删之前先把这些天汇总成合计留给运营统计，明细（哪台设备用了几次）照旧删掉
+    this.archive(this.usageRows("day < ?", previous));
     this.sql.exec(
       "DELETE FROM usage WHERE (day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND day < ?) OR day = 'trial' OR (day LIKE 'week:%' AND day < ?)",
       previous, `week:${lastWeek}`,
     );
     this.latestDay = day;
   }
+  private usageRows(where: string, ...bindings: string[]): UsageRow[] {
+    return this.sql
+      .exec<{ day: string; id: string; kind: string; value: number }>(
+        `SELECT day, id, kind, value FROM usage WHERE day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND ${where}`, ...bindings,
+      )
+      .toArray();
+  }
+
+  /** 设备在某天是不是会员：按订阅（或老版本记的）到期时间 */
+  private proChecker(): (id: string, day: string) => boolean {
+    const until = new Map(
+      this.sql
+        .exec<{ id: string; until: number | null }>(
+          `SELECT d.id, CASE WHEN d.subscription_id IS NULL THEN d.pro_until ELSE s.until END AS until
+           FROM devices d LEFT JOIN subscriptions s ON d.subscription_id = s.id WHERE d.subscription_id IS NOT NULL OR d.pro_until IS NOT NULL`,
+        )
+        .toArray()
+        .map((row) => [row.id, row.until ?? 0]),
+    );
+    return (id, day) => (until.get(id) ?? 0) > Date.parse(day);
+  }
+
+  private storedDay(day: string): DayStats | undefined {
+    const row = this.sql.exec<{ data: string }>("SELECT data FROM daily_stats WHERE day = ?", day).toArray()[0];
+    return row ? (JSON.parse(row.data) as DayStats) : undefined;
+  }
+
+  private archive(rows: UsageRow[]): void {
+    if (rows.length === 0) return;
+    for (const summary of summarize(rows, this.proChecker())) {
+      const existing = this.storedDay(summary.day);
+      const merged = existing ? mergeDay(existing, summary) : summary;
+      this.sql.exec(
+        "INSERT INTO daily_stats (day, data) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET data = excluded.data",
+        merged.day, JSON.stringify(merged),
+      );
+    }
+  }
+
+  async getStats(since: string, now: number, offsetMs: number): Promise<Stats> {
+    const byDay = new Map<string, DayStats>();
+    const stored = this.sql.exec<{ data: string }>("SELECT data FROM daily_stats WHERE day >= ?", since).toArray();
+    for (const { data } of stored) {
+      const day = JSON.parse(data) as DayStats;
+      byDay.set(day.day, day);
+    }
+    for (const live of summarize(this.usageRows("day >= ?", since), this.proChecker())) {
+      const existing = byDay.get(live.day);
+      byDay.set(live.day, existing ? mergeDay(existing, live) : live);
+    }
+    const subscriptions = this.sql
+      .exec<{ id: string; until: number; signed_at: number; notification: number; purchase_at: number; revoked: number }>(
+        "SELECT id, until, signed_at, notification, purchase_at, revoked FROM subscriptions",
+      )
+      .toArray()
+      .map((row) => ({
+        id: row.id, until: row.until, signedAt: row.signed_at, notification: row.notification === 1,
+        purchaseAt: row.purchase_at, revoked: row.revoked === 1,
+      }));
+    return {
+      days: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
+      subscriptions: subscriptionStats(subscriptions, now, offsetMs),
+    };
+  }
+
   private bump(day: string, id: string, kind: string, by: number): number {
     return this.sql
       .exec<{ value: number }>(

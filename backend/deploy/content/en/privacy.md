@@ -42,7 +42,7 @@ To prevent abuse, Dollman uses Apple's App Attest to show our servers that the r
 Our servers store:
 
 - An anonymous device identifier and its public key. The app generates them on your device, and they change when you reinstall the app.
-- Daily request and token counts and how many of its free AI plans and adjustments this device has used, to enforce usage limits.
+- Daily request and token counts and how many of its free AI plans and adjustments this device has used, to enforce usage limits. Per-device daily counts are kept only until the next day; after that we keep only daily totals (for example, how many devices used AI that day and how many times each feature was used in total), with no device identifiers, to understand overall usage of the service.
 - When you buy or restore a membership, the app sends our servers a transaction signed by Apple. We store the original transaction ID, subscription status and relevant dates, and the link between the device and the subscription. We use this information to verify membership, share allowances across devices, and process changes such as renewals and refunds.
 
 ## Deleting your data
