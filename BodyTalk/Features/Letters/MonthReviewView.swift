@@ -30,7 +30,7 @@ struct MonthReviewView: View {
                             .glassCard()
                     }
                     MonthStatsRow(stats: review.stats)
-                    if let pattern = review.pattern {
+                    if sameLanguage, let pattern = review.pattern {
                         patternCard(pattern)
                     }
                     noteCard
@@ -60,7 +60,6 @@ struct MonthReviewView: View {
                         .fontWeight(.semibold)
                 }
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
             .tint(.white)
         }
         .task {
@@ -72,6 +71,13 @@ struct MonthReviewView: View {
             renderer.isOpaque = true
             shareImage = renderer.uiImage.map { Image(uiImage: $0) }
         }
+    }
+
+    /// 写回顾时的语言和现在一样：不一样（切了语言）时规律卡不放，偶人的话换成本地模板按现在的语言说，不中英混排
+    private var sameLanguage: Bool { review.language == L10n.code }
+    private var note: String { sameLanguage ? review.note : MonthReviewTemplate.note(review.stats) }
+    private var nextStep: String {
+        sameLanguage ? review.nextStep : MonthReviewTemplate.nextStep(review.stats, pattern: nil)
     }
 
     private var title: String {
@@ -127,7 +133,7 @@ struct MonthReviewView: View {
                 DollView(pose: .init(weather: dominant), size: 54, drawsShadow: false)
                     .frame(width: 54, height: 54)
                     .accessibilityHidden(true)
-                Text(review.note)
+                Text(note)
                     .font(.body)
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -137,7 +143,7 @@ struct MonthReviewView: View {
                 Image(systemName: "arrow.forward.circle.fill")
                     .font(.footnote)
                     .accessibilityHidden(true)
-                Text(review.nextStep)
+                Text(nextStep)
                     .font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -288,8 +294,11 @@ struct MonthReviewShareCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
+                    // 英文的长月份（September in Review）一行放不下时缩一点，不截断
                     Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text(L10n.pick(
                         zhHans: "我这个月的身体天气",
                         zhHant: "我這個月的身體天氣",
@@ -299,11 +308,11 @@ struct MonthReviewShareCard: View {
                     .opacity(0.8)
                 }
                 Spacer(minLength: 0)
-                DollView(pose: .init(weather: dominant), size: 64)
-                    .frame(width: 64, height: 64)
+                DollView(pose: .init(weather: dominant), size: 56)
+                    .frame(width: 56, height: 56)
             }
             if let first = review.firstDay {
-                MonthCalendarGrid(first: first, weathers: review.weathers, dotSize: 26)
+                MonthCalendarGrid(first: first, weathers: review.weathers, dotSize: 24)
                     .padding(12)
                     .glassCard(cornerRadius: SkyCard.stripRadius)
             }
