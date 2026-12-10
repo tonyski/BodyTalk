@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 周日来信共享格式辅助（信纸叠层与历史信件列表共用）
-private enum LetterFormat {
+enum LetterFormat {
     static func weekRange(_ letter: Letter) -> String {
         let start = Calendar.current.date(byAdding: .day, value: -6, to: letter.weekEnd) ?? letter.weekEnd
         return "\(Fmt.monthDay(start)) – \(Fmt.monthDay(letter.weekEnd))"
