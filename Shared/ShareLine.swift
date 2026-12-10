@@ -22,7 +22,8 @@ enum ShareLine {
         }
         if !current.isEmpty { clauses.append(current) }
 
-        let kept = clauses.filter { !$0.contains(where: \.isNumber) }
+        // 只认阿拉伯数字（含全角）：Character.isNumber 会把「一点」「两天」里的汉字也算成数字
+        let kept = clauses.filter { !$0.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) } }
         var result = kept.joined().trimmingCharacters(in: .whitespaces)
         // 开头不能是标点或连接词前的空格；结尾的逗号换成句号
         while let first = result.first, breaks.contains(first) || first == "." || first == " " {

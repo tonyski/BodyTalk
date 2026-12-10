@@ -11,7 +11,9 @@ final class ShareLineTests: XCTestCase {
     }
 
     func testKeepsTextWithoutNumbers() {
+        // 汉字数字不算：「一点」「两天」是说法，不是健康数据
         XCTAssertEqual(ShareLine.withoutNumbers("今天放松一点，慢走就好。"), "今天放松一点，慢走就好。")
+        XCTAssertEqual(ShareLine.withoutNumbers("休息两天，睡了 ６ 小时。"), "休息两天。")
     }
 
     func testAllNumbersGivesNil() {
