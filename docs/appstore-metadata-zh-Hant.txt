@@ -32,6 +32,8 @@
 
 偶人不是醫療產品，身體不舒服請去看醫生。
 
+使用條款（EULA）：https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+
 ## 此版本的新增内容（1.4）
 
 偶人學會了幾樣新本事：
