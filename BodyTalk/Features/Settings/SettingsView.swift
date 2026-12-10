@@ -312,9 +312,9 @@ struct SettingsView: View {
     private var notifySection: some View {
         SettingsSection(
             footer: LocalizedStringKey(L10n.pick(
-                zhHans: "早上看身体天气，周日晚上看信。",
-                zhHant: "早上看身體天氣，週日晚上看信。",
-                en: "Body Weather each morning, your Sunday Letter at night."
+                zhHans: "早上看身体天气；周日晚上看信，每月 1 号看上个月的回顾。",
+                zhHant: "早上看身體天氣；週日晚上看信，每月 1 號看上個月的回顧。",
+                en: "Body Weather each morning, your Sunday Letter on Sunday nights, and last month's review on the 1st."
             ))
         ) {
             HStack(spacing: 10) {
@@ -336,7 +336,8 @@ struct SettingsView: View {
 
             SettingsHairline().padding(.leading, 46)
             Toggle(isOn: notifyBinding(.letter)) {
-                SettingsLabel(icon: "envelope", title: "周日来信")
+                // 周日来信和每月 1 号的月度回顾共用这一个开关
+                SettingsLabel(icon: "envelope", title: "来信")
             }
             .tint(Color.done)
             .settingsRowFrame()

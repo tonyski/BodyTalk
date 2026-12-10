@@ -1,0 +1,102 @@
+import Foundation
+import Testing
+
+/// 月度回顾：什么时候寄、够不够写、三个数怎么数、iCloud 怎么合并
+struct MonthReviewTests {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return calendar
+    }()
+
+    private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
+    }
+
+    private func record(_ key: DayKey, weather: Weather?, minutes: Int? = nil) -> DayRecord {
+        var record = DayRecord(summary: DailySummary(
+            date: key.startOfDay(in: calendar), hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+            sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: weather, dayKey: key))
+        record.workoutMinutes = minutes
+        return record
+    }
+
+    @Test func releaseIsFirstOfNextMonthEveningAndSkipsSunday() {
+        // 2026-12-01 是周二：12 月 1 号 20:00 寄 11 月的
+        let november = DayKey(year: 2026, month: 11, day: 1)
+        #expect(MonthReviewRules.releaseDate(for: november, calendar: calendar) == date(2026, 12, 1, hour: 20))
+        // 2026-11-01 是周日（有周日来信）：10 月的推到 11 月 2 号
+        let october = DayKey(year: 2026, month: 10, day: 1)
+        #expect(MonthReviewRules.releaseDate(for: october, calendar: calendar) == date(2026, 11, 2, hour: 20))
+    }
+
+    @Test func dueMonthWaitsForRelease() {
+        #expect(MonthReviewRules.dueMonth(now: date(2026, 12, 1, hour: 19), calendar: calendar) == DayKey(year: 2026, month: 10, day: 1))
+        #expect(MonthReviewRules.dueMonth(now: date(2026, 12, 1, hour: 20), calendar: calendar) == DayKey(year: 2026, month: 11, day: 1))
+        // 跨年
+        #expect(MonthReviewRules.dueMonth(now: date(2027, 1, 15), calendar: calendar) == DayKey(year: 2026, month: 12, day: 1))
+    }
+
+    @Test func monthLengthAndStart() {
+        #expect(MonthReviewRules.dayCount(DayKey(year: 2028, month: 2, day: 1)) == 29)
+        #expect(MonthReviewRules.dayCount(DayKey(year: 2026, month: 11, day: 1)) == 30)
+        let start = DayKey(year: 2026, month: 11, day: 1)
+        #expect(MonthReviewRules.allows(month: start, firstDay: date(2026, 11, 15), calendar: calendar))
+        #expect(!MonthReviewRules.allows(month: start, firstDay: date(2026, 11, 16), calendar: calendar))
+        #expect(!MonthReviewRules.allows(month: start, firstDay: nil, calendar: calendar))
+    }
+
+    @Test func statsCountWeatherStreakTrainingAndCompare() {
+        let november = DayKey(year: 2026, month: 11, day: 1)
+        var days: [DayRecord] = []
+        // 11 月：1–6 号晴（连晴 6 天），7 号阵雨，8–12 号晴，13 号雷雨；练了 3 天
+        for day in 1 ... 13 {
+            let weather: Weather = day == 7 ? .showers : day == 13 ? .storm : .sunny
+            days.append(record(DayKey(year: 2026, month: 11, day: day), weather: weather, minutes: day <= 3 ? 40 : nil))
+        }
+        // 10 月记了 10 天，其中 4 天晴
+        for day in 1 ... 10 {
+            days.append(record(DayKey(year: 2026, month: 10, day: day), weather: day <= 4 ? .sunny : .cloudy))
+        }
+        let stats = MonthReviewRules.stats(of: november, in: days, calendar: calendar)
+        #expect(stats.sunny == 11)
+        #expect(stats.showers == 1)
+        #expect(stats.storm == 1)
+        #expect(stats.recordedDays == 13)
+        #expect(stats.longestSunny == 6)
+        #expect(stats.trainedDays == 3)
+        #expect(stats.previousSunny == 4)
+        #expect(MonthReviewRules.records(of: november, in: days, calendar: calendar).count == 30)
+
+        // 上个月记得不够就不比
+        let october = MonthReviewRules.stats(of: DayKey(year: 2026, month: 10, day: 1), in: days, calendar: calendar)
+        #expect(october.previousSunny == nil)
+    }
+
+    @Test func templateComparesWithLastMonth() {
+        var stats = MonthReview.Stats(sunny: 15, cloudy: 5, showers: 2, storm: 0, trainedDays: 10, longestSunny: 6, previousSunny: 12)
+        let note = MonthReviewTemplate.note(stats)
+        #expect(note.contains("大多是晴天"))
+        #expect(note.contains("多了 3 天"))
+        #expect(note.contains("连着晴了 6 天"))
+        stats.previousSunny = nil
+        #expect(!MonthReviewTemplate.note(stats).contains("上个月"))
+        #expect(MonthReviewTemplate.nextStep(stats, pattern: nil).hasPrefix("下个月"))
+    }
+
+    @Test func mergeKeepsAIWrittenReview() {
+        let local = MonthReview(
+            month: "2026-11", weathers: [], stats: .init(), pattern: nil, note: "本地", nextStep: "下个月",
+            isAI: false, createdAt: date(2026, 12, 1, hour: 21), language: "zh-Hans")
+        let remote = MonthReview(
+            month: "2026-11", weathers: [], stats: .init(), pattern: nil, note: "AI", nextStep: "下个月",
+            isAI: true, createdAt: date(2026, 12, 1, hour: 22), language: "zh-Hans")
+        let october = MonthReview(
+            month: "2026-10", weathers: [], stats: .init(), pattern: nil, note: "十月", nextStep: "下个月",
+            isAI: false, createdAt: date(2026, 11, 2, hour: 21), language: "zh-Hans")
+        let merged = SyncMerger.mergeMonths([local], [remote, october])
+        #expect(merged.map(\.month) == ["2026-11", "2026-10"])
+        #expect(merged.first?.note == "AI")
+        #expect(SyncName.months("2026-11") == "months-2026")
+    }
+}

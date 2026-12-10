@@ -16,11 +16,11 @@ Daily summaries, history, letters, and settings are saved on your phone. Any rec
 
 ## iCloud backup
 
-So your history can come back on a new iPhone or after reinstalling, Dollman syncs daily summaries and what you marked (how you felt, low mood, recent condition), Sunday Letters, Training Preferences, your weekly plan, and manually logged workouts to the private iCloud database of your own Apple Account by default. Apple stores this backup. Only your Apple Account can read it; we and our servers cannot. It is end-to-end encrypted if you turn on Advanced Data Protection for iCloud. Raw health data is not synced. You can turn off iCloud Sync in Settings, or delete the backup in iOS Settings under iCloud storage.
+So your history can come back on a new iPhone or after reinstalling, Dollman syncs daily summaries and what you marked (how you felt, low mood, recent condition), Sunday Letters, monthly reviews, Training Preferences, your weekly plan, and manually logged workouts to the private iCloud database of your own Apple Account by default. Apple stores this backup. Only your Apple Account can read it; we and our servers cannot. It is end-to-end encrypted if you turn on Advanced Data Protection for iCloud. Raw health data is not synced. You can turn off iCloud Sync in Settings, or delete the backup in iOS Settings under iCloud storage.
 
 ## What Dollman sends to DeepSeek
 
-Dollman sends the information below to DeepSeek, an online AI service, only after you explicitly agree. It uses DeepSeek to answer questions, plan workouts, and write daily notes and Sunday Letters.
+Dollman sends the information below to DeepSeek, an online AI service, only after you explicitly agree. It uses DeepSeek to answer questions, plan workouts, and write daily notes, Sunday Letters, and the notes in monthly reviews.
 
 - Aggregated health summaries and patterns calculated on your phone, such as “3-day average HRV: 48 ms, baseline: 52 ms,” “6.5 hours of sleep last night, average bedtime: 23:40,” or a summary of sleep or workout patterns observed over the last 30 days.
 - How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights). A selected condition is shared only during the time period you chose.

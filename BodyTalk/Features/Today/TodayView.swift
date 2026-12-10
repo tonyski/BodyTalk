@@ -123,7 +123,12 @@ struct TodayView: View {
             await model.loadOnAppear()
             Perf.sinceLaunch("first-load-done")
             voice.rememberFirstMeeting(isDemo: model.isDemo)
-            if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
+            if model.phase == .ready, MorningNotifier.consumePendingOpenMonth() {
+                // 月度回顾的通知点进来：去记录页打开最新的回顾
+                await model.prepareLetter()
+                page = .records
+                model.requestOpenMonthReview()
+            } else if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
                 // 周日来信的通知点进来：停在首页并直接打开最新来信
                 page = .today
                 onOpenLatestLetter()
@@ -171,6 +176,17 @@ struct TodayView: View {
                     sheet = nil
                     page = .today
                     onOpenLatestLetter()
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.openMonthNotification)) { _ in
+            guard model.phase == .ready else { return }
+            Task {
+                await model.prepareLetter()
+                if MorningNotifier.consumePendingOpenMonth() {
+                    sheet = nil
+                    page = .records
+                    model.requestOpenMonthReview()
                 }
             }
         }

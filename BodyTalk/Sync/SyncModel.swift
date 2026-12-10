@@ -17,6 +17,8 @@ struct SyncRecord: Codable, Sendable, Equatable {
 struct DaysChunk: Codable, Equatable { var days: [DayRecord] }
 /// 周日来信：每年一条
 struct LettersChunk: Codable, Equatable { var letters: [Letter] }
+/// 月度回顾：每年一条。单独一类记录名（months-），旧版本不认识会跳过，不会混进周日来信里
+struct MonthsChunk: Codable, Equatable { var months: [MonthReview] }
 /// 档案、记忆、安排、近期状态：整条谁新用谁。nil 也要传，表示用户清掉了
 struct ValueChunk<Value: Codable & Equatable>: Codable, Equatable { var value: Value? }
 /// 手动训练：按 id 合并；删掉的 id 记进墓碑，免得被另一边的旧数据带回来
@@ -56,7 +58,13 @@ enum SyncName {
         letters(DayKey(weekEnd, calendar: calendar))
     }
 
+    /// 「2026-11」所在的年：months-2026
+    static func months(_ month: String) -> String {
+        "months-\(month.prefix(4))"
+    }
+
     static func isDays(_ name: String) -> Bool { name.hasPrefix("days-") }
+    static func isMonths(_ name: String) -> Bool { name.hasPrefix("months-") }
     static func isLetters(_ name: String) -> Bool { name.hasPrefix("letters-") }
 }
 
