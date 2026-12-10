@@ -170,7 +170,8 @@ struct ShareCardFooter: View {
             Text(L10n.pick(
                 zhHans: "App Store 搜索「偶人」",
                 zhHant: "App Store 搜尋「偶人」",
-                en: "Search “Dollman” on the App Store"
+                // 英文放不下整句：左边已经写着 Dollman，这里只说去哪儿找
+                en: "On the App Store"
             ))
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 9)

@@ -420,9 +420,10 @@ private struct PagerTopBar: View {
                             icon: "envelope.fill",
                             title: "来信",
                             unread: model.hasUnreadLetter || model.hasUnreadMonthReview,
-                            accessibilityLabel: model.hasUnreadLetter
-                                ? LocalizedStringKey("周日来信，有新信")
-                                : LocalizedStringKey("周日来信"),
+                            // 列表里也有月度回顾：读屏说「来信」，不只说周日来信
+                            accessibilityLabel: model.hasUnreadLetter || model.hasUnreadMonthReview
+                                ? LocalizedStringKey(L10n.pick(zhHans: "来信，有新的", zhHant: "來信，有新的", en: "Letters, unread"))
+                                : LocalizedStringKey(L10n.pick(zhHans: "来信", zhHant: "來信", en: "Letters")),
                             action: onOpenLetters
                         )
                         .pagedVisibility(recordsBarOpacity)
