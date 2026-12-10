@@ -4,26 +4,25 @@ import SwiftUI
 /// 和周日来信的信纸分开：信纸讲故事，这一页是看的。铺在这个月最多的那种天气的天空上，白字、半透明深色卡片，和记录页一个样子
 struct MonthReviewView: View {
     let review: MonthReview
+    /// 开始用偶人的那天：这天之前的日子月历上只留淡淡的日期，不画成漏记的空圈
+    var startedOn: DayKey?
     var onClose: () -> Void = {}
     @State private var shareImage: Image?
 
     private var first: DayKey? { review.firstDay }
 
     /// 这个月最多的天气：页面和分享图的天空用它
-    private var dominant: Weather? {
-        let counts: [(Weather, Int)] = [
-            (.sunny, review.stats.sunny), (.cloudy, review.stats.cloudy),
-            (.showers, review.stats.showers), (.storm, review.stats.storm),
-        ]
-        return counts.max { $0.1 < $1.1 }.flatMap { $0.1 > 0 ? $0.0 : nil }
-    }
+    private var dominant: Weather? { review.dominantWeather }
+
+    /// 「十一月」：读的时候已经是下个月了，不说「这个月」
+    private var monthName: String { first.map(MonthReviewRules.monthName) ?? "" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 if let first {
-                    MonthCalendarGrid(first: first, weathers: review.weathers)
+                    MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn)
                         .padding(.horizontal, SkyCard.paddingH)
                         .padding(.vertical, SkyCard.paddingV)
                         .glassCard()
@@ -49,7 +48,7 @@ struct MonthReviewView: View {
             // 弹层动画先走完再画分享图
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
-            let renderer = ImageRenderer(content: MonthReviewShareCard(review: review, dominant: dominant))
+            let renderer = ImageRenderer(content: MonthReviewShareCard(review: review, startedOn: startedOn))
             renderer.scale = 3
             renderer.isOpaque = true
             shareImage = renderer.uiImage.map { Image(uiImage: $0) }
@@ -93,9 +92,18 @@ struct MonthReviewView: View {
 
     /// 写回顾时的语言和现在一样：不一样（切了语言）时规律卡不放，偶人的话换成本地模板按现在的语言说，不中英混排
     private var sameLanguage: Bool { review.language == L10n.code }
-    private var note: String { sameLanguage ? review.note : MonthReviewTemplate.note(review.stats) }
+    /// 数字和后面的单位不拆到两行（小屏上「20」和「天」会被折开）
+    private var note: String {
+        LetterFormat.keepNumbersTogether(
+            sameLanguage ? review.note : MonthReviewTemplate.note(review.stats, monthName: monthName))
+    }
     private var nextStep: String {
-        sameLanguage ? review.nextStep : MonthReviewTemplate.nextStep(review.stats, pattern: nil)
+        LetterFormat.keepNumbersTogether(
+            sameLanguage
+                ? review.nextStep
+                : MonthReviewTemplate.nextStep(
+                    review.stats, pattern: nil,
+                    nextMonthName: first.map(MonthReviewRules.nextMonthName) ?? ""))
     }
 
     private var title: String {
@@ -107,9 +115,9 @@ struct MonthReviewView: View {
             Text(title)
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
             Text(L10n.pick(
-                zhHans: "这个月偶人陪你记了 \(review.stats.recordedDays) 天",
-                zhHant: "這個月偶人陪你記了 \(review.stats.recordedDays) 天",
-                en: "Dollman kept track of \(review.stats.recordedDays) days with you this month"
+                zhHans: "\(monthName)，偶人陪你记了 \(review.stats.recordedDays)\u{00A0}天",
+                zhHant: "\(monthName)，偶人陪你記了 \(review.stats.recordedDays)\u{00A0}天",
+                en: "Dollman kept track of \(review.stats.recordedDays)\u{00A0}days with you in \(monthName)"
             ))
             .font(.subheadline.weight(.medium))
             .opacity(0.8)
@@ -126,7 +134,7 @@ struct MonthReviewView: View {
                 .background(.white.opacity(0.14), in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.pick(zhHans: "这个月看出来的规律", zhHant: "這個月看出來的規律", en: "A pattern this month"))
+                Text(L10n.pick(zhHans: "\(monthName)看出来的规律", zhHant: "\(monthName)看出來的規律", en: "A pattern from \(monthName)"))
                     .font(.caption.weight(.medium))
                     .opacity(0.7)
                 Text(pattern.title)
@@ -177,6 +185,8 @@ struct MonthReviewView: View {
 struct MonthCalendarGrid: View {
     let first: DayKey
     let weathers: [Weather?]
+    /// 开始用的那天：之前的日子只留淡淡的日期，不画空圈（空圈是「这天没记」）
+    var startedOn: DayKey?
     var dotSize: CGFloat = 30
     var showsNumbers = true
 
@@ -214,7 +224,7 @@ struct MonthCalendarGrid: View {
                     if index < 0 {
                         Color.clear.frame(height: dotSize)
                     } else {
-                        dot(day: index + 1, weather: weathers[index])
+                        dot(day: index + 1, weather: weathers[index], beforeStart: isBeforeStart(index))
                     }
                 }
             }
@@ -223,17 +233,23 @@ struct MonthCalendarGrid: View {
         .accessibilityLabel(Text(accessibilitySummary))
     }
 
-    private func dot(day: Int, weather: Weather?) -> some View {
+    private func isBeforeStart(_ index: Int) -> Bool {
+        guard let startedOn else { return false }
+        return first.adding(days: index) < startedOn
+    }
+
+    private func dot(day: Int, weather: Weather?, beforeStart: Bool) -> some View {
         ZStack {
             if let weather {
                 Circle().fill(weather.barColor)
-            } else {
+            } else if !beforeStart {
                 Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1)
             }
             if showsNumbers {
                 Text("\(day)")
                     .font(.system(size: dotSize * 0.38, weight: .semibold, design: .rounded))
-                    .foregroundStyle(weather == nil ? Color.white.opacity(0.5) : Color.ink.opacity(0.8))
+                    .foregroundStyle(
+                        weather != nil ? Color.ink.opacity(0.8) : .white.opacity(beforeStart ? 0.3 : 0.5))
             }
         }
         .frame(width: dotSize, height: dotSize)
@@ -249,7 +265,7 @@ struct MonthCalendarGrid: View {
     }
 }
 
-/// 三个数：晴天几天（和上个月比）、练了几天、最长连晴
+/// 三个数：晴天几天（和上个月比）、练了几天、最长连晴（和晴天数一样时换成雨天）
 struct MonthStatsRow: View {
     let stats: MonthReview.Stats
     var compact = false
@@ -262,7 +278,12 @@ struct MonthStatsRow: View {
                 note: comparison
             )
             tile(value: stats.trainedDays, label: L10n.pick(zhHans: "练了", zhHant: "練了", en: "Trained"), note: nil)
-            tile(value: stats.longestSunny, label: L10n.pick(zhHans: "最长连晴", zhHant: "最長連晴", en: "Sunny streak"), note: nil)
+            // 晴天都连在一起时最长连晴和晴天数一样，第三格换成雨天，不重复报同一个数
+            if stats.longestSunny == stats.sunny {
+                tile(value: stats.rainyDays, label: L10n.pick(zhHans: "雨天", zhHant: "雨天", en: "Rainy days"), note: nil)
+            } else {
+                tile(value: stats.longestSunny, label: L10n.pick(zhHans: "最长连晴", zhHant: "最長連晴", en: "Sunny streak"), note: nil)
+            }
         }
     }
 
@@ -308,7 +329,10 @@ struct MonthStatsRow: View {
 /// 分享图：月历和三个数，不放偶人那几句话和规律（那是写给自己看的）。固定 360×480pt，3 倍出 1080×1440
 struct MonthReviewShareCard: View {
     let review: MonthReview
-    let dominant: Weather?
+    var startedOn: DayKey?
+
+    private var dominant: Weather? { review.dominantWeather }
+    private var monthName: String { review.firstDay.map(MonthReviewRules.monthName) ?? "" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -320,9 +344,9 @@ struct MonthReviewShareCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text(L10n.pick(
-                        zhHans: "我这个月的身体天气",
-                        zhHant: "我這個月的身體天氣",
-                        en: "My body weather this month"
+                        zhHans: "我\(monthName)的身体天气",
+                        zhHant: "我\(monthName)的身體天氣",
+                        en: "My body weather in \(monthName)"
                     ))
                     .font(.system(size: 14, weight: .medium))
                     .opacity(0.8)
@@ -332,29 +356,13 @@ struct MonthReviewShareCard: View {
                     .frame(width: 56, height: 56)
             }
             if let first = review.firstDay {
-                MonthCalendarGrid(first: first, weathers: review.weathers, dotSize: 24)
+                MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn, dotSize: 24)
                     .padding(12)
                     .glassCard(cornerRadius: SkyCard.stripRadius)
             }
             MonthStatsRow(stats: review.stats, compact: true)
             Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                Text(L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman"))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                Text(L10n.pick(
-                    zhHans: "每天一句话，今天身体是晴是雨",
-                    zhHant: "每天一句話，今天身體是晴是雨",
-                    en: "Your body's daily forecast"
-                ))
-                .font(.system(size: 12, weight: .medium))
-                .opacity(0.8)
-                Spacer(minLength: 0)
-                Text(verbatim: "App Store")
-                    .font(.system(size: 11, weight: .medium))
-                    .opacity(0.7)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            ShareCardFooter()
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 22)

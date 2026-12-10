@@ -36,8 +36,9 @@ enum MonthReviewService {
             MonthReview.PatternLine(icon: $0.icon, title: $0.title, detail: $0.detail, topic: $0.topic.rawValue)
         }
 
-        var note = MonthReviewTemplate.note(stats)
-        var nextStep = MonthReviewTemplate.nextStep(stats, pattern: pattern)
+        var note = MonthReviewTemplate.note(stats, monthName: MonthReviewRules.monthName(first))
+        var nextStep = MonthReviewTemplate.nextStep(
+            stats, pattern: pattern, nextMonthName: MonthReviewRules.nextMonthName(first))
         var isAI = false
         // 演示只用本地模板，不碰正式后台
         if !demo, AIAccess.isReady,
@@ -67,11 +68,17 @@ enum MonthReviewService {
     /// 发给 AI 的这个月的事实：页面上画了什么就说什么，AI 不再自己数
     static func facts(_ first: DayKey, stats: MonthReview.Stats, pattern: MonthReview.PatternLine?) -> String {
         let monthName = MonthReviewRules.monthName(first)
+        let nextMonthName = MonthReviewRules.nextMonthName(first)
         var lines = [
             L10n.pick(
                 zhHans: "月份：\(monthName)，记了 \(stats.recordedDays) 天",
                 zhHant: "月份：\(monthName)，記了 \(stats.recordedDays) 天",
                 en: "Month: \(monthName), \(stats.recordedDays) days recorded"
+            ),
+            L10n.pick(
+                zhHans: "读到这份回顾时是：\(nextMonthName)",
+                zhHant: "讀到這份回顧時是：\(nextMonthName)",
+                en: "The user reads this in: \(nextMonthName)"
             ),
             L10n.pick(
                 zhHans: "晴 \(stats.sunny) 天，多云 \(stats.cloudy) 天，阵雨 \(stats.showers) 天，雷雨 \(stats.storm) 天",
@@ -85,17 +92,18 @@ enum MonthReviewService {
             ),
         ]
         if let previous = stats.previousSunny {
+            let previousName = MonthReviewRules.monthName(MonthReviewRules.previousMonth(first))
             lines.append(L10n.pick(
-                zhHans: "上个月晴 \(previous) 天",
-                zhHant: "上個月晴 \(previous) 天",
-                en: "Last month: \(previous) sunny days"
+                zhHans: "\(previousName)晴 \(previous) 天",
+                zhHant: "\(previousName)晴 \(previous) 天",
+                en: "\(previousName): \(previous) sunny days"
             ))
         }
         if let pattern {
             lines.append(L10n.pick(
-                zhHans: "这个月的个人规律：\(pattern.title)（\(pattern.detail)）",
-                zhHant: "這個月的個人規律：\(pattern.title)（\(pattern.detail)）",
-                en: "Personal pattern this month: \(pattern.title) (\(pattern.detail))"
+                zhHans: "\(monthName)的个人规律：\(pattern.title)（\(pattern.detail)）",
+                zhHant: "\(monthName)的個人規律：\(pattern.title)（\(pattern.detail)）",
+                en: "Personal pattern in \(monthName): \(pattern.title) (\(pattern.detail))"
             ))
         }
         return lines.joined(separator: "\n")

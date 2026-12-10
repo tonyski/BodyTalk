@@ -20,6 +20,15 @@ struct MonthReview: Codable, Sendable, Equatable, Identifiable {
 
     var id: String { month }
 
+    /// 这个月最多的天气：回顾页、分享图的天空和来信列表里的图标用它
+    var dominantWeather: Weather? {
+        let counts: [(Weather, Int)] = [
+            (.sunny, stats.sunny), (.cloudy, stats.cloudy),
+            (.showers, stats.showers), (.storm, stats.storm),
+        ]
+        return counts.max { $0.1 < $1.1 }.flatMap { $0.1 > 0 ? $0.0 : nil }
+    }
+
     struct Stats: Codable, Sendable, Equatable {
         var sunny = 0
         var cloudy = 0
@@ -65,6 +74,11 @@ enum MonthReviewRules {
     /// 「十一月」「November」
     static func monthName(_ first: DayKey) -> String {
         Fmt.localized(first.startOfDay(), template: "MMMM")
+    }
+
+    /// 下个月的月份名：回顾里「下个月一件事」用它（读的时候就是这个月）
+    static func nextMonthName(_ first: DayKey) -> String {
+        monthName(firstOfMonth(first.adding(days: dayCount(first))))
     }
 
     /// 「十一月回顾」「November in Review」
@@ -145,28 +159,29 @@ enum MonthReviewRules {
     }
 }
 
-/// 没有 AI 时偶人说的那几句和下个月的一件事。只看本地算好的数，句子不重样地挑
+/// 没有 AI 时偶人说的那几句和下个月的一件事。只看本地算好的数，句子不重样地挑。
+/// 读的时候已经是下个月了：说那个月用月份名（「十一月」），不说「这个月」
 enum MonthReviewTemplate {
-    static func note(_ stats: MonthReview.Stats) -> String {
+    static func note(_ stats: MonthReview.Stats, monthName: String) -> String {
         var parts: [String] = []
         let recorded = max(stats.recordedDays, 1)
         if stats.sunny * 2 >= recorded {
             parts.append(L10n.pick(
-                zhHans: "这个月你的身体大多是晴天，状态一直在线。",
-                zhHant: "這個月你的身體大多是晴天，狀態一直在線。",
-                en: "Your body was mostly sunny this month — you stayed on form."
+                zhHans: "\(monthName)你的身体大多是晴天，状态一直在线。",
+                zhHant: "\(monthName)你的身體大多是晴天，狀態一直在線。",
+                en: "Your body was mostly sunny in \(monthName) — you stayed on form."
             ))
         } else if stats.rainyDays * 3 >= recorded {
             parts.append(L10n.pick(
-                zhHans: "这个月雨下得有点多，身体一直在提醒你慢一点。",
-                zhHant: "這個月雨下得有點多，身體一直在提醒你慢一點。",
-                en: "It rained a fair bit this month — your body kept asking you to ease off."
+                zhHans: "\(monthName)雨下得有点多，身体一直在提醒你慢一点。",
+                zhHant: "\(monthName)雨下得有點多，身體一直在提醒你慢一點。",
+                en: "It rained a fair bit in \(monthName) — your body kept asking you to ease off."
             ))
         } else {
             parts.append(L10n.pick(
-                zhHans: "这个月晴雨交替，整体走得挺稳。",
-                zhHant: "這個月晴雨交替，整體走得挺穩。",
-                en: "Sun and rain took turns this month, and overall you held steady."
+                zhHans: "\(monthName)晴雨交替，整体走得挺稳。",
+                zhHant: "\(monthName)晴雨交替，整體走得挺穩。",
+                en: "Sun and rain took turns in \(monthName), and overall you held steady."
             ))
         }
         if let previous = stats.previousSunny {
@@ -199,61 +214,62 @@ enum MonthReviewTemplate {
             ))
         } else if stats.trainedDays == 0 {
             parts.append(L10n.pick(
-                zhHans: "这个月没怎么练，没关系，身体会等你。",
-                zhHant: "這個月沒怎麼練，沒關係，身體會等你。",
-                en: "You didn't train much this month, and that's okay — your body will wait for you."
+                zhHans: "\(monthName)没怎么练，没关系，身体会等你。",
+                zhHant: "\(monthName)沒怎麼練，沒關係，身體會等你。",
+                en: "You didn't train much in \(monthName), and that's okay — your body will wait for you."
             ))
         } else {
             parts.append(L10n.pick(
-                zhHans: "你这个月练了 \(stats.trainedDays) 天，每一次身体都记着。",
-                zhHant: "你這個月練了 \(stats.trainedDays) 天，每一次身體都記著。",
-                en: "You trained on \(stats.trainedDays) \(stats.trainedDays == 1 ? "day" : "days") this month, and your body remembers every one."
+                zhHans: "\(monthName)你练了 \(stats.trainedDays) 天，每一次身体都记着。",
+                zhHant: "\(monthName)你練了 \(stats.trainedDays) 天，每一次身體都記著。",
+                en: "You trained on \(stats.trainedDays) \(stats.trainedDays == 1 ? "day" : "days") in \(monthName), and your body remembers every one."
             ))
         }
         return parts.joined(separator: L10n.isEnglish ? " " : "")
     }
 
-    static func nextStep(_ stats: MonthReview.Stats, pattern: MonthReview.PatternLine?) -> String {
+    /// `nextMonthName`：读这份回顾的那个月（「十二月」）。不说「下个月」：1 号读到时「下个月」会被当成再下一个月
+    static func nextStep(_ stats: MonthReview.Stats, pattern: MonthReview.PatternLine?, nextMonthName: String) -> String {
         switch pattern.flatMap({ BodyPatterns.Pattern.Topic(rawValue: $0.topic) }) {
         case .sleepThreshold, .sleepShort, .sleepSteady:
             return L10n.pick(
-                zhHans: "下个月试试固定一个上床时间，看看晴天会不会更多。",
-                zhHant: "下個月試試固定一個上床時間，看看晴天會不會更多。",
-                en: "Next month, try a fixed bedtime and see if the sunny days add up."
+                zhHans: "\(nextMonthName)试试固定一个上床时间，看看晴天会不会更多。",
+                zhHant: "\(nextMonthName)試試固定一個上床時間，看看晴天會不會更多。",
+                en: "In \(nextMonthName), try a fixed bedtime and see if the sunny days add up."
             )
         case .trainingSlowRecovery, .trainingStreak:
             return L10n.pick(
-                zhHans: "下个月练完重的那天之后，留一天轻松的给身体。",
-                zhHant: "下個月練完重的那天之後，留一天輕鬆的給身體。",
-                en: "Next month, follow each hard day with an easy one."
+                zhHans: "\(nextMonthName)练完重的那天之后，留一天轻松的给身体。",
+                zhHant: "\(nextMonthName)練完重的那天之後，留一天輕鬆的給身體。",
+                en: "In \(nextMonthName), follow each hard day with an easy one."
             )
         case .hrvDropping, .rhrRising:
             return L10n.pick(
-                zhHans: "下个月先把强度降一档，看看身体怎么回应。",
-                zhHant: "下個月先把強度降一檔，看看身體怎麼回應。",
-                en: "Next month, drop the intensity a notch and see how your body responds."
+                zhHans: "\(nextMonthName)先把强度降一档，看看身体怎么回应。",
+                zhHant: "\(nextMonthName)先把強度降一檔，看看身體怎麼回應。",
+                en: "In \(nextMonthName), drop the intensity a notch and see how your body responds."
             )
         default:
             break
         }
         if stats.rainyDays * 3 >= max(stats.recordedDays, 1) {
             return L10n.pick(
-                zhHans: "下个月先把觉睡够，再慢慢加量。",
-                zhHant: "下個月先把覺睡夠，再慢慢加量。",
-                en: "Next month, get your sleep back first, then build up slowly."
+                zhHans: "\(nextMonthName)先把觉睡够，再慢慢加量。",
+                zhHant: "\(nextMonthName)先把覺睡夠，再慢慢加量。",
+                en: "In \(nextMonthName), get your sleep back first, then build up slowly."
             )
         }
         if stats.trainedDays < 8 {
             return L10n.pick(
-                zhHans: "下个月每周挑一个晴天，认真练一次。",
-                zhHant: "下個月每週挑一個晴天，認真練一次。",
-                en: "Next month, pick one sunny day each week for a proper session."
+                zhHans: "\(nextMonthName)每周挑一个晴天，认真练一次。",
+                zhHant: "\(nextMonthName)每週挑一個晴天，認真練一次。",
+                en: "In \(nextMonthName), pick one sunny day each week for a proper session."
             )
         }
         return L10n.pick(
-            zhHans: "下个月保持这个节奏，每周留一天什么都不练。",
-            zhHant: "下個月保持這個節奏，每週留一天什麼都不練。",
-            en: "Next month, keep this rhythm and leave one day a week completely free."
+            zhHans: "\(nextMonthName)保持这个节奏，每周留一天什么都不练。",
+            zhHant: "\(nextMonthName)保持這個節奏，每週留一天什麼都不練。",
+            en: "In \(nextMonthName), keep this rhythm and leave one day a week completely free."
         )
     }
 }

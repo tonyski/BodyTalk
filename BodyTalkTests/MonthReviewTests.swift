@@ -83,13 +83,17 @@ struct MonthReviewTests {
 
     @Test func templateComparesWithLastMonth() {
         var stats = MonthReview.Stats(sunny: 15, cloudy: 5, showers: 2, storm: 0, trainedDays: 10, longestSunny: 6, previousSunny: 12)
-        let note = MonthReviewTemplate.note(stats)
+        let note = MonthReviewTemplate.note(stats, monthName: "十一月")
+        // 读的时候已经是下个月：说月份名，不说「这个月」
+        #expect(note.hasPrefix("十一月"))
+        #expect(!note.contains("这个月"))
         #expect(note.contains("大多是晴天"))
         #expect(note.contains("多了 3 天"))
         #expect(note.contains("连着晴了 6 天"))
         stats.previousSunny = nil
-        #expect(!MonthReviewTemplate.note(stats).contains("上个月"))
-        #expect(MonthReviewTemplate.nextStep(stats, pattern: nil).hasPrefix("下个月"))
+        #expect(!MonthReviewTemplate.note(stats, monthName: "十一月").contains("上个月"))
+        #expect(MonthReviewTemplate.nextStep(stats, pattern: nil, nextMonthName: "十二月").hasPrefix("十二月"))
+        #expect(MonthReviewRules.nextMonthName(DayKey(year: 2026, month: 12, day: 1)) == MonthReviewRules.monthName(DayKey(year: 2027, month: 1, day: 1)))
     }
 
     @Test func mergeKeepsAIWrittenReview() {

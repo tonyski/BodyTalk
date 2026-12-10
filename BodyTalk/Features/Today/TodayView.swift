@@ -955,7 +955,7 @@ struct TodayView: View {
     }
 
     /// 偶人能主动开口时（出了天气、没在问体感、没在说别的），至多轻轻说一句真正值得说的事：
-    /// 刚同步到今天训练的庆祝，或纪念日/身体数据里的好消息；说完回到稳态正文，不再轮播或背教程。
+    /// 刚同步到今天训练的庆祝，或纪念日/身体数据里的好消息，或第一次提一句能分享；说完回到稳态正文，不再轮播或背教程。
     private func speakUp() {
         // 只在首页看得见时开口：庆祝和好消息说过就记成「今天说过」，在别的页面播完等于白说
         guard bubbleVisible, model.phase == .ready, voice.line == nil, let snapshot = model.snapshot,
@@ -970,6 +970,10 @@ struct TodayView: View {
         let isToday = model.days.last?.id == snapshot.summary.date
         let highlights = isToday ? Highlights.moments(model.days) : []
         if voice.tellNews(highlights, headline: model.headline, isDemo: model.isDemo) {
+            return
+        }
+        // 左上角的分享按钮不起眼：第一次出天气时偶人提一句，只提这一回
+        if voice.inviteShare(isDemo: model.isDemo) {
             return
         }
         // 没别的事要说：有静息心率、还没摸过心跳的人，偶人邀请一次「按住我」

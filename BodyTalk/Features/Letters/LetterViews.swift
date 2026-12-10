@@ -501,10 +501,14 @@ struct LetterPaperOverlay: View {
 }
 
 /// 记录页顶栏「来信」打开的历史信件列表：点选任意一封后收起列表并居中浮现完整实体信纸。
+/// 有月度回顾时下面再放一节「月度回顾」，点开是回顾页
 struct LettersArchiveSheet: View {
     let letters: [Letter]
     let hasUnreadLatest: Bool
+    var monthReviews: [MonthReview] = []
+    var hasUnreadMonthReview = false
     let onSelect: (Letter) -> Void
+    var onSelectMonth: (MonthReview) -> Void = { _ in }
 
 
     var body: some View {
@@ -549,13 +553,77 @@ struct LettersArchiveSheet: View {
                         LetterFormat.preview(letter),
                     ].compactMap { $0 }))
                 }
+            } header: {
+                if !monthReviews.isEmpty {
+                    Text("周日来信")
+                }
             } footer: {
                 Text("每周日汇总这一周的身体记录写一封信。")
             }
+            if !monthReviews.isEmpty {
+                Section {
+                    ForEach(Array(monthReviews.enumerated()), id: \.element.id) { idx, review in
+                        monthRow(review, isUnread: idx == 0 && hasUnreadMonthReview)
+                    }
+                } header: {
+                    Text(L10n.pick(zhHans: "月度回顾", zhHant: "月度回顧", en: "Monthly Reviews"))
+                } footer: {
+                    Text(L10n.pick(
+                        zhHans: "每月 1 号晚上回看上个月。",
+                        zhHant: "每月 1 號晚上回看上個月。",
+                        en: "On the 1st of each month, a look back at the month before."
+                    ))
+                }
+            }
         }
         .readingList()
-        .sheetHeader(Text("周日来信"))
+        .sheetHeader(monthReviews.isEmpty ? Text("周日来信") : Text("来信"))
         .presentationDetents([.medium, .large])
         .readingSheetBackground()
+    }
+
+    private func monthRow(_ review: MonthReview, isUnread: Bool) -> some View {
+        let title = review.firstDay.map { MonthReviewRules.title(for: $0) } ?? ""
+        let summary = L10n.pick(
+            zhHans: "晴 \(review.stats.sunny) 天 · 练了 \(review.stats.trainedDays) 天",
+            zhHant: "晴 \(review.stats.sunny) 天 · 練了 \(review.stats.trainedDays) 天",
+            en: "\(review.stats.sunny) sunny · trained \(review.stats.trainedDays) \(review.stats.trainedDays == 1 ? "day" : "days")"
+        )
+        return Button {
+            onSelectMonth(review)
+        } label: {
+            HStack(spacing: 12) {
+                WeatherBadge(weather: review.dominantWeather, size: 36)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if isUnread {
+                            Circle()
+                                .fill(Color.alert)
+                                .frame(width: 6.5, height: 6.5)
+                        }
+                    }
+                    Text(summary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.clauseJoin([
+            title,
+            isUnread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
+            summary,
+        ].compactMap { $0 }))
     }
 }

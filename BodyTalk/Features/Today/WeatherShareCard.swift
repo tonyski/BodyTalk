@@ -139,24 +139,7 @@ struct WeatherShareCard: View {
 
             Spacer(minLength: 12)
 
-            // 落款：出处 + 去哪里找
-            HStack(spacing: 6) {
-                Text(L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman"))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                Text(L10n.pick(
-                    zhHans: "每天一句话，今天身体是晴是雨",
-                    zhHant: "每天一句話，今天身體是晴是雨",
-                    en: "Your body's daily forecast"
-                ))
-                .font(.system(size: 12, weight: .medium))
-                .opacity(0.8)
-                Spacer(minLength: 0)
-                Text(verbatim: "App Store")
-                    .font(.system(size: 11, weight: .medium))
-                    .opacity(0.7)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            ShareCardFooter()
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 26)
@@ -165,6 +148,37 @@ struct WeatherShareCard: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(SkyBackground.gradient(weather))
         .environment(\.dynamicTypeSize, .large)
+    }
+}
+
+/// 分享图的落款：出处 + 去哪里找。看到图的人多半不会点链接，直接告诉他在 App Store 搜什么
+struct ShareCardFooter: View {
+    var body: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman"))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text(L10n.pick(
+                    zhHans: "每天一句话，今天身体是晴是雨",
+                    zhHant: "每天一句話，今天身體是晴是雨",
+                    en: "Your body's daily forecast"
+                ))
+                .font(.system(size: 11, weight: .medium))
+                .opacity(0.8)
+            }
+            Spacer(minLength: 0)
+            Text(L10n.pick(
+                zhHans: "App Store 搜索「偶人」",
+                zhHant: "App Store 搜尋「偶人」",
+                en: "Search “Dollman” on the App Store"
+            ))
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(.white.opacity(0.18), in: Capsule())
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 }
 

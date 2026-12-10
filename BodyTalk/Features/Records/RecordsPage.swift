@@ -28,6 +28,7 @@ struct RecordsPage: View {
     @State private var sheetMemory = UserMemory()
     @State private var showingPaywall = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
@@ -82,8 +83,8 @@ struct RecordsPage: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !allDays.isEmpty {
                         verdictHeader(verdict: verdict, showsRangeToggle: showsRangeToggle)
-                        // 刚寄到的月度回顾放在最上面；过了那个月挪到最下面，随时能回看
-                        if let review = model.monthReviews.first, isFresh(review, today: today) {
+                        // 刚寄到、还没打开的月度回顾放在最上面；打开过或过了那个月挪到最下面，随时能回看
+                        if let review = model.monthReviews.first, showsReviewOnTop(review, today: today) {
                             monthReviewCard(review)
                         }
                         // 一两根柱子看不出节奏：记满 3 天再出图，之前只看下面的进度
@@ -110,7 +111,7 @@ struct RecordsPage: View {
                         letterCard(
                             today: today,
                             progressDays: patterns.isEmpty && slice.count < Self.patternTargetDays ? slice.count : nil)
-                        if let review = model.monthReviews.first, !isFresh(review, today: today) {
+                        if let review = model.monthReviews.first, !showsReviewOnTop(review, today: today) {
                             monthReviewCard(review)
                         }
                     } else {
@@ -183,7 +184,9 @@ struct RecordsPage: View {
                     workoutContext: workoutContext
                 )
             case let .monthReview(review):
-                MonthReviewView(review: review) { sheet = nil }
+                MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
+                    sheet = nil
+                }
             case let .ask(question):
                 AskView(
                     suggestions: model.askSuggestions,
@@ -229,25 +232,20 @@ struct RecordsPage: View {
 
     private func verdictHeader(verdict: BodyPatterns.Verdict, showsRangeToggle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(verdict.title)
-                    .font(.system(.title2, design: .rounded).weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .contentTransition(.opacity)
-                Spacer(minLength: 8)
+            // 无障碍大字号下标题和 14/30 切换挤不下一行：切换单独放到标题下面
+            if dynamicTypeSize.isAccessibilitySize {
+                verdictTitle(verdict)
                 if showsRangeToggle {
-                    HStack(spacing: 2) {
-                        rangePill(14, title: "14 天")
-                        rangePill(30, title: "30 天")
+                    rangeToggle
+                }
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    verdictTitle(verdict)
+                    Spacer(minLength: 8)
+                    if showsRangeToggle {
+                        rangeToggle
+                            .padding(.vertical, -6)
                     }
-                    .padding(3)
-                    .background {
-                        Capsule()
-                            .fill(.black.opacity(0.22))
-                            .frame(height: 32)
-                    }
-                    .padding(.vertical, -6)
                 }
             }
 
@@ -260,6 +258,27 @@ struct RecordsPage: View {
         }
         // 只让文字往里缩 4pt；右侧切换贴齐 20pt 页边
         .padding(.leading, 4)
+    }
+
+    private func verdictTitle(_ verdict: BodyPatterns.Verdict) -> some View {
+        Text(verdict.title)
+            .font(.system(.title2, design: .rounded).weight(.bold))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.8)
+            .contentTransition(.opacity)
+    }
+
+    private var rangeToggle: some View {
+        HStack(spacing: 2) {
+            rangePill(14, title: "14 天")
+            rangePill(30, title: "30 天")
+        }
+        .padding(3)
+        .background {
+            Capsule()
+                .fill(.black.opacity(0.22))
+                .frame(height: 32)
+        }
     }
 
     private func rangePill(_ days: Int, title: LocalizedStringKey) -> some View {
@@ -543,6 +562,11 @@ struct RecordsPage: View {
         return review.month == MonthReviewRules.monthKey(MonthReviewRules.previousMonth(thisMonth))
     }
 
+    /// 刚寄到、还没打开过才放在最上面；看过就回到最下面，不一直压着节奏图
+    private func showsReviewOnTop(_ review: MonthReview, today: Date) -> Bool {
+        isFresh(review, today: today) && model.hasUnreadMonthReview
+    }
+
     /// 月度回顾的入口：标题、一排按天气上色的小点，没打开过时带一个小橙点
     private func monthReviewCard(_ review: MonthReview) -> some View {
         let unread = review.month == model.monthReviews.first?.month && model.hasUnreadMonthReview
@@ -561,14 +585,20 @@ struct RecordsPage: View {
                             Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
                         }
                     }
-                    // 一个月的天气缩成一排小点：不点开也看得出这个月晴得多还是雨得多
+                    // 一个月的天气缩成一排小点：不点开也看得出这个月晴得多还是雨得多。
+                    // 看过以后调淡：深色天空上亮色小点比页面标题还抢眼。开始用之前的日子几乎不画
+                    let started = model.firstDay.map { DayKey($0, calendar: calendar) }
                     HStack(spacing: 2) {
-                        ForEach(Array(review.weathers.enumerated()), id: \.offset) { _, weather in
+                        ForEach(Array(review.weathers.enumerated()), id: \.offset) { index, weather in
+                            let beforeStart = review.firstDay.map { first in
+                                started.map { first.adding(days: index) < $0 } ?? false
+                            } ?? false
                             Capsule()
-                                .fill(weather?.barColor ?? .white.opacity(0.18))
+                                .fill(weather?.barColor ?? .white.opacity(beforeStart ? 0.07 : 0.18))
                                 .frame(height: 8)
                         }
                     }
+                    .opacity(unread ? 1 : 0.6)
                     .accessibilityHidden(true)
                 }
                 Image(systemName: "chevron.right")
