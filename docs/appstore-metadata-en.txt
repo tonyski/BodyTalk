@@ -2,7 +2,7 @@
 
 名称：Dollman: Body Weather
 副标题：Your body's daily forecast
-关键词：hrv,sleep,recovery,readiness,resting heart rate,fatigue,stress,energy,workout plan,ai coach,rest day
+关键词：hrv,sleep,recovery,readiness,heart rate,fatigue,stress,energy,workout,training,plan,coach,ai,rest
 推广文本：I'm Dollman. I read the numbers so you don't have to, and each morning I tell you one thing: is your body sunny or rainy today? Move when it's sunny, rest when it's not.
 辅助功能（iPhone）：Differentiate without color, Reduce Motion
 营销网址：https://bodytalk.twomoro.com/en/
@@ -22,14 +22,14 @@ I read your sleep, heart rate and activity, and compare them only with your own 
 
 You can also ask me to:
 · Plan your week - tell me what you like to do and how often, and I'll adjust it to each day's weather
-· Talk through a workout - how it went, and what to do next
+· Talk through a workout - how it went, and what to do next time
 · Answer your questions - why you're tired, whether to train today, always with sources
 · Write to you every Sunday - a letter about how your week went
 · Show your rhythm - 30 days of ups and downs, and the patterns I noticed
 
-Body Weather is on your Home Screen widgets and Apple Watch too. Your raw health data stays on your iPhone, Body Weather is worked out on device, and there's no account to create.
+Body Weather shows up in Home Screen widgets and on Apple Watch too. Your raw health data stays on your iPhone, Body Weather is worked out on device, and there's no account to create.
 
-Dollman Pro: AI workout planning you can redo anytime, unlimited Ask Dollman, and all of your personal patterns. New subscribers get the first week free, then it renews monthly or yearly until you cancel in your App Store account settings. Without Pro, Body Weather, plans from your picks, workout reviews, Sunday Letters and one question a day are always free.
+Dollman Pro: AI workout planning you can redo anytime, unlimited Ask Dollman, and all of your personal patterns. New subscribers get the first week free, then it renews monthly or yearly until you cancel in your App Store account settings. Without Pro, Body Weather, plans from your picks, workout reviews, Sunday Letters and one question a day are always free, and you can try AI planning 3 times on us.
 
 Dollman is not a medical device. If you feel unwell, please see a doctor.
 
@@ -38,9 +38,9 @@ Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/st
 ## 此版本的新增内容（1.4）
 
 Dollman picked up a few new tricks:
-· Dollman Pro: AI workout planning you can redo anytime and unlimited Ask Dollman, first week free. Body Weather, workout reviews and Sunday Letters stay free
+· Dollman Pro: redo AI plans anytime and ask as much as you like, first week free
 · iCloud sync: new phone or reinstall, your records and letters come back
 · Now speaks English and Traditional Chinese
-· No watch? You still get your weather, and you can log workouts from yesterday or the day before
-· Fresh widgets and Apple Watch app, plus a gentler morning note
-· Press and hold Dollman to feel your own heartbeat
+· No watch? You still get your weather, and can log workouts from yesterday or the day before
+· Fresh widgets and Apple Watch app
+· Press and hold Dollman to feel your heartbeat
