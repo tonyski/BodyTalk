@@ -376,6 +376,11 @@ private struct PagerTopBar: View {
             HStack(spacing: 0) {
                 if model.isDemo {
                     DemoMenuButton(model: model)
+                } else {
+                    // 和右边的齿轮对称：图标离屏幕边一样远
+                    WeatherShareButton(model: model)
+                        .padding(.leading, -14)
+                        .pagedVisibility(topBarOpacity)
                 }
                 Spacer()
                 ZStack(alignment: .trailing) {
