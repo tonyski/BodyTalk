@@ -265,7 +265,7 @@ struct MonthCalendarGrid: View {
     }
 }
 
-/// 三个数：晴天几天（和上个月比）、练了几天、最长连晴（和晴天数一样时换成记了几天）
+/// 三个数：晴天几天（和上个月比）、练了几天、最长连晴（和晴天数一样时换成记了几天，也一样就只留两格）
 struct MonthStatsRow: View {
     let stats: MonthReview.Stats
     var compact = false
@@ -278,9 +278,12 @@ struct MonthStatsRow: View {
                 note: comparison
             )
             tile(value: stats.trainedDays, label: L10n.pick(zhHans: "练了", zhHant: "練了", en: "Trained"), note: nil)
-            // 晴天都连在一起时最长连晴和晴天数一样，第三格换成记了几天，不重复报同一个数（也不放可能是 0 的雨天）
+            // 晴天都连在一起时最长连晴和晴天数一样，第三格换成记了几天，不重复报同一个数（也不放可能是 0 的雨天）；
+            // 记的每一天都是晴天时记了几天也一样，只留两格
             if stats.longestSunny == stats.sunny {
-                tile(value: stats.recordedDays, label: L10n.pick(zhHans: "记了", zhHant: "記了", en: "Logged"), note: nil)
+                if stats.recordedDays != stats.sunny {
+                    tile(value: stats.recordedDays, label: L10n.pick(zhHans: "记了", zhHant: "記了", en: "Logged"), note: nil)
+                }
             } else {
                 tile(value: stats.longestSunny, label: L10n.pick(zhHans: "最长连晴", zhHant: "最長連晴", en: "Sunny streak"), note: nil)
             }
