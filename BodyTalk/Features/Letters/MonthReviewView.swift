@@ -56,33 +56,39 @@ struct MonthReviewView: View {
         }
     }
 
+    /// 和其他弹层的顶栏同一套：右上角圆形关闭，分享放在它左边（见 SheetHeader）。天空上圆底用淡白
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 4) {
+            Spacer()
             if let shareImage {
                 ShareLink(
                     item: shareImage,
                     subject: Text(title),
                     preview: SharePreview(title, image: shareImage)
                 ) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.body.weight(.medium))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    circleIcon("square.and.arrow.up", size: 14)
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel(Text(L10n.pick(zhHans: "分享这份回顾", zhHant: "分享這份回顧", en: "Share This Review")))
             }
-            Spacer()
             Button(action: onClose) {
-                Text(L10n.pick(zhHans: "完成", zhHant: "完成", en: "Done"))
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                circleIcon("xmark", size: 13)
             }
             .buttonStyle(PressScaleButtonStyle())
+            .accessibilityLabel(Text(L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")))
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
+        .padding(.horizontal, 13)
+        .padding(.top, 10)
+    }
+
+    private func circleIcon(_ name: String, size: CGFloat) -> some View {
+        Image(systemName: name)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.9))
+            .frame(width: 30, height: 30)
+            .background(.white.opacity(0.18), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 
     /// 写回顾时的语言和现在一样：不一样（切了语言）时规律卡不放，偶人的话换成本地模板按现在的语言说，不中英混排
