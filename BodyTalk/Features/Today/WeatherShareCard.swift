@@ -9,7 +9,9 @@ struct WeatherShareButton: View {
     private var content: WeatherShareCard.Content? {
         guard !model.isDemo, model.phase == .ready, let summary = model.snapshot?.summary,
               let weather = summary.weather else { return nil }
-        return .init(date: summary.date, weather: weather, line: model.headline ?? weather.advice)
+        // 偶人那句话可能带具体数值：去掉带数字的分句，全是数字就换成天气的说明
+        let line = model.headline.flatMap(ShareLine.withoutNumbers) ?? weather.advice
+        return .init(date: summary.date, weather: weather, line: line)
     }
 
     private var icon: some View {
@@ -97,6 +99,8 @@ struct WeatherShareCard: View {
                 Image(systemName: weather.symbol)
                     .symbolRenderingMode(.multicolor)
                     .font(.system(size: 40))
+                    // 各天气图标宽窄不一（多云最宽）：固定宽度，四种天气的文字列对齐
+                    .frame(width: 52)
                     .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Fmt.monthDayFullWeekday(content.date))
