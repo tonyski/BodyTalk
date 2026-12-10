@@ -19,49 +19,32 @@ struct MonthReviewView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    header
-                    if let first {
-                        MonthCalendarGrid(first: first, weathers: review.weathers)
-                            .padding(.horizontal, SkyCard.paddingH)
-                            .padding(.vertical, SkyCard.paddingV)
-                            .glassCard()
-                    }
-                    MonthStatsRow(stats: review.stats)
-                    if sameLanguage, let pattern = review.pattern {
-                        patternCard(pattern)
-                    }
-                    noteCard
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                if let first {
+                    MonthCalendarGrid(first: first, weathers: review.weathers)
+                        .padding(.horizontal, SkyCard.paddingH)
+                        .padding(.vertical, SkyCard.paddingV)
+                        .glassCard()
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
+                MonthStatsRow(stats: review.stats)
+                if sameLanguage, let pattern = review.pattern {
+                    patternCard(pattern)
+                }
+                noteCard
             }
-            .scrollIndicators(.hidden)
-            .background(SkyBackground.gradient(dominant).ignoresSafeArea())
-            .onSky()
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let shareImage {
-                        ShareLink(
-                            item: shareImage,
-                            subject: Text(title),
-                            preview: SharePreview(title, image: shareImage)
-                        ) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        .accessibilityLabel(Text(L10n.pick(zhHans: "分享这份回顾", zhHant: "分享這份回顧", en: "Share This Review")))
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.pick(zhHans: "完成", zhHant: "完成", en: "Done"), action: onClose)
-                        .fontWeight(.semibold)
-                }
-            }
-            .tint(.white)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
         }
+        .scrollIndicators(.hidden)
+        // 内容滑到顶栏下面时淡出，标题不会压在按钮底下
+        .skyEdgeFade()
+        // 顶栏自己画：系统导航栏在自定义天空上没有底色，滚动时标题会透到按钮下面
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .background(SkyBackground.gradient(dominant).ignoresSafeArea())
+        .onSky()
         .task {
             // 弹层动画先走完再画分享图
             try? await Task.sleep(for: .milliseconds(450))
@@ -71,6 +54,35 @@ struct MonthReviewView: View {
             renderer.isOpaque = true
             shareImage = renderer.uiImage.map { Image(uiImage: $0) }
         }
+    }
+
+    private var topBar: some View {
+        HStack {
+            if let shareImage {
+                ShareLink(
+                    item: shareImage,
+                    subject: Text(title),
+                    preview: SharePreview(title, image: shareImage)
+                ) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.body.weight(.medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel(Text(L10n.pick(zhHans: "分享这份回顾", zhHant: "分享這份回顧", en: "Share This Review")))
+            }
+            Spacer()
+            Button(action: onClose) {
+                Text(L10n.pick(zhHans: "完成", zhHant: "完成", en: "Done"))
+                    .font(.body.weight(.semibold))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleButtonStyle())
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 
     /// 写回顾时的语言和现在一样：不一样（切了语言）时规律卡不放，偶人的话换成本地模板按现在的语言说，不中英混排
@@ -190,12 +202,14 @@ struct MonthCalendarGrid: View {
                         .opacity(0.6)
                 }
             }
+            // 1 号前的空格和日期放进同一列格子、各用不重复的编号：分成两个 ForEach 时编号会撞，前几天会被丢掉
             LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(0 ..< leading, id: \.self) { _ in
-                    Color.clear.frame(height: dotSize)
-                }
-                ForEach(Array(weathers.enumerated()), id: \.offset) { index, weather in
-                    dot(day: index + 1, weather: weather)
+                ForEach(-leading ..< weathers.count, id: \.self) { index in
+                    if index < 0 {
+                        Color.clear.frame(height: dotSize)
+                    } else {
+                        dot(day: index + 1, weather: weathers[index])
+                    }
                 }
             }
         }

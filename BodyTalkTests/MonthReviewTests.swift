@@ -37,6 +37,14 @@ struct MonthReviewTests {
         #expect(MonthReviewRules.dueMonth(now: date(2027, 1, 15), calendar: calendar) == DayKey(year: 2026, month: 12, day: 1))
     }
 
+    /// 2026 年 8 月 1 号是周六：月历前面要空几格，31 天都在
+    @Test func augustStartsOnSaturday() {
+        let august = DayKey(year: 2026, month: 8, day: 1)
+        #expect(MonthReviewRules.dayCount(august) == 31)
+        #expect(calendar.component(.weekday, from: august.startOfDay(in: calendar)) == 7)
+        #expect(MonthReviewRules.days(of: august).last == DayKey(year: 2026, month: 8, day: 31))
+    }
+
     @Test func monthLengthAndStart() {
         #expect(MonthReviewRules.dayCount(DayKey(year: 2028, month: 2, day: 1)) == 29)
         #expect(MonthReviewRules.dayCount(DayKey(year: 2026, month: 11, day: 1)) == 30)
