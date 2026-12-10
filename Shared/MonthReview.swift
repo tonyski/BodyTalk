@@ -62,6 +62,17 @@ enum MonthReviewRules {
 
     static func monthKey(_ first: DayKey) -> String { first.yearMonth }
 
+    /// 「十一月」「November」
+    static func monthName(_ first: DayKey) -> String {
+        Fmt.localized(first.startOfDay(), template: "MMMM")
+    }
+
+    /// 「十一月回顾」「November in Review」
+    static func title(for first: DayKey) -> String {
+        let name = monthName(first)
+        return L10n.pick(zhHans: "\(name)回顾", zhHant: "\(name)回顧", en: "\(name) in Review")
+    }
+
     /// `key` 所在月份的 1 号
     static func firstOfMonth(_ key: DayKey) -> DayKey { DayKey(year: key.year, month: key.month, day: 1) }
 

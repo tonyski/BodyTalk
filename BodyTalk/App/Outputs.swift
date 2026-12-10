@@ -554,11 +554,13 @@ enum MorningNotifier {
         guard seen < month else { return nil }
 
         let content = UNMutableNotificationContent()
-        content.title = MonthReviewView.title(for: target)
+        content.title = MonthReviewRules.title(for: target)
+        // 1 号晚上才响，说的是上个月：写出月份，不说「这个月」。排的时候那个月可能还没过完，不报天数
+        let name = MonthReviewRules.monthName(target)
         content.body = L10n.pick(
-            zhHans: "这个月晴了 \(stats.sunny) 天。点开看看你这一个月的身体天气。",
-            zhHant: "這個月晴了 \(stats.sunny) 天。點開看看你這一個月的身體天氣。",
-            en: "\(stats.sunny) sunny \(stats.sunny == 1 ? "day" : "days") this month. Tap to see your month of body weather."
+            zhHans: "\(name)的回顾到了，点开看看你这一个月的身体天气。",
+            zhHant: "\(name)的回顧到了，點開看看你這一個月的身體天氣。",
+            en: "Your \(name) review is here — tap to see your month of body weather."
         )
         content.sound = .default
         content.userInfo = ["route": "month"]

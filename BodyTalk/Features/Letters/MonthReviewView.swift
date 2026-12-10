@@ -75,17 +75,7 @@ struct MonthReviewView: View {
     }
 
     private var title: String {
-        first.map { Self.title(for: $0) } ?? ""
-    }
-
-    static func monthName(_ first: DayKey) -> String {
-        Fmt.localized(first.startOfDay(), template: "MMMM")
-    }
-
-    /// 「十一月回顾」「November in Review」
-    static func title(for first: DayKey) -> String {
-        let name = monthName(first)
-        return L10n.pick(zhHans: "\(name)回顾", zhHant: "\(name)回顧", en: "\(name) in Review")
+        first.map { MonthReviewRules.title(for: $0) } ?? ""
     }
 
     private var header: some View {
@@ -298,7 +288,7 @@ struct MonthReviewShareCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(review.firstDay.map { MonthReviewView.title(for: $0) } ?? "")
+                    Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                     Text(L10n.pick(
                         zhHans: "我这个月的身体天气",

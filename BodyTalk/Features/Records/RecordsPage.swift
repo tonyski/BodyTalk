@@ -555,7 +555,7 @@ struct RecordsPage: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text(review.firstDay.map { MonthReviewView.title(for: $0) } ?? "")
+                        Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
                             .font(.subheadline.weight(.semibold))
                         if unread {
                             Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
@@ -584,7 +584,7 @@ struct RecordsPage: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(Text(L10n.clauseJoin([
-            review.firstDay.map { MonthReviewView.title(for: $0) } ?? "",
+            review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "",
             unread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
         ].compactMap { $0 })))
     }

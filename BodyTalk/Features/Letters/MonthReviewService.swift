@@ -66,7 +66,7 @@ enum MonthReviewService {
 
     /// 发给 AI 的这个月的事实：页面上画了什么就说什么，AI 不再自己数
     static func facts(_ first: DayKey, stats: MonthReview.Stats, pattern: MonthReview.PatternLine?) -> String {
-        let monthName = MonthReviewView.monthName(first)
+        let monthName = MonthReviewRules.monthName(first)
         var lines = [
             L10n.pick(
                 zhHans: "月份：\(monthName)，记了 \(stats.recordedDays) 天",
