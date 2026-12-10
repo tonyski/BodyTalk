@@ -32,6 +32,9 @@ struct HomePager: View {
     @State private var showLettersArchive = false
     /// 当前居中浮现展示的那一封信；nil = 未展开
     @State private var activeLetter: Letter?
+    /// 从来信列表点开的月度回顾；关上后回到列表
+    @State private var activeMonthReview: MonthReview?
+    @State private var monthReviewFromArchive = false
     /// 这封信是从历史列表点开的：收起后回到列表，接着翻下一封
     @State private var letterOpenedFromArchive = false
     /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
@@ -60,6 +63,7 @@ struct HomePager: View {
     }
     private var anySheetPresented: Bool {
         recordsSheet || todaySheet || trainingSheet || showSettings || showLettersArchive || activeLetter != nil
+            || activeMonthReview != nil
     }
 
     /// 现在停在（或最接近）哪一页：由滚动位置算，手指滑和点导航都对得上
@@ -188,9 +192,20 @@ struct HomePager: View {
         .sheet(isPresented: $showLettersArchive) {
             LettersArchiveSheet(
                 letters: model.letters,
-                hasUnreadLatest: model.hasUnreadLetter
-            ) { letter in
-                openLetter(letter, fromArchive: true)
+                hasUnreadLatest: model.hasUnreadLetter,
+                monthReviews: model.monthReviews,
+                hasUnreadMonthReview: model.hasUnreadMonthReview,
+                onSelect: { letter in openLetter(letter, fromArchive: true) },
+                onSelectMonth: openMonthReview
+            )
+        }
+        // 从来信列表点开的月度回顾：关上后回到列表，和信一样
+        .sheet(item: $activeMonthReview, onDismiss: {
+            if monthReviewFromArchive { showLettersArchive = true }
+            monthReviewFromArchive = false
+        }) { review in
+            MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
+                activeMonthReview = nil
             }
         }
         // 从小组件点进来：深链接只在这里处理一次。先收起所有弹窗和信纸（信纸叠在最上层，不收会盖住目标页），
@@ -203,6 +218,8 @@ struct HomePager: View {
             }
             showSettings = false
             showLettersArchive = false
+            monthReviewFromArchive = false
+            activeMonthReview = nil
             dismissChildSheetsRequest += 1
             if canPage {
                 jump = Jump(page: route, animated: false)
@@ -249,12 +266,26 @@ struct HomePager: View {
         return url.host == "week" ? .records : .today
     }
 
-    /// 顶栏「来信」：多封先列出来挑，只有一封直接展开
+    /// 顶栏「来信」：多封（含月度回顾）先列出来挑，只有一封直接展开
     private func openLetters() {
-        if model.letters.count > 1 {
+        if model.letters.count + model.monthReviews.count > 1 {
             showLettersArchive = true
-        } else {
+        } else if !model.letters.isEmpty {
             openLatestLetter()
+        } else if let review = model.monthReviews.first {
+            openMonthReview(review)
+        }
+    }
+
+    /// 从列表点开月度回顾：列表先收起，再弹回顾页
+    private func openMonthReview(_ review: MonthReview) {
+        let wasShowingArchive = showLettersArchive
+        monthReviewFromArchive = wasShowingArchive
+        showLettersArchive = false
+        if review.month == model.monthReviews.first?.month { model.markMonthReviewSeen() }
+        Task {
+            if wasShowingArchive { try? await Task.sleep(for: .milliseconds(320)) }
+            activeMonthReview = review
         }
     }
 
@@ -376,17 +407,23 @@ private struct PagerTopBar: View {
             HStack(spacing: 0) {
                 if model.isDemo {
                     DemoMenuButton(model: model)
+                } else {
+                    // 和右边的齿轮对称：图标离屏幕边一样远
+                    WeatherShareButton(model: model)
+                        .padding(.leading, -14)
+                        .pagedVisibility(topBarOpacity)
                 }
                 Spacer()
                 ZStack(alignment: .trailing) {
-                    if model.hasLetters {
+                    if model.hasLetters || !model.monthReviews.isEmpty {
                         TopBarPillButton(
                             icon: "envelope.fill",
                             title: "来信",
-                            unread: model.hasUnreadLetter,
-                            accessibilityLabel: model.hasUnreadLetter
-                                ? LocalizedStringKey("周日来信，有新信")
-                                : LocalizedStringKey("周日来信"),
+                            unread: model.hasUnreadLetter || model.hasUnreadMonthReview,
+                            // 列表里也有月度回顾：读屏说「来信」，不只说周日来信
+                            accessibilityLabel: model.hasUnreadLetter || model.hasUnreadMonthReview
+                                ? LocalizedStringKey(L10n.pick(zhHans: "来信，有新的", zhHant: "來信，有新的", en: "Letters, unread"))
+                                : LocalizedStringKey(L10n.pick(zhHans: "来信", zhHant: "來信", en: "Letters")),
                             action: onOpenLetters
                         )
                         .pagedVisibility(recordsBarOpacity)

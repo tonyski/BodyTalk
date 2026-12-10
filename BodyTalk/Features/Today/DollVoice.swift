@@ -114,6 +114,23 @@ final class DollVoice {
         return true
     }
 
+    /// 提一次左上角能把今天的天气做成图分享：出了天气、没别的事要说时说，只说这一回。
+    /// 演示不说：演示里左上角是演示菜单，没有分享
+    static let shareInvitedKey = "doll.shareInvited"
+
+    @discardableResult
+    func inviteShare(isDemo: Bool) -> Bool {
+        guard line == nil, !isDemo, !defaults.bool(forKey: Self.shareInvitedKey) else { return false }
+        defaults.set(true, forKey: Self.shareInvitedKey)
+        let text = L10n.pick(
+            zhHans: "左上角可以把今天的身体天气做成一张图，分享给朋友。",
+            zhHant: "左上角可以把今天的身體天氣做成一張圖，分享給朋友。",
+            en: "Tap the top-left button to turn today's body weather into a card for friends."
+        )
+        say(text, seconds: Self.readingTime(text))
+        return true
+    }
+
     // MARK: - 标上练完：夸一句
 
     /// 每句一行放得下；轮着说，不天天一个句式

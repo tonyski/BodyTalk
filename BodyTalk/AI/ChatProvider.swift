@@ -116,6 +116,32 @@ struct ChatProvider: AIProvider {
         return text
     }
 
+    func monthlyNote(facts: String) async throws -> MonthlyNote {
+        var user = facts
+        let memory = SharedStore.loadMemory().lines
+        if !memory.isEmpty {
+            let prefix = L10n.pick(zhHans: "\n用户的训练档案：", zhHant: "\n使用者的訓練檔案：", en: "\nTraining profile: ")
+            user += prefix + memory.joined(separator: L10n.isEnglish ? "; " : "；")
+        }
+        let content = try await complete(
+            [
+                Message(role: "system", content: Prompts.monthlyNote),
+                Message(role: "user", content: user),
+            ],
+            jsonMode: true, maxTokens: 500, usage: "letter"
+        )
+        guard let data = content.data(using: .utf8),
+              let parsed = try? JSONDecoder().decode(MonthlyNote.self, from: data)
+        else { throw AIError.unparsable }
+        let note = parsed.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nextStep = parsed.nextStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 月度回顾页给这两段的位置有限：明显写长了就交给本地模板
+        let limits = L10n.isEnglish ? (note: 520, next: 160) : (note: 180, next: 50)
+        guard !note.isEmpty, !nextStep.isEmpty else { throw AIError.unparsable }
+        guard note.count <= limits.note, nextStep.count <= limits.next else { throw AIError.unusable }
+        return MonthlyNote(note: note, nextStep: nextStep)
+    }
+
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {
         let count = Self.suggestionCount(history: history)
         let today = try Self.todayContext()

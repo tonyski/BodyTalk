@@ -126,6 +126,18 @@ npm run deploy
 
 `SESSION_SECRET` 换成新值时，已经发出去的会话令牌会失效，App 会自动用设备密钥换新令牌。之后改代码只需要 `npm run deploy`。看日志：`npx wrangler tail`。
 
+**运营统计（可选）**：设了 `ADMIN_TOKEN`（至少 32 个字符）才有 `GET /admin/stats` 这个接口，不设就是 404。
+
+```bash
+npx wrangler secret put ADMIN_TOKEN
+```
+
+```bash
+curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "https://bodytalk.twomoro.com/admin/stats?days=30"
+```
+
+返回最近几天（默认 30，最多 400）每天的合计：新注册设备 `newDevices`、用过 AI 的设备 `aiDevices` 和其中的会员 `aiProDevices`、各用途请求次数 `requests`、各用途碰到次数上限被拦下的次数 `limitHits`；以及订阅概况 `subscriptions`（有效、累计、退款、每天新开始的，含免费试用）。日期按北京时间。逐台设备的明细照旧只留到第二天，删之前汇总进 `daily_stats` 表，汇总里不含设备标识。只有同意了 AI 的人才会连后台，所以这里看到的是「AI 用户」，全部用户的下载、留存和试用转化看 App Store Connect。
+
 **国内访问**：`*.workers.dev` 在国内经常连不上。正式使用要绑定自有域名（Cloudflare 控制台里 Worker 的「域和路由」），而且 Cloudflare 免费版在国内没有节点，延迟比国内云服务器高。
 
 ### 现在的线上部署

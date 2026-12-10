@@ -62,6 +62,13 @@ final class TodayViewModel {
     private(set) var hasUnreadLetter = false
 
     var hasLetters: Bool { !letters.isEmpty }
+    /// 月度回顾，从新到旧
+    private(set) var monthReviews: [MonthReview] = []
+    /// 最新一份月度回顾还没打开过
+    var hasUnreadMonthReview: Bool {
+        guard let latest = monthReviews.first?.month else { return false }
+        return latest > seenMonthReview
+    }
 
     private(set) var nudge: Nudge?
     /// 还没过完的本周安排
@@ -388,6 +395,7 @@ final class TodayViewModel {
             if requestedDemoScenario != DemoScenario.current {
                 SharedStore.eraseDemoData()
                 demoSeenLetters = 0
+                demoSeenMonth = ""
                 demoSkippedCheckInDay = nil
                 lastRaw = nil
                 lastAIAttempt = nil
@@ -725,6 +733,7 @@ final class TodayViewModel {
         lastAIAttempt = nil
         reuseRawRequested = false
         demoSeenLetters = 0
+        demoSeenMonth = ""
         nudge = nil
         withMutation(keyPath: \.recoveryAskedStamp) { recoveryAskedStamp += 1 }
         // 删完会停在引导页、不再马上重读：内存里的旧记录、旧信也得清掉，
@@ -757,6 +766,7 @@ final class TodayViewModel {
         inferredDaysPerWeek = nil
         letters = []
         hasUnreadLetter = false
+        monthReviews = []
         nudge = nil
         phase = .loading
     }
@@ -891,6 +901,30 @@ final class TodayViewModel {
         if MorningNotifier.isEnabled { Task { await MorningNotifier.reschedule() } }
     }
 
+    /// 看过的最新一份月度回顾（「2026-11」）
+    private static let seenMonthKey = "monthReview.seen"
+    private var demoSeenMonth = ""
+    private var seenMonthReview: String {
+        get { isDemo ? demoSeenMonth : (UserDefaults.standard.string(forKey: Self.seenMonthKey) ?? "") }
+        set {
+            if isDemo { demoSeenMonth = newValue } else { UserDefaults.standard.set(newValue, forKey: Self.seenMonthKey) }
+        }
+    }
+
+    /// 点了月度回顾通知：记录页看到它变了就打开最新的回顾
+    private(set) var monthReviewOpenRequest = 0
+
+    func requestOpenMonthReview() {
+        guard !monthReviews.isEmpty else { return }
+        monthReviewOpenRequest += 1
+    }
+
+    func markMonthReviewSeen() {
+        guard let latest = monthReviews.first?.month, latest > seenMonthReview else { return }
+        withMutation(keyPath: \.monthReviews) { seenMonthReview = latest }
+        MorningNotifier.removeDeliveredMonthReview()
+    }
+
     private var seenLetters: Int {
         get { isDemo ? demoSeenLetters : UserDefaults.standard.integer(forKey: Self.seenLettersKey) }
         set {
@@ -985,6 +1019,8 @@ final class TodayViewModel {
         } else {
             let task = Task { [weak self, days] in
                 _ = await LetterService.generateIfDue(days: days)
+                // 月初那天和周日来信一起看：同一份记录，写完一起刷新界面
+                _ = await MonthReviewService.generateIfDue(days: days)
                 self?.letterTask = nil
             }
             letterTask = task
@@ -995,6 +1031,7 @@ final class TodayViewModel {
 
     private func applyLetters(_ loaded: [Letter]) {
         letters = loaded
+        monthReviews = SharedStore.loadMonthReviews(demo: isDemo)
         hasUnreadLetter = loaded.count > seenLetters
     }
 

@@ -177,6 +177,7 @@ enum MorningNotifier {
     static let scheduledDays = 14
     private static let morningIDs = (0 ..< scheduledDays).map { "morning-\($0)" }
     private static let letterID = "sunday-letter"
+    private static let monthID = "month-review"
     private static let seenKey = "notify.lastSeen"
     /// 还没说体感的早安推送带这组按钮：长按直接选
     static let checkInCategory = "morning-check-in"
@@ -195,6 +196,21 @@ enum MorningNotifier {
     @MainActor static func consumePendingOpenWeek() -> Bool {
         guard pendingOpenWeek else { return false }
         pendingOpenWeek = false
+        return true
+    }
+
+    /// 点月度回顾通知：和来信一样先记下，等首页加载好、回顾写好再去记录页打开
+    @MainActor private static var pendingOpenMonth = false
+    static let openMonthNotification = Notification.Name("bodytalk.openMonthReview")
+
+    @MainActor static func markPendingOpenMonth() {
+        pendingOpenMonth = true
+        NotificationCenter.default.post(name: openMonthNotification, object: nil)
+    }
+
+    @MainActor static func consumePendingOpenMonth() -> Bool {
+        guard pendingOpenMonth else { return false }
+        pendingOpenMonth = false
         return true
     }
 
@@ -288,6 +304,11 @@ enum MorningNotifier {
         return !LetterReminder.hasReadLetter(
             endingOn: sunday, letters: letters,
             seenCount: UserDefaults.standard.integer(forKey: LetterReminder.seenCountKey), calendar: calendar)
+    }
+
+    /// 打开过最新的月度回顾：通知中心里那条收起
+    static func removeDeliveredMonthReview() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [monthID])
     }
 
     /// 读过最新一封来信：通知中心里「这周的信到了」就收起
@@ -405,7 +426,7 @@ enum MorningNotifier {
         let center = UNUserNotificationCenter.current()
         guard isEnabled else {
             guard scheduledFingerprint != "off" else { return }
-            center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
+            center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID, monthID])
             scheduledFingerprint = "off"
             return
         }
@@ -496,11 +517,17 @@ enum MorningNotifier {
                     repeats: false)))
         }
 
+        // 月度回顾：下个月 1 号 20:00（1 号是周日推到 2 号）。和周日来信共用「来信」开关。
+        // 那个月已经记够天数才排；已经写好并看过的不再响
+        if letterEnabled, !isDemo, let request = monthReviewRequest(now: now, days: days, calendar: calendar) {
+            requests.append(request)
+        }
+
         let fingerprint = requests.map(Self.fingerprint(of:)).joined(separator: "\n")
         guard fingerprint != scheduledFingerprint else { return }
         let span = Perf.begin("notify.reschedule")
         defer { Perf.end(span, "(\(requests.count) requests)") }
-        center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID])
+        center.removePendingNotificationRequests(withIdentifiers: morningIDs + [letterID, monthID])
         registerCategories()
         var allAdded = true
         for request in requests {
@@ -508,6 +535,40 @@ enum MorningNotifier {
         }
         // 有一条没排上（比如系统通知权限刚被关）：不记，下次再来时整批重排
         scheduledFingerprint = allAdded ? fingerprint : nil
+    }
+
+    private static func monthReviewRequest(now: Date, days: [DayRecord], calendar: Calendar) -> UNNotificationRequest? {
+        let thisMonth = MonthReviewRules.firstOfMonth(DayKey(now, calendar: calendar))
+        let last = MonthReviewRules.previousMonth(thisMonth)
+        guard let lastRelease = MonthReviewRules.releaseDate(for: last, calendar: calendar) else { return nil }
+        let target = now < lastRelease ? last : thisMonth
+        guard let fireDate = MonthReviewRules.releaseDate(for: target, calendar: calendar), fireDate > now else { return nil }
+        let stats = MonthReviewRules.stats(of: target, in: days, calendar: calendar)
+        guard stats.recordedDays >= MonthReviewRules.minDays else { return nil }
+        let firstDay = FirstDay.resolve(
+            saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date,
+            letters: SharedStore.loadLetters(demo: false), calendar: calendar)
+        guard MonthReviewRules.allows(month: target, firstDay: firstDay, calendar: calendar) else { return nil }
+        let month = MonthReviewRules.monthKey(target)
+        let seen = UserDefaults.standard.string(forKey: "monthReview.seen") ?? ""
+        guard seen < month else { return nil }
+
+        let content = UNMutableNotificationContent()
+        content.title = MonthReviewRules.title(for: target)
+        // 1 号晚上才响，说的是上个月：写出月份，不说「这个月」。排的时候那个月可能还没过完，不报天数
+        let name = MonthReviewRules.monthName(target)
+        content.body = L10n.pick(
+            zhHans: "\(name)的回顾到了，点开看看你这一个月的身体天气。",
+            zhHant: "\(name)的回顧到了，點開看看你這一個月的身體天氣。",
+            en: "Your \(name) review is here — tap to see your month of body weather."
+        )
+        content.sound = .default
+        content.userInfo = ["route": "month"]
+        return UNNotificationRequest(
+            identifier: monthID, content: content,
+            trigger: UNCalendarNotificationTrigger(
+                dateMatching: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate),
+                repeats: false))
     }
 
     /// 一条通知里会变的东西：哪一条、什么时候响、标题正文、带不带体感按钮、点开去哪
@@ -529,6 +590,10 @@ private final class NotificationRouter: NSObject, UNUserNotificationCenterDelega
         let content = response.notification.request.content
         if content.userInfo["route"] as? String == "week" {
             await MorningNotifier.markPendingOpenWeek()
+            return
+        }
+        if content.userInfo["route"] as? String == "month" {
+            await MorningNotifier.markPendingOpenMonth()
             return
         }
         // 只认今天的推送：昨天那条今天才点，体感会记到不对的日子上

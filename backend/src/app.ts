@@ -36,6 +36,8 @@ export interface AppConfig {
   dailyNewDevices: number;
   /** 单次回答的 token 上限 */
   maxTokens: number;
+  /** 运营统计接口 /admin/stats 的令牌；不设就没有这个接口 */
+  adminToken?: string;
 }
 
 export interface AppDeps {
@@ -589,6 +591,22 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     });
   }
 
+  /** 运营统计：只给带管理令牌的人看合计数，不含设备标识。?days= 取最近几天，默认 30，最多 400 */
+  async function stats(request: Request): Promise<Response> {
+    const token = config.adminToken;
+    if (!token) return json(404, { error: "not_found" });
+    const header = request.headers.get("authorization") ?? "";
+    const digest = (value: string) => createHash("sha256").update(value).digest();
+    if (!timingSafeEqual(digest(header), digest(`Bearer ${token}`))) return json(401, { error: "unauthorized" });
+    const requested = Number(new URL(request.url).searchParams.get("days") ?? 30);
+    const days = Number.isInteger(requested) && requested > 0 ? Math.min(requested, 400) : 30;
+    const since = quotaDay(now() - (days - 1) * 86_400_000);
+    const result = await store.getStats(since, now(), BEIJING_OFFSET_MS);
+    return new Response(JSON.stringify(result), {
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+
   /** App 里「删除全部数据」时调用：删掉这台设备在后台的记录。 */
   async function deleteDevice(request: Request): Promise<Response> {
     const deviceId = authenticate(request);
@@ -612,6 +630,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
         return device ? json(200, await quota(await syncOffset(device, request))) : json(401, { error: "unauthorized" });
       }
       if (request.method === "DELETE" && pathname === "/device") return await deleteDevice(request);
+      if (request.method === "GET" && pathname === "/admin/stats") return await stats(request);
       if (request.method === "GET" && pathname === "/health") return json(200, { ok: true });
       return json(404, { error: "not_found" });
     } catch (error) {
