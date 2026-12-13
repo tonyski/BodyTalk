@@ -180,7 +180,7 @@ enum MorningNotifier {
     private static let seenKey = "notify.lastSeen"
     /// 还没说体感的早安推送带这组按钮：长按直接选
     static let checkInCategory = "morning-check-in"
-    private static let delegate = NotificationRouter()
+    @MainActor private static let delegate = NotificationRouter()
     @MainActor private static var schedulingTask: Task<Void, Never>?
     /// 上次排进系统的那批通知的内容。再排时内容一样就不动：不然每次刷新都要删掉重加十几条
     @MainActor private static var scheduledFingerprint: String?
@@ -223,7 +223,7 @@ enum MorningNotifier {
         await Outputs.refreshInBackground()
     }
 
-    static func registerDelegate() {
+    @MainActor static func registerDelegate() {
         UNUserNotificationCenter.current().delegate = delegate
     }
 
@@ -521,14 +521,17 @@ enum MorningNotifier {
     }
 }
 
-/// 点周日来信通知时直接打开最新来信；早安推送上的体感按钮在这里记下
-private final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+/// 点周日来信通知时直接打开最新来信；早安推送上的体感按钮在这里记下。
+/// 整个类放在主线程：async 版的回调结束时系统会接着调它的完成回调，UIKit 要求那一步在主线程，
+/// 不在主线程会直接崩（1.4 (31) TestFlight 上点通知闪退就是这个）
+@MainActor
+private final class NotificationRouter: NSObject, @preconcurrency UNUserNotificationCenterDelegate {
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
         let content = response.notification.request.content
         if content.userInfo["route"] as? String == "week" {
-            await MorningNotifier.markPendingOpenWeek()
+            MorningNotifier.markPendingOpenWeek()
             return
         }
         // 只认今天的推送：昨天那条今天才点，体感会记到不对的日子上
@@ -536,7 +539,7 @@ private final class NotificationRouter: NSObject, UNUserNotificationCenterDelega
               Calendar.current.isDateInToday(response.notification.date)
         else { return }
         if feeling == .tired {
-            await MorningNotifier.markPendingTired()
+            MorningNotifier.markPendingTired()
         } else {
             await MorningNotifier.recordFeeling(feeling)
         }
