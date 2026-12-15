@@ -1,8 +1,8 @@
 import StoreKit
 import SwiftUI
 
-/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题和试用徽章 → 会员三项权益，各一行（AI 排课、问问偶人在前，个人规律排最后）；
-/// 方案、付款、价格和续费说明交给系统订阅页，不会漏；订阅按钮只写一句动作，价格看上面的方案。会员看到已生效。
+/// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员三项权益，各一行（AI 排课、问问偶人在前，个人规律排最后）；
+/// 方案、付款、价格和续费说明交给系统订阅页，不会漏；订阅按钮只写一句动作；试用期每档方案和按钮上方都写了，标题下不再挂徽章。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
     enum Reason { case general, questions, plan, patterns }
@@ -40,7 +40,7 @@ struct PaywallView: View {
                         offerContent
                     }
                     .subscriptionStoreControlStyle(.compactPicker)
-                    // 按钮只写一句动作：价格已经在方案里，试用写在标题下，不在按钮上再叠一行
+                    // 按钮只写一句动作：价格和试用已经在方案里，系统再在按钮上方写一行「前 1 周免费，之后……」
                     .subscriptionStoreButtonLabel(.action)
                     .subscriptionStorePolicyDestination(url: Self.terms, for: .termsOfService)
                     .subscriptionStorePolicyDestination(url: WebsitePage.privacy.url, for: .privacyPolicy)
@@ -138,7 +138,7 @@ struct PaywallView: View {
             VStack(spacing: 16) {
                 // 提问用完进来的：标题已经接住了「还想问」，偶人不再开场重复一遍，直接说它读到的
                 hero(density: density)
-                headlineBlock(title: headline, badge: membership.trialNote)
+                headlineBlock(title: headline)
             }
             // 排下后多出来的空白，平分到标题下和价格上：不在权益卡下面空出一大块，也不把卡和价格挤在一起
             Spacer(minLength: roomy ? 18 : 12)
@@ -174,26 +174,15 @@ struct PaywallView: View {
         }
     }
 
-    /// 标题写在天外面的浅底上：和别的半屏页的标题一样用系统黑（ink 只给压在天上的白底胶囊用）。
-    /// badge：试用徽章（「前 1 周免费，随时可以取消」或点名哪一档有免费试用），用淡色胶囊挂在标题下面
-    private func headlineBlock(title: String, badge: String? = nil) -> some View {
-        VStack(spacing: 8) {
-            Text(title)
-                .font(.system(.title2, design: .rounded).weight(.bold))
-                .foregroundStyle(WhyStyle.text)
-                .accessibilityAddTraits(.isHeader)
-            if let badge {
-                Label(badge, systemImage: "gift.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(WhyStyle.text)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(WhyStyle.track, in: Capsule())
-            }
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity)
+    /// 标题写在天外面的浅底上：和别的半屏页的标题一样用系统黑（ink 只给压在天上的白底胶囊用）
+    private func headlineBlock(title: String) -> some View {
+        Text(title)
+            .font(.system(.title2, design: .rounded).weight(.bold))
+            .foregroundStyle(WhyStyle.text)
+            .accessibilityAddTraits(.isHeader)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 
     /// 顶部是一小块首页的天：晴天的天色和光，偶人站在中间，头顶一句一句说它从健康数据里读到的话。
