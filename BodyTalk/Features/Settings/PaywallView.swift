@@ -2,7 +2,7 @@ import StoreKit
 import SwiftUI
 
 /// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员三项权益（AI 排课、问问偶人在前，个人规律排最后）→ 免费就有的一句脚注；
-/// 底部是方案和按钮（PaywallPlanPicker）：两档并排、一个按钮、一行续费说明和条款。会员看到已生效。
+/// 底部是方案和按钮（PaywallPlanPicker）：和 App 里别的半屏页一样，一条选项条选年付月付、一个主按钮、一行小字。会员看到已生效。
 /// 天上的小动画在 PaywallHero.swift
 struct PaywallView: View {
     /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
@@ -38,6 +38,7 @@ struct PaywallView: View {
                 if membership.isPro {
                     ScrollView { memberContent.padding(.horizontal, 20) }
                 } else {
+                    // 和排课、编辑训练这些半屏页一样：上面内容，底下选项条 + 主按钮 + 一行小字
                     VStack(spacing: 0) {
                         offerContent
                         purchaseFooter
@@ -304,7 +305,6 @@ struct PaywallView: View {
             ) { product in
                 Task { await buy(product) }
             }
-            .padding(.bottom, 4)
         } else if didLoadProducts {
             VStack(spacing: 10) {
                 Text(unavailableMessage)
