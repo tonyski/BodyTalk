@@ -158,7 +158,7 @@ struct SettingsView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsMembership)
         // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
         .task(id: showsMembership) {
-            if showsMembership { await membership.loadSavingsIfNeeded() }
+            if showsMembership { await membership.loadPlans() }
         }
     }
 
@@ -171,7 +171,7 @@ struct SettingsView: View {
                 title: LocalizedStringKey(L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Dollman Pro")),
                 detail: membership.isPro
                     ? L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
-                     : membership.trialNote != nil
+                     : membership.hasTrial
                         // 有免费试用就说一句，最能让人点进去看；没有就只留箭头，好处交给付费墙讲
                         ? L10n.pick(zhHans: "可免费试用", zhHant: "可免費試用", en: "Free Trial")
                         : nil,

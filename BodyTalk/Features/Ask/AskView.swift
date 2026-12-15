@@ -351,7 +351,7 @@ struct AskView: View {
         .transition(.opacity)
         // 付费墙顶部只画一次：打开前把价格、试用和「免费提问几点恢复」要用的额度都备好
         .task {
-            async let savings: Void = Membership.shared.loadSavingsIfNeeded()
+            async let savings: Void = Membership.shared.loadPlans()
             async let usage: Void = Membership.shared.loadUsage()
             _ = await (savings, usage)
         }

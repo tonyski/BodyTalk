@@ -43,6 +43,12 @@ struct DollView: View {
     var outfit: Outfit? = .today
     /// 帽子蹦起来的高度（单位坐标，往上为负）：点一下偶人帽子蹦一下、第一次戴上时从上面落下来，见 AnimatedDoll
     var hatLift: CGFloat = 0
+    /// 脚抬起来多高（单位坐标）：跑、游、跳的时候两条腿轮流抬，脚往里收一点。0 = 站直
+    var leftLegLift: CGFloat = 0
+    var rightLegLift: CGFloat = 0
+    /// 脚往左右摆多远（单位坐标，往右为正）：跑步时两只脚一前一后地迈
+    var leftLegSwing: CGFloat = 0
+    var rightLegSwing: CGFloat = 0
     /// 帽子在头上晃的角度（度）：点一下偶人，帽子戴在头上左右晃两下，绒球、帽尖反着甩，帽子不离开头
     var hatWobble: Double = 0
 
@@ -53,10 +59,10 @@ struct DollView: View {
     /// 挂绳、伞柄这种不压在身上的线：彩色时用深色；单色时深色会变透明，改成和身体一样亮
     private var lineInk: Color { mono ? Self.cloth : Self.ink }
 
-    private static let cloth = Color(red: 0.97, green: 0.93, blue: 0.85)
+    static let cloth = Color(red: 0.97, green: 0.93, blue: 0.85)
     /// 布偶底部柔和阴影色（仅彩色模式使用，保持亚麻毛毡质感）
-    private static let clothShade = Color(red: 0.91, green: 0.85, blue: 0.75)
-    private static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
+    static let clothShade = Color(red: 0.91, green: 0.85, blue: 0.75)
+    static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
     /// 围巾和提醒用同一种橙
     private static let scarf = Color.alert
     /// 围巾橙、深蓝线在帽子上做毛毡渐变用的深一档、浅一档
@@ -240,9 +246,12 @@ struct DollView: View {
         }
     }
 
-    /// 手的位置。手垂着时短一点（18.6），举起来长一点（22.7），中间按角度过渡；side：左 -1、右 1
+    /// 手的位置。手垂着时短一点（18.6），举起来长一点（22.7），中间按手往上抬了多少过渡；side：左 -1、右 1。
+    /// 按「往上抬多少」（角度的正弦）算，不按角度本身：手臂转一整圈（付费墙偶人游泳划水）长度也是连续的
     private static func hand(_ degrees: Double, side: Double) -> CGPoint {
-        let t = min(max((armDown - degrees) / (armDown - armUp), 0), 1.2)
+        let raise = (sin(armDown * .pi / 180) - sin(degrees * .pi / 180))
+            / (sin(armDown * .pi / 180) - sin(armUp * .pi / 180))
+        let t = min(max(raise, 0), 1.2)
         let length = 18.6 + (22.7 - 18.6) * t
         let r = degrees * .pi / 180
         let shoulder = side < 0 ? leftShoulder : rightShoulder
@@ -261,8 +270,8 @@ struct DollView: View {
         }
 
         // 腿
-        limb(&ctx, from: CGPoint(x: 45, y: 76), to: CGPoint(x: 43, y: 92))
-        limb(&ctx, from: CGPoint(x: 55, y: 76), to: CGPoint(x: 57, y: 92))
+        limb(&ctx, from: CGPoint(x: 45, y: 76), to: CGPoint(x: 43 + leftLegLift * 0.3 + leftLegSwing, y: 92 - leftLegLift))
+        limb(&ctx, from: CGPoint(x: 55, y: 76), to: CGPoint(x: 57 - rightLegLift * 0.3 + rightLegSwing, y: 92 - rightLegLift))
 
         // 手臂：按角度画；打伞时右手握着伞，在 drawUmbrella 里画
         let arms = Self.defaultArms(pose)

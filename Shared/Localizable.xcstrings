@@ -2423,29 +2423,6 @@
         }
       }
     },
-    "年付折合每月 %@，比按月付省 %lld%%" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yearly works out to %@/mo — save %lld%% vs. monthly"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "年付折合每月 %@，比按月付省 %lld%%"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "年付折合每月 %@，比按月付省 %lld%%"
-          }
-        }
-      }
-    },
     "开启" : {
       "extractionState" : "manual",
       "localizations" : {
