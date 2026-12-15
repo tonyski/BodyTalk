@@ -385,9 +385,11 @@ struct PaywallView: View {
 
     // MARK: - 非会员页：整页晴天 + 一张白卡
 
-    /// 一屏放下：偶人一档档缩小（最小那档给 iPhone SE 这种矮屏，购买按钮要在第一屏）；还放不下才整页滚动
+    /// 一屏放下：Pro Max 这种高屏偶人放大一档，把标题下的空天填上；屏越矮偶人越小
+    /// （最小那档给 iPhone SE 这种矮屏，购买按钮要在第一屏）；还放不下才整页滚动
     private var offerPage: some View {
         ViewThatFits(in: .vertical) {
+            offerLayout(dollSize: 170)
             offerLayout(dollSize: 140)
             offerLayout(dollSize: 104)
             offerLayout(dollSize: 80, compact: true)
