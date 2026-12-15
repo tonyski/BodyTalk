@@ -67,13 +67,14 @@ final class Membership {
     private var confirmedOriginalID: UInt64?
     private var activating: [UInt64: Task<Bool, Never>] = [:]
     var isActivating: Bool { !activating.isEmpty }
-    /// 「年付折合每月 ¥7.33，比按月付省 38%」，付费墙上用；价格没拿到时是 nil
-    private(set) var yearlySavings: String?
-    /// 试用说明：两档都能试用时「前 1 周免费，随时可以取消」；只有一档能试用时点名是哪一档
-    /// （「年付新会员前 1 周免费」）。用过试用或没设试用是 nil；
-    /// 设置页「偶人会员」那行看它有没有，说「可免费试用」（付费墙上的试用由系统订阅页按每档方案写）
-    private(set) var trialNote: String?
-    private var products: [Product] = []
+    /// 年付比按月付省百分之几（往下取整，不夸大），付费墙年付那档的小签用；价格没拿到或不省时是 nil
+    private(set) var yearlySavedPercent: Int?
+    /// 能免费试用的方案：商品 ID →「前 1 周」。用过试用或没设试用的方案不在里面
+    private(set) var trialPeriods: [String: String] = [:]
+    /// 设置页「偶人会员」那行说「可免费试用」
+    var hasTrial: Bool { !trialPeriods.isEmpty }
+    /// 按 productIDs 的顺序排（年付在前）；没拿到时是空的
+    private(set) var products: [Product] = []
     private var updates: Task<Void, Never>?
 
     private init() {}
@@ -137,7 +138,7 @@ final class Membership {
 
     func refresh() async {
         _ = await resync()
-        await loadSavingsIfNeeded()
+        await loadProductsIfNeeded()
     }
 
     func resync() async -> Bool {
@@ -180,43 +181,29 @@ final class Membership {
         usage = quotas
     }
 
-    /// 付费墙上「年付折合每月…」和设置页的「可免费试用」：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
-    /// 付费墙顶部只在打开时画一次，所以要在打开之前准备好。
+    /// 付费墙的方案、价格、试用和设置页的「可免费试用」：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
     /// 商品拿到一次就留着；试用资格会变（用过就没了），每次只重新问资格，这一步走本机缓存
-    func loadSavingsIfNeeded() async {
+    func loadProductsIfNeeded() async {
         if products.isEmpty {
-            products = (try? await Product.products(for: Self.productIDs)) ?? []
+            let loaded = (try? await Product.products(for: Self.productIDs)) ?? []
+            products = Self.productIDs.compactMap { id in loaded.first { $0.id == id } }
         }
         guard !products.isEmpty else {
             // 拿不到商品就不知道还能不能试用，宁可不说
-            trialNote = nil
+            trialPeriods = [:]
             return
         }
-        if yearlySavings == nil { yearlySavings = Self.yearlySavings(from: products) }
-        trialNote = await Self.trialNote(from: products)
-    }
-
-    /// 免费试用说明。两档都能试用时，把免费和试用前最担心的「能不能取消」放在一句里：「前 1 周免费，随时可以取消」。
-    /// 只有一档能试用就点名是哪一档，免得选了另一档被直接扣费；
-    /// 周期按 App Store Connect 里设的说（「1 周」就说「前 1 周」），和系统写的「前1周免费」不出现「7 天」「1 周」两种说法
-    private static func trialNote(from products: [Product]) async -> String? {
-        var trials: [(product: Product, period: String)] = []
+        if yearlySavedPercent == nil { yearlySavedPercent = Self.yearlySavedPercent(from: products) }
+        var trials: [String: String] = [:]
         for product in products {
             guard let subscription = product.subscription,
                   let offer = subscription.introductoryOffer,
                   offer.paymentMode == .freeTrial,
                   await subscription.isEligibleForIntroOffer
             else { continue }
-            trials.append((product, trialPeriod(offer)))
+            trials[product.id] = Self.trialPeriod(offer)
         }
-        guard let first = trials.first else { return nil }
-        if trials.count == products.count, trials.allSatisfy({ $0.period == first.period }) {
-            return L10n.pick(zhHans: "\(first.period)免费，随时可以取消", zhHant: "\(first.period)免費，隨時可以取消",
-                             en: "\(first.period) free, cancel anytime")
-        }
-        let name = first.product.displayName
-        return L10n.pick(zhHans: "\(name)新会员\(first.period)免费", zhHant: "\(name)新會員\(first.period)免費",
-                         en: "\(name): \(first.period) free for new members")
+        trialPeriods = trials
     }
 
     /// 「前 1 周」「前 1 个月」/「First week」
@@ -249,18 +236,16 @@ final class Membership {
         return latest
     }
 
-    /// 年付折合每月多少、比月付省多少，用 StoreKit 拿到的当地价格算，各地区都准。省的比例往下取整，不夸大
-    private static func yearlySavings(from products: [Product]) -> String? {
+    /// 年付比月付省多少，用 StoreKit 拿到的当地价格算，各地区都准。省的比例往下取整，不夸大
+    private static func yearlySavedPercent(from products: [Product]) -> Int? {
         guard let yearly = products.first(where: { $0.id == productIDs[0] }),
               let monthly = products.first(where: { $0.id == productIDs[1] }),
               monthly.price > 0
         else { return nil }
-        let perMonth = (yearly.price / 12).formatted(yearly.priceFormatStyle)
         // 不用 NSDecimalNumber.intValue：小数位很长时（38.888…）它会返回错的整数
         let ratio = NSDecimalNumber(decimal: yearly.price / (monthly.price * 12)).doubleValue
         let saved = Int(((1 - ratio) * 100).rounded(.down))
-        guard saved > 0 else { return nil }
-        return L10n.t("年付折合每月 \(perMonth)，比按月付省 \(saved)%")
+        return saved > 0 ? saved : nil
     }
 
     private struct SubscriptionResponse: Decodable {

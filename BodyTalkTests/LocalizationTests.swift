@@ -277,11 +277,5 @@ struct LocalizationTests {
         )
         #expect(oneChart == "HRV chart, 1 day")
         #expect(sevenChart == "HRV chart, 7 days")
-
-        let savings = String(
-            format: NSLocalizedString("年付折合每月 %@，比按月付省 %lld%%", bundle: enBundle, comment: ""),
-            locale: enLocale, "$1.99", 38
-        )
-        #expect(savings == "Yearly works out to $1.99/mo — save 38% vs. monthly")
     }
 }

@@ -2,7 +2,7 @@ import StoreKit
 import SwiftUI
 
 /// 偶人会员。从上到下：一小块晴天（偶人说一句话）→ 一句标题 → 会员三项权益，各一行（AI 排课、问问偶人在前，个人规律排最后）；
-/// 方案、付款、价格和续费说明交给系统订阅页，不会漏；订阅按钮只写一句动作；试用期每档方案和按钮上方都写了，标题下不再挂徽章。会员看到已生效。
+/// 底部自己画、不用系统订阅页：两档方案（只写名字和价格，年付挂「省 x%」）→ 一个按钮 → 一行续费说明和条款、隐私链接。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
     enum Reason { case general, questions, plan, patterns }
@@ -17,6 +17,11 @@ struct PaywallView: View {
     @State private var didUnlock = false
     @State private var feedback: String?
     @State private var showingManageSubscriptions = false
+    @State private var selectedPlanID = Membership.productIDs[0]
+    @State private var isPurchasing = false
+    /// 已经试过拿商品（没拿到时显示连不上，不一直转圈）
+    @State private var didLoadProducts = false
+    @Environment(\.purchase) private var purchase
     /// 顶部动画演到哪了：放在这儿而不是动画自己身上——排版换一档时，动画接着演，不从头来
     @State private var heroBeat = HeroBeat()
     private let membership = Membership.shared
@@ -35,36 +40,11 @@ struct PaywallView: View {
                 if membership.isPro {
                     ScrollView { memberContent.padding(.horizontal, 20) }
                 } else {
-                    // 顶部内容只在打开时画一次：价格和试用由打开前的 loadSavingsIfNeeded 备好
-                    SubscriptionStoreView(productIDs: Membership.productIDs) {
+                    VStack(spacing: 0) {
                         offerContent
+                        purchaseFooter
                     }
-                    .subscriptionStoreControlStyle(.compactPicker)
-                    // 按钮只写一句动作：价格和试用已经在方案里，系统再在按钮上方写一行「前 1 周免费，之后……」
-                    .subscriptionStoreButtonLabel(.action)
-                    .subscriptionStorePolicyDestination(url: Self.terms, for: .termsOfService)
-                    .subscriptionStorePolicyDestination(url: WebsitePage.privacy.url, for: .privacyPolicy)
-                    .storeButton(.hidden, for: .cancellation)
-                    .storeButton(.hidden, for: .restorePurchases)
-                    // 和别的半屏页一样：浅灰分组底，上面放白卡
-                    .containerBackground(Color(uiColor: .systemGroupedBackground), for: .subscriptionStoreFullHeight)
-                    .onInAppPurchaseCompletion { _, result in
-                        switch result {
-                        case .success(.success(let verification)):
-                            guard case .verified = verification else {
-                                feedback = purchaseFailedMessage
-                                return
-                            }
-                            if await syncing({ await membership.handle(verification) }) { unlocked() }
-                        case .success(.pending):
-                            feedback = L10n.pick(zhHans: "购买还在等待批准，批准后会员自动生效。", zhHant: "購買仍在等待批准，批准後會員自動生效。",
-                                                 en: "Your purchase is awaiting approval. Dollman Pro activates once it's approved.")
-                        case .failure:
-                            feedback = purchaseFailedMessage
-                        default:
-                            break
-                        }
-                    }
+                    .padding(.horizontal, 20)
                 }
             }
             .sheetHeader(Text("偶人会员")) {
@@ -86,17 +66,21 @@ struct PaywallView: View {
         .readingSheetBackground()
         .manageSubscriptionsSheet(isPresented: $showingManageSubscriptions)
         // 恢复、购买的结果用系统弹窗说：和苹果自己的恢复购买一样，点「好」就收起；
-        // 不在底部挂提示条——那会把系统的方案按钮往上顶，价格被订阅按钮盖住，还一直不消失
+        // 不在底部挂提示条——那会把方案和按钮往上顶，还一直不消失
         .alert(feedback ?? "", isPresented: Binding(get: { feedback != nil }, set: { if !$0 { feedback = nil } })) {
             Button(L10n.pick(zhHans: "好", zhHant: "好", en: "OK"), role: .cancel) {}
         }
-        // 顶部动画只在这里跑一个循环（系统订阅页会留好几份顶部内容，各跑各的会一下跳好几句）；
+        // 顶部动画只在这里跑一个循环（一屏放不下时换档会留好几份顶部内容，各跑各的会一下跳好几句）；
         // 会员页偶人只说一句、一直眯眼笑，不用跑（在这页买完变成会员时也跟着停）
         .task(id: [reduceMotion, membership.isPro]) {
             guard !membership.isPro else { return }
             await heroBeat.run(reduceMotion: reduceMotion)
         }
         .task { await membership.loadUsage() }
+        .task {
+            await membership.loadProductsIfNeeded()
+            didLoadProducts = true
+        }
         .onChange(of: isUnlockedForReason) { _, active in
             guard active else { return }
             feedback = nil
@@ -113,10 +97,7 @@ struct PaywallView: View {
             offerLayout(.snug)
             offerLayout(.tight)
         }
-        // 系统默认把这块上下居中，顶栏下会空出一截；贴着顶部排
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // 系统订阅页给顶部内容只留 16pt，补到和顶栏、订阅按钮一样的 20pt，左边缘对齐成一条线
-        .padding(.horizontal, 4)
     }
 
     /// 一屏放不下时收紧的档位
@@ -129,7 +110,7 @@ struct PaywallView: View {
         case tight
     }
 
-    /// 从上到下只有三层：一小块天（偶人说话）→ 一句标题 → 三行权益；价格和按钮交给系统
+    /// 从上到下只有三层：一小块天（偶人说话）→ 一句标题 → 三行权益；方案和按钮在 purchaseFooter
     private func offerLayout(_ density: Density) -> some View {
         let roomy = density == .roomy
         // 外层不加间距：弹性空白两边要是各算一次间距，最小高度会平白多出一截，明明放得下也会退到紧凑档
@@ -140,18 +121,10 @@ struct PaywallView: View {
                 hero(density: density)
                 headlineBlock(title: headline)
             }
-            // 排下后多出来的空白，平分到标题下和价格上：不在权益卡下面空出一大块，也不把卡和价格挤在一起
+            // 排下后多出来的空白，平分到标题下和方案上：不在权益卡下面空出一大块，也不把卡和方案挤在一起
             Spacer(minLength: roomy ? 18 : 12)
             benefitCard { benefitRows(orderedBenefits, showsMember: true, tight: !roomy) }
-            // 年付省多少说的是价格，沉到底下贴着方案按钮
             Spacer(minLength: roomy ? 16 : 10)
-            if let savings = membership.yearlySavings {
-                Text(savings)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(.top, 4)
     }
@@ -258,6 +231,160 @@ struct PaywallView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(member ?? L10n.pick(zhHans: "已解锁", zhHant: "已解鎖", en: "Unlocked")))
+    }
+
+    // MARK: - 方案和购买
+
+    /// 底部只有三样：两档方案并排（名字和价格，年付挂「省 x%」）→ 一个按钮 → 一行续费说明加条款、隐私。
+    /// 苹果审核要的都在：每档价格和周期、试用后扣多少、自动续订可取消、使用条款和隐私政策；恢复购买在顶栏
+    @ViewBuilder
+    private var purchaseFooter: some View {
+        let products = membership.products
+        if let selected = products.first(where: { $0.id == selectedPlanID }) ?? products.first {
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    ForEach(products, id: \.id) { product in
+                        planCard(product, selected: product.id == selected.id)
+                    }
+                }
+                Button {
+                    Task { await buy(selected) }
+                } label: {
+                    ZStack {
+                        Text(buttonTitle(for: selected)).opacity(isPurchasing ? 0 : 1)
+                        if isPurchasing { ProgressView().tint(Color.onAccent) }
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(Color.onAccent)
+                    .background(Color.accentColor, in: Capsule())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .disabled(isPurchasing || isSyncing)
+                finePrint(for: selected)
+            }
+            // 年付的「省 x%」压在卡片上沿，上面留出它的位置
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+        } else if didLoadProducts {
+            VStack(spacing: 10) {
+                Text(unavailableMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                SheetHeaderButton(title: L10n.pick(zhHans: "重试", zhHant: "重試", en: "Retry")) {
+                    Task { await membership.loadProductsIfNeeded() }
+                }
+            }
+            .padding(.vertical, 24)
+        } else {
+            ProgressView().padding(.vertical, 40)
+        }
+    }
+
+    /// 一档方案：上面方案名，下面价格；选中的描一圈深色边
+    private func planCard(_ product: Product, selected: Bool) -> some View {
+        Button {
+            selectedPlanID = product.id
+        } label: {
+            VStack(spacing: 2) {
+                Text(product.displayName)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(priceText(product))
+                    .font(.headline)
+                    .foregroundStyle(WhyStyle.text)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(WhyStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.ink, lineWidth: selected ? 2 : 0)
+            }
+            .overlay(alignment: .top) {
+                if product.id == Membership.productIDs[0], let saved = membership.yearlySavedPercent {
+                    Text(L10n.pick(zhHans: "省 \(saved)%", zhHant: "省 \(saved)%", en: "Save \(saved)%"))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color.onAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.accentColor, in: Capsule())
+                        .offset(y: -9)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// 「¥19.99/年」：价格和周期写在一起
+    private func priceText(_ product: Product) -> String {
+        guard let period = product.subscription?.subscriptionPeriod else { return product.displayPrice }
+        let unit = switch period.unit {
+        case .day: L10n.pick(zhHans: "天", zhHant: "天", en: "day")
+        case .week: L10n.pick(zhHans: "周", zhHant: "週", en: "week")
+        case .month: L10n.pick(zhHans: "月", zhHant: "月", en: "month")
+        default: L10n.pick(zhHans: "年", zhHant: "年", en: "year")
+        }
+        return "\(product.displayPrice)/\(unit)"
+    }
+
+    private func buttonTitle(for product: Product) -> String {
+        membership.trialPeriods[product.id] != nil
+            ? L10n.pick(zhHans: "免费试用", zhHant: "免費試用", en: "Start Free Trial")
+            : L10n.pick(zhHans: "订阅", zhHant: "訂閱", en: "Subscribe")
+    }
+
+    /// 按钮下一行小字：试用后扣多少、可随时取消；下面是使用条款和隐私政策
+    private func finePrint(for product: Product) -> some View {
+        let price = priceText(product)
+        let renewal = if let trial = membership.trialPeriods[product.id] {
+            L10n.pick(zhHans: "\(trial)免费，之后 \(price)，可随时取消", zhHant: "\(trial)免費，之後 \(price)，可隨時取消",
+                      en: "\(trial) free, then \(price). Cancel anytime.")
+        } else {
+            L10n.pick(zhHans: "\(price)，自动续订，可随时取消", zhHant: "\(price)，自動續訂，可隨時取消",
+                      en: "\(price), renews automatically. Cancel anytime.")
+        }
+        return VStack(spacing: 4) {
+            Text(renewal)
+            HStack(spacing: 6) {
+                Link(L10n.pick(zhHans: "使用条款", zhHant: "使用條款", en: "Terms of Use"), destination: Self.terms)
+                Text(verbatim: "·")
+                Link(L10n.pick(zhHans: "隐私政策", zhHant: "隱私權政策", en: "Privacy Policy"), destination: WebsitePage.privacy.url)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .tint(.secondary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func buy(_ product: Product) async {
+        isPurchasing = true
+        defer { isPurchasing = false }
+        do {
+            switch try await purchase(product) {
+            case .success(let verification):
+                guard case .verified = verification else {
+                    feedback = purchaseFailedMessage
+                    return
+                }
+                if await syncing({ await membership.handle(verification) }) { unlocked() }
+            case .pending:
+                feedback = L10n.pick(zhHans: "购买还在等待批准，批准后会员自动生效。", zhHant: "購買仍在等待批准，批准後會員自動生效。",
+                                     en: "Your purchase is awaiting approval. Dollman Pro activates once it's approved.")
+            case .userCancelled:
+                break
+            @unknown default:
+                break
+            }
+        } catch {
+            feedback = purchaseFailedMessage
+        }
     }
 
     // MARK: - 会员
