@@ -237,6 +237,10 @@ struct SettingsView: View {
                 // 今天的天色只透一层：晴偏暖、雨偏灰，看得出是哪天，又不抢下面的设置
                 LinearGradient(colors: tint, startPoint: .topTrailing, endPoint: .bottomLeading)
                     .opacity(0.16)
+                // 偶人身后那段天色再深一层：米白的偶人在近白的底上会糊掉，衬一小片天才托得出轮廓；文字那边不加
+                LinearGradient(stops: [.init(color: tint[0].opacity(0), location: 0.5),
+                                       .init(color: tint[0].opacity(0.3), location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
                 halfBodyDoll()
             }
         }
