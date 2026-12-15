@@ -205,7 +205,8 @@ struct HealthDataView: View {
     private func row(_ item: Item) -> some View {
         HStack(spacing: 10) {
             Image(systemName: item.icon)
-                .font(.subheadline.weight(.medium))
+                .font(.body)
+                .opacity(0.75)
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(item.name)
@@ -238,8 +239,8 @@ struct HealthDataView: View {
     private func link(icon: String, title: String, accessory: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.subheadline.weight(.medium))
-                .opacity(0.8)
+                .font(.body)
+                .opacity(0.75)
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(title)
@@ -322,7 +323,7 @@ struct PrivacyView: View {
                     }
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: entry.icon)
-                            .font(.subheadline.weight(.medium))
+                            .font(.body)
                             .opacity(0.75)
                             .frame(width: 20, alignment: .center)
                             .padding(.top, 1)
@@ -351,7 +352,7 @@ struct PrivacyView: View {
             Link(destination: WebsitePage.privacy.url) {
                 HStack(spacing: 10) {
                     Image(systemName: "doc.text")
-                        .font(.subheadline.weight(.medium))
+                        .font(.body)
                         .opacity(0.75)
                         .frame(width: 20, alignment: .center)
                         .accessibilityHidden(true)
@@ -430,7 +431,7 @@ struct DebugSettingsView: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "envelope")
-                        .font(.subheadline.weight(.medium))
+                        .font(.body)
                         .opacity(0.75)
                         .frame(width: 20, alignment: .center)
                         .accessibilityHidden(true)
