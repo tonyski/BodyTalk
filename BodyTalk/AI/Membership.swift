@@ -73,6 +73,19 @@ final class Membership {
     private(set) var trialPeriods: [String: String] = [:]
     /// 设置页「偶人会员」那行说「可免费试用」
     var hasTrial: Bool { !trialPeriods.isEmpty }
+    /// 付费墙标题下的试用徽章：两档都能试用时把免费和试用前最担心的「能不能取消」放在一句里：「前 1 周免费，随时可以取消」；
+    /// 只有一档能试用就点名是哪一档（「年付新会员前 1 周免费」），免得选了另一档被直接扣费。没有试用是 nil
+    var trialNote: String? {
+        guard let first = products.first(where: { trialPeriods[$0.id] != nil }),
+              let period = trialPeriods[first.id]
+        else { return nil }
+        if products.allSatisfy({ trialPeriods[$0.id] == period }) {
+            return L10n.pick(zhHans: "\(period)免费，随时可以取消", zhHant: "\(period)免費，隨時可以取消",
+                             en: "\(period) free, cancel anytime")
+        }
+        return L10n.pick(zhHans: "\(first.displayName)新会员\(period)免费", zhHant: "\(first.displayName)新會員\(period)免費",
+                         en: "\(first.displayName): \(period) free for new members")
+    }
     /// 按 productIDs 的顺序排（年付在前）；没拿到时是空的
     private(set) var products: [Product] = []
     private var updates: Task<Void, Never>?
@@ -182,6 +195,7 @@ final class Membership {
     }
 
     /// 付费墙的方案、价格、试用和设置页的「可免费试用」：启动时没网拿不到价格的话，之后刷新会员状态或打开设置时再拿。
+    /// 付费墙顶部只在打开时画一次，所以试用徽章要在打开之前准备好。
     /// 商品拿到一次就留着；试用资格会变（用过就没了），每次只重新问资格，这一步走本机缓存
     func loadProductsIfNeeded() async {
         if products.isEmpty {
