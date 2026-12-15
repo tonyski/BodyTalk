@@ -166,7 +166,7 @@ struct PaywallView: View {
 
     /// 对比：功能 | 免费 | 会员 三列，一行一项；会员那列铺一条晴天暖金色的底、字加粗
     /// 眼睛顺着一行从左读到右就是「免费这么多，会员这么多」，不用再看小字
-    private func comparison(_ order: [Benefit]) -> some View {
+    private func comparison(_ order: [Benefit], rowHeight: CGFloat = comparisonRow) -> some View {
         let rows = order.map(entry)
         // 顶端对齐：会员列底下多留了一点白，居中排的话整列会被往上推半截，表头和各行就对不齐了
         return HStack(alignment: .top, spacing: 0) {
@@ -175,7 +175,7 @@ struct PaywallView: View {
                 ForEach(rows, id: \.name) { row in
                     Text(row.name)
                         .font(.body.weight(.medium))
-                        .frame(height: Self.comparisonRow)
+                        .frame(height: rowHeight)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,7 +185,7 @@ struct PaywallView: View {
                     Text(row.free)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .frame(height: Self.comparisonRow)
+                        .frame(height: rowHeight)
                 }
             }
             .frame(width: Self.comparisonColumn)
@@ -194,7 +194,7 @@ struct PaywallView: View {
                 ForEach(rows, id: \.name) { row in
                     Text(row.pro)
                         .font(.body.weight(.bold))
-                        .frame(height: Self.comparisonRow)
+                        .frame(height: rowHeight)
                 }
             }
             .frame(width: Self.comparisonColumn)
@@ -334,13 +334,19 @@ struct PaywallView: View {
         return L10n.pick(zhHans: "开通会员", zhHant: "開通會員", en: "Subscribe")
     }
 
-    /// 按钮下一行：自动续订、能随时取消，条款和隐私接在后面。价格就在上面的选择条里，不再重复
+    /// 按钮下一行：试用完（或现在起）每期扣多少、能随时取消，条款和隐私接在后面。
+    /// 价格虽然在上面的选择条里，按钮写的是「免费试用」，扣多少钱得贴着按钮再说一遍
     private func renewalNote(_ plan: Membership.Plan) -> AttributedString {
         let terms = Self.terms.absoluteString
         let privacy = WebsitePage.privacy.url.absoluteString
-        let renew = plan.trial != nil
-            ? L10n.pick(zhHans: "试用后自动续订，可随时取消", zhHant: "試用後自動續訂，可隨時取消", en: "Renews after the trial, cancel anytime")
-            : L10n.pick(zhHans: "自动续订，可随时取消", zhHant: "自動續訂，可隨時取消", en: "Renews automatically, cancel anytime")
+        let price = price(plan)
+        let renew = if let trial = plan.trial {
+            L10n.pick(zhHans: "\(trial)后 \(price)，可随时取消", zhHant: "\(trial)後 \(price)，可隨時取消",
+                      en: "\(price) after \(trial), cancel anytime")
+        } else {
+            L10n.pick(zhHans: "\(price)，自动续订，可随时取消", zhHant: "\(price)，自動續訂，可隨時取消",
+                      en: "\(price), renews automatically, cancel anytime")
+        }
         let links = L10n.pick(zhHans: "[使用条款](\(terms)) · [隐私政策](\(privacy))", zhHant: "[使用條款](\(terms)) · [隱私權政策](\(privacy))",
                               en: "[Terms](\(terms)) · [Privacy](\(privacy))")
         let full = renew + " · " + links
@@ -379,12 +385,13 @@ struct PaywallView: View {
 
     // MARK: - 非会员页：整页晴天 + 一张白卡
 
-    /// 一屏放下：偶人先缩小一档；还放不下（很小的屏）就整页滚动
+    /// 一屏放下：偶人一档档缩小（最小那档给 iPhone SE 这种矮屏，购买按钮要在第一屏）；还放不下才整页滚动
     private var offerPage: some View {
         ViewThatFits(in: .vertical) {
             offerLayout(dollSize: 140)
             offerLayout(dollSize: 104)
-            ScrollView { offerLayout(dollSize: 104) }
+            offerLayout(dollSize: 80, compact: true)
+            ScrollView { offerLayout(dollSize: 80, compact: true) }
                 .scrollBounceBehavior(.basedOnSize)
                 .background(WhyStyle.card.ignoresSafeArea())
         }
@@ -392,7 +399,8 @@ struct PaywallView: View {
 
     /// 整页就是首页那片晴天：标题居中，偶人站在下面白卡的上沿上演，白卡就是它的地面；
     /// 白卡托着对比、选择和按钮。只有两层
-    private func offerLayout(dollSize: CGFloat) -> some View {
+    /// compact：iPhone SE 这种矮屏用。标题和偶人按同一比例缩一档，去掉眉题、对比行收矮一点，把购买按钮留在第一屏
+    private func offerLayout(dollSize: CGFloat, compact: Bool = false) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -422,11 +430,14 @@ struct PaywallView: View {
 
                 // 只有一个文字区：小眉题 → 大标题 → 一句偶人读到的数据（跟着场景换）
                 VStack(spacing: 8) {
-                    Label(String(localized: "偶人会员"), systemImage: "sparkles")
-                        .font(.footnote.weight(.semibold))
-                        .opacity(0.85)
+                    if !compact {
+                        Label(String(localized: "偶人会员"), systemImage: "sparkles")
+                            .font(.footnote.weight(.semibold))
+                            .opacity(0.85)
+                    }
+                    // 矮屏标题和偶人一起缩一档，大小关系和大屏一样：标题约是偶人身高的三分之一
                     Text(headline)
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                        .font(.system(compact ? .title : .largeTitle, design: .rounded).weight(.bold))
                         .accessibilityAddTraits(.isHeader)
                     Text(questionsResetNote ?? HeroScene.lines[heroBeat.speaking])
                         .font(.subheadline.weight(.medium))
@@ -442,22 +453,35 @@ struct PaywallView: View {
                 .padding(.top, 12)
 
                 Spacer(minLength: 8)
-                // 偶人脚底正好踩在白卡上沿：画布最下面那截是影子的位置，往下挪掉
+                // 偶人站在太阳星球的顶上：比白卡上沿高出一截。画布最下面那截是影子的位置，往下挪掉；
+                // 绕着星球跑到侧面时会低过卡沿，卡沿以下剪掉，像跑到星球背面去了
                 HeroScene(beat: heroBeat, dollSize: dollSize)
                     .frame(maxWidth: .infinity)
+                    .padding(.bottom, dollSize * HeroSun.rise)
+                    .mask {
+                        Rectangle()
+                            .padding(.bottom, dollSize * 0.08)
+                            .padding(.horizontal, -400)
+                            .padding(.top, -400)
+                    }
                     .offset(y: dollSize * 0.08)
                     .accessibilityHidden(true)
             }
-            // 白卡圆角那一截画在天这层里：偶人画在它上面，像站在卡沿上；天的暖橙正好落在卡边
+            // 白卡圆角那一截画在天这层里：偶人画在它上面，像站在卡沿上
             .padding(.bottom, 32)
             .background {
                 ZStack(alignment: .bottom) {
-                    Poster.sky.ignoresSafeArea(edges: .top)
-                    // 偶人身后一轮大太阳，一半落在卡沿下：整块唯一的焦点
-                    HeroSun(size: dollSize, animated: !reduceMotion)
-                        .offset(y: dollSize * 2.9 / 2 - dollSize * 1.75 * 0.12 - 32)
-                    HeroWaterBack(beat: heroBeat, size: dollSize, lip: 32, animated: !reduceMotion)
-                        .frame(height: dollSize * 0.6 + 32)
+                    LinearGradient(colors: [Poster.sky, Poster.skyLow], startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(edges: .top)
+                    // 一颗从白卡后升起的太阳星球，偶人站在球顶：整块唯一的焦点
+                    // 星球和光环比海报宽，挂在一块透明底上，不撑大背景
+                    Color.clear.overlay(alignment: .bottom) {
+                        HeroSun(beat: heroBeat, size: dollSize, animated: !reduceMotion)
+                            .offset(y: dollSize * (HeroSun.outer / 2 + HeroSun.radius - HeroSun.rise) - 32)
+                    }
+                    // 水面跟着球顶走：游泳时太阳沉进水里
+                    HeroWaterBack(beat: heroBeat, size: dollSize, lip: 32 + dollSize * HeroSun.rise, animated: !reduceMotion)
+                        .frame(height: dollSize * (0.6 + HeroSun.rise) + 32)
                     UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
                         .fill(WhyStyle.card)
                         .frame(height: 32)
@@ -465,7 +489,7 @@ struct PaywallView: View {
             }
 
             VStack(spacing: 18) {
-                comparison(orderedBenefits)
+                comparison(orderedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
                 VStack(spacing: 12) { purchaseControls }
             }
             .padding(.horizontal, 20)
@@ -596,11 +620,19 @@ private final class HeroBeat {
     /// 这一段从什么时候开始演：动作按离它过了多久逐帧算
     var sceneStart = Date.now
 
+    /// 这一刻该演到哪一帧；不动（减弱动态效果）时一直是站好的那一帧
+    func frame(at date: Date, animated: Bool) -> HeroMotion.Frame {
+        animated ? HeroMotion.frame(scene: speaking, t: date.timeIntervalSince(sceneStart)) : HeroMotion.Frame()
+    }
+
     func run(reduceMotion: Bool) async {
         guard !reduceMotion else { return }
-        sceneStart = .now
+        // 头一段先站着招一会儿手，等付费墙滑上来停稳再开演，不然第一个动作被上滑盖掉
+        var hold = 0.6
+        sceneStart = .now.addingTimeInterval(hold)
         while !Task.isCancelled {
-            guard (try? await Task.sleep(for: .seconds(HeroMotion.duration(of: speaking)))) != nil else { return }
+            guard (try? await Task.sleep(for: .seconds(hold + HeroMotion.duration(of: speaking)))) != nil else { return }
+            hold = 0
             speaking = (speaking + 1) % HeroScene.lineCount
             sceneStart = .now
         }
@@ -653,14 +685,14 @@ private struct HeroWaterBack: View {
 
     var body: some View {
         TimelineView(.animation(paused: !animated)) { context in
-            let f = animated
-                ? HeroMotion.frame(scene: beat.speaking, t: context.date.timeIntervalSince(beat.sceneStart))
-                : HeroMotion.Frame()
+            let f = beat.frame(at: context.date, animated: animated)
             Canvas { ctx, canvas in
                 guard f.water > 0 else { return }
                 let ground = canvas.height - lip
+                // 只画白卡上沿往下那截（卡圆角两边露出来的地方），上面归偶人那层画，两层不重叠
+                let edge = ground + size * HeroSun.rise
                 ctx.fill(HeroProps.waterBody(width: canvas.width, bottom: canvas.height) {
-                    HeroProps.waterSurface(x: $0, width: canvas.width, ground: ground, size: size, f: f)
+                    max(HeroProps.waterSurface(x: $0, width: canvas.width, ground: ground, size: size, f: f), edge)
                 }, with: .color(Poster.water))
             }
         }
@@ -670,40 +702,64 @@ private struct HeroWaterBack: View {
 
 /// 纯色的太阳，外面两圈更淡的光环，全是平涂的色块。两圈光环一前一后极慢地一呼一吸，画面停着时也是活的
 private struct HeroSun: View {
+    /// 太阳星球的半径、两圈光环的直径，按偶人身高算
+    nonisolated static let radius: CGFloat = 1.15
+    static let inner: CGFloat = 2.9
+    static let outer: CGFloat = 3.5
+    /// 球顶高出白卡上沿多少
+    nonisolated static let rise: CGFloat = 0.4
+    /// 海面离球顶多深（往下为正）：平时藏在白卡下面；游泳时涨到比球顶还高一点
+    nonisolated static let seaLow: CGFloat = rise + 0.1
+    nonisolated static let seaHigh: CGFloat = -0.18
+    /// 涨潮时太阳跟着浮上来多少：比海多浮一点，露出一截金顶，偶人从它前面游过
+    nonisolated static let tideSun: CGFloat = 0.4
+
+    /// 偶人沿球面走了 x 这么远（弧长）：脚落在哪、往下掉多少、身子跟着球面歪多少。
+    /// onPlanet 为 0 时（在水里）不贴球面，照原样平着走
+    static func place(x: CGFloat, size: CGFloat, onPlanet: Double) -> (x: CGFloat, drop: CGFloat, angle: Double) {
+        let r = radius * size
+        let a = Double(x / r) * onPlanet
+        let px = r * CGFloat(sin(a)) + x * CGFloat(1 - onPlanet)
+        return (px, r * CGFloat(1 - cos(a)), a)
+    }
+
+    let beat: HeroBeat
     let size: CGFloat
     let animated: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !animated)) { context in
+        TimelineView(.animation(paused: !animated)) { context in
             let t = animated ? context.date.timeIntervalSinceReferenceDate : 0
+            let f = beat.frame(at: context.date, animated: animated)
             let outer = 1 + 0.025 * sin(2 * .pi * t / 4.5)
             let inner = 1 + 0.02 * sin(2 * .pi * t / 4.5 - 0.9)
             ZStack {
-                Circle().fill(.white.opacity(0.08)).frame(width: size * 2.9, height: size * 2.9).scaleEffect(outer)
-                Circle().fill(.white.opacity(0.12)).frame(width: size * 2.3, height: size * 2.3).scaleEffect(inner)
-                Circle().fill(Poster.sun).frame(width: size * 1.75, height: size * 1.75)
+                Circle().fill(.white.opacity(0.08)).frame(width: size * Self.outer, height: size * Self.outer).scaleEffect(outer)
+                Circle().fill(.white.opacity(0.12)).frame(width: size * Self.inner, height: size * Self.inner).scaleEffect(inner)
+                Circle().fill(Poster.sun).frame(width: size * Self.radius * 2, height: size * Self.radius * 2)
             }
+            .offset(y: -size * Self.tideSun * f.tide)
         }
     }
 }
 
-/// 付费墙顶上那幅扁平插画的颜色：全是平涂，不加渐变、光晕和投影。
+/// 付费墙顶上那幅扁平插画的颜色：天是和首页晴天同一段渐变，其余全是平涂，不加光晕和投影。
 /// 不另造颜色，都从首页「晴」的天色和金色来：天气色一改，这里跟着变
 private enum Poster {
     /// 晴天的天顶蓝
     static let sky = Weather.sunny.skyColors[0]
-    /// 晴天的金（首页晴天指示条那个颜色）
-    static let sun = Weather.sunny.barColor
-    /// 水比天深一档：天顶蓝压暗
-    static let water = Color(red: 0.09, green: 0.36, blue: 0.76)
-    /// 光斑：晴天金调浅
-    static let spot = Weather.sunny.barColor.mix(with: .white, by: 0.35)
+    /// 卡沿那一段：首页晴天的天往下走到半屏时的颜色（天顶蓝和暖橙对半），和首页同一片天
+    static let skyLow = Weather.sunny.skyColors[0].mix(with: Weather.sunny.skyColors[1], by: 0.45)
+    /// 太阳：晴天金只往白里收一点点，还认得出是太阳；偶人站在球顶衬着天，不靠太阳托
+    static let sun = Weather.sunny.barColor.mix(with: .white, by: 0.12)
+    /// 水比身后的天深一档：取水面那一段的天色压暗，和天同一个色调，不另起一块艳蓝；稍透一点，看得见水下的太阳和偶人
+    static let water = sky.mix(with: skyLow, by: 0.5).mix(with: .black, by: 0.18).opacity(0.9)
     /// 会员列的底：晴天金调成很淡的米黄
     static let cream = Weather.sunny.barColor.mix(with: .white, by: 0.8)
 }
 
-/// 逐帧演的偶人：在天里跑出画面、再从另一边跑回来；跳进水里游一圈；在一圈光上跳支舞。
-/// 影子跟着偶人走，跳起来时变小变淡。尘土、水、水花、音符、光都在 HeroProps 里按偶人的毛毡配色画，不用系统图标
+/// 逐帧演的偶人：绕着太阳星球跑一圈；跳进海里游一圈；在球顶跳支舞。
+/// 影子跟着偶人走，跳起来时变小变淡。尘土、水、水花、小鱼、音符都在 HeroProps 里按偶人的毛毡配色画，不用系统图标
 private struct SceneDoll: View {
     let beat: HeroBeat
     let size: CGFloat
@@ -711,48 +767,57 @@ private struct SceneDoll: View {
 
     var body: some View {
         TimelineView(.animation(paused: !animated)) { context in
-            let f = animated
-                ? HeroMotion.frame(scene: beat.speaking, t: context.date.timeIntervalSince(beat.sceneStart))
-                : HeroMotion.Frame()
+            let f = beat.frame(at: context.date, animated: animated)
             stage(f)
         }
     }
 
+    @ViewBuilder
+    private func dollBody(_ f: HeroMotion.Frame) -> some View {
+        if f.side < 0.5 {
+            DollView(pose: .waving, size: size, expression: f.face, leftArm: f.left, rightArm: f.right,
+                     gaze: f.gaze, scarfSway: f.scarf, drawsShadow: false,
+                     leftLegLift: f.leftLeg, rightLegLift: f.rightLeg,
+                     leftLegSwing: f.leftSwing, rightLegSwing: f.rightSwing)
+        } else {
+            SideDoll(size: size, expression: f.face, nearArm: f.nearArm, farArm: f.farArm,
+                     nearLeg: f.nearLeg, farLeg: f.farLeg, headTilt: f.headTilt, scarfLift: f.scarfLift)
+        }
+    }
+
+    private func planet(_ f: HeroMotion.Frame) -> (x: CGFloat, drop: CGFloat, angle: Double) {
+        HeroSun.place(x: f.x, size: size, onPlanet: 1 - f.water)
+    }
+
     private func stage(_ f: HeroMotion.Frame) -> some View {
-        let pad = size * 0.08
+        let below = size * (0.08 + HeroSun.rise)
+        let spot = planet(f)
         return ZStack(alignment: .bottom) {
                 DollShadow(pose: .waving, size: size)
                     .scaleEffect(x: 1 - max(f.lift, 0) * 2, y: 1)
                     .opacity((1 - max(f.lift, 0) * 2.5) * (1 - f.water))
-                Group {
-                    if f.side < 0.5 {
-                        DollView(pose: .waving, size: size, expression: f.face, leftArm: f.left, rightArm: f.right,
-                                 gaze: f.gaze, scarfSway: f.scarf, drawsShadow: false,
-                                 leftLegLift: f.leftLeg, rightLegLift: f.rightLeg,
-                                 leftLegSwing: f.leftSwing, rightLegSwing: f.rightSwing)
-                    } else {
-                        SideDoll(size: size, expression: f.face, nearArm: f.nearArm, farArm: f.farArm,
-                                 nearLeg: f.nearLeg, farLeg: f.farLeg, headTilt: f.headTilt, scarfLift: f.scarfLift)
-                    }
-                }
+                dollBody(f)
                     // 压扁、拉长时宽度反着变一点，像布偶有体积；转身那 0.12 秒横着收窄一下，正面和侧面在最窄时换
                     .scaleEffect(x: (1 + (1 - f.squash) * 0.6) * (1 - 0.35 * sin(.pi * f.side)), y: f.squash, anchor: .bottom)
                     .rotationEffect(.degrees(f.lean), anchor: .bottom)
                     .rotationEffect(.degrees(f.roll))
                     .offset(y: -f.lift * size)
             }
-            .offset(x: f.x)
+            // 沿着太阳星球的球面走：越往两边越往下、身子跟着歪，跑出画面就是绕到了星球背面
+            .rotationEffect(.radians(spot.angle), anchor: .bottom)
+            .offset(x: spot.x, y: spot.drop)
             .frame(width: size, height: size * DollView.heightRatio(.waving), alignment: .bottom)
             // 道具画在比偶人大得多的画布上，用 background / overlay 挂着，不撑开排版
+            // 往下多留到卡沿：游泳时海面在球顶以下，盖住偶人的那层水要画得到
             .background(alignment: .bottom) {
-                HeroProps(layer: .under, f: f, size: size, pad: pad)
-                    .frame(width: 640, height: size * 1.6 + pad)
-                    .offset(y: pad)
+                HeroProps(layer: .under, f: f, size: size, pad: below)
+                    .frame(width: 640, height: size * 1.6 + below)
+                    .offset(y: below)
             }
             .overlay(alignment: .bottom) {
-                HeroProps(layer: .over, f: f, size: size, pad: pad)
-                    .frame(width: 640, height: size * 1.6 + pad)
-                    .offset(y: pad)
+                HeroProps(layer: .over, f: f, size: size, pad: below)
+                    .frame(width: 640, height: size * 1.6 + below)
+                    .offset(y: below)
             }
     }
 }
@@ -876,8 +941,7 @@ private struct HeroProps: View {
     let size: CGFloat
     let pad: CGFloat
 
-    private static let cloth = Color(red: 0.97, green: 0.93, blue: 0.85)
-    private static let ink = Color(red: 0.15, green: 0.19, blue: 0.29)
+    private static let cloth = DollView.cloth
 
     var body: some View {
         Canvas { ctx, canvas in
@@ -886,32 +950,31 @@ private struct HeroProps: View {
             let footX = canvas.width / 2 + f.x
             switch layer {
             case .under:
-                if f.spotlight > 0 { spotlight(&ctx, x: footX, ground: ground) }
-                if f.dust > 0 { dust(&ctx, x: footX, ground: ground) }
+                if f.dust > 0 {
+                    // 土跟着脚贴在球面上
+                    let p = HeroSun.place(x: f.x, size: size, onPlanet: 1 - f.water)
+                    var c = ctx
+                    c.translateBy(x: canvas.width / 2 + p.x, y: ground + p.drop)
+                    c.rotate(by: .radians(p.angle))
+                    dust(&c)
+                }
             case .over:
                 if f.water > 0 { water(&ctx, canvas: canvas, ground: ground) }
                 if f.burstAge >= 0 { burst(&ctx, canvas: canvas, ground: ground) }
-                if f.drip > 0 { drips(&ctx, x: footX, ground: ground) }
                 if f.notes > 0 { notes(&ctx, x: footX, ground: ground) }
             }
         }
         .allowsHitTesting(false)
     }
 
-    /// 跳舞时脚下一圈平涂的暖黄光斑
-    private func spotlight(_ ctx: inout GraphicsContext, x: CGFloat, ground: CGFloat) {
-        let w = size * 1.5 * (0.6 + 0.4 * f.spotlight), h = size * 0.24
-        let rect = CGRect(x: x - w / 2, y: ground - h / 2, width: w, height: h)
-        ctx.fill(Path(ellipseIn: rect), with: .color(Poster.spot.opacity(f.spotlight)))
-    }
-
     /// 跑起来脚后跟扬起的三团布色小土，越飘越大、越淡
-    private func dust(_ ctx: inout GraphicsContext, x: CGFloat, ground: CGFloat) {
+    /// 画在脚底为原点、跟着球面转过的坐标里
+    private func dust(_ ctx: inout GraphicsContext) {
         for k in 0..<3 {
             let p = (f.t / 0.54 + Double(k) / 3).truncatingRemainder(dividingBy: 1)
             let r = size * (0.035 + 0.05 * p)
-            let cx = x - size * (0.12 + 0.4 * p)
-            let cy = ground - size * (0.03 + 0.1 * p)
+            let cx = -size * (0.12 + 0.4 * p)
+            let cy = -size * (0.03 + 0.1 * p)
             ctx.fill(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)),
                      with: .color(Self.cloth.opacity(0.85 * f.dust * (1 - p))))
         }
@@ -925,9 +988,12 @@ private struct HeroProps: View {
             let p = CGPoint(x: x, y: surface(x))
             x == 0 ? crest.move(to: p) : crest.addLine(to: p)
         }
-        // 盖在偶人身上的这层水停在白卡上沿；卡圆角两边往下的那截由天那层的 HeroWaterBack 补上
-        ctx.fill(Self.waterBody(width: canvas.width, bottom: ground, surface: surface), with: .color(Poster.water))
-        ctx.stroke(crest, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        // 盖在偶人身上的这层水只画到白卡上沿；卡沿往下（卡圆角两边）那截由天那层的 HeroWaterBack 画，两层不重叠，半透明也不会叠深
+        let edge = ground + size * HeroSun.rise
+        let body = Self.waterBody(width: canvas.width, bottom: edge) { min(surface($0), edge) }
+        ctx.fill(body, with: .color(Poster.water))
+        fish(&ctx, in: body, canvas: canvas, edge: edge)
+        ctx.stroke(crest, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
 
         guard f.splash > 0 else { return }
         let x = canvas.width / 2 + f.x
@@ -941,17 +1007,46 @@ private struct HeroProps: View {
         }
     }
 
-    /// 入水、出水那一下：一圈白水花往上炸开再落下，水面上一圈波纹往外散
+    /// 水下两条小鱼的浅色剪影，一条往右、一条往左，一深一浅慢慢游、摆尾巴。按水的形状裁，跟着涨潮显出来
+    private func fish(_ ctx: inout GraphicsContext, in water: Path, canvas: CGSize, edge: CGFloat) {
+        guard f.tide > 0 else { return }
+        var c = ctx
+        c.clip(to: water)
+        // 跟着涨潮显出来、退潮淡掉：海面低的时候鱼贴着水面，会被切成半截
+        // 只是水里若隐若现的浅色剪影，不跟偶人抢眼
+        c.opacity = 0.3 * f.tide
+        let u = size / 130
+        let school: [(start: CGFloat, speed: CGFloat, depth: CGFloat, phase: Double)] = [
+            (-260, 70, 0.17, 0),
+            (240, -55, 0.36, 1.7),
+        ]
+        for one in school {
+            let x = canvas.width / 2 + one.start + one.speed * CGFloat(f.t)
+            let y = edge - size * one.depth + 1.5 * u * CGFloat(sin(f.t * 2.6 + one.phase))
+            var g = c
+            g.translateBy(x: x, y: y)
+            g.scaleBy(x: one.speed > 0 ? 1 : -1, y: 1)
+            // 尾巴：身子后面一个三角，绕着和身子的接点左右摆
+            var tail = g
+            tail.translateBy(x: -6 * u, y: 0)
+            tail.rotate(by: .degrees(14 * sin(f.t * 9 + one.phase)))
+            var fin = Path()
+            fin.move(to: .zero)
+            fin.addLine(to: CGPoint(x: -6 * u, y: -4 * u))
+            fin.addLine(to: CGPoint(x: -6 * u, y: 4 * u))
+            fin.closeSubpath()
+            tail.fill(fin, with: .color(.white))
+            g.fill(Path(ellipseIn: CGRect(x: -8 * u, y: -4.5 * u, width: 16 * u, height: 9 * u)), with: .color(.white))
+        }
+    }
+
+    /// 入水、出水那一下：一圈白水花往上炸开再落下
     private func burst(_ ctx: inout GraphicsContext, canvas: CGSize, ground: CGFloat) {
         let a = f.burstAge, life = 0.7
         guard a < life else { return }
         let x = canvas.width / 2 + f.burstX
         let y = Self.waterSurface(x: x, width: canvas.width, ground: ground, size: size, f: f)
         let fade = 1 - a / life
-        // 波纹：扁椭圆的白线，越散越大越淡
-        let rw = size * (0.3 + 1.1 * a), rh = rw * 0.14
-        ctx.stroke(Path(ellipseIn: CGRect(x: x - rw / 2, y: y - rh / 2, width: rw, height: rh)),
-                   with: .color(.white.opacity(0.8 * fade)), lineWidth: 2)
         // 水花：9 颗，扇形往上抛，带重力落回去
         for k in 0..<9 {
             let angle = (-150 + Double(k) * 15) * .pi / 180
@@ -965,25 +1060,10 @@ private struct HeroProps: View {
         }
     }
 
-    /// 抖水：偶人左右一抖，水珠从身子两侧往外甩出去，带一点往下的弧线
-    private func drips(_ ctx: inout GraphicsContext, x: CGFloat, ground: CGFloat) {
-        let bodyY = ground - size * 0.5 - f.lift * size
-        for k in 0..<6 {
-            let p = (f.t / 0.32 + Double(k) / 6).truncatingRemainder(dividingBy: 1)
-            let side: CGFloat = k.isMultiple(of: 2) ? -1 : 1
-            let rise = size * CGFloat(0.06 + 0.04 * Double(k % 3))
-            let px = x + side * size * (0.16 + 0.45 * CGFloat(p))
-            let py = bodyY - rise * CGFloat(sin(.pi * p)) + size * 0.25 * CGFloat(p * p)
-            let r = size * 0.024 * (1 - 0.4 * p)
-            ctx.fill(Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)),
-                     with: .color(.white.opacity(0.95 * f.drip * (1 - p))))
-        }
-    }
-
     /// 水面高度。按离画面中线多远算浪，不按画布宽度：偶人这层和天那层的画布一宽一窄，浪也能严丝合缝
     static func waterSurface(x: CGFloat, width: CGFloat, ground: CGFloat, size: CGFloat, f: HeroMotion.Frame) -> CGFloat {
         let k = (x - width / 2) / 640 * 2 * .pi
-        return ground - size * 0.42 * f.water + size * 0.03 * (sin(k * 3 + f.t * 3.2) + 0.6 * sin(k * 5.3 - f.t * 2.3))
+        return ground + size * f.seaLevel + size * 0.03 * (sin(k * 3 + f.t * 3.2) + 0.6 * sin(k * 5.3 - f.t * 2.3))
     }
 
     static func waterBody(width: CGFloat, bottom: CGFloat, surface: (CGFloat) -> CGFloat) -> Path {
@@ -1003,7 +1083,7 @@ private struct HeroProps: View {
             let p = (f.t / 1.6 + Double(k) / 4).truncatingRemainder(dividingBy: 1)
             let side: CGFloat = k.isMultiple(of: 2) ? -1 : 1
             let head = CGPoint(x: x + side * size * (0.55 + 0.1 * p) + size * 0.05 * sin(p * 6),
-                               y: ground - size * (0.6 + 0.6 * p))
+                               y: ground - size * (0.5 + 0.45 * p))
             var note = ctx
             note.opacity = f.notes * sin(.pi * p)
             note.translateBy(x: head.x, y: head.y)
@@ -1030,7 +1110,7 @@ private enum HeroMotion {
         var lift: CGFloat = 0
         /// 竖着拉长 / 压扁（1 = 原样）
         var squash: CGFloat = 1
-        /// 绕脚底歪（度，跑步前倾、甩水）；绕身体中心转（度，跳水趴平、空翻）
+        /// 绕脚底歪（度，跑步前倾、刹车后仰）；绕身体中心转（度，跳水趴平、空翻）
         var lean: Double = 0
         var roll: Double = 0
         var left: Double = restLeft
@@ -1054,11 +1134,12 @@ private enum HeroMotion {
         /// 道具有多显（0～1）
         var dust: Double = 0
         var water: Double = 0
+        /// 海面离球顶多深（偶人身高的倍数，往下为正）；太阳浮上来多少（0～1）
+        var seaLevel: CGFloat = HeroSun.seaLow
+        var tide: Double = 0
         var splash: Double = 0
-        var drip: Double = 0
         var notes: Double = 0
-        var spotlight: Double = 0
-        /// 入水 / 出水那一下：炸开一圈水花和波纹。age < 0 表示没有
+        /// 入水 / 出水那一下：炸开一圈水花。age < 0 表示没有
         var burstAge: Double = -1
         var burstX: CGFloat = 0
         var t: Double = 0
@@ -1069,13 +1150,15 @@ private enum HeroMotion {
     static let restRight = -41.4
     /// 跑出画面要走多远：屏宽的一半再多出一个偶人
     static let offstage: CGFloat = 270
+    /// 跑步绕到星球背面要走多远（弧长）：走到这儿偶人刚好整个沉到白卡后面，不让台上空着等
+    static let around: CGFloat = 215
 
-    /// 每段演多久：动作（连同灯光、甩水）收完后都正好站着停 0.8 秒再换下一段，三段节奏一样
+    /// 每段演多久：动作（连同落地回弹）收完后都站着停 0.4 秒左右再换下一段，三段节奏一样
     static func duration(of scene: Int) -> Double {
         switch scene {
-        case 0: 5.6
-        case 1: 6.3
-        default: 6.2
+        case 0: 5.2
+        case 1: 5.4
+        default: 4.9
         }
     }
 
@@ -1103,10 +1186,10 @@ private enum HeroMotion {
         // 出去越跑越快，回来越跑越慢
         if t < 2.4 {
             let k = clamp((t - 0.5) / 1.9)
-            f.x = offstage * k * k
+            f.x = around * k * k
         } else {
             let k = clamp((t - 2.4) / 1.9)
-            f.x = -offstage * (1 - k) * (1 - k)
+            f.x = -around * (1 - k) * (1 - k)
         }
         // 一步 0.19 秒：抬哪只脚、那只脚就往前迈，身子跟着一颠
         let s = sin(2 * .pi * t / 0.38)
@@ -1123,8 +1206,10 @@ private enum HeroMotion {
         f.squash = 1 - 0.06 * windup + spring(t, 4.4, 0.08)
         // 围巾：跑的时候往后飘，刹住那一下惯性往前甩，再晃两下落回
         f.scarf = 24 * r * (1 + 0.2 * s) - 30 * swing(t, 4.3)
-        f.dust = r + 0.8 * brake
-        f.face = (4.5..<5.5).contains(t) ? .happy : .normal
+        // 快绕到星球背面时土先散掉，不在卡沿上留一团
+        let behind = clamp((abs(f.x) / around - 0.55) / 0.3)
+        f.dust = (r + 0.8 * brake) * (1 - behind)
+        f.face = (4.5..<5.0).contains(t) ? .happy : .normal
         // 蓄力时转成侧身，刹住后转回正面
         f.side = ramp(t, 0.36, 0.48) - ramp(t, 4.55, 4.67)
         // 侧身：手脚一前一后交替，手和同侧的腿反着摆
@@ -1138,11 +1223,17 @@ private enum HeroMotion {
     }
 
     /// 游泳：水漫上来 → 蹲一下、双手举过头 → 沿弧线扑进水里（炸开水花）→ 两手轮着划、脚打水，游出右边再从左边游回来
-    /// → 蹿出水面（再炸一下）、水退下去 → 落地回弹、左右抖两下把水甩出去
+    /// → 蹿出水面（再炸一下）、水退下去 → 落回球顶、压扁回弹
     private static func swim(_ t: Double) -> Frame {
         var f = Frame()
-        // 先只漫到小腿，偶人扎进去那一下水才涨满；蹿出水时水先退，偶人落在干地上
-        f.water = 0.25 * ramp(t, 0.1, 0.5) + 0.75 * ramp(t, 1.15, 1.55) - ramp(t, 4.5, 5.0)
+        // 海一口气从白卡下面涨到比球顶还高，偶人半路扎进去；游回来时一口气退回卡下，偶人半路蹿回球顶。
+        // 太阳跟着海一起浮上来、沉回去，偶人落回球顶前已经回到原位
+        let fill = ramp(t, 0.45, 2.0) - ramp(t, 3.3, 5.0)
+        f.seaLevel = HeroSun.seaLow + (HeroSun.seaHigh - HeroSun.seaLow) * CGFloat(fill)
+        f.water = ramp(t, 0.7, 0.95) - ramp(t, 4.75, 5.0)
+        f.tide = ramp(t, 0.9, 2.0) - ramp(t, 3.3, 4.4)
+        // 趴平游时身子比脚底线高 0.38 个身高：脚底线压到海面以下这么深，身子正好浮在水面上，跟着海面一起涨落
+        let afloat = -(f.seaLevel + 0.38)
         let crouch = bump(t, 0.55, 0.88)
         let reach = ramp(t, 0.6, 0.85) - ramp(t, 1.3, 1.5)
         // 跳水：0.85～1.35 秒一条弧线，头朝前扎进去，翻过头一点再浮平
@@ -1155,18 +1246,18 @@ private enum HeroMotion {
             f.x = 0
         case ..<1.35:
             f.x = 50 * dive
-            f.lift = 0.28 * sin(.pi * dive) - 0.04 * dive
+            f.lift = 0.28 * sin(.pi * dive) + afloat * dive
         case ..<2.9:
             let k = clamp((t - 1.35) / 1.55)
             f.x = 50 + (offstage - 50) * k * k
-            f.lift = -0.04
+            f.lift = afloat
         case ..<4.3:
             let k = clamp((t - 2.9) / 1.4)
             f.x = -offstage + (offstage - 40) * (1 - (1 - k) * (1 - k))
-            f.lift = -0.04
+            f.lift = afloat
         default:
             f.x = -40 * (1 - exit)
-            f.lift = -0.04 * (1 - exit) + 0.26 * sin(.pi * exit)
+            f.lift = afloat * (1 - exit) + 0.45 * sin(.pi * exit)
         }
         f.lift += 0.012 * flat * sin(2 * .pi * t / 0.7)
         f.squash = 1 - 0.1 * crouch + 0.05 * bump(t, 0.85, 1.3) + spring(t, 4.85, 0.1)
@@ -1181,13 +1272,9 @@ private enum HeroMotion {
         f.rightLeg = flat * 6 * max(-kick, 0)
         f.scarf = -20 * flat
         f.splash = flat
-        // 落地后左右抖两下，水珠往两边甩出去
-        f.drip = bump(t, 5.0, 5.5)
-        let shake = bump(t, 5.0, 5.5)
-        f.lean = 8 * shake * sin(2 * .pi * (t - 5.0) / 0.17)
         if (1.3..<2.0).contains(t) { (f.burstAge, f.burstX) = (t - 1.3, 50) }
         if (4.3..<5.0).contains(t) { (f.burstAge, f.burstX) = (t - 4.3, -40) }
-        f.face = (0.85..<4.9).contains(t) || (5.5..<5.9).contains(t) ? .happy : (5.0..<5.5).contains(t) ? .blink : .normal
+        f.face = (0.85..<5.3).contains(t) ? .happy : .normal
         // 蹲下前转成侧身，蹿出水、落地前转回正面
         f.side = ramp(t, 0.48, 0.6) - ramp(t, 4.62, 4.74)
         // 侧身：双手举过头往前扎；水里两手一前一后轮着划（自由泳），正好四圈回到举过头；抬头看前面，脚上下打水
@@ -1204,11 +1291,10 @@ private enum HeroMotion {
         return f
     }
 
-    /// 跳舞：脚下亮起一圈光 → 左右踏三步、两手交替指天 → 蹲下蓄力、跳起来在空中翻一圈 → 落地顺势一手指天定格
+    /// 跳舞：左右踏三步、两手交替指天 → 蹲下蓄力、跳起来在空中翻一圈 → 落地顺势一手指天定格
     private static func dance(_ t: Double) -> Frame {
         var f = Frame()
-        f.spotlight = ramp(t, 0.1, 0.5) - ramp(t, 4.9, 5.4)
-        f.notes = ramp(t, 0.5, 0.8) - ramp(t, 4.2, 4.6)
+        f.notes = ramp(t, 0.5, 0.8) - ramp(t, 3.6, 4.0)
         // 踏步：0.5～2.3 秒，一拍 0.6 秒，每拍一跳一换边
         let step = ramp(t, 0.4, 0.6) - ramp(t, 2.1, 2.3)
         let beat = (t - 0.5) / 0.6
@@ -1223,7 +1309,8 @@ private enum HeroMotion {
         // 空翻：2.35～2.6 蹲，2.6～3.3 在空中整只翻一圈，3.3 落地压扁回弹
         let crouch = bump(t, 2.3, 2.62)
         let air = bump(t, 2.6, 3.3)
-        f.lift += 0.34 * air
+        // 翻到顶倒过来时脚离副标题还留一口气
+        f.lift += 0.2 * air
         f.roll = 360 * ramp(t, 2.62, 3.25)
         f.squash = 1 - 0.12 * crouch + 0.05 * air + spring(t, 3.3, 0.12)
         let tuck = ramp(t, 2.25, 2.45) - ramp(t, 2.55, 2.75)
@@ -1232,13 +1319,13 @@ private enum HeroMotion {
         f.right = mix(mix(f.right, 75, tuck), -70, reach)
         f.leftLeg += 9 * air
         f.rightLeg += 9 * air
-        // 定格：落地的回弹里顺势摆好，右手指天、左手叉腰、身子一歪，停一秒再放下
-        let pose = ramp(t, 3.2, 3.55) - ramp(t, 4.6, 5.1)
+        // 定格：落地的回弹里顺势摆好，右手指天、左手叉腰、身子一歪，停半秒再放下
+        let pose = ramp(t, 3.2, 3.55) - ramp(t, 3.95, 4.4)
         f.left = mix(f.left, 15, pose)
         f.right = mix(f.right, -75, pose)
         f.lean += 6 * pose
         f.scarf = 18 * step * side - 25 * air + 14 * swing(t, 3.3)
-        f.face = (0.5..<5.0).contains(t) ? .happy : .normal
+        f.face = (0.5..<4.5).contains(t) ? .happy : .normal
         return f
     }
 
