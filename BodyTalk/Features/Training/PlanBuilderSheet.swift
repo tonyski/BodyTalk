@@ -275,7 +275,7 @@ struct PlanBuilderSheet: View {
         .task {
             if !TodayPipeline.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() }
             // 会员入口可能出现：先备好付费页上的年付折算价
-            await Membership.shared.loadSavingsIfNeeded()
+            await Membership.shared.loadPlans()
         }
         .sheet(isPresented: $showingPaywall) {
             PaywallView(reason: .plan) {

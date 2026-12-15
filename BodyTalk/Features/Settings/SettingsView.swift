@@ -156,9 +156,9 @@ struct SettingsView: View {
             privacyRow
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsMembership)
-        // 付费墙打开前把「年付折合每月…」准备好（启动时没网就没拿到）
+        // 会员行要知道还能不能免费试用：启动时没网就没拿到，这里再拿一次
         .task(id: showsMembership) {
-            if showsMembership { await membership.loadSavingsIfNeeded() }
+            if showsMembership { await membership.loadPlans() }
         }
     }
 
@@ -171,7 +171,7 @@ struct SettingsView: View {
                 title: LocalizedStringKey(L10n.pick(zhHans: "偶人会员", zhHant: "偶人會員", en: "Dollman Pro")),
                 detail: membership.isPro
                     ? L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
-                     : membership.trialNote != nil
+                     : membership.hasTrial
                         // 有免费试用就说一句，最能让人点进去看；没有就只留箭头，好处交给付费墙讲
                         ? L10n.pick(zhHans: "可免费试用", zhHant: "可免費試用", en: "Free Trial")
                         : nil,
@@ -200,13 +200,15 @@ struct SettingsView: View {
 
     private var identityCardContent: some View {
         let shape = RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous)
-        let tint = todayWeather?.skyColors ?? SkyBackground.neutral
+        // 还没有今天的天气时用晴天色：中性灰在白卡上发脏，像没加载出来
+        let tint = (todayWeather ?? .sunny).skyColors
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 Text(L10n.pick(zhHans: "偶人", zhHant: "偶人", en: "Dollman"))
                     .font(.system(.title3, design: .rounded).weight(.bold))
-                if showsMembership {
-                    PlanTag(isMember: membership.isPro)
+                // 只在开通后挂「会员」小签；没开通时下面会员那行已经在说「可免费试用」，这里不重复
+                if membership.isPro {
+                    PlanTag()
                         .transition(.opacity)
                 }
             }
@@ -235,18 +237,17 @@ struct SettingsView: View {
                 // 今天的天色只透一层：晴偏暖、雨偏灰，看得出是哪天，又不抢下面的设置
                 LinearGradient(colors: tint, startPoint: .topTrailing, endPoint: .bottomLeading)
                     .opacity(0.16)
-                halfBodyDoll(tint: tint)
+                halfBodyDoll()
             }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(tint[0].opacity(0.12), lineWidth: 0.5) }
     }
 
     /// 右边留给偶人的一块
     private static let dollViewport = CGSize(width: 112, height: 78)
 
     /// 半身偶人，取景照桌面小组件：放大后从卡片底边探出来，伞、举起的手、躺姿各从不同的边进画面
-    private func halfBodyDoll(tint: [Color]) -> some View {
+    private func halfBodyDoll() -> some View {
         let viewport = Self.dollViewport
         let pose = DollView.Pose(weather: todayWeather)
         let (scale, centerX, baseTop, limit): (CGFloat, CGFloat, CGFloat, CGFloat) = switch pose {
@@ -259,12 +260,6 @@ struct SettingsView: View {
             width: min(viewport.width * scale, viewport.height * limit), top: baseTop, pose: pose)
         let height = width * DollView.heightRatio(pose)
         return ZStack {
-            // 偶人身后一团淡淡的天色，像小组件里托着偶人的那片光
-            Ellipse()
-                .fill(tint[tint.count - 1].opacity(0.22))
-                .frame(width: viewport.width * 1.5, height: viewport.height * 1.0)
-                .rotationEffect(.degrees(-14))
-                .position(x: viewport.width * 0.55, y: viewport.height * 1.0)
             DollView(
                 pose: pose,
                 size: width,
@@ -310,15 +305,10 @@ struct SettingsView: View {
     }
 
     private var notifySection: some View {
-        SettingsSection(
-            footer: LocalizedStringKey(L10n.pick(
-                zhHans: "早上看身体天气；周日晚上看信，每月 1 号看上个月的回顾。",
-                zhHant: "早上看身體天氣；週日晚上看信，每月 1 號看上個月的回顧。",
-                en: "Body Weather each morning, your Sunday Letter on Sunday nights, and last month's review on the 1st."
-            ))
-        ) {
+        // 两行标题已经说清推什么，不再在下面重说一遍
+        SettingsSection {
             HStack(spacing: 10) {
-                SettingsLabel(icon: "sun.horizon", title: "早上提醒")
+                SettingsLabel(icon: "alarm", title: "早上提醒")
                     // 右边还有时间和开关：英文用短的「Morning Note」才放得下；万一还挤（字号调大时），宁可略缩也不折行
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -352,11 +342,11 @@ struct SettingsView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "bell.slash")
-                            .font(.subheadline.weight(.medium))
+                            .font(.body)
                             .frame(width: 20)
                             .accessibilityHidden(true)
                         Text(L10n.pick(zhHans: "通知未开启", zhHant: "通知未開啟", en: "Notifications Off"))
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body)
                         Spacer(minLength: 8)
                         Text(L10n.pick(zhHans: "去设置", zhHant: "去設定", en: "Settings"))
                             .font(.subheadline)
@@ -373,13 +363,25 @@ struct SettingsView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: notifyDenied)
     }
 
-    // MARK: - iCloud 同步：默认开；行里只留开关，状态和上次同步时间都收在卡片下面
+    // MARK: - iCloud 同步：默认开；状态短短一句写在开关左边，出状况或关着时才在卡片下面讲怎么办
 
     private var syncSection: some View {
-        SettingsSection(footer: LocalizedStringKey(syncFooter)) {
+        SettingsSection(footer: syncFooter.map { LocalizedStringKey($0) }) {
             HStack(spacing: 10) {
+                // 标题不折行：英文「iCloud Sync」后面还跟着状态，挤的时候让状态缩小
                 SettingsLabel(icon: "icloud", title: "iCloud 同步")
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
+                if let status = syncStatusText {
+                    Text(status.text)
+                        .font(.subheadline)
+                        .foregroundStyle(status.isProblem ? Color.alert : Color.primary)
+                        .opacity(status.isProblem ? 1 : 0.5)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .contentTransition(.opacity)
+                }
                 Toggle("iCloud 同步", isOn: $syncOn)
                     .labelsHidden()
                     .tint(Color.done)
@@ -394,12 +396,33 @@ struct SettingsView: View {
         .onChange(of: syncStatus.phase) { syncOn = CloudSync.isEnabled }
     }
 
-    /// 卡片下面的说明：平时一句用处加上次同步时间（前半句不变，只有句尾跟着状态换），出状况时讲怎么办
-    private var syncFooter: String {
-        let promise = L10n.pick(
-            zhHans: "换手机或重装也不会丢。",
-            zhHant: "換手機或重裝也不會丟。",
-            en: "Safe if you switch iPhones or reinstall.")
+    /// 开关左边的一句状态：同步中、上次什么时候同步；出状况时说是什么问题，用提醒橙。关着时不说
+    private var syncStatusText: (text: String, isProblem: Bool)? {
+        guard syncOn else { return nil }
+        switch syncStatus.phase {
+        case .noAccount:
+            return (L10n.pick(zhHans: "未登录", zhHant: "未登入", en: "Not Signed In"), true)
+        case .quotaExceeded:
+            return (L10n.pick(zhHans: "空间不足", zhHant: "空間不足", en: "Storage Full"), true)
+        case .unreachable:
+            return (L10n.pick(zhHans: "没同步上", zhHant: "沒同步上", en: "Not Synced"), true)
+        case .syncing:
+            return (L10n.pick(zhHans: "正在同步", zhHant: "正在同步", en: "Syncing"), false)
+        case let .idle(lastSynced?):
+            if Date().timeIntervalSince(lastSynced) < 60 {
+                return (L10n.pick(zhHans: "刚刚同步", zhHant: "剛剛同步", en: "Synced Just Now"), false)
+            }
+            let when = Calendar.current.isDateInToday(lastSynced)
+                ? lastSynced.formatted(date: .omitted, time: .shortened)
+                : lastSynced.formatted(.dateTime.month().day())
+            return (L10n.pick(zhHans: "\(when) 已同步", zhHant: "\(when) 已同步", en: "Synced \(when)"), false)
+        default:
+            return nil
+        }
+    }
+
+    /// 卡片下面的说明：只在关着或出状况时出现，讲后果和怎么办；一切正常时不占一行
+    private var syncFooter: String? {
         switch syncStatus.phase {
         case .purged where !syncOn:
             return L10n.pick(
@@ -413,34 +436,21 @@ struct SettingsView: View {
                 en: "New records stay only on this iPhone and are lost if you delete the app.")
         case .noAccount:
             return L10n.pick(
-                zhHans: "还没登录 iCloud。在系统设置里登录后会自动同步。",
-                zhHant: "還沒登入 iCloud。在系統設定裡登入後會自動同步。",
-                en: "Not signed in to iCloud. Sign in from Settings and syncing starts on its own.")
+                zhHans: "在系统设置里登录 iCloud 后会自动同步。",
+                zhHant: "在系統設定裡登入 iCloud 後會自動同步。",
+                en: "Sign in to iCloud in Settings and syncing starts on its own.")
         case .quotaExceeded:
             return L10n.pick(
-                zhHans: "iCloud 空间不足，腾出空间后会自动继续同步。",
-                zhHant: "iCloud 空間不足，騰出空間後會自動繼續同步。",
-                en: "iCloud storage is full. Syncing resumes once there's space.")
+                zhHans: "腾出 iCloud 空间后会自动继续同步。",
+                zhHant: "騰出 iCloud 空間後會自動繼續同步。",
+                en: "Syncing resumes once there's space in iCloud.")
         case .unreachable:
             return L10n.pick(
-                zhHans: "暂时连不上 iCloud，这次没同步上。下次打开偶人时会再试。",
-                zhHant: "暫時連不上 iCloud，這次沒同步上。下次打開偶人時會再試。",
-                en: "Can't reach iCloud right now, so nothing synced this time. It tries again the next time you open Dollman.")
-        case .syncing:
-            return promise + L10n.pick(zhHans: "正在同步…", zhHant: "正在同步…", en: " Syncing…")
-        case let .idle(lastSynced?):
-            let when: String
-            if Date().timeIntervalSince(lastSynced) < 60 {
-                when = L10n.pick(zhHans: "刚刚", zhHant: "剛剛", en: "just now")
-            } else if Calendar.current.isDateInToday(lastSynced) {
-                when = lastSynced.formatted(date: .omitted, time: .shortened)
-            } else {
-                when = lastSynced.formatted(.dateTime.month().day())
-            }
-            return promise + L10n.pick(
-                zhHans: "上次同步：\(when)。", zhHant: "上次同步：\(when)。", en: " Last synced \(when).")
+                zhHans: "暂时连不上 iCloud，下次打开偶人时会再试。",
+                zhHant: "暫時連不上 iCloud，下次打開偶人時會再試。",
+                en: "Can't reach iCloud right now. It tries again the next time you open Dollman.")
         default:
-            return promise
+            return nil
         }
     }
 
@@ -536,13 +546,13 @@ struct SettingsView: View {
                                 .tint(Color.alert)
                         } else {
                             Image(systemName: "trash")
-                                .font(.subheadline.weight(.medium))
+                                .font(.body)
                         }
                     }
                     .frame(width: 20)
                     .accessibilityHidden(true)
                     Text(isDeleting ? "正在删除…" : "删除全部数据")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.body)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Color.alert)
@@ -634,32 +644,27 @@ private struct SettingsLabel: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            // 图标统一常规粗细、同一透明度；标题常规字重，像系统设置，整页不发重
             Image(systemName: icon)
-                .font(.subheadline.weight(.medium))
-                .opacity(0.8)
+                .font(.body)
+                .opacity(0.75)
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.body)
         }
     }
 }
 
-/// 身份卡上的档位小签：扁平实底，不加描边
+/// 身份卡上的「会员」小签：石墨实底白字，扁平不加描边。只在开通后挂
 private struct PlanTag: View {
-    let isMember: Bool
-
     var body: some View {
-        Text(isMember
-             ? L10n.pick(zhHans: "会员", zhHant: "會員", en: "Pro")
-             : L10n.pick(zhHans: "免费", zhHant: "免費", en: "Free"))
-            // 会员石墨实底白字；免费用石墨压淡的灰底配深灰字，在带天色的卡片上也看得清，主次仍分得出
+        Text(L10n.pick(zhHans: "会员", zhHant: "會員", en: "Pro"))
             .font(.caption2.weight(.bold))
-            .foregroundStyle(isMember ? Color.white : Color.settingsInk.opacity(0.72))
+            .foregroundStyle(Color.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 2.5)
-            .background(isMember ? Color.settingsInk : Color.settingsInk.opacity(0.1), in: Capsule())
-            .contentTransition(.opacity)
+            .background(Color.settingsInk, in: Capsule())
     }
 }
 

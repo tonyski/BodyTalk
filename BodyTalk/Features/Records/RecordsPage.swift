@@ -134,7 +134,7 @@ struct RecordsPage: View {
         }
         // 规律解锁行会唤起付费墙：进入记录页时先备好价格和试用徽章
         .task(id: showsAllPatterns) {
-            if !showsAllPatterns { await Membership.shared.loadSavingsIfNeeded() }
+            if !showsAllPatterns { await Membership.shared.loadPlans() }
         }
         .onChange(of: sheet != nil || showingPaywall) { _, presented in isSheetPresented = presented }
         .onChange(of: model.monthReviewOpenRequest) {
