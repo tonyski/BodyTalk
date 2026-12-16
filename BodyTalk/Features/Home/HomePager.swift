@@ -453,7 +453,10 @@ private struct PagerTopBar: View {
             // 演示切换面板从左侧落下来，要盖在三段导航上面
             .zIndex(1)
 
-            TimeTabs(progress: progress, select: onSelectPage)
+            TimeTabs(
+                progress: progress,
+                recordsUnread: model.hasUnreadMonthReview,
+                select: onSelectPage)
         }
         .frame(height: 44)
         .foregroundStyle(.white)
@@ -535,6 +538,9 @@ private extension View {
 struct TimeTabs: View {
     /// 0 = 记录，1 = 今天，2 = 训练
     var progress: CGFloat
+    /// 有没看的月度回顾：「记录」右上角亮个小点，关了通知的人在今天页也知道往右滑。
+    /// 周日来信不算，今天页偶人旁边已经有信封；滑到记录页就淡掉，那里有回顾卡自己的红点，同一屏不亮两个
+    var recordsUnread = false
     var select: (HomePage) -> Void
 
     private var tabs: [(page: HomePage, title: String)] {
@@ -559,12 +565,23 @@ struct TimeTabs: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .opacity(0.55 + 0.45 * closeness)
+                        .overlay(alignment: .topTrailing) {
+                            if tab.page == .records, recordsUnread {
+                                Circle()
+                                    .fill(Color.alert)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 3, y: -1)
+                                    .opacity(1 - closeness)
+                            }
+                        }
                         .padding(.bottom, 6)
                         .frame(width: tabWidth, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel(tab.title)
+                .accessibilityLabel(tab.page == .records && recordsUnread
+                    ? L10n.pick(zhHans: "记录，有新的", zhHant: "記錄，有新的", en: "Records, unread")
+                    : tab.title)
                 .accessibilityAddTraits(closeness > 0.5 ? .isSelected : [])
             }
         }
