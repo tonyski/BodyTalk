@@ -120,11 +120,13 @@ struct ChipFlow: Layout {
 }
 
 /// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「记一次训练」共用，统一标题栏、关闭热区与自适应高度。
-struct FittedSheet<Content: View>: View {
+struct FittedSheet<Content: View, Accessory: View>: View {
     let title: String
     var subtitle: String? = nil
     let closeLabel: String
     var spacing: CGFloat = 20
+    /// 顶栏关闭钮左边的一个小操作（可选）
+    let accessory: Accessory
     @ViewBuilder let content: () -> Content
 
     @State private var sheetHeight: CGFloat
@@ -135,12 +137,14 @@ struct FittedSheet<Content: View>: View {
         closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
+        @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
         self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
         self.spacing = spacing
+        self.accessory = accessory()
         self.content = content
         _sheetHeight = State(initialValue: initialHeight)
     }
@@ -148,7 +152,7 @@ struct FittedSheet<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
-                SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel)
+                SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
                 VStack(alignment: .leading, spacing: spacing, content: content)
                     .padding(.horizontal, 20)
             }
@@ -167,6 +171,21 @@ struct FittedSheet<Content: View>: View {
                 .fill(.regularMaterial)
                 .overlay(Color(uiColor: .systemGroupedBackground).opacity(0.7))
         }
+    }
+}
+
+extension FittedSheet where Accessory == EmptyView {
+    init(
+        title: String,
+        subtitle: String? = nil,
+        closeLabel: String? = nil,
+        spacing: CGFloat = 20,
+        initialHeight: CGFloat = 420,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            title: title, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
+            initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
     }
 }
 

@@ -2516,29 +2516,6 @@
         }
       }
     },
-    "当天已按状态调整：%@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adjusted for readiness: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当天已按状态调整：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "當天已按狀態調整：%@"
-          }
-        }
-      }
-    },
     "怎么了？" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2880,29 +2857,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "換一批"
-          }
-        }
-      }
-    },
-    "换到另一天" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swap Day"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "换到另一天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "換到另一天"
           }
         }
       }

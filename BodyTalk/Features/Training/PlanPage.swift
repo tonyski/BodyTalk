@@ -445,12 +445,15 @@ struct PlanPage: View {
         case let .dayEditor(item):
             DayPlanEditorSheet(
                 item: item,
-                isToday: item.date == today,
                 adjustedNote: change(
+                    for: item, weather: weathers[item.date], mood: moodsByDate[item.date],
+                    condition: conditionsByDate[item.date], sport: sport),
+                suggestsRest: suggestsRest(
                     for: item, weather: weathers[item.date], mood: moodsByDate[item.date],
                     condition: conditionsByDate[item.date], sport: sport),
                 canMark: canMark(item, weathers: weathers),
                 swapTargets: plan?.items.filter { $0.date >= today && $0.date != item.date } ?? [],
+                defaultSport: sport,
                 onSave: { draft, markedDoneChanged in
                     updateDay(item.date, with: draft, toggleDone: markedDoneChanged)
                 },
@@ -1141,6 +1144,15 @@ struct PlanPage: View {
         return adjustedNote(
             for: PlanAdjuster.adjust(item, weather: weather, mood: mood, condition: condition, sport: sport),
             weather: weather)
+    }
+
+    /// 这天按天气、身体状况被改成了休息（单日编辑里给「休息」那张卡标「建议」）
+    private func suggestsRest(
+        for item: PlanItem, weather: Weather?, mood: Mood?, condition: Condition?, sport: Profile.Sport
+    ) -> Bool {
+        guard let weather, item.intensity != .rest else { return false }
+        return PlanAdjuster.adjust(item, weather: weather, mood: mood, condition: condition, sport: sport)
+            .restsInstead
     }
 
     /// 为什么改：按用户说的「最近这阵子」说人话
