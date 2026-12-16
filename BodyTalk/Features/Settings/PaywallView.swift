@@ -37,21 +37,23 @@ struct PaywallView: View {
 
     var body: some View {
         NavigationStack {
-            if membership.isPro {
-                memberPage
-            } else {
-                offerPage.toolbar(.hidden, for: .navigationBar)
-            }
+            // 会员和非会员是同一幅海报：买完只换字和白卡里的内容，天、星球、偶人都留在原地
+            posterPage(member: membership.isPro)
+                .toolbar(.hidden, for: .navigationBar)
         }
         .readingSheetBackground()
         .manageSubscriptionsSheet(isPresented: $showingManageSubscriptions)
+        // 在里面退订、换档不会来新交易，StoreKit 不会通知：关掉时自己读一次，卡上的「下次续订」才跟得上
+        .onChange(of: showingManageSubscriptions) { _, showing in
+            if !showing { Task { await membership.refresh() } }
+        }
         // 恢复、购买的结果用系统弹窗说：和苹果自己的恢复购买一样，点「好」就收起；
         // 不在底部挂提示条——那会把底下的方案和按钮往上顶，还一直不消失
         .alert(feedback ?? "", isPresented: Binding(get: { feedback != nil }, set: { if !$0 { feedback = nil } })) {
             Button(L10n.pick(zhHans: "好", zhHant: "好", en: "OK"), role: .cancel) {}
         }
         // 顶部动画只在这里跑一个循环；
-        // 会员页偶人只说一句、一直眯眼笑，不用跑（在这页买完变成会员时也跟着停）
+        // 会员页偶人站在球顶眯眼笑，不用跑（在这页买完变成会员时也跟着停）
         .task(id: [reduceMotion, membership.isPro]) {
             guard !membership.isPro else { return }
             await heroBeat.run(reduceMotion: reduceMotion)
@@ -63,23 +65,6 @@ struct PaywallView: View {
             feedback = nil
             unlocked()
         }
-    }
-
-    /// 会员看：浅灰底的半屏页，顶栏 + 一块天 + 已开通的说明
-    private var memberPage: some View {
-        ScrollView { memberContent.padding(.horizontal, 20) }
-            .scrollBounceBehavior(.basedOnSize)
-            .sheetHeader(Text("偶人会员")) {
-                if isSyncing {
-                    ProgressView().accessibilityLabel(Text(L10n.pick(zhHans: "确认会员", zhHant: "確認會員", en: "Confirm Dollman Pro")))
-                } else {
-                    SheetHeaderButton(title: L10n.pick(zhHans: "管理订阅", zhHant: "管理訂閱", en: "Manage subscription")) {
-                        showingManageSubscriptions = true
-                    }
-                }
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .background(Color(uiColor: .systemGroupedBackground))
     }
 
     // MARK: - 非会员
@@ -107,33 +92,6 @@ struct PaywallView: View {
         guard reason == .questions, let usage = membership.usage else { return nil }
         return L10n.pick(zhHans: "免费的提问 \(usage.resetTime) 恢复", zhHant: "免費的提問 \(usage.resetTime) 恢復",
                          en: "Free questions reset at \(usage.resetTime)")
-    }
-
-    /// 会员页的标题：写在天外面的浅底上，和别的半屏页的标题一样用系统黑
-    private func headlineBlock(title: String) -> some View {
-        Text(title)
-            .font(.system(.title2, design: .rounded).weight(.bold))
-            .foregroundStyle(WhyStyle.text)
-            .accessibilityAddTraits(.isHeader)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity)
-    }
-
-    /// 会员页顶部的一小块天：偶人站在中间，头顶固定说一句、一直眯眼笑
-    private func hero(fixedLine: String? = nil) -> some View {
-        HeroScene(beat: heroBeat, fixedLine: fixedLine)
-            .accessibilityHidden(true)
-            .padding(.top, 16)
-            .padding(.bottom, 10)
-            .frame(maxWidth: .infinity)
-            .background {
-                ZStack {
-                    SkyBackground.gradient(.sunny)
-                    WeatherAmbience(weather: .sunny)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: WhyStyle.cardRadius, style: .continuous))
     }
 
     private enum Benefit { case plan, ask, patterns }
@@ -225,24 +183,6 @@ struct PaywallView: View {
         .frame(height: 38)
     }
 
-    /// 会员自己看：只列开通了什么，不再和免费比
-    private var memberBenefits: some View {
-        VStack(spacing: 0) {
-            ForEach([Benefit.plan, .ask, .patterns].map(entry), id: \.name) { row in
-                HStack {
-                    Text(row.name).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(row.pro).font(.subheadline.weight(.bold))
-                }
-                .frame(height: Self.comparisonRow)
-            }
-        }
-        .foregroundStyle(WhyStyle.text)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
-        .cardBackground(WhyStyle.card)
-    }
-
     // MARK: - 方案和购买
 
     private var selectedPlan: Membership.Plan? {
@@ -256,8 +196,16 @@ struct PaywallView: View {
                 PrimarySheetButton(title: buyTitle(plan)) {
                     Task { await buy(plan.product) }
                 }
+                // 点了到 Apple 付款弹窗出来常要一两秒：字换成转圈，按钮大小不变，看得出在处理
+                .overlay {
+                    if isPurchasing {
+                        Capsule().fill(Color.accentColor)
+                            .overlay { ProgressView().tint(Color.onAccent) }
+                            .allowsHitTesting(false)
+                    }
+                }
                 .disabled(isPurchasing || isSyncing)
-                .opacity(isPurchasing || isSyncing ? 0.6 : 1)
+                .opacity(isSyncing ? 0.6 : 1)
                 Text(renewalNote(plan))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -383,38 +331,50 @@ struct PaywallView: View {
         }
     }
 
-    // MARK: - 非会员页：整页晴天 + 一张白卡
+    // MARK: - 整页晴天 + 一张白卡（会员、非会员同一幅）
 
     /// 一屏放下：Pro Max 这种高屏偶人放大一档，把标题下的空天填上；屏越矮偶人越小
     /// （最小那档给 iPhone SE 这种矮屏，购买按钮要在第一屏）；还放不下才整页滚动
-    private var offerPage: some View {
+    private func posterPage(member: Bool) -> some View {
         ViewThatFits(in: .vertical) {
-            offerLayout(dollSize: 170)
-            offerLayout(dollSize: 140)
-            offerLayout(dollSize: 104)
-            offerLayout(dollSize: 80, compact: true)
-            ScrollView { offerLayout(dollSize: 80, compact: true) }
+            posterLayout(dollSize: 170, member: member)
+            posterLayout(dollSize: 140, member: member)
+            posterLayout(dollSize: 104, member: member)
+            // 字先缩一档、偶人不缩：会员页白卡矮，SE 上停在这档；付费墙白卡高，SE 上放不下，接着往下到最小那档
+            posterLayout(dollSize: 104, compact: true, member: member)
+            posterLayout(dollSize: 80, compact: true, member: member)
+            ScrollView { posterLayout(dollSize: 80, compact: true, member: member) }
                 .scrollBounceBehavior(.basedOnSize)
                 .background(WhyStyle.card.ignoresSafeArea())
         }
     }
 
+    /// 天上左上角那颗白色半透明的胶囊：非会员是「恢复购买」，会员是「管理订阅」
+    private func skyPill(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(.white.opacity(0.2), in: Capsule())
+    }
+
     /// 整页就是首页那片晴天：标题居中，偶人站在下面白卡的上沿上演，白卡就是它的地面；
-    /// 白卡托着对比、选择和按钮。只有两层
+    /// 白卡托着对比、选择和按钮（会员：开通了什么）。只有两层
     /// compact：iPhone SE 这种矮屏用。标题和偶人按同一比例缩一档，去掉眉题、对比行收矮一点，把购买按钮留在第一屏
-    private func offerLayout(dollSize: CGFloat, compact: Bool = false) -> some View {
+    private func posterLayout(dollSize: CGFloat, compact: Bool = false, member: Bool) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     if isSyncing {
                         ProgressView().tint(.white)
+                            .accessibilityLabel(Text(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming Dollman Pro")))
+                    } else if member {
+                        skyPill(L10n.pick(zhHans: "管理订阅", zhHant: "管理訂閱", en: "Manage subscription")) {
+                            showingManageSubscriptions = true
+                        }
                     } else {
-                        Button(String(localized: "恢复购买")) { Task { await restore() } }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .frame(height: 36)
-                            .background(.white.opacity(0.2), in: Capsule())
+                        skyPill(String(localized: "恢复购买")) { Task { await restore() } }
                     }
                     Spacer()
                     Button { dismiss() } label: {
@@ -430,22 +390,33 @@ struct PaywallView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
 
+                // 会员页白卡矮，高屏上多出来的天会全堆在标题和偶人之间、标题挂在顶上：
+                // 和下面那段平分，标题离偶人的距离就和同屏付费墙差不多。SE（紧凑档）本来就紧，不分
+                if member, !compact { Spacer(minLength: 0) }
+
                 // 只有一个文字区：小眉题 → 大标题 → 一句偶人读到的数据（跟着场景换）
                 VStack(spacing: 8) {
-                    if !compact {
+                    // 会员已生效时标题本身就说了「会员」，眉题不再重复
+                    if !compact, !member || !membership.isActivated {
                         Label(String(localized: "偶人会员"), systemImage: "sparkles")
                             .font(.footnote.weight(.semibold))
                             .opacity(0.85)
                     }
                     // 矮屏标题和偶人一起缩一档，大小关系和大屏一样：标题约是偶人身高的三分之一
-                    Text(headline)
+                    Text(member ? memberHeadline.title : headline)
                         .font(.system(compact ? .title : .largeTitle, design: .rounded).weight(.bold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(questionsResetNote ?? HeroScene.lines[heroBeat.speaking])
-                        .font(.subheadline.weight(.medium))
-                        .opacity(0.9)
-                        .contentTransition(.opacity)
-                        .animation(.easeInOut(duration: 0.4), value: heroBeat.speaking)
+                    if member {
+                        if let line = memberHeadline.line {
+                            Text(line).font(.subheadline.weight(.medium)).opacity(0.9)
+                        }
+                    } else {
+                        Text(questionsResetNote ?? HeroScene.lines[heroBeat.speaking])
+                            .font(.subheadline.weight(.medium))
+                            .opacity(0.9)
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.4), value: heroBeat.speaking)
+                    }
                 }
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -457,7 +428,7 @@ struct PaywallView: View {
                 Spacer(minLength: 8)
                 // 偶人站在太阳星球的顶上：比白卡上沿高出一截。画布最下面那截是影子的位置，往下挪掉；
                 // 绕着星球跑到侧面时会低过卡沿，卡沿以下剪掉，像跑到星球背面去了
-                HeroScene(beat: heroBeat, dollSize: dollSize)
+                HeroScene(beat: heroBeat, dollSize: dollSize, resting: member)
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, dollSize * HeroSun.rise)
                     .mask {
@@ -478,11 +449,11 @@ struct PaywallView: View {
                     // 一颗从白卡后升起的太阳星球，偶人站在球顶：整块唯一的焦点
                     // 星球和光环比海报宽，挂在一块透明底上，不撑大背景
                     Color.clear.overlay(alignment: .bottom) {
-                        HeroSun(beat: heroBeat, size: dollSize, animated: !reduceMotion)
+                        HeroSun(beat: heroBeat, size: dollSize, animated: !reduceMotion && !member)
                             .offset(y: dollSize * (HeroSun.outer / 2 + HeroSun.radius - HeroSun.rise) - 32)
                     }
                     // 水面跟着球顶走：游泳时太阳沉进水里
-                    HeroWaterBack(beat: heroBeat, size: dollSize, lip: 32 + dollSize * HeroSun.rise, animated: !reduceMotion)
+                    HeroWaterBack(beat: heroBeat, size: dollSize, lip: 32 + dollSize * HeroSun.rise, animated: !reduceMotion && !member)
                         .frame(height: dollSize * (0.6 + HeroSun.rise) + 32)
                     UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
                         .fill(WhyStyle.card)
@@ -490,14 +461,12 @@ struct PaywallView: View {
                 }
             }
 
-            VStack(spacing: 18) {
-                comparison(orderedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
-                VStack(spacing: 12) { purchaseControls }
+            Group {
+                if member { memberCard(compact: compact) } else { offerCard(compact: compact) }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 22)
+            .padding(.top, 12)
             .padding(.bottom, 8)
-            .padding(.top, -10)
             .background(WhyStyle.card.ignoresSafeArea(edges: .bottom))
         }
         .background(WhyStyle.card.ignoresSafeArea())
@@ -505,61 +474,205 @@ struct PaywallView: View {
 
     // MARK: - 会员
 
-    private var memberContent: some View {
-        VStack(spacing: 16) {
-            hero(fixedLine: memberHeadline.line)
-            // 还在开通时顶栏已经写着「偶人会员」，下面那句说明也讲清了，不再另起标题
-            if let title = memberHeadline.title { headlineBlock(title: title) }
-            if aiConsentRaw != AIConsent.granted.rawValue {
-                Text(L10n.pick(zhHans: "个人规律已经全部解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
-                               zhHant: "個人規律已經全部解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
-                               en: "All body patterns are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                // 开 AI 等于同意把健康摘要发给在线 AI：和对话页、排课弹窗一样，先把说明摆出来再让人点同意
-                Text(AIConsent.disclosure)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                PrimarySheetButton(title: L10n.pick(zhHans: "同意并开启", zhHant: "同意並開啟", en: "Agree & Enable")) {
-                    AIConsent.current = .granted
-                    aiConsentRaw = AIConsent.granted.rawValue
-                    // 后台已经认了这份会员（没开 AI 时也会上报凭证）：取一下额度就好，不用再报一次，免得弱网时误报连不上
-                    if membership.isActivated {
-                        Task { await membership.loadUsage() }
-                    } else {
-                        Task { await sync() }
-                    }
-                }
-            } else if !membership.isActivated {
-                if isSyncing || membership.isActivating {
-                    ProgressView(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming Dollman Pro"))
-                        .font(.subheadline)
-                } else {
-                    Text(L10n.pick(zhHans: "购买已确认，会员权益还在开通中。", zhHant: "購買已確認，會員權益還在開通中。",
-                                   en: "Purchase confirmed. Dollman Pro is still activating."))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    PrimarySheetButton(title: L10n.pick(zhHans: "再确认一次", zhHant: "再確認一次", en: "Check Again")) {
-                        Task { await sync() }
-                    }
-                }
-            } else {
-                // 会员各项对外都不说上限次数
-                memberBenefits
-            }
+    /// 付费墙白卡：对比表 → 选方案、购买按钮、续订说明
+    private func offerCard(compact: Bool) -> some View {
+        VStack(spacing: 18) {
+            comparison(orderedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
+            VStack(spacing: 12) { purchaseControls }
         }
-        .multilineTextAlignment(.center)
-        .padding(.top, 4)
-        .frame(maxWidth: .infinity)
     }
 
-    /// 会员页：偶人头顶固定说的那句，和卡下的标题（还在开通时没有）
-    private var memberHeadline: (line: String, title: String?) {
-        // 还没开偶人 AI 时，提问和排课用不上：头顶不说「想问就问」，和下面「开启偶人 AI」那段对得上
-        guard membership.isActivated, aiConsentRaw == AIConsent.granted.rawValue else {
+    /// 会员页白卡里放什么：开通了 → 订阅状态和开通的几样；还没开偶人 AI → 说明和同意按钮；
+    /// 后台还没开通 → 转圈或「再确认一次」
+    @ViewBuilder private func memberCard(compact: Bool) -> some View {
+        if membership.isActivated {
+            // 开通了就给看会员卡；在设置里关了偶人 AI 的，卡下面换成开启说明，不把订阅信息藏起来
+            VStack(spacing: compact ? 10 : 14) {
+                memberPass(compact: compact)
+                if aiConsentRaw == AIConsent.granted.rawValue {
+                    memberBenefits(compact: compact)
+                } else {
+                    VStack(spacing: 12) { consentPrompt }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 12)   // SE 没有底部安全区，别贴着屏幕边
+        } else {
+            VStack(spacing: 12) { memberPending }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// 白卡头一块：一张会员卡。太阳金往米白里渐，右下角露半个太阳和一圈光环，和上面的太阳星球是同一个太阳。
+    /// 标签小、日期大：一眼看到「到哪天」
+    private func memberPass(compact: Bool) -> some View {
+        let subscription = membership.subscription
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        var tag: String?
+        var caption: String?
+        var value = L10n.pick(zhHans: "已开通", zhHant: "已開通", en: "Active")
+        var note: String?
+        if let subscription {
+            tag = subscription.isYearly ? L10n.pick(zhHans: "年付", zhHant: "年繳", en: "Yearly")
+                                        : L10n.pick(zhHans: "月付", zhHant: "月繳", en: "Monthly")
+        }
+        if let subscription, let graceUntil = subscription.graceUntil {
+            // 扣款失败、在宽限期里：到期日已经过了，不能再说「下次续订」
+            caption = L10n.pick(zhHans: "扣款没成功，会员保留到", zhHant: "扣款沒成功，會員保留到", en: "Payment failed. Pro until")
+            value = Fmt.localized(graceUntil, template: "MMMd")
+            note = L10n.pick(zhHans: "请更新付款方式", zhHant: "請更新付款方式", en: "Update payment")
+        } else if let subscription {
+            let date = Fmt.localized(subscription.expires,
+                                     template: Calendar.current.isDate(subscription.expires, equalTo: .now, toGranularity: .year) ? "MMMd" : "yMMMd")
+            value = date
+            if subscription.isTrial {
+                caption = L10n.pick(zhHans: "免费试用到", zhHant: "免費試用到", en: "Free trial until")
+                if !subscription.willRenew {
+                    note = L10n.pick(zhHans: "不再续订", zhHant: "不再續訂", en: "Won't renew")
+                } else if let plan = membership.plans.first(where: { $0.isYearly == subscription.isYearly }) {
+                    note = L10n.pick(zhHans: "之后 \(price(plan))", zhHant: "之後 \(price(plan))", en: "then \(price(plan))")
+                }
+            } else if subscription.willRenew {
+                caption = L10n.pick(zhHans: "下次续订", zhHant: "下次續訂", en: "Renews on")
+                // 右下角这时空着：写哪个月加入的，订得越久越有分量
+                let month = Fmt.localized(subscription.since, template: "yMMM")
+                note = L10n.pick(zhHans: "\(month)加入", zhHant: "\(month)加入", en: "Member since \(month)")
+            } else {
+                caption = L10n.pick(zhHans: "到期", zhHant: "到期", en: "Ends on")
+                note = L10n.pick(zhHans: "不再续订", zhHant: "不再續訂", en: "Won't renew")
+            }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label {
+                    Text(String(localized: "偶人会员"))
+                } icon: {
+                    Image(systemName: "sparkles").foregroundStyle(Self.warmAccent)
+                }
+                .font(.subheadline.weight(.semibold))
+                Spacer()
+                if let tag {
+                    Text(tag)
+                        .font(.footnote.weight(.bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.white.opacity(0.6), in: Capsule())
+                }
+            }
+            Spacer(minLength: 12)
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let caption {
+                        Text(caption).font(.footnote).foregroundStyle(WhyStyle.text.opacity(0.6))
+                    }
+                    Text(value).font(.title2.weight(.bold))
+                }
+                Spacer()
+                if let note {
+                    Text(note).font(.footnote.weight(.medium)).foregroundStyle(WhyStyle.text.opacity(0.6))
+                }
+            }
+        }
+        .foregroundStyle(WhyStyle.text)
+        .padding(18)
+        .frame(height: compact ? 118 : 138)
+        .background {
+            shape.fill(LinearGradient(colors: [Poster.sun.mix(with: .white, by: 0.15), Poster.cream],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(alignment: .bottomTrailing) {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.5), lineWidth: 1.5).frame(width: 190, height: 190)
+                        Circle().fill(.white.opacity(0.35)).frame(width: 130, height: 130)
+                    }
+                    .offset(x: 50, y: 60)
+                }
+                .clipShape(shape)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 会员有哪几样：三格并排，图标、量（大）、名字（小），三格一样大。对外都不说上限次数
+    private func memberBenefits(compact: Bool) -> some View {
+        let items: [(Benefit, String)] = [(.plan, "calendar"), (.ask, "bubble.left.and.bubble.right"), (.patterns, "waveform.path.ecg")]
+        return HStack(spacing: 10) {
+            ForEach(items, id: \.1) { benefit, icon in
+                let row = entry(benefit)
+                VStack(spacing: compact ? 4 : 6) {
+                    Image(systemName: icon)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Self.warmAccent)
+                        .frame(height: 24)
+                    Text(row.pro).font(.headline)
+                    Text(row.name).font(.footnote).foregroundStyle(WhyStyle.text2)
+                }
+                .foregroundStyle(WhyStyle.text)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, compact ? 12 : 16)
+                .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    /// 还没开通：没开偶人 AI 先请他开（同意后顺手和后台确认）；开了就是确认中的转圈或「再确认一次」
+    @ViewBuilder private var memberPending: some View {
+        if aiConsentRaw != AIConsent.granted.rawValue {
+            consentPrompt
+        } else if isSyncing || membership.isActivating {
+            ProgressView(L10n.pick(zhHans: "正在确认会员", zhHant: "正在確認會員", en: "Confirming Dollman Pro"))
+                .font(.subheadline)
+                .frame(height: 50)
+        } else {
+            Text(L10n.pick(zhHans: "购买已确认，会员权益还在开通中。", zhHant: "購買已確認，會員權益還在開通中。",
+                           en: "Purchase confirmed. Dollman Pro is still activating."))
+                .font(.subheadline).foregroundStyle(.secondary)
+            PrimarySheetButton(title: L10n.pick(zhHans: "再确认一次", zhHant: "再確認一次", en: "Check Again")) {
+                Task { await sync() }
+            }
+        }
+    }
+
+    /// 请会员开偶人 AI：开 AI 等于同意把健康摘要发给在线 AI，和对话页、排课弹窗一样，先把说明摆出来再让人点同意
+    /// 上面已有会员卡时（开通了、只是关了 AI）开头那句说短些，卡已经说了会员生效
+    @ViewBuilder private var consentPrompt: some View {
+        Text(membership.isActivated
+             ? L10n.pick(zhHans: "开启「偶人 AI」，就能排课和提问。", zhHant: "開啟「偶人 AI」，就能排課和提問。",
+                         en: "Turn on Dollman AI to plan and ask.")
+             : L10n.pick(zhHans: "个人规律已经全部解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
+                         zhHant: "個人規律已經全部解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
+                         en: "All body patterns are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
+            .font(.subheadline).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        Text(AIConsent.disclosure)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        PrimarySheetButton(title: L10n.pick(zhHans: "同意并开启", zhHant: "同意並開啟", en: "Agree & Enable")) {
+            AIConsent.current = .granted
+            aiConsentRaw = AIConsent.granted.rawValue
+            // 后台已经认了这份会员（没开 AI 时也会上报凭证）：取一下额度就好，不用再报一次，免得弱网时误报连不上
+            if membership.isActivated {
+                Task { await membership.loadUsage() }
+            } else {
+                Task { await sync() }
+            }
+        }
+    }
+
+    /// 会员页天上的大标题和下面那句（还差一步时只有标题）
+    private var memberHeadline: (title: String, line: String?) {
+        guard membership.isActivated else {
             return (L10n.pick(zhHans: "还差一步就好", zhHant: "還差一步就好", en: "Almost there"), nil)
         }
-        return (L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"),
-                L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Dollman Pro is active"))
+        // 开通了但没开偶人 AI：会员是生效的，只是提问和排课用不上，不说「想问就问」
+        guard aiConsentRaw == AIConsent.granted.rawValue else {
+            return (L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Dollman Pro is active"), nil)
+        }
+        return (L10n.pick(zhHans: "会员已生效", zhHant: "會員已生效", en: "Dollman Pro is active"),
+                L10n.pick(zhHans: "想问就问，想排就排", zhHant: "想問就問，想排就排", en: "Ask and plan as much as you like"))
     }
 
     // MARK: - 购买和恢复
@@ -585,9 +698,20 @@ struct PaywallView: View {
     private func sync() async {
         if await syncing({ await membership.resync() }) {
             unlocked()
+        } else if !membership.isPro {
+            feedback = noSubscriptionMessage
+        } else if membership.activationRejected {
+            feedback = L10n.pick(zhHans: "没能确认这笔订阅。可以点「管理订阅」看看状态，一直不行的话在设置的「反馈与支持」里告诉我们。",
+                                 zhHant: "沒能確認這筆訂閱。可以點「管理訂閱」看看狀態，一直不行的話在設定的「回饋與支援」裡告訴我們。",
+                                 en: "We couldn't confirm this subscription. Check it in Manage subscription, or reach us via Feedback & Support in Settings.")
         } else {
             feedback = unavailableMessage
         }
+    }
+
+    private var noSubscriptionMessage: String {
+        L10n.pick(zhHans: "这个 Apple 账户下没有有效的订阅。", zhHant: "這個 Apple 帳戶下沒有有效的訂閱。",
+                  en: "There is no active subscription for this Apple Account.")
     }
 
     private func restore() async {
@@ -595,8 +719,7 @@ struct PaywallView: View {
         case .restored:
             unlocked()
         case .notFound:
-            feedback = L10n.pick(zhHans: "这个 Apple 账户下没有有效的订阅。", zhHant: "這個 Apple 帳戶下沒有有效的訂閱。",
-                                 en: "There is no active subscription for this Apple Account.")
+            feedback = noSubscriptionMessage
         case .unavailable:
             feedback = unavailableMessage
         case .activationPending, .cancelled:
@@ -643,9 +766,9 @@ private final class HeroBeat {
 
 private struct HeroScene: View {
     let beat: HeroBeat
-    /// 只说这一句、不跟着节拍换，偶人一直眯眼笑（会员页）
-    var fixedLine: String?
     var dollSize: CGFloat = 76
+    /// 会员页：站在球顶眯眼笑招手，不演
+    var resting = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -661,17 +784,7 @@ private struct HeroScene: View {
     }
 
     var body: some View {
-        Group {
-            if let fixedLine {
-                // 会员页：只说一句、一直眯眼笑，不演
-                VStack(spacing: 14) {
-                    HeroBubble(line: fixedLine, reduceMotion: reduceMotion)
-                    DollView(pose: .waving, size: dollSize, expression: .happy)
-                }
-            } else {
-                SceneDoll(beat: beat, size: dollSize, animated: !reduceMotion)
-            }
-        }
+        SceneDoll(beat: beat, size: dollSize, animated: !reduceMotion, resting: resting)
         .padding(.horizontal, 16)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -766,10 +879,13 @@ private struct SceneDoll: View {
     let beat: HeroBeat
     let size: CGFloat
     let animated: Bool
+    /// 站好、眯眼笑（会员页）
+    var resting = false
 
     var body: some View {
         TimelineView(.animation(paused: !animated)) { context in
-            let f = beat.frame(at: context.date, animated: animated)
+            let f = resting ? HeroMotion.resting(t: animated ? context.date.timeIntervalSinceReferenceDate : 0)
+                            : beat.frame(at: context.date, animated: animated)
             stage(f)
         }
     }
@@ -1164,6 +1280,14 @@ private enum HeroMotion {
         }
     }
 
+    /// 会员页：站在球顶眯眼笑，轻轻呼吸，举着的那只手慢慢摇。t 为 0 时就是站好的那一帧
+    static func resting(t: Double) -> Frame {
+        var f = Frame(face: .happy)
+        f.squash += 0.012 * sin(2 * .pi * t / 2.2)
+        f.right = restRight + 10 * sin(2 * .pi * t / 1.8)
+        return f
+    }
+
     static func frame(scene: Int, t: Double) -> Frame {
         var f: Frame
         switch scene {
@@ -1359,48 +1483,4 @@ private enum HeroMotion {
 
     private static func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
     private static func mix(_ a: Double, _ b: Double, _ k: Double) -> Double { a + (b - a) * k }
-}
-
-/// 偶人头顶的一句话：白底小气泡，带一颗 AI 的小星星。
-/// 换句分三步走：旧字淡出 → 胶囊用不回弹的弹簧伸缩到新句的宽度 → 新字淡入。
-/// 每步自己推进，不靠转场：转场的延时会被外面的动画盖掉，新旧两句叠在一起
-private struct HeroBubble: View {
-    let line: String
-    let reduceMotion: Bool
-
-    @State private var shown: String?
-    @State private var textOpacity: Double = 1
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "sparkles")
-                .font(.caption2.weight(.bold))
-            Text(shown ?? line)
-                .font(.footnote.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                // 换字发生在看不见的时候，不要系统再把新旧两句的字形插值一遍
-                .contentTransition(.identity)
-                .opacity(textOpacity)
-        }
-        .foregroundStyle(Color.ink)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(.white, in: Capsule())
-        .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
-        .task(id: line) { await show(line) }
-    }
-
-    private func show(_ next: String) async {
-        guard let current = shown, current != next, !reduceMotion else {
-            shown = next
-            textOpacity = 1
-            return
-        }
-        withAnimation(.easeIn(duration: 0.16)) { textOpacity = 0 }
-        guard (try? await Task.sleep(for: .seconds(0.16))) != nil else { return }
-        withAnimation(.spring(response: 0.4, dampingFraction: 1)) { shown = next }
-        guard (try? await Task.sleep(for: .seconds(0.22))) != nil else { return }
-        withAnimation(.easeOut(duration: 0.26)) { textOpacity = 1 }
-    }
 }
