@@ -386,9 +386,12 @@ struct SettingsView: View {
                         .minimumScaleFactor(0.75)
                         .contentTransition(.opacity)
                 }
-                Toggle("iCloud 同步", isOn: $syncOn)
+                // 没登录 iCloud 时开关显示成关着、点不了：开着却写「未登录」像是开了没用。
+                // 心里那个「开」还留着，登录后照常自动同步（卡片下面那句说的）
+                Toggle("iCloud 同步", isOn: noICloudAccount ? .constant(false) : $syncOn)
                     .labelsHidden()
                     .tint(Color.done)
+                    .disabled(noICloudAccount)
             }
             .settingsRowFrame()
         }
@@ -400,12 +403,18 @@ struct SettingsView: View {
         .onChange(of: syncStatus.phase) { syncOn = CloudSync.isEnabled }
     }
 
+    private var noICloudAccount: Bool {
+        if syncOn, case .noAccount = syncStatus.phase { return true }
+        return false
+    }
+
     /// 开关左边的一句状态：同步中、上次什么时候同步；出状况时说是什么问题，用提醒橙。关着时不说
     private var syncStatusText: (text: String, isProblem: Bool)? {
         guard syncOn else { return nil }
         switch syncStatus.phase {
         case .noAccount:
-            return (L10n.pick(zhHans: "未登录", zhHant: "未登入", en: "Not Signed In"), true)
+            // 没登录不是出错，开关也灰着：用普通灰字，不用提醒橙
+            return (L10n.pick(zhHans: "未登录", zhHant: "未登入", en: "Not Signed In"), false)
         case .quotaExceeded:
             return (L10n.pick(zhHans: "空间不足", zhHant: "空間不足", en: "Storage Full"), true)
         case .unreachable:

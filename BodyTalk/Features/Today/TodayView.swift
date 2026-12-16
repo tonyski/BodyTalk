@@ -36,6 +36,9 @@ struct TodayView: View {
     @State private var voice = DollVoice()
     /// 标上今天练完了几次：每加一次偶人庆祝一下
     @State private var celebrations = 0
+    /// 这次打开已经主动说过一件事（好消息或「按住我」）：同一次打开里不再说第二件，
+    /// 翻回首页看到的是今天的正文，不是又一句插话。退到后台再回来算新的一次
+    @State private var spokeUpThisVisit = false
     /// 偶人的大小跟着屏幕剩余空间走：首页要一屏放下，不靠滚动。见 fitDoll
     @State private var dollSize: CGFloat = Self.maxDollSize
     /// 偶人长到最大后还剩的高度：上下平分，见 forecast
@@ -195,7 +198,10 @@ struct TodayView: View {
             if now == .today { speakUp() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { model.didEnterBackground() }
+            if phase == .background {
+                model.didEnterBackground()
+                spokeUpThisVisit = false
+            }
             // 回到首页：之前点了要推送、通知被拒，去系统设置打开后回来，直接开上并说一声
             if phase == .active {
                 Task {
@@ -966,15 +972,18 @@ struct TodayView: View {
             celebrations += 1
             return
         }
+        guard !spokeUpThisVisit else { return }
         // 只看今天的记录：不拿前几天的事当今天说
         let isToday = model.days.last?.id == snapshot.summary.date
         let highlights = isToday ? Highlights.moments(model.days) : []
         if voice.tellNews(highlights, headline: model.headline, isDemo: model.isDemo) {
+            spokeUpThisVisit = true
             return
         }
         // 没别的事要说：有静息心率、还没摸过心跳的人，偶人邀请一次「按住我」
-        if DollEasterEgg.Heartbeat(summary: snapshot.summary) != nil {
-            voice.inviteHeartbeat(isDemo: model.isDemo)
+        if DollEasterEgg.Heartbeat(summary: snapshot.summary) != nil,
+           voice.inviteHeartbeat(isDemo: model.isDemo) {
+            spokeUpThisVisit = true
         }
     }
 

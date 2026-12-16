@@ -554,7 +554,13 @@ private struct SignalReading {
             if signal.hasData, let hrv = s.hrv3d, let base = s.hrvBaseline {
                 value = Fmt.int(hrv)
                 unit = "ms"
-                caption = L10n.pick(zhHans: "3 日均值，平时 \(Fmt.int(base))", zhHant: "3 日均值，平時 \(Fmt.int(base))", en: "3-day avg · usual \(Fmt.int(base))")
+                // 各项都没偏离、只因 HRV 比平时低一点没给晴：点在正常区里看不出原因，这里说一句
+                let onlyHRVHeldBack = snapshot.assessment.signals.allSatisfy { !$0.isAbnormal }
+                    && s.weather == .cloudy && hrv < base * (1 - c.sunnyHRVTolerance)
+                caption = onlyHRVHeldBack
+                    ? L10n.pick(zhHans: "平时 \(Fmt.int(base))，略低就不算晴", zhHant: "平時 \(Fmt.int(base))，略低就不算晴",
+                                en: "Usual \(Fmt.int(base)) · a bit low, not sunny")
+                    : L10n.pick(zhHans: "3 日均值，平时 \(Fmt.int(base))", zhHant: "3 日均值，平時 \(Fmt.int(base))", en: "3-day avg · usual \(Fmt.int(base))")
                 gauge = GaugeModel(delta: hrv / base - 1, limit: c.hrvDropRatio, offIsLow: true)
             } else if snapshot.hasWatchData, snapshot.isSimplified {
                 let days = min(snapshot.baselineDays, c.minBaselineDays)
