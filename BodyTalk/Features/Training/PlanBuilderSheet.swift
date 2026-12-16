@@ -130,37 +130,25 @@ struct PlanBuilderSheet: View {
         return hint + L10n.pick(zhHans: " · 免费还剩 \(left) 次", zhHant: " · 免費還剩 \(left) 次", en: " · \(left) free left")
     }
 
+    /// 右边的小字只交代格子里看不出来的事：是谁替你选的、不选会怎样。选中了几项格子上看得见，不再报数
     private var sportsHint: String {
         if totalSelectedCount == 0 {
             if inferredSports.isEmpty {
-                return L10n.pick(zhHans: "可多选 · 不选按综合排", zhHant: "可多選 · 不選按綜合排", en: "Multi-select · Mixed if empty")
+                return L10n.pick(zhHans: "可多选，不选就综合排", zhHant: "可多選，不選就綜合排", en: "Multi-select · Mixed if empty")
             }
             let list = L10n.list(inferredSports.map(\.title))
-            return L10n.pick(zhHans: "不选按\(list)排", zhHant: "不選按\(list)排", en: "Uses \(list) if empty")
+            return L10n.pick(zhHans: "不选就按\(list)排", zhHant: "不選就按\(list)排", en: "Uses \(list) if empty")
         }
         if !hasProfile, selectedCustomSports.isEmpty, !inferredSports.isEmpty, orderedSports == inferredSports {
-            return L10n.pick(zhHans: "按最近的训练记录选的 · 可多选", zhHant: "按最近的訓練記錄選的 · 可多選", en: "From recent workouts · Multi-select")
+            return L10n.pick(zhHans: "按你最近练的选好了", zhHant: "按你最近練的選好了", en: "Picked from your recent workouts")
         }
-        return L10n.pick(
-            zhHans: "已选 \(totalSelectedCount) 项 · 可多选",
-            zhHant: "已選 \(totalSelectedCount) 項 · 可多選",
-            en: "\(totalSelectedCount) selected · Multi-select"
-        )
+        return L10n.pick(zhHans: "可多选", zhHant: "可多選", en: "Multi-select")
     }
 
-    private var daysHint: String {
-        if let inferredDays, days == inferredDays {
-            return L10n.pick(
-                zhHans: "\(days) 天 · 按近 4 周习惯",
-                zhHant: "\(days) 天 · 按近 4 週習慣",
-                en: "\(days) \(days == 1 ? "day" : "days") · Your 4-week habit"
-            )
-        }
-        return L10n.pick(
-            zhHans: "\(days) 天",
-            zhHant: "\(days) 天",
-            en: "\(days) \(days == 1 ? "day" : "days")"
-        )
+    /// 天数是按习惯推出来的才说一句；自己改过就不出声，选择条上已经高亮了
+    private var daysHint: String? {
+        guard let inferredDays, days == inferredDays else { return nil }
+        return L10n.pick(zhHans: "按你近 4 周的习惯", zhHant: "按你近 4 週的習慣", en: "Based on your last 4 weeks")
     }
 
     var body: some View {
