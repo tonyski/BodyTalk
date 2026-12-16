@@ -130,6 +130,8 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     @ViewBuilder let content: () -> Content
 
     @State private var sheetHeight: CGFloat
+    /// 弹窗底部的安全区（Home 条那一截）
+    @State private var bottomInset: CGFloat = 0
 
     init(
         title: String,
@@ -163,14 +165,25 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(sheetHeight)])
+        // 内容从顶上排，铺进底部安全区也不会被盖住；量出安全区多高，iOS 26 给弹窗高度扣掉
+        .ignoresSafeArea(.container, edges: .bottom)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+        .presentationDetents([.height(fittedHeight)])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
         .presentationBackground {
             Rectangle()
                 .fill(.regularMaterial)
                 .overlay(Color(uiColor: .systemGroupedBackground).opacity(0.7))
         }
+    }
+}
+
+extension FittedSheet {
+    /// iOS 26 的半屏弹窗悬浮在屏幕上方，底边已经离开 Home 条：不再整段让出安全区，
+    /// 只留一点，底下的空和左右边距差不多，不头重脚轻。iOS 18 的弹窗贴着屏幕底，照旧让出安全区
+    private var fittedHeight: CGFloat {
+        guard #available(iOS 26, *) else { return sheetHeight }
+        return sheetHeight - max(bottomInset - 16, 0)
     }
 }
 
