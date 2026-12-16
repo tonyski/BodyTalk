@@ -1,6 +1,6 @@
 import Foundation
 
-/// 月度回顾：每月 1 号 20:00（1 号是周日就推到 2 号）以后，第一次打开 App 时写上个月的回顾并存下。
+/// 月度回顾：寄出那天（下个月 1 号，1 号是周日推到 2 号）第一次打开 App 时写上个月的回顾并存下，20:00 以后才露出来。
 /// 月历、三个数、规律都在本机算；偶人那几句交给 AI，没同意、没网或出错时用本地模板
 enum MonthReviewService {
     @MainActor
@@ -13,7 +13,7 @@ enum MonthReviewService {
         let calendar = Calendar.current
         let due = force
             ? MonthReviewRules.previousMonth(MonthReviewRules.firstOfMonth(DayKey(now, calendar: calendar)))
-            : MonthReviewRules.dueMonth(now: now, calendar: calendar)
+            : MonthReviewRules.writableMonth(now: now, calendar: calendar)
         guard let first = due else { return nil }
         let month = MonthReviewRules.monthKey(first)
         guard force || !SharedStore.loadMonthReviews(demo: demo).contains(where: { $0.month == month }) else { return nil }

@@ -37,6 +37,15 @@ struct MonthReviewTests {
         #expect(MonthReviewRules.dueMonth(now: date(2027, 1, 15), calendar: calendar) == DayKey(year: 2026, month: 12, day: 1))
     }
 
+    @Test func writesOnReleaseDayButShowsAtEight() {
+        // 12 月 1 号白天就能先写 11 月的，20:00 才露出
+        #expect(MonthReviewRules.writableMonth(now: date(2026, 11, 30, hour: 23), calendar: calendar) == DayKey(year: 2026, month: 10, day: 1))
+        #expect(MonthReviewRules.writableMonth(now: date(2026, 12, 1, hour: 9), calendar: calendar) == DayKey(year: 2026, month: 11, day: 1))
+        // 11 月 1 号是周日：10 月的到 2 号才写
+        #expect(MonthReviewRules.writableMonth(now: date(2026, 11, 1, hour: 21), calendar: calendar) == DayKey(year: 2026, month: 9, day: 1))
+        #expect(MonthReviewRules.writableMonth(now: date(2026, 11, 2, hour: 8), calendar: calendar) == DayKey(year: 2026, month: 10, day: 1))
+    }
+
     /// 2026 年 8 月 1 号是周六：月历前面要空几格，31 天都在
     @Test func augustStartsOnSaturday() {
         let august = DayKey(year: 2026, month: 8, day: 1)

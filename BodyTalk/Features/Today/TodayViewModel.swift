@@ -1031,7 +1031,9 @@ final class TodayViewModel {
 
     private func applyLetters(_ loaded: [Letter]) {
         letters = loaded
-        monthReviews = SharedStore.loadMonthReviews(demo: isDemo)
+        // 寄出那天白天就写好了，到 20:00 才露出来（列表、记录页的卡、红点都看这份）
+        let now = Date()
+        monthReviews = SharedStore.loadMonthReviews(demo: isDemo).filter { MonthReviewRules.isReleased($0, now: now) }
         hasUnreadLetter = loaded.count > seenLetters
     }
 

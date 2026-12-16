@@ -61,6 +61,8 @@ struct MonthReviewView: View {
                 ShareLink(
                     item: shareImage,
                     subject: Text(title),
+                    // 和分享天气卡一样附一句话和 App Store 链接
+                    message: Text(shareMessage),
                     preview: SharePreview(title, image: shareImage)
                 ) {
                     circleIcon("square.and.arrow.up", size: 14)
@@ -102,6 +104,15 @@ struct MonthReviewView: View {
                 : MonthReviewTemplate.nextStep(
                     review.stats, pattern: nil,
                     nextMonthName: first.map(MonthReviewRules.nextMonthName) ?? ""))
+    }
+
+    private var shareMessage: String {
+        let url = WeatherShareCard.appStoreURL
+        return L10n.pick(
+            zhHans: "这是偶人帮我记的\(monthName)身体天气。每天一句话，今天身体是晴是雨：\(url)",
+            zhHant: "這是偶人幫我記的\(monthName)身體天氣。每天一句話，今天身體是晴是雨：\(url)",
+            en: "My \(monthName) body weather, kept by Dollman. Your body's daily forecast: \(url)"
+        )
     }
 
     private var title: String {
@@ -245,7 +256,7 @@ struct MonthStatsRow: View {
         HStack(spacing: 10) {
             tile(
                 value: stats.sunny,
-                label: L10n.pick(zhHans: "晴天", zhHant: "晴天", en: "Sunny days"),
+                label: L10n.pick(zhHans: "晴天", zhHant: "晴天", en: "Sunny"),
                 note: comparison
             )
             tile(value: stats.trainedDays, label: L10n.pick(zhHans: "练了", zhHant: "練了", en: "Trained"), note: nil)
@@ -317,11 +328,8 @@ struct MonthReviewShareCard: View {
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text(L10n.pick(
-                        zhHans: "我\(monthName)的身体天气",
-                        zhHant: "我\(monthName)的身體天氣",
-                        en: "My body weather in \(monthName)"
-                    ))
+                    // 标题已经有月份，副标题不再说一遍
+                    Text(L10n.pick(zhHans: "我的身体天气", zhHant: "我的身體天氣", en: "My body weather"))
                     .font(.system(size: 14, weight: .medium))
                     .opacity(0.8)
                 }
@@ -329,6 +337,8 @@ struct MonthReviewShareCard: View {
                 DollView(pose: .init(weather: dominant), size: 56)
                     .frame(width: 56, height: 56)
             }
+            // 月历和数字在标题和落款之间居中：5 行的月份不会在数字下面空出一大块
+            Spacer(minLength: 0)
             if let first = review.firstDay {
                 MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn, dotSize: 24)
                     .padding(12)

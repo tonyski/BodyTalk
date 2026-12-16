@@ -105,22 +105,39 @@ enum MonthReviewRules {
         (0 ..< dayCount(first)).map { first.adding(days: $0) }
     }
 
-    /// `first` 这个月的回顾什么时候寄：下个月 1 号 20:00；1 号是周日（那晚有周日来信）就推到 2 号
-    static func releaseDate(for first: DayKey, calendar: Calendar = .current) -> Date? {
+    /// `first` 这个月的回顾在哪天寄：下个月 1 号；1 号是周日（那晚有周日来信）就推到 2 号。返回那天 0 点
+    static func releaseDay(for first: DayKey, calendar: Calendar = .current) -> Date {
         let nextFirst = firstOfMonth(first.adding(days: dayCount(first)))
-        var day = nextFirst.startOfDay(in: calendar)
-        if calendar.component(.weekday, from: day) == 1 {
-            day = nextFirst.adding(days: 1).startOfDay(in: calendar)
-        }
-        return calendar.date(byAdding: .hour, value: releaseHour, to: day)
+        let day = nextFirst.startOfDay(in: calendar)
+        return calendar.component(.weekday, from: day) == 1 ? nextFirst.adding(days: 1).startOfDay(in: calendar) : day
+    }
+
+    /// `first` 这个月的回顾什么时候寄：寄出那天 20:00
+    static func releaseDate(for first: DayKey, calendar: Calendar = .current) -> Date? {
+        calendar.date(byAdding: .hour, value: releaseHour, to: releaseDay(for: first, calendar: calendar))
     }
 
     /// 现在该有哪个月的回顾了（那个月的 1 号）：最近一个已经到了寄出时间的月份
     static func dueMonth(now: Date, calendar: Calendar = .current) -> DayKey? {
-        let thisMonth = firstOfMonth(DayKey(now, calendar: calendar))
-        let last = previousMonth(thisMonth)
-        guard let release = releaseDate(for: last, calendar: calendar) else { return nil }
-        return now >= release ? last : previousMonth(last)
+        latestMonth(now: now, calendar: calendar) { releaseDate(for: $0, calendar: calendar) }
+    }
+
+    /// 现在可以先写哪个月的回顾了：寄出那天一打开 App 就写好收着，到 20:00 才露出来。
+    /// 点通知进来时多半已经写好，不用当场等 AI（和周日来信 18 点先写、20 点才提醒一个道理）
+    static func writableMonth(now: Date, calendar: Calendar = .current) -> DayKey? {
+        latestMonth(now: now, calendar: calendar) { releaseDay(for: $0, calendar: calendar) }
+    }
+
+    /// 写好的回顾到没到露出的时候
+    static func isReleased(_ review: MonthReview, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let first = review.firstDay, let release = releaseDate(for: first, calendar: calendar) else { return false }
+        return now >= release
+    }
+
+    private static func latestMonth(now: Date, calendar: Calendar, threshold: (DayKey) -> Date?) -> DayKey? {
+        let last = previousMonth(firstOfMonth(DayKey(now, calendar: calendar)))
+        guard let start = threshold(last) else { return nil }
+        return now >= start ? last : previousMonth(last)
     }
 
     /// 开始用的那天够不够早
