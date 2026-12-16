@@ -1,7 +1,7 @@
 // 验证 App 发来的订阅凭证：StoreKit 2 的 Transaction.jwsRepresentation。
 // 步骤对照 Apple 的 app-store-server-library：证书链追溯到 Apple Root CA - G3、
 // 叶子和中间证书带 Apple 的标记扩展、ES256 签名正确，再看交易内容。
-import { sign, verify, X509Certificate } from "node:crypto";
+import { createPublicKey, createVerify, sign, X509Certificate } from "node:crypto";
 import type { Subscription } from "./store.ts";
 
 export interface StoreKitConfig {
@@ -50,6 +50,20 @@ const cachedRootCA = (pem: string): X509Certificate => {
   return cert;
 };
 
+/** ES256 的 r||s（各 32 字节）转成 DER 的 SEQUENCE { INTEGER r, INTEGER s } */
+function p1363ToDer(signature: Buffer): Buffer {
+  if (signature.length !== 64) throw new Error("签名长度不对");
+  const integer = (part: Buffer) => {
+    let start = 0;
+    while (start < part.length - 1 && part[start] === 0) start++;
+    const trimmed = part.subarray(start);
+    const body = trimmed[0]! & 0x80 ? Buffer.concat([Buffer.from([0]), trimmed]) : trimmed;
+    return Buffer.concat([Buffer.from([0x02, body.length]), body]);
+  };
+  const body = Buffer.concat([integer(signature.subarray(0, 32)), integer(signature.subarray(32))]);
+  return Buffer.concat([Buffer.from([0x30, body.length]), body]);
+}
+
 function verifyPayload(config: StoreKitConfig, jws: string, allowLocal = false): Record<string, unknown> {
   const parts = jws.split(".");
   if (parts.length !== 3) throw new Error("凭证格式不对");
@@ -88,12 +102,11 @@ function verifyPayload(config: StoreKitConfig, jws: string, allowLocal = false):
         throw new Error("证书不在有效期内");
       }
     }
-    const signed = verify(
-      "sha256",
-      Buffer.from(`${headerPart}.${payloadPart}`),
-      { key: leaf.publicKey, dsaEncoding: "ieee-p1363" },
-      Buffer.from(signaturePart, "base64url"),
-    );
+    // Workers 的 node:crypto 不认 verify() 里 { key: KeyObject, dsaEncoding } 这种写法，线上会直接抛错：
+    // 跟 attest.ts 一样用 PEM 公钥 + DER 签名（JWS 里的 ES256 签名是 r||s 拼起来的 64 字节）
+    const signed = createVerify("SHA256")
+      .update(`${headerPart}.${payloadPart}`)
+      .verify(createPublicKey(leaf.publicKey.export({ type: "spki", format: "pem" })), p1363ToDer(Buffer.from(signaturePart, "base64url")));
     if (!signed) throw new Error("签名不对");
   }
 

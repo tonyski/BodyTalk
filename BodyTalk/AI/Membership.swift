@@ -63,6 +63,20 @@ final class Membership {
 
     private(set) var isPro = false
     private(set) var isActivated = false
+    /// 会员页白卡上说的订阅状态：哪一档、到哪天、在不在试用、会不会续订
+    struct Subscription: Equatable {
+        let isYearly: Bool
+        /// 第一次开通那天：退订再订、换手机恢复都不变
+        let since: Date
+        let expires: Date
+        let isTrial: Bool
+        let willRenew: Bool
+        /// 扣款失败、还在宽限期里时，会员保留到哪天；不在宽限期是 nil
+        var graceUntil: Date?
+    }
+    private(set) var subscription: Subscription?
+    /// 上一次开通是后台明确不认这份凭证（验不过、已过期），不是网络问题：付费墙据此不说「暂时连不上」
+    private(set) var activationRejected = false
     private(set) var usage: Usage?
     private var confirmedOriginalID: UInt64?
     private var activating: [UInt64: Task<Bool, Never>] = [:]
@@ -109,16 +123,12 @@ final class Membership {
         }
         if let expires = transaction.expirationDate, expires > Date() {
             isPro = true
+            subscription = await Self.describe(transaction)
             return await activate(result, transaction: transaction)
         }
         let latest = await currentEntitlement()
         if latest?.1.id != transaction.id { await transaction.finish() }
-        guard let (latestResult, latestTransaction) = latest else {
-            isActivated = false
-            confirmedOriginalID = nil
-            return false
-        }
-        return await activate(latestResult, transaction: latestTransaction)
+        return await activate(latest)
     }
 
     func restore() async -> RestoreOutcome {
@@ -141,7 +151,12 @@ final class Membership {
     }
 
     func resync() async -> Bool {
-        guard let (result, transaction) = await currentEntitlement() else {
+        await activate(await currentEntitlement())
+    }
+
+    /// 拿当前有效的那笔订阅去后台开通；一笔都没有就清掉开通状态
+    private func activate(_ entitlement: (VerificationResult<Transaction>, Transaction)?) async -> Bool {
+        guard let (result, transaction) = entitlement else {
             isActivated = false
             confirmedOriginalID = nil
             return false
@@ -162,12 +177,15 @@ final class Membership {
             let data = try await send(path: "subscription", transaction: result.jwsRepresentation)
             let reply = try JSONDecoder().decode(SubscriptionResponse.self, from: data)
             usage = try? JSONDecoder().decode(Usage.self, from: data)
+            activationRejected = !reply.pro
             guard isPro else { return false }
             isActivated = reply.pro
             confirmedOriginalID = reply.pro ? transaction.originalID : nil
             if reply.pro { await transaction.finish() }
             return reply.pro
         } catch {
+            // 400：后台验过了、不认；其它（断网、超时、503）都算暂时的
+            activationRejected = error as? AIError == .badResponse(status: 400)
             if confirmedOriginalID != transaction.originalID { isActivated = false }
             return false
         }
@@ -227,7 +245,22 @@ final class Membership {
             }
         }
         isPro = latest != nil
+        subscription = if let transaction = latest?.1 { await Self.describe(transaction) } else { nil }
         return latest
+    }
+
+    private static func describe(_ transaction: Transaction) async -> Subscription? {
+        guard let expires = transaction.expirationDate else { return nil }
+        // 退订了就不说「自动续订」；查不到续订信息时按会续订说（订阅默认就是续订）
+        var willRenew = true
+        var graceUntil: Date?
+        if let status = await transaction.subscriptionStatus, case .verified(let renewal) = status.renewalInfo {
+            willRenew = renewal.willAutoRenew
+            if status.state == .inGracePeriod { graceUntil = renewal.gracePeriodExpirationDate }
+        }
+        return Subscription(isYearly: transaction.productID == productIDs[0], since: transaction.originalPurchaseDate, expires: expires,
+                            isTrial: transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial,
+                            willRenew: willRenew, graceUntil: graceUntil)
     }
 
     /// 年付比按月付省多少，用 StoreKit 拿到的当地价格算，各地区都准。往下取整，不夸大
