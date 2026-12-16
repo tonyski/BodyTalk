@@ -156,6 +156,10 @@ struct RecordsPage: View {
                         workoutContext: workoutContext
                     )
                 }
+                // 高度和底色写在导航栈外面（同档案页、近 7 天训练）：写在里面要晚一帧才生效，
+                // 弹层会先整屏空白再缩回半屏，也没有从底下滑上来的动画
+                .presentationDetents([.medium, .large])
+                .readingSheetBackground()
             case .allRecords:
                 AllRecordsArchiveSheet(
                     records: allDays.reversed(),

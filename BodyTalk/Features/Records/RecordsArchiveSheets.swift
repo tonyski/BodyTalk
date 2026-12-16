@@ -166,8 +166,7 @@ struct DayRecordDetailSheet: View {
             WorkoutDetailView(workout: workout, context: workoutContext, allowsAI: false)
                 .pushedInSheet()
         }
-        .rootSheetDetents([.medium, .large])
-        .readingSheetBackground()
+        // 弹层高度和底色由弹出方在导航栈外面定（见 RecordsPage、档案页），写在这里会晚一帧、吃掉弹出动画
     }
 
     private func metricRow(_ title: String, value: String, baseline: String?, alert: String?) -> some View {
