@@ -17,7 +17,7 @@ struct SyncRecord: Codable, Sendable, Equatable {
 struct DaysChunk: Codable, Equatable { var days: [DayRecord] }
 /// 周日来信：每年一条
 struct LettersChunk: Codable, Equatable { var letters: [Letter] }
-/// 月度回顾：每年一条。单独一类记录名（months-），旧版本不认识会跳过，不会混进周日来信里
+/// 月度回顾：每年一条。单独一类记录名（months-），不混进周日来信里
 struct MonthsChunk: Codable, Equatable { var months: [MonthReview] }
 /// 档案、记忆、安排、近期状态：整条谁新用谁。nil 也要传，表示用户清掉了
 struct ValueChunk<Value: Codable & Equatable>: Codable, Equatable { var value: Value? }

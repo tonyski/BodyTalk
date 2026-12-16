@@ -28,7 +28,6 @@ struct RecordsPage: View {
     @State private var sheetMemory = UserMemory()
     @State private var showingPaywall = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
@@ -232,20 +231,25 @@ struct RecordsPage: View {
 
     private func verdictHeader(verdict: BodyPatterns.Verdict, showsRangeToggle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            // 无障碍大字号下标题和 14/30 切换挤不下一行：切换单独放到标题下面
-            if dynamicTypeSize.isAccessibilitySize {
-                verdictTitle(verdict)
+            HStack(alignment: .center, spacing: 8) {
+                Text(verdict.title)
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 8)
                 if showsRangeToggle {
-                    rangeToggle
-                }
-            } else {
-                HStack(alignment: .center, spacing: 8) {
-                    verdictTitle(verdict)
-                    Spacer(minLength: 8)
-                    if showsRangeToggle {
-                        rangeToggle
-                            .padding(.vertical, -6)
+                    HStack(spacing: 2) {
+                        rangePill(14, title: "14 天")
+                        rangePill(30, title: "30 天")
                     }
+                    .padding(3)
+                    .background {
+                        Capsule()
+                            .fill(.black.opacity(0.22))
+                            .frame(height: 32)
+                    }
+                    .padding(.vertical, -6)
                 }
             }
 
@@ -258,27 +262,6 @@ struct RecordsPage: View {
         }
         // 只让文字往里缩 4pt；右侧切换贴齐 20pt 页边
         .padding(.leading, 4)
-    }
-
-    private func verdictTitle(_ verdict: BodyPatterns.Verdict) -> some View {
-        Text(verdict.title)
-            .font(.system(.title2, design: .rounded).weight(.bold))
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-            .minimumScaleFactor(0.8)
-            .contentTransition(.opacity)
-    }
-
-    private var rangeToggle: some View {
-        HStack(spacing: 2) {
-            rangePill(14, title: "14 天")
-            rangePill(30, title: "30 天")
-        }
-        .padding(3)
-        .background {
-            Capsule()
-                .fill(.black.opacity(0.22))
-                .frame(height: 32)
-        }
     }
 
     private func rangePill(_ days: Int, title: LocalizedStringKey) -> some View {
