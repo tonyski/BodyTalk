@@ -35,6 +35,8 @@ struct HomePager: View {
     /// 从来信列表点开的月度回顾；关上后回到列表
     @State private var activeMonthReview: MonthReview?
     @State private var monthReviewFromArchive = false
+    /// 点开的是最新一份：关上时才记为看过（和记录页一样，打开时不让记录页顶上的卡跳走）
+    @State private var markMonthSeenOnClose = false
     /// 这封信是从历史列表点开的：收起后回到列表，接着翻下一封
     @State private var letterOpenedFromArchive = false
     /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
@@ -201,6 +203,10 @@ struct HomePager: View {
         }
         // 从来信列表点开的月度回顾：关上后回到列表，和信一样
         .sheet(item: $activeMonthReview, onDismiss: {
+            if markMonthSeenOnClose {
+                markMonthSeenOnClose = false
+                withAnimation(.smooth) { model.markMonthReviewSeen() }
+            }
             if monthReviewFromArchive { showLettersArchive = true }
             monthReviewFromArchive = false
         }) { review in
@@ -282,7 +288,7 @@ struct HomePager: View {
         let wasShowingArchive = showLettersArchive
         monthReviewFromArchive = wasShowingArchive
         showLettersArchive = false
-        if review.month == model.monthReviews.first?.month { model.markMonthReviewSeen() }
+        markMonthSeenOnClose = review.month == model.monthReviews.first?.month
         Task {
             if wasShowingArchive { try? await Task.sleep(for: .milliseconds(320)) }
             activeMonthReview = review

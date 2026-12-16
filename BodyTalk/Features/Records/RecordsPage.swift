@@ -140,9 +140,6 @@ struct RecordsPage: View {
             guard let latest = model.monthReviews.first else { return }
             sheet = .monthReview(latest)
         }
-        .onChange(of: sheet?.id) { _, id in
-            if id?.hasPrefix("month-") == true { model.markMonthReviewSeen() }
-        }
         .onChange(of: dismissSheetRequest) {
             nextSheet = nil
             sheet = nil
@@ -217,6 +214,11 @@ struct RecordsPage: View {
     private func sheetDismissed() {
         let dismissed = lastSheet
         lastSheet = nil
+        // 关上回顾才算看过：打开时就标记，顶上的卡会在弹窗拉起的同时跳走。
+        // 关上后再动画挪到最下面，回到记录页能看到红点消失、卡片归位
+        if case .monthReview = dismissed {
+            withAnimation(.smooth) { model.markMonthReviewSeen() }
+        }
         if let next = nextSheet {
             nextSheet = nil
             sheet = next
