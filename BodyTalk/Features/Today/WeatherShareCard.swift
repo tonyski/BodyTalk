@@ -85,7 +85,7 @@ struct WeatherShareCard: View {
         L10n.pick(
             zhHans: "偶人说我今天是「\(weather.name)」。每天一句话，今天身体是晴是雨：\(appStoreURL)",
             zhHant: "偶人說我今天是「\(weather.name)」。每天一句話，今天身體是晴是雨：\(appStoreURL)",
-            en: "Dollman says I'm \(weather.name.lowercased()) today. Your body's daily forecast: \(appStoreURL)"
+            en: "Dollman says my body weather today is \(weather.name). Your body's daily forecast: \(appStoreURL)"
         )
     }
 
