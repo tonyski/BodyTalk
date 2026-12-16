@@ -64,7 +64,7 @@ final class Membership {
     private(set) var isPro = false
     private(set) var isActivated = false
     /// 会员页白卡上说的订阅状态：哪一档、到哪天、在不在试用、会不会续订
-    struct Subscription: Equatable {
+    struct Subscription: Equatable, Codable {
         let isYearly: Bool
         /// 第一次开通那天：退订再订、换手机恢复都不变
         let since: Date
@@ -90,7 +90,37 @@ final class Membership {
     private var products: [Product] = []
     private var updates: Task<Void, Never>?
 
-    private init() {}
+    /// 上次确认过的会员状态。启动时先用它：读 StoreKit、等后台都要时间，
+    /// 刚打开 App 就点进会员页时，不会先闪一下付费墙、再闪「正在确认会员」
+    private struct Snapshot: Codable {
+        let subscription: Subscription
+        /// 后台认过的那份订阅；没认过是 nil
+        let activatedOriginalID: UInt64?
+    }
+    private static let snapshotKey = "membership.snapshot"
+
+    private init() {
+        guard let data = UserDefaults.standard.data(forKey: Self.snapshotKey),
+              let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data)
+        else { return }
+        let last = snapshot.subscription
+        // 到期了又不续订的不再算；会续订的先当还在（续费记录可能还没到手机上），StoreKit 读完再定
+        guard last.willRenew || (last.graceUntil ?? last.expires) > .now else { return }
+        isPro = true
+        subscription = last
+        isActivated = snapshot.activatedOriginalID != nil
+        confirmedOriginalID = snapshot.activatedOriginalID
+    }
+
+    private func saveSnapshot() {
+        if isPro, let subscription,
+           let data = try? JSONEncoder().encode(Snapshot(subscription: subscription,
+                                                         activatedOriginalID: isActivated ? confirmedOriginalID : nil)) {
+            UserDefaults.standard.set(data, forKey: Self.snapshotKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.snapshotKey)
+        }
+    }
 
     /// App 启动时调用：读一次当前订阅，并一直听续费、退款、在别的设备上买的变化。
     func start() {
@@ -169,7 +199,9 @@ final class Membership {
         let task = Task { await performActivate(result, transaction: transaction) }
         activating[transaction.id] = task
         defer { activating[transaction.id] = nil }
-        return await task.value
+        let activated = await task.value
+        saveSnapshot()
+        return activated
     }
 
     private func performActivate(_ result: VerificationResult<Transaction>, transaction: Transaction) async -> Bool {
@@ -246,6 +278,7 @@ final class Membership {
         }
         isPro = latest != nil
         subscription = if let transaction = latest?.1 { await Self.describe(transaction) } else { nil }
+        saveSnapshot()
         return latest
     }
 
