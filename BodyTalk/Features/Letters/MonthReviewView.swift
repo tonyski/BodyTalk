@@ -8,8 +8,6 @@ struct MonthReviewView: View {
     let review: MonthReview
     /// 开始用偶人的那天：这天之前的日子月历上只留淡淡的日期，不画成漏记的空圈
     var startedOn: DayKey?
-    /// 弹窗完全拉起、盖住下面的页面以后调一次：这时记为看过，记录页顶上的卡在弹窗后面悄悄挪走
-    var onShown: () -> Void = {}
     var onClose: () -> Void = {}
     @State private var shareImage: Image?
 
@@ -53,7 +51,6 @@ struct MonthReviewView: View {
             // 弹层动画先走完再画分享图
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
-            onShown()
             let renderer = ImageRenderer(content: MonthReviewShareCard(review: review, startedOn: startedOn))
             renderer.scale = 3
             renderer.isOpaque = true

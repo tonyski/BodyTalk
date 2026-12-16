@@ -140,6 +140,11 @@ struct RecordsPage: View {
             guard let latest = model.monthReviews.first else { return }
             sheet = .monthReview(latest)
         }
+        .onChange(of: sheet?.id) { _, id in
+            guard id?.hasPrefix("month-") == true else { return }
+            // 等弹窗盖住记录页再记为看过：顶上的卡在弹窗后面挪走，不当着面跳
+            Task { try? await Task.sleep(for: .milliseconds(450)); model.markMonthReviewSeen() }
+        }
         .onChange(of: dismissSheetRequest) {
             nextSheet = nil
             sheet = nil
@@ -180,10 +185,9 @@ struct RecordsPage: View {
                     workoutContext: workoutContext
                 )
             case let .monthReview(review):
-                MonthReviewView(
-                    review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) },
-                    onShown: { model.markMonthReviewSeen() },
-                    onClose: { sheet = nil })
+                MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
+                    sheet = nil
+                }
             case let .ask(question):
                 AskView(
                     suggestions: model.askSuggestions,
@@ -215,8 +219,6 @@ struct RecordsPage: View {
     private func sheetDismissed() {
         let dismissed = lastSheet
         lastSheet = nil
-        // 弹窗拉起后已经记为看过（见 onShown）；刚打开就关掉、没来得及记的，这里补上
-        if case .monthReview = dismissed { model.markMonthReviewSeen() }
         if let next = nextSheet {
             nextSheet = nil
             sheet = next
