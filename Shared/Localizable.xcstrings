@@ -457,25 +457,25 @@
         }
       }
     },
-    "不选时按近期训练记录判断，现在是：%@。" : {
+    "不选就按你最近练的：%@。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If none selected, inferred from recent workouts: %@."
+            "value" : "If none selected, I'll use what you've done lately: %@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不选时按近期训练记录判断，现在是：%@。"
+            "value" : "不选就按你最近练的：%@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不選時按近期訓練記錄判斷，現在是：%@。"
+            "value" : "不選就按你最近練的：%@。"
           }
         }
       }

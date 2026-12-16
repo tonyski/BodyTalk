@@ -605,9 +605,10 @@ struct PlanPage: View {
                 )
             }
             return L10n.pick(
-                zhHans: "选上你想练的类型，排一份这周的安排；之后每天我会按你的状态帮你调。",
-                zhHant: "選上你想練的類型，排一份這週的安排；之後每天我會按你的狀態幫你調。",
-                en: "Pick what you want to train to build your week — I'll adapt each day to your body."
+                // 「身体天气」中间加不断行的连接符：折行时不拆成「身体 / 天气」
+                zhHans: "选好想练的，我帮你排这周，之后每天跟着身\u{2060}体\u{2060}天\u{2060}气来调整。",
+                zhHant: "選好想練的，我幫你排這週，之後每天跟著身\u{2060}體\u{2060}天\u{2060}氣來調整。",
+                en: "Pick what you'd like to train — I'll plan your week and adjust each day to your body weather."
             )
         }
         guard plan.items.contains(where: { $0.intensity != .rest }) else {
