@@ -567,10 +567,12 @@ struct TimeTabs: View {
                         .opacity(0.55 + 0.45 * closeness)
                         .overlay(alignment: .topTrailing) {
                             if tab.page == .records, recordsUnread {
+                                // 白点：和顶栏白字一套，比没选中的淡字亮就够；橙色红点留给记录页里的卡和「来信」
                                 Circle()
-                                    .fill(Color.alert)
-                                    .frame(width: 7, height: 7)
-                                    .offset(x: 3, y: -1)
+                                    .fill(.white)
+                                    .frame(width: 5, height: 5)
+                                    // 英文「Records」撑满页签，点再往外就挨着「Today」了
+                                    .offset(x: L10n.isEnglish ? -1 : 3, y: 1)
                                     .opacity(1 - closeness)
                             }
                         }
