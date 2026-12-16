@@ -109,6 +109,11 @@ struct MonthReviewTests {
         let withoutComparison = MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月")
         #expect(!withoutComparison.contains("十月"))
         #expect(withoutComparison.contains("连着晴了 6 天"))
+        // 晴天全连在一起：连晴天数就是副标题的「晴 N 天」，不再说；兜底那句也不带副标题里的「练了 N 天」
+        let allSunny = MonthReview.Stats(sunny: 14, cloudy: 0, showers: 0, storm: 0, trainedDays: 7, longestSunny: 14, previousSunny: nil)
+        let allSunnyNote = MonthReviewTemplate.note(allSunny, monthName: "十一月", previousMonthName: "十月")
+        #expect(!allSunnyNote.contains("连着晴"))
+        #expect(!allSunnyNote.contains("7"))
         #expect(MonthReviewTemplate.nextStep(stats, pattern: nil, nextMonthName: "十二月").hasPrefix("十二月"))
         #expect(MonthReviewRules.nextMonthName(DayKey(year: 2026, month: 12, day: 1)) == MonthReviewRules.monthName(DayKey(year: 2027, month: 1, day: 1)))
     }
@@ -127,10 +132,10 @@ struct MonthReviewTests {
         #expect(changes.map(\.kind) == [.hrv, .restingHR])
         let hrv = changes[0]
         #expect(hrv.current == 52 && hrv.previous == 49 && hrv.trend == .better)
-        #expect(hrv.diffText(previousMonthName: "十月") == "比十月 +3")
+        #expect(hrv.diffText == "+3")
         // 静息心率 56 对 56：持平
         #expect(changes[1].trend == .same)
-        #expect(changes[1].diffText(previousMonthName: "十月") == "和十月一样")
+        #expect(changes[1].diffText == "持平")
 
         // 偶人那几句：身体底子有变化就说它，不说连晴
         let note = MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月")

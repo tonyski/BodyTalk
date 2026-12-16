@@ -179,7 +179,7 @@ struct MonthReviewView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(change.label)
                     .font(.subheadline.weight(.semibold))
-                Text(change.phrase(previousMonthName: previousMonthName))
+                Text(change.phrase)
                     .font(.footnote)
                     .opacity(0.75)
                     .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +193,7 @@ struct MonthReviewView: View {
                         .font(.caption.weight(.medium))
                         .opacity(0.75)
                 }
-                Text(change.diffText(previousMonthName: previousMonthName))
+                Text(change.diffText)
                     .font(.caption2.weight(.medium))
                     .opacity(0.7)
             }

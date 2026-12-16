@@ -239,7 +239,7 @@ struct VitalChange: Equatable, Sendable {
 
     var label: String {
         switch kind {
-        case .hrv: L10n.pick(zhHans: "恢复 · HRV", zhHant: "恢復 · HRV", en: "Recovery · HRV")
+        case .hrv: "HRV"
         case .restingHR: L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR")
         case .sleep: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep")
         }
@@ -260,13 +260,10 @@ struct VitalChange: Equatable, Sendable {
     var valueText: String { format(current) }
 
     /// 「比十月 +3」「和十月一样」
-    func diffText(previousMonthName name: String) -> String {
-        guard diff != 0 else {
-            return L10n.pick(zhHans: "和\(name)一样", zhHant: "和\(name)一樣", en: "Same as \(name)")
-        }
-        let sign = diff > 0 ? "+" : "−"
-        let amount = format(abs(diff))
-        return L10n.pick(zhHans: "比\(name) \(sign)\(amount)", zhHant: "比\(name) \(sign)\(amount)", en: "\(sign)\(amount) vs \(name)")
+    /// 「+3」「持平」：卡片标题已经写了「和十月比」，行里不再重复月份
+    var diffText: String {
+        guard diff != 0 else { return L10n.pick(zhHans: "持平", zhHant: "持平", en: "Same") }
+        return (diff > 0 ? "+" : "−") + format(abs(diff))
     }
 
     /// 偶人那几句里说身体底子的一句：只说有变化的（持平返回 nil）。
@@ -291,26 +288,27 @@ struct VitalChange: Equatable, Sendable {
     }
 
     /// 给普通人看的那句：裸数字看不懂，这句才是重点
-    func phrase(previousMonthName name: String) -> String {
+    /// 和上个月比的人话。不带月份：卡片标题和发给 AI 的事实里都已经写了和哪个月比
+    var phrase: String {
         switch (kind, trend) {
         case (.hrv, .better):
-            L10n.pick(zhHans: "恢复力比\(name)好一点", zhHant: "恢復力比\(name)好一點", en: "Recovering a bit better")
+            L10n.pick(zhHans: "恢复力好了一点", zhHant: "恢復力好了一點", en: "Recovering a bit better")
         case (.hrv, .same):
             L10n.pick(zhHans: "稳稳保持住了", zhHant: "穩穩保持住了", en: "Holding steady")
         case (.hrv, .worse):
-            L10n.pick(zhHans: "恢复力比\(name)弱一点，多留点休息", zhHant: "恢復力比\(name)弱一點，多留點休息", en: "Dipped a little — rest more")
+            L10n.pick(zhHans: "恢复力弱了一点，多留点休息", zhHant: "恢復力弱了一點，多留點休息", en: "Dipped a little — rest more")
         case (.restingHR, .better):
-            L10n.pick(zhHans: "比\(name)低，心脏更省力了", zhHant: "比\(name)低，心臟更省力了", en: "Lower — your heart works easier")
+            L10n.pick(zhHans: "低了，心脏更省力", zhHant: "低了，心臟更省力", en: "Lower — your heart works easier")
         case (.restingHR, .same):
             L10n.pick(zhHans: "一直很稳", zhHant: "一直很穩", en: "Steady all month")
         case (.restingHR, .worse):
-            L10n.pick(zhHans: "比\(name)高一点，可能有点累", zhHant: "比\(name)高一點，可能有點累", en: "A bit higher — you may be tired")
+            L10n.pick(zhHans: "高了一点，可能有点累", zhHant: "高了一點，可能有點累", en: "A bit higher — you may be tired")
         case (.sleep, .better):
-            L10n.pick(zhHans: "比\(name)睡得多", zhHant: "比\(name)睡得多", en: "Sleeping more")
+            L10n.pick(zhHans: "睡得多了", zhHant: "睡得多了", en: "Sleeping more")
         case (.sleep, .same):
             L10n.pick(zhHans: "每晚睡得很规律", zhHant: "每晚睡得很規律", en: "Steady night after night")
         case (.sleep, .worse):
-            L10n.pick(zhHans: "比\(name)睡得少，先把觉补回来", zhHant: "比\(name)睡得少，先把覺補回來", en: "Sleeping less — catch up first")
+            L10n.pick(zhHans: "睡得少了，先把觉补回来", zhHant: "睡得少了，先把覺補回來", en: "Sleeping less — catch up first")
         }
     }
 }
@@ -390,7 +388,8 @@ enum MonthReviewTemplate {
                     en: "Just as many sunny days as in \(previousMonthName) — holding steady is progress too."
                 ))
             }
-        } else if stats.longestSunny >= 5 {
+        } else if stats.longestSunny >= 5, stats.longestSunny < stats.sunny {
+            // 晴天全连在一起时，连晴天数就是副标题的「晴 N 天」，再说一遍是重复
             parts.append(L10n.pick(
                 zhHans: "最长连着晴了 \(stats.longestSunny) 天，那几天你的节奏特别对。",
                 zhHant: "最長連著晴了 \(stats.longestSunny) 天，那幾天你的節奏特別對。",
@@ -403,10 +402,11 @@ enum MonthReviewTemplate {
                 en: "You didn't train much in \(monthName), and that's okay — your body will wait for you."
             ))
         } else {
+            // 不带天数：副标题已经写了「练了 N 天」
             parts.append(L10n.pick(
-                zhHans: "\(monthName)你练了 \(stats.trainedDays) 天，每一次身体都记着。",
-                zhHant: "\(monthName)你練了 \(stats.trainedDays) 天，每一次身體都記著。",
-                en: "You trained on \(stats.trainedDays) \(stats.trainedDays == 1 ? "day" : "days") in \(monthName), and your body remembers every one."
+                zhHans: "练过的每一次，身体都记着。",
+                zhHant: "練過的每一次，身體都記著。",
+                en: "Every session you trained, your body remembers."
             ))
         }
         return parts.joined(separator: L10n.isEnglish ? " " : "")

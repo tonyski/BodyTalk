@@ -107,9 +107,9 @@ enum MonthReviewService {
             let previousValue = change.kind == .sleep
                 ? String(format: "%.1f", change.previous) : String(format: "%.0f", change.previous)
             lines.append(L10n.pick(
-                zhHans: "身体底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase(previousMonthName: previousName))",
-                zhHant: "身體底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase(previousMonthName: previousName))",
-                en: "Body baseline · \(change.label): monthly average \(change.valueText) \(change.unit) (\(previousName): \(previousValue)) — \(change.phrase(previousMonthName: previousName))"
+                zhHans: "身体底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase)",
+                zhHant: "身體底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase)",
+                en: "Body baseline · \(change.label): monthly average \(change.valueText) \(change.unit) (\(previousName): \(previousValue)) — \(change.phrase)"
             ))
         }
         if let pattern {
