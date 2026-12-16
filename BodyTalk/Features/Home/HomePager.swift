@@ -419,9 +419,10 @@ private struct PagerTopBar: View {
                         TopBarPillButton(
                             icon: "envelope.fill",
                             title: "来信",
-                            unread: model.hasUnreadLetter || model.hasUnreadMonthReview,
+                            // 红点只为周日来信亮：新的月度回顾由记录页顶上那张卡提醒，同一屏不亮两个红点
+                            unread: model.hasUnreadLetter,
                             // 列表里也有月度回顾：读屏说「来信」，不只说周日来信
-                            accessibilityLabel: model.hasUnreadLetter || model.hasUnreadMonthReview
+                            accessibilityLabel: model.hasUnreadLetter
                                 ? LocalizedStringKey(L10n.pick(zhHans: "来信，有新的", zhHant: "來信，有新的", en: "Letters, unread"))
                                 : LocalizedStringKey(L10n.pick(zhHans: "来信", zhHant: "來信", en: "Letters")),
                             action: onOpenLetters

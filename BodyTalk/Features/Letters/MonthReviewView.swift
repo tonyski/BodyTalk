@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 月度回顾页：一个月的走势，从上到下是月历、三个数、一条规律、偶人几句话和下个月的一件事。
+/// 月度回顾页：一个月的走势，从上到下是月历、三个数、偶人几句话和下个月的一件事。
+/// 规律不单独放卡：1 号前后记录页近 30 天算出的是同一条，用户刚看过；它交给偶人那几句话去说
 /// 和周日来信的信纸分开：信纸讲故事，这一页是看的。铺在这个月最多的那种天气的天空上，白字、半透明深色卡片，和记录页一个样子
 struct MonthReviewView: View {
     let review: MonthReview
@@ -28,9 +29,6 @@ struct MonthReviewView: View {
                         .glassCard()
                 }
                 MonthStatsRow(stats: review.stats)
-                if sameLanguage, let pattern = review.pattern {
-                    patternCard(pattern)
-                }
                 noteCard
             }
             .padding(.horizontal, 20)
@@ -90,7 +88,7 @@ struct MonthReviewView: View {
             .contentShape(Rectangle())
     }
 
-    /// 写回顾时的语言和现在一样：不一样（切了语言）时规律卡不放，偶人的话换成本地模板按现在的语言说，不中英混排
+    /// 写回顾时的语言和现在一样：不一样（切了语言）时偶人的话换成本地模板按现在的语言说，不中英混排
     private var sameLanguage: Bool { review.language == L10n.code }
     /// 数字和后面的单位不拆到两行（小屏上「20」和「天」会被折开）
     private var note: String {
@@ -115,41 +113,14 @@ struct MonthReviewView: View {
             Text(title)
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
             Text(L10n.pick(
-                zhHans: "\(monthName)，偶人陪你记了 \(review.stats.recordedDays)\u{00A0}天",
-                zhHant: "\(monthName)，偶人陪你記了 \(review.stats.recordedDays)\u{00A0}天",
-                en: "Dollman kept track of \(review.stats.recordedDays)\u{00A0}days with you in \(monthName)"
+                zhHans: "偶人陪你记了 \(review.stats.recordedDays)\u{00A0}天",
+                zhHant: "偶人陪你記了 \(review.stats.recordedDays)\u{00A0}天",
+                en: "Dollman kept track of \(review.stats.recordedDays)\u{00A0}days with you"
             ))
             .font(.subheadline.weight(.medium))
             .opacity(0.8)
         }
         .padding(.top, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func patternCard(_ pattern: MonthReview.PatternLine) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: pattern.icon)
-                .font(.footnote.weight(.semibold))
-                .frame(width: 30, height: 30)
-                .background(.white.opacity(0.14), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.pick(zhHans: "\(monthName)看出来的规律", zhHant: "\(monthName)看出來的規律", en: "A pattern from \(monthName)"))
-                    .font(.caption.weight(.medium))
-                    .opacity(0.7)
-                Text(pattern.title)
-                    .font(.subheadline.weight(.semibold))
-                Text(pattern.detail)
-                    .font(.footnote)
-                    .opacity(0.75)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, SkyCard.paddingH)
-        .padding(.vertical, SkyCard.paddingV)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
         .accessibilityElement(children: .combine)
     }
 

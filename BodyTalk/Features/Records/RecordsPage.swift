@@ -550,7 +550,7 @@ struct RecordsPage: View {
         isFresh(review, today: today) && model.hasUnreadMonthReview
     }
 
-    /// 月度回顾的入口：标题、一排按天气上色的小点，没打开过时带一个小橙点
+    /// 月度回顾的入口：只有标题，没打开过时带一个小橙点
     private func monthReviewCard(_ review: MonthReview) -> some View {
         let unread = review.month == model.monthReviews.first?.month && model.hasUnreadMonthReview
         return Button { sheet = .monthReview(review) } label: {
@@ -560,30 +560,15 @@ struct RecordsPage: View {
                     .frame(width: 30, height: 30)
                     .background(.white.opacity(0.14), in: Circle())
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
-                            .font(.subheadline.weight(.semibold))
-                        if unread {
-                            Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
-                        }
+                HStack(spacing: 6) {
+                    Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
+                        .font(.subheadline.weight(.semibold))
+                    if unread {
+                        Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
                     }
-                    // 一个月的天气缩成一排小点：不点开也看得出这个月晴得多还是雨得多。
-                    // 看过以后调淡：深色天空上亮色小点比页面标题还抢眼。开始用之前的日子几乎不画
-                    let started = model.firstDay.map { DayKey($0, calendar: calendar) }
-                    HStack(spacing: 2) {
-                        ForEach(Array(review.weathers.enumerated()), id: \.offset) { index, weather in
-                            let beforeStart = review.firstDay.map { first in
-                                started.map { first.adding(days: index) < $0 } ?? false
-                            } ?? false
-                            Capsule()
-                                .fill(weather?.barColor ?? .white.opacity(beforeStart ? 0.07 : 0.18))
-                                .frame(height: 8)
-                        }
-                    }
-                    .opacity(unread ? 1 : 0.6)
-                    .accessibilityHidden(true)
                 }
+                // 不放整月的天气小点：记录页上面的节奏图已经有一排天气点，点开回顾再看月历
+                Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .opacity(0.5)
