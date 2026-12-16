@@ -55,7 +55,7 @@ enum LetterService {
         let demo = scenario != .off
         // 新装或重装后：先等 iCloud 把以前的信拉回来，免得这周的信重写一封、多耗一次免费来信
         if !demo { await CloudSync.shared.waitForFirstFetch() }
-        var letters = SharedStore.loadLetters(demo: demo)
+        let letters = SharedStore.loadLetters(demo: demo)
         let calendar = Calendar.current
         let weekEnd = force ? calendar.startOfDay(for: now) : dueWeekEnd(now: now)
         guard let weekEnd else { return nil }

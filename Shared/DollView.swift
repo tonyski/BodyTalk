@@ -119,7 +119,7 @@ struct DollView: View {
     /// 能碰到偶人的范围（单位坐标：画布宽 100，含顶上留的 12，躺着时已减掉裁掉的 38）：只框头和身体。
     /// 站着、打伞从头顶到胯（腿、手臂、伞、挂环都不算），躺着框住头和身子（脚不算）。
     /// 挨着画法放：偶人的样子改了，这里跟着改（见 drawStanding、drawResting）
-    static func hitRect(_ pose: Pose, hat: Bool = false) -> CGRect {
+    nonisolated static func hitRect(_ pose: Pose, hat: Bool = false) -> CGRect {
         if hat {
             // 戴着节日帽子：帽子是最显眼、最想点的地方，往上框到帽顶（见 hatTop）
             switch pose {
@@ -140,7 +140,7 @@ struct DollView: View {
 
     /// 戴着帽子时帽顶在画布里的高度（单位坐标，画布宽 100，含顶上留的 12，躺着时已减掉裁掉的 38）；
     /// 今天不戴、或打伞不戴时 nil。挨着帽子的画法放：帽子改高了，这里跟着改（站着最高是小尖帽的绒球，躺着是毛线帽的帽顶）
-    static func hatTop(_ pose: Pose, outfit: Outfit? = .today) -> CGFloat? {
+    nonisolated static func hatTop(_ pose: Pose, outfit: Outfit? = .today) -> CGFloat? {
         guard outfit != nil, pose != .umbrella else { return nil }
         return pose == .resting ? 20 : 7
     }

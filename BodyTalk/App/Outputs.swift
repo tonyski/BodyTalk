@@ -600,7 +600,7 @@ private final class NotificationRouter: NSObject, @preconcurrency UNUserNotifica
             return
         }
         if content.userInfo["route"] as? String == "month" {
-            await MorningNotifier.markPendingOpenMonth()
+            MorningNotifier.markPendingOpenMonth()
             return
         }
         // 只认今天的推送：昨天那条今天才点，体感会记到不对的日子上
