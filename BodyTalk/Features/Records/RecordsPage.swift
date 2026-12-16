@@ -180,9 +180,10 @@ struct RecordsPage: View {
                     workoutContext: workoutContext
                 )
             case let .monthReview(review):
-                MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
-                    sheet = nil
-                }
+                MonthReviewView(
+                    review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) },
+                    onShown: { model.markMonthReviewSeen() },
+                    onClose: { sheet = nil })
             case let .ask(question):
                 AskView(
                     suggestions: model.askSuggestions,
@@ -214,11 +215,8 @@ struct RecordsPage: View {
     private func sheetDismissed() {
         let dismissed = lastSheet
         lastSheet = nil
-        // 关上回顾才算看过：打开时就标记，顶上的卡会在弹窗拉起的同时跳走。
-        // 关上后再动画挪到最下面，回到记录页能看到红点消失、卡片归位
-        if case .monthReview = dismissed {
-            withAnimation(.smooth) { model.markMonthReviewSeen() }
-        }
+        // 弹窗拉起后已经记为看过（见 onShown）；刚打开就关掉、没来得及记的，这里补上
+        if case .monthReview = dismissed { model.markMonthReviewSeen() }
         if let next = nextSheet {
             nextSheet = nil
             sheet = next

@@ -35,8 +35,8 @@ struct HomePager: View {
     /// 从来信列表点开的月度回顾；关上后回到列表
     @State private var activeMonthReview: MonthReview?
     @State private var monthReviewFromArchive = false
-    /// 点开的是最新一份：关上时才记为看过（和记录页一样，打开时不让记录页顶上的卡跳走）
-    @State private var markMonthSeenOnClose = false
+    /// 点开的是最新一份：弹窗拉起盖住下面以后才记为看过（和记录页一样，不让记录页顶上的卡当着面跳走）
+    @State private var marksMonthSeen = false
     /// 这封信是从历史列表点开的：收起后回到列表，接着翻下一封
     @State private var letterOpenedFromArchive = false
     /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
@@ -203,16 +203,15 @@ struct HomePager: View {
         }
         // 从来信列表点开的月度回顾：关上后回到列表，和信一样
         .sheet(item: $activeMonthReview, onDismiss: {
-            if markMonthSeenOnClose {
-                markMonthSeenOnClose = false
-                withAnimation(.smooth) { model.markMonthReviewSeen() }
-            }
+            // 刚打开就关掉、没来得及记的补上
+            markShownMonthSeen()
             if monthReviewFromArchive { showLettersArchive = true }
             monthReviewFromArchive = false
         }) { review in
-            MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
-                activeMonthReview = nil
-            }
+            MonthReviewView(
+                review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) },
+                onShown: markShownMonthSeen,
+                onClose: { activeMonthReview = nil })
         }
         // 从小组件点进来：深链接只在这里处理一次。先收起所有弹窗和信纸（信纸叠在最上层，不收会盖住目标页），
         // 再直接落到目标页，不带翻页动画——从外面点进来应该一下就到，而不是看着从上次停的页滑过去
@@ -283,12 +282,18 @@ struct HomePager: View {
         }
     }
 
+    private func markShownMonthSeen() {
+        guard marksMonthSeen else { return }
+        marksMonthSeen = false
+        model.markMonthReviewSeen()
+    }
+
     /// 从列表点开月度回顾：列表先收起，再弹回顾页
     private func openMonthReview(_ review: MonthReview) {
         let wasShowingArchive = showLettersArchive
         monthReviewFromArchive = wasShowingArchive
         showLettersArchive = false
-        markMonthSeenOnClose = review.month == model.monthReviews.first?.month
+        marksMonthSeen = review.month == model.monthReviews.first?.month
         Task {
             if wasShowingArchive { try? await Task.sleep(for: .milliseconds(320)) }
             activeMonthReview = review
