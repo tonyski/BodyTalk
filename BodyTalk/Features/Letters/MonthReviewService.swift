@@ -1,7 +1,7 @@
 import Foundation
 
 /// 月度回顾：寄出那天（下个月 1 号，1 号是周日推到 2 号）第一次打开 App 时写上个月的回顾并存下，20:00 以后才露出来。
-/// 月历、三个数、规律都在本机算；偶人那几句交给 AI，没同意、没网或出错时用本地模板
+/// 月历、晴了几天练了几天、身体底子、规律都在本机算；偶人那几句交给 AI，没同意、没网或出错时用本地模板
 enum MonthReviewService {
     @MainActor
     @discardableResult
@@ -93,8 +93,8 @@ enum MonthReviewService {
                 en: "Trained on \(stats.trainedDays) days; longest sunny streak \(stats.longestSunny) days"
             ),
         ]
+        let previousName = MonthReviewRules.monthName(MonthReviewRules.previousMonth(first))
         if let previous = stats.previousSunny {
-            let previousName = MonthReviewRules.monthName(MonthReviewRules.previousMonth(first))
             lines.append(L10n.pick(
                 zhHans: "\(previousName)晴 \(previous) 天",
                 zhHant: "\(previousName)晴 \(previous) 天",
@@ -102,14 +102,11 @@ enum MonthReviewService {
             ))
         }
         // 身体底子：页面上画了的这几行，原样告诉 AI（月均、和上个月比、那句人话）
-        let previousName = MonthReviewRules.monthName(MonthReviewRules.previousMonth(first))
         for change in stats.vitalChanges {
-            let previousValue = change.kind == .sleep
-                ? String(format: "%.1f", change.previous) : String(format: "%.0f", change.previous)
             lines.append(L10n.pick(
-                zhHans: "身体底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase)",
-                zhHant: "身體底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase)",
-                en: "Body baseline · \(change.label): monthly average \(change.valueText) \(change.unit) (\(previousName): \(previousValue)) — \(change.phrase)"
+                zhHans: "身体底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(change.previousText)），\(change.phrase)",
+                zhHant: "身體底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(change.previousText)），\(change.phrase)",
+                en: "Body baseline · \(change.label): monthly average \(change.valueText) \(change.unit) (\(previousName): \(change.previousText)) — \(change.phrase)"
             ))
         }
         if let pattern {

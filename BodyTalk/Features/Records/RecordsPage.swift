@@ -534,11 +534,8 @@ struct RecordsPage: View {
         .glassCard()
     }
 
-    // MARK: - 周日来信
+    // MARK: - 月度回顾
 
-    /// 还没收到过信时，顶栏没有「来信」，新用户不知道有这回事：说这周记了几天、记满几天周日会收到。
-    /// 收到第一封以后交给顶栏「来信」（有新信带红点）和首页偶人旁的信封，这里不再重复放入口
-    /// `progressDays`：规律卡正在用进度条报「已记 N 天」时的 N；和这周记的天数一样就不重复说
     /// 回顾的是上个月：这个月里都算刚寄到
     private func isFresh(_ review: MonthReview, today: Date) -> Bool {
         let thisMonth = MonthReviewRules.firstOfMonth(DayKey(today, calendar: calendar))
@@ -587,6 +584,11 @@ struct RecordsPage: View {
         ].compactMap { $0 })))
     }
 
+    // MARK: - 周日来信
+
+    /// 还没收到过信时，顶栏没有「来信」，新用户不知道有这回事：说这周记了几天、记满几天周日会收到。
+    /// 收到第一封以后交给顶栏「来信」（有新信带红点）和首页偶人旁的信封，这里不再重复放入口
+    /// `progressDays`：规律卡正在用进度条报「已记 N 天」时的 N；和这周记的天数一样就不重复说
     @ViewBuilder private func letterCard(today: Date, progressDays: Int?) -> some View {
         if model.letters.isEmpty {
             let needed = LetterService.minDaysForLetter

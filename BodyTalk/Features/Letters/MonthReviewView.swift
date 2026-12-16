@@ -238,7 +238,6 @@ struct MonthCalendarGrid: View {
     /// 开始用的那天：之前的日子只留淡淡的日期，不画空圈（空圈是「这天没记」）
     var startedOn: DayKey?
     var dotSize: CGFloat = 30
-    var showsNumbers = true
 
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -302,6 +301,9 @@ struct MonthCalendarGrid: View {
         }
     }
 
+    /// 这个月排几行（5 或 6）：分享图高度固定，6 行的月份圆点要小一号才放得下
+    var rowCount: Int { (leading + weathers.count + 6) / 7 }
+
     private func isBeforeStart(_ index: Int) -> Bool {
         guard let startedOn else { return false }
         return first.adding(days: index) < startedOn
@@ -314,12 +316,10 @@ struct MonthCalendarGrid: View {
             } else if !beforeStart {
                 Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1)
             }
-            if showsNumbers {
-                Text("\(day)")
-                    .font(.system(size: dotSize * 0.38, weight: .semibold, design: .rounded))
-                    .foregroundStyle(
-                        weather != nil ? Color.ink.opacity(0.8) : .white.opacity(beforeStart ? 0.3 : 0.5))
-            }
+            Text("\(day)")
+                .font(.system(size: dotSize * 0.38, weight: .semibold, design: .rounded))
+                .foregroundStyle(
+                    weather != nil ? Color.ink.opacity(0.8) : .white.opacity(beforeStart ? 0.3 : 0.5))
         }
         .frame(width: dotSize, height: dotSize)
     }
@@ -402,7 +402,9 @@ struct MonthReviewShareCard: View {
             Spacer(minLength: 12)
 
             if let first = review.firstDay {
-                MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn, dotSize: 26)
+                // 6 行的月份（如 1 号是周六的 31 天）圆点小一号：加上 3 行的那句话和图例，26 会把落款挤出底边
+                let rows = MonthCalendarGrid(first: first, weathers: review.weathers).rowCount
+                MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn, dotSize: rows > 5 ? 22 : 26)
                     .padding(12)
                     .glassCard(cornerRadius: SkyCard.stripRadius)
             }

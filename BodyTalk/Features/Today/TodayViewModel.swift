@@ -901,13 +901,12 @@ final class TodayViewModel {
         if MorningNotifier.isEnabled { Task { await MorningNotifier.reschedule() } }
     }
 
-    /// 看过的最新一份月度回顾（「2026-11」）
-    private static let seenMonthKey = "monthReview.seen"
     private var demoSeenMonth = ""
+    /// 看过的最新一份月度回顾（「2026-11」）
     private var seenMonthReview: String {
-        get { isDemo ? demoSeenMonth : (UserDefaults.standard.string(forKey: Self.seenMonthKey) ?? "") }
+        get { isDemo ? demoSeenMonth : (UserDefaults.standard.string(forKey: MonthReviewRules.seenKey) ?? "") }
         set {
-            if isDemo { demoSeenMonth = newValue } else { UserDefaults.standard.set(newValue, forKey: Self.seenMonthKey) }
+            if isDemo { demoSeenMonth = newValue } else { UserDefaults.standard.set(newValue, forKey: MonthReviewRules.seenKey) }
         }
     }
 

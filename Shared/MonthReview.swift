@@ -79,6 +79,8 @@ enum MonthReviewRules {
     static let latestStartDay = 15
     /// 晚上 8 点寄出
     static let releaseHour = 20
+    /// 看过的最新一份回顾（「2026-11」）存在这个键下：通知排程和红点都看它
+    static let seenKey = "monthReview.seen"
 
     static func monthKey(_ first: DayKey) -> String { first.yearMonth }
 
@@ -258,8 +260,8 @@ struct VitalChange: Equatable, Sendable {
     }
 
     var valueText: String { format(current) }
+    var previousText: String { format(previous) }
 
-    /// 「比十月 +3」「和十月一样」
     /// 「+3」「持平」：卡片标题已经写了「和十月比」，行里不再重复月份
     var diffText: String {
         guard diff != 0 else { return L10n.pick(zhHans: "持平", zhHant: "持平", en: "Same") }
@@ -267,7 +269,7 @@ struct VitalChange: Equatable, Sendable {
     }
 
     /// 偶人那几句里说身体底子的一句：只说有变化的（持平返回 nil）。
-    /// 上面的卡片已经写了「比十月好一点」，这里不复述，说它意味着什么、该怎么做
+    /// 上面的卡片已经写了「恢复力好了一点」，这里不复述，说它意味着什么、该怎么做
     func sentence(previousMonthName name: String) -> String? {
         switch (kind, trend) {
         case (_, .same):
@@ -287,8 +289,7 @@ struct VitalChange: Equatable, Sendable {
         }
     }
 
-    /// 给普通人看的那句：裸数字看不懂，这句才是重点
-    /// 和上个月比的人话。不带月份：卡片标题和发给 AI 的事实里都已经写了和哪个月比
+    /// 和上个月比的人话：裸数字看不懂，这句才是重点。不带月份：卡片标题和发给 AI 的事实里都已经写了和哪个月比
     var phrase: String {
         switch (kind, trend) {
         case (.hrv, .better):
@@ -306,7 +307,8 @@ struct VitalChange: Equatable, Sendable {
         case (.sleep, .better):
             L10n.pick(zhHans: "睡得多了", zhHant: "睡得多了", en: "Sleeping more")
         case (.sleep, .same):
-            L10n.pick(zhHans: "每晚睡得很规律", zhHant: "每晚睡得很規律", en: "Steady night after night")
+            // 只比了月均，说不了每晚规不规律
+            L10n.pick(zhHans: "时长保持住了", zhHant: "時長保持住了", en: "Same amount as before")
         case (.sleep, .worse):
             L10n.pick(zhHans: "睡得少了，先把觉补回来", zhHant: "睡得少了，先把覺補回來", en: "Sleeping less — catch up first")
         }

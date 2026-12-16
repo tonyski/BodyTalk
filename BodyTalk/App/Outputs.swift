@@ -550,7 +550,7 @@ enum MorningNotifier {
             letters: SharedStore.loadLetters(demo: false), calendar: calendar)
         guard MonthReviewRules.allows(month: target, firstDay: firstDay, calendar: calendar) else { return nil }
         let month = MonthReviewRules.monthKey(target)
-        let seen = UserDefaults.standard.string(forKey: "monthReview.seen") ?? ""
+        let seen = UserDefaults.standard.string(forKey: MonthReviewRules.seenKey) ?? ""
         guard seen < month else { return nil }
 
         let content = UNMutableNotificationContent()
