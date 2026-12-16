@@ -3584,29 +3584,6 @@
         }
       }
     },
-    "每周日汇总这一周的身体记录写一封信。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every Sunday, Dollman summarizes your week in a letter."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每周日汇总这一周的身体记录写一封信。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週日彙總這一週的身體記錄寫一封信。"
-          }
-        }
-      }
-    },
     "每天出了身体天气，这里会帮你看出长期的恢复规律。" : {
       "extractionState" : "manual",
       "localizations" : {

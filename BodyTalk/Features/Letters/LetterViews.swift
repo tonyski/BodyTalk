@@ -557,8 +557,6 @@ struct LettersArchiveSheet: View {
                 if !monthReviews.isEmpty {
                     Text("周日来信")
                 }
-            } footer: {
-                Text("每周日汇总这一周的身体记录写一封信。")
             }
             if !monthReviews.isEmpty {
                 Section {
@@ -567,12 +565,6 @@ struct LettersArchiveSheet: View {
                     }
                 } header: {
                     Text(L10n.pick(zhHans: "月度回顾", zhHant: "月度回顧", en: "Monthly Reviews"))
-                } footer: {
-                    Text(L10n.pick(
-                        zhHans: "每月 1 号晚上回看上个月。",
-                        zhHant: "每月 1 號晚上回看上個月。",
-                        en: "On the 1st of each month, a look back at the month before."
-                    ))
                 }
             }
         }
