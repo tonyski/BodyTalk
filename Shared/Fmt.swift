@@ -47,10 +47,6 @@ enum Fmt {
         localized(date, template: L10n.isEnglish ? "EEEE" : "EEE", timeZone: timeZone)
     }
 
-    /// 单日详情的标题：中文和列表一样用短星期「12月6日 周六」，英文用全称「Saturday, Dec 6」
-    static func dayTitle(_ date: Date, timeZone: TimeZone = .current) -> String {
-        L10n.isEnglish ? monthDayFullWeekday(date, timeZone: timeZone) : monthDayWeekday(date, timeZone: timeZone)
-    }
 
     /// 面向用户的紧凑「月/日 + 短星期」：中「11/17周二」「11/17（週二）」/ 英「Tue, 11/17」
     static func shortMonthDayWeekday(_ date: Date, timeZone: TimeZone = .current) -> String {

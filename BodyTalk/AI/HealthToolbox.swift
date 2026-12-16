@@ -296,9 +296,12 @@ enum HealthToolbox {
                 var entry: [String: Any] = [
                     "date": dayLabel(item.record.id),
                     "weekday": Fmt.date(item.record.id, "EEE"),
-                    "badge": item.badge,
-                    "subtitle": item.subtitle,
+                    "title": item.title,
                 ]
+                if item.dayCount > 1 {
+                    entry["end_date"] = dayLabel(item.endDate)
+                    entry["days"] = item.dayCount
+                }
                 if let weather = item.record.summary.weather { entry["weather"] = weather.name }
                 if let feeling = item.record.summary.feeling { entry["feeling"] = feeling.title }
                 if let condition = item.record.summary.condition { entry["condition"] = condition.summaryText }

@@ -398,6 +398,7 @@ struct PlanPage: View {
         case .recentWorkouts:
             RecentWorkoutsSheet(
                 workouts: model.recentTraining?.workouts ?? [],
+                recent: model.recentTraining,
                 context: recoveryContext,
                 allowsAI: allowsAI,
                 isDemo: model.isDemo,

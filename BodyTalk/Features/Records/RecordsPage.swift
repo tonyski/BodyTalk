@@ -4,7 +4,8 @@ import SwiftUI
 /// - 顶部：阶段状态判断（回升 / 稳定 / 起伏 / 偏消耗）+ 14天/30天切换 + 偶人一句话总览
 /// - 主角：身体节奏曲线卡（见 `RhythmChartCard`）
 /// - 灵魂：偶人观察到的规律（本地真实数据算出的睡眠、训练、基线与恢复规律）
-/// - 底部：值得回看的日子（自动拎出雨天归因与高光日，并保留「全部记录」完整档案入口）
+/// - 底部：值得回看的日子（自动拎出雨天、特别状态和恢复最足的一天）。不另设「全部记录」：
+///   近 30 天点节奏图看任意一天，更早的月份看月度回顾
 /// - 最后：还没收到过周日来信时，一张卡说这周记了几天、够不够写信
 struct RecordsPage: View {
     @Bindable var model: TodayViewModel
@@ -37,14 +38,12 @@ struct RecordsPage: View {
 
     private enum Sheet: Identifiable {
         case dayDetail(DayRecord)
-        case allRecords
         case ask(String)
         case monthReview(MonthReview)
 
         var id: String {
             switch self {
             case let .dayDetail(record): "day-\(record.id.timeIntervalSince1970)"
-            case .allRecords: "allRecords"
             case let .monthReview(review): "month-\(review.month)"
             case .ask: "ask"
             }
@@ -75,7 +74,8 @@ struct RecordsPage: View {
         let sleepBaseline = model.snapshot?.summary.sleepBaseline
         let verdict = BodyPatterns.verdict(for: slice, windowDays: effectiveWindow)
         let patterns = BodyPatterns.patterns(in: slice, sleepBaseline: sleepBaseline, calendar: calendar)
-        let keyDays = BodyPatterns.keyDays(in: slice)
+        // 「回看」只看过去：今天在今天页已经说清楚了
+        let keyDays = BodyPatterns.keyDays(in: slice.filter { $0.id < today }, calendar: calendar)
 
         Group {
             ScrollView {
@@ -101,9 +101,7 @@ struct RecordsPage: View {
                             patterns: patterns, sampleDays: slice.count,
                             hasMetrics: slice.contains { $0.summary.sleepHours != nil || $0.summary.hrv3d != nil })
                         if !keyDays.isEmpty {
-                            keyDaysCard(keyDays: keyDays, allCount: allDays.count, today: today)
-                        } else if allDays.count > 1 {
-                            allRecordsRowButton(allCount: allDays.count)
+                            keyDaysCard(keyDays: keyDays, today: today)
                         }
                         // 规律卡还在走进度条、且报的天数和这周记的一样时，来信卡不再重复报数；
                         // 规律卡数的是窗口里的天数，跨周时和「这周」对不上，来信卡照常说
@@ -162,30 +160,18 @@ struct RecordsPage: View {
         .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
             switch activeSheet {
             case let .dayDetail(record):
-                // 包一层导航：这天的训练能在同一个弹层里点进去看
-                SheetNavigation {
+                // 导航、高度和底色都在 FittingSheet 里：贴合这一天的内容，点进训练贴合那次的内容
+                FittingSheet { fit in
                     DayRecordDetailSheet(
                         record: record,
                         plan: model.plan,
                         allowsAI: allowsAI,
                         onAskDay: relayAsk,
                         workouts: model.activeWorkouts,
-                        workoutContext: workoutContext
+                        workoutContext: workoutContext,
+                        fit: fit
                     )
                 }
-                // 高度和底色写在导航栈外面（同档案页、近 7 天训练）：写在里面要晚一帧才生效，
-                // 弹层会先整屏空白再缩回半屏，也没有从底下滑上来的动画
-                .presentationDetents([.medium, .large])
-                .readingSheetBackground()
-            case .allRecords:
-                AllRecordsArchiveSheet(
-                    records: allDays.reversed(),
-                    plan: model.plan,
-                    allowsAI: allowsAI,
-                    onAskDay: relayAsk,
-                    workouts: model.activeWorkouts,
-                    workoutContext: workoutContext
-                )
             case let .monthReview(review):
                 MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
                     sheet = nil
@@ -397,72 +383,54 @@ struct RecordsPage: View {
     }
 
     private func patternRow(_ pattern: BodyPatterns.Pattern, tappable: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: pattern.icon)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(pattern.isCaution ? Color.alertOnSky : .white.opacity(0.9))
-                .frame(width: 30, height: 30)
-                .background(
-                    pattern.isCaution ? Color.alertOnSky.opacity(0.16) : .white.opacity(0.11),
-                    in: Circle()
-                )
-                .accessibilityHidden(true)
+        HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: pattern.icon)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(pattern.isCaution ? Color.alertOnSky : .white.opacity(0.9))
+                    .frame(width: 30, height: 30)
+                    .background(
+                        pattern.isCaution ? Color.alertOnSky.opacity(0.16) : .white.opacity(0.11),
+                        in: Circle()
+                    )
+                    .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(pattern.title)
-                    .font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(pattern.detail)
-                    .font(.caption)
-                    .lineSpacing(2.5)
-                    .opacity(0.75)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                // 点了会打开「问问偶人」并直接发问（免费每天只有一问）：写明是去问，
-                // 不只放一个像「看详情」的小箭头
-                if tappable {
-                    Text(L10n.pick(zhHans: "问偶人怎么调 ›", zhHant: "問偶人怎麼調 ›", en: "Ask Dollman how to adjust ›"))
-                        .font(.caption.weight(.semibold))
-                        .opacity(0.92)
-                        .padding(.top, 3)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pattern.title)
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(pattern.detail)
+                        .font(.caption)
+                        .lineSpacing(2.5)
+                        .opacity(0.75)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if tappable { Spacer(minLength: 0) }
+            // 点了会打开「问问偶人」并直接发问（免费每天只有一问）：用对话气泡而不是箭头，免得被当成「看详情」。
+            // 对整行垂直居中，和「值得回看的日子」的箭头一样；图标窄，标题照样放得下一行
+            if tappable {
+                // 分量和下面「值得回看的日子」的箭头相当：是个提示，不抢说明文字
+                Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                    .font(.caption)
+                    .opacity(0.45)
+                    .accessibilityHidden(true)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - 底部：值得回看的日子 + 全部记录入口
+    // MARK: - 底部：值得回看的日子
 
-    private func keyDaysCard(keyDays: [BodyPatterns.KeyDay], allCount: Int, today: Date) -> some View {
+    private func keyDaysCard(keyDays: [BodyPatterns.KeyDay], today: Date) -> some View {
         // 行自带上下 10pt 内边距，标题和卡片底边相应收紧，视觉间距与「规律」卡对齐（标题下 12、底边 15）
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text("值得回看的日子")
-                    .font(.caption.weight(.semibold))
-                    .opacity(0.75)
-                Spacer()
-                Button {
-                    sheet = .allRecords
-                } label: {
-                    HStack(spacing: 3) {
-                        Text("全部 \(allCount) 天")
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .font(.caption.weight(.semibold))
-                    .opacity(0.75)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                // 点按区保留 32pt，但不把标题行撑高
-                .padding(.vertical, -8)
-            }
-            // 按钮下沿会伸进第一行的上内边距约 6pt，标题行放上层，保证「全部 N 天」整块 32pt 都点得到
-            .zIndex(1)
+            Text("值得回看的日子")
+                .font(.caption.weight(.semibold))
+                .opacity(0.75)
 
             VStack(spacing: 0) {
                 ForEach(Array(keyDays.enumerated()), id: \.element.id) { idx, item in
@@ -474,26 +442,16 @@ struct RecordsPage: View {
                     Button {
                         sheet = .dayDetail(item.record)
                     } label: {
-                        HStack(spacing: 11) {
+                        // 发生了什么做主标题，日期降成小字；天气圆球已经说了晴雨，不再放胶囊标签
+                        HStack(spacing: 12) {
                             weatherOrb(item.record.summary.weather, size: 30)
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(shortDateTitle(item.record.id, today: today))
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(1)
-                                    Text(item.badge)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(item.isAlert ? Color.alertOnSky : .white.opacity(0.85))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(
-                                            item.isAlert ? Color.alertOnSky.opacity(0.16) : .white.opacity(0.11),
-                                            in: Capsule()
-                                        )
-                                }
-                                Text(item.subtitle)
+                                Text(item.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                Text(RecordsFormat.keyDayDate(item, today: today, calendar: calendar))
                                     .font(.caption)
-                                    .opacity(0.75)
+                                    .opacity(0.65)
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 4)
@@ -513,28 +471,6 @@ struct RecordsPage: View {
         .padding(.top, SkyCard.paddingV)
         .padding(.bottom, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
-    }
-
-    /// 刚用前几天还没有关键日时，只给一行紧凑的「查看全部记录」入口，避免出现空标题卡
-    private func allRecordsRowButton(allCount: Int) -> some View {
-        Button {
-            sheet = .allRecords
-        } label: {
-            HStack {
-                Text("查看全部 \(allCount) 天记录")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .opacity(0.45)
-            }
-            .padding(.horizontal, SkyCard.paddingH)
-            .padding(.vertical, SkyCard.paddingV)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
         .glassCard()
     }
 
@@ -644,10 +580,4 @@ struct RecordsPage: View {
         .accessibilityHidden(true)
     }
 
-    private func shortDateTitle(_ date: Date, today: Date) -> String {
-        if let rel = RecordsFormat.relativeDay(date, today: today, calendar: calendar) {
-            return "\(rel) · \(Fmt.monthDay(date))"
-        }
-        return Fmt.monthDayWeekday(date)
-    }
 }

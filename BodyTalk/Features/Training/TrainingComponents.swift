@@ -306,6 +306,71 @@ struct SheetNavigation<Root: View>: View {
     }
 }
 
+/// 弹层里每页贴合自己的内容：根页贴合（或固定半屏），点进某次训练换成那次要的高度，退回来再回到根页的高度。
+/// 高度写在导航栈外面（写在里面会晚一帧、吃掉弹出动画）；用户自己拖到别的高度（比如全屏）就不再跟着变。
+/// 单日详情和「近 7 天训练记录」共用
+/// 各页把量出的高度和推进状态告诉 FittingSheet
+struct SheetFit {
+    let root: (CGFloat) -> Void
+    let push: (Bool) -> Void
+    let pushed: (CGFloat) -> Void
+}
+
+struct FittingSheet<Root: View>: View {
+    /// 根页是否贴合内容；列表这种可能很长的根页不贴合，停在半屏
+    var fitsRoot = true
+    @ViewBuilder let root: (SheetFit) -> Root
+
+    @State private var rootHeight: CGFloat?
+    @State private var pushedHeight: CGFloat?
+    @State private var isPushed = false
+    @State private var detent: PresentationDetent = .medium
+
+    var body: some View {
+        SheetNavigation {
+            root(SheetFit(
+                root: { height in retarget { rootHeight = height } },
+                push: { pushed in
+                    retarget {
+                        isPushed = pushed
+                        pushedHeight = nil
+                    }
+                },
+                pushed: { height in
+                    // 退回时那一页还在动画里，量到的不算
+                    guard isPushed else { return }
+                    retarget { pushedHeight = height }
+                }
+            ))
+        }
+        .presentationDetents(detents, selection: $detent)
+        .readingSheetBackground()
+    }
+
+    private var rootTarget: PresentationDetent? {
+        fitsRoot ? rootHeight.map { .height($0) } : .medium
+    }
+
+    /// 眼下该停的高度：推进了、那页还没量出来时先按根页的高度不动，量出来再一次到位
+    private var target: PresentationDetent? {
+        isPushed ? (pushedHeight.map { .height($0) } ?? rootTarget) : rootTarget
+    }
+
+    /// 改完高度后，原来停在该停的高度（或刚打开还没量出来）的，跟到新的高度
+    private func retarget(_ change: () -> Void) {
+        let wasFitted = target.map { detent == $0 } ?? (detent == .medium)
+        change()
+        if wasFitted, let target { detent = target }
+    }
+
+    private var detents: Set<PresentationDetent> {
+        var set: Set<PresentationDetent> = [.medium, .large]
+        if fitsRoot, let rootHeight { set.insert(.height(rootHeight)) }
+        if let pushedHeight { set.insert(.height(pushedHeight)) }
+        return set
+    }
+}
+
 /// 系统导航栏一藏，UIKit 就不让从左边缘右滑返回了：在根页垫一个看不见的控制器把手势接回来，推进了页才生效
 private struct SwipeBackEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
@@ -358,22 +423,18 @@ private struct RootSheetDetents: ViewModifier {
     }
 }
 
-/// 一条训练记录的列表行：图标、名称和时长、时间等小字、右边箭头。「近 7 天训练记录」和单日详情共用
+/// 「近 7 天训练记录」里的一行：图标、名称和时长，下面距离和努力，开始时间放右边。
+/// 日期在分组标题上，行里不再重复；时间靠右和单日详情的训练行一个位置
 struct WorkoutRowLabel: View {
     let workout: RecentTraining.RecordedWorkout
-    let meta: String
     var iconColumn: CGFloat = 26
+    private let calendar = Calendar.current
 
-    /// 列表里只放时间、距离和强度；来源名进详情页看，避免被截成「Appl…」
-    static func meta(for workout: RecentTraining.RecordedWorkout, showsDay: Bool = true, calendar: Calendar = .current) -> String {
+    /// 第二行小字：距离、努力；不计入的打头标出来。来源名进详情页看，避免被截成「Appl…」
+    private var meta: String {
         var parts: [String] = []
-        if showsDay {
-            parts.append(Fmt.workoutTime(workout.date, timeUnknown: workout.timeUnknown == true, calendar: calendar))
-        } else if workout.timeUnknown != true {
-            parts.append(Fmt.date(workout.date, "HH:mm", timeZone: calendar.timeZone))
-        }
         if workout.isIgnored {
-            parts.insert(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Excluded"), at: 0)
+            parts.append(L10n.pick(zhHans: "不计入", zhHant: "不計入", en: "Excluded"))
         }
         if let distance = workout.distanceText {
             parts.append(distance)
@@ -406,7 +467,14 @@ struct WorkoutRowLabel: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+            // 补记没填时间的不写
+            if workout.timeUnknown != true {
+                Text(Fmt.date(workout.date, "HH:mm", timeZone: calendar.timeZone))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)
@@ -459,6 +527,39 @@ struct SheetHeaderButton: View {
     }
 }
 
+/// 整页和列表的高度差就是顶栏高，再加列表内容要多高。
+/// 两个都不随弹层高度变（列表可视高度跟不上弹层缩放，拿它来算会越算越小），所以量这两个，不量弹层本身
+private struct FittingSheetHeader<Accessory: View>: ViewModifier {
+    let title: Text
+    let accessory: Accessory
+    let onFittedHeight: (CGFloat) -> Void
+
+    @State private var pageHeight: CGFloat = 0
+    @State private var listHeight: CGFloat = 0
+    @State private var contentNeeded: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                // 底部安全区不加：弹层高度本来就含它
+                geo.contentSize.height + geo.contentInsets.top
+            } action: { _, needed in
+                // 列表还没排好版时内容高度是 0，不算，不然弹层会被压成一条缝
+                if needed > 80 { contentNeeded = needed; report() }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0; report() }
+            // 顶栏的高度要装上顶栏之后才量得到，所以顶栏也包在这里
+            .sheetHeader(title) { accessory }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0; report() }
+    }
+
+    private func report() {
+        let header = pageHeight - listHeight
+        guard contentNeeded > 0, header > 0 else { return }
+        onFittedHeight((header + contentNeeded).rounded())
+    }
+}
+
 extension View {
     /// 顶栏和正文一起参与弹窗布局，入场和滚动时都使用同一份顶部间距。
     func sheetHeader<Accessory: View>(
@@ -475,6 +576,20 @@ extension View {
 
     func sheetHeader(_ title: Text, subtitle: String? = nil, isCloseDisabled: Bool = false) -> some View {
         sheetHeader(title, subtitle: subtitle, isCloseDisabled: isCloseDisabled) { EmptyView() }
+    }
+
+    /// 带顶栏的列表页，顺带量出正好装下内容的弹层高度（顶栏高 + 列表内容高），交给 `onFittedHeight` 去定高。
+    /// 内容随情况长短不一，固定半屏时底下会空一截或要滚；单日详情和训练详情共用（外层见 FittingSheet）
+    func fittingSheetHeader<Accessory: View>(
+        _ title: Text,
+        onFittedHeight: @escaping (CGFloat) -> Void,
+        @ViewBuilder accessory: () -> Accessory
+    ) -> some View {
+        modifier(FittingSheetHeader(title: title, accessory: accessory(), onFittedHeight: onFittedHeight))
+    }
+
+    func fittingSheetHeader(_ title: Text, onFittedHeight: @escaping (CGFloat) -> Void) -> some View {
+        fittingSheetHeader(title, onFittedHeight: onFittedHeight) { EmptyView() }
     }
 
     func readingList() -> some View {
@@ -754,14 +869,9 @@ struct LatestWorkoutReviewCard: View {
         return parts.joined(separator: " · ")
     }
 
-    /// 今天练完的（含跨零点刚练完）要看怎么恢复；昨天的只剩下次怎么接
+    /// 点进去先看到的是这次的数据和跟平时比，建议在最后：入口就说「看这次练得怎么样」，说法和页面对得上
     private var subtitle: String {
-        if workout.finishedToday() {
-            return L10n.pick(zhHans: "看怎么恢复、吃什么", zhHant: "看怎麼恢復、吃什麼", en: "Recovery & fueling tips")
-        }
-        return workout.sport == .running
-            ? L10n.pick(zhHans: "看下次怎么跑", zhHant: "看下次怎麼跑", en: "How to pace your next run")
-            : L10n.pick(zhHans: "看下次怎么练", zhHant: "看下次怎麼練", en: "How to plan your next workout")
+        L10n.pick(zhHans: "看这次练得怎么样", zhHant: "看這次練得怎麼樣", en: "See how it went")
     }
 
     var body: some View {
@@ -914,6 +1024,8 @@ struct RecentTrainingCard: View {
 /// 近 7 天训练明细：管理同步自「健康」或手动补记的逐条训练，点一条看单次恢复，也可忽略误判或删除手动记录。
 struct RecentWorkoutsSheet: View {
     let workouts: [RecentTraining.RecordedWorkout]
+    /// 训练页「近 7 天」那张卡的同一份数据：汇总的天数、分钟数从这里取，点进来前后对得上
+    var recent: RecentTraining? = nil
     let context: WorkoutRecovery.Context
     let allowsAI: Bool
     let isDemo: Bool
@@ -928,24 +1040,86 @@ struct RecentWorkoutsSheet: View {
     @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = 26
     private let calendar = Calendar.current
 
+    /// 按天分组，近的在上；同一天里按时间先后，早上的在前（和单日详情一个顺序）
+    private var days: [(day: Date, workouts: [RecentTraining.RecordedWorkout])] {
+        Dictionary(grouping: workouts) { calendar.startOfDay(for: $0.date) }
+            .map { ($0.key, $0.value.sorted { $0.date < $1.date }) }
+            .sorted { $0.day > $1.day }
+    }
+
+    /// 顶上三格：练了几天（几次）、时长、距离，只摆事实。
+    /// 「平时几倍」不放：入口卡上刚看过；那是按负荷（含强度）比的，放在时长底下会读成「练的时间是平时 2.3 倍」。
+    /// 天数、分钟数和入口卡同一份数据，单位也一样写分钟；
+    /// 次数和距离只算计入的正式训练，手表自动记的短散步不算（和单日详情一个标准）；
+    /// 自己标了「没练」的日子天数、时长都不算（那天分钟数记为 0），次数、距离也跳过，一张卡里口径一致
+    private var summary: [MetricItem] {
+        guard let recent else { return [] }
+        let countedDays = Set(recent.days.filter { $0.minutes > 0 }.map { calendar.startOfDay(for: $0.date) })
+        let formal = workouts.filter {
+            !$0.isIgnored && $0.isFormal && countedDays.contains(calendar.startOfDay(for: $0.date))
+        }
+        var items: [MetricItem] = []
+
+        let dayCount = recent.activeDays
+        if dayCount > 0 {
+            let sessions = formal.count
+            let dayUnit = L10n.pick(zhHans: "天", zhHant: "天", en: dayCount == 1 ? "day" : "days")
+            // 一天练了不止一次才写次数，跟在天数后面；英文写「9×」，写全 sessions 一格放不下
+            let sessionNote = sessions > dayCount
+                ? L10n.pick(zhHans: " · \(sessions) 次", zhHant: " · \(sessions) 次", en: " · \(sessions)×")
+                : ""
+            items.append(MetricItem(
+                id: "days", name: L10n.pick(zhHans: "练了", zhHant: "練了", en: "Active"),
+                value: "\(dayCount)", unit: dayUnit + sessionNote,
+                spoken: sessions > dayCount && L10n.isEnglish ? "Active, \(dayCount) \(dayUnit), \(sessions) sessions" : nil))
+        }
+
+        if recent.totalMinutes > 0 {
+            items.append(MetricItem(
+                id: "time", name: L10n.pick(zhHans: "时长", zhHant: "時長", en: "Time"),
+                value: "\(recent.totalMinutes)", unit: L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min")))
+        }
+
+        let kms = formal.compactMap(\.distanceKm)
+        if !kms.isEmpty {
+            let parts = Fmt.distanceParts(km: kms.reduce(0, +), sport: nil)
+            items.append(MetricItem(
+                id: "distance", name: L10n.pick(zhHans: "距离", zhHant: "距離", en: "Distance"),
+                value: parts.value, unit: parts.unit))
+        }
+        return items
+    }
+
     var body: some View {
-        SheetNavigation {
-            List {
-                if workouts.isEmpty {
+        // 列表可能很长，停在半屏；点进某次训练贴合那次的内容（见 FittingSheet）
+        FittingSheet(fitsRoot: false) { fit in list(fit) }
+    }
+
+    private func list(_ fit: SheetFit) -> some View {
+        List {
+            if workouts.isEmpty {
+                Section {
+                    Text("近 7 天还没有训练记录。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                // 先回答「这周练得怎么样」，再按天列明细
+                let summary = summary
+                if !summary.isEmpty {
                     Section {
-                        Text("近 7 天还没有训练记录。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        MetricGrid(items: summary)
                     }
-                } else {
+                }
+                // 一行只做一件事：点进去看这次的简报；不计入、删除放在左滑和详情页里
+                ForEach(days, id: \.day) { group in
                     Section {
-                        // 一行只做一件事：点进去看这次的简报；不计入、删除放在左滑和详情页里
-                        ForEach(workouts) { workout in
+                        ForEach(group.workouts) { workout in
                             let isManual = workout.isManual == true
                             Button {
                                 selectedWorkout = workout
                             } label: {
-                                WorkoutRowLabel(workout: workout, meta: WorkoutRowLabel.meta(for: workout, calendar: calendar), iconColumn: iconColumn)
+                                WorkoutRowLabel(workout: workout, iconColumn: iconColumn)
                             }
                             .foregroundStyle(.primary)
                             .swipeActions(edge: .trailing) {
@@ -963,47 +1137,66 @@ struct RecentWorkoutsSheet: View {
                                 }
                             }
                         }
+                    } header: {
+                        // 分组标题自带一层灰，再写 .secondary 会叠成更浅的灰：直接给定次要文字色
+                        Text(RecordsFormat.dayHeading(group.day, today: calendar.startOfDay(for: Date()), calendar: calendar))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color(uiColor: .secondaryLabel))
+                            .textCase(nil)
                     }
                 }
+            }
 
-                if !isDemo {
-                    Section {
+            // 跳到「健康」是次要出口：最底下一行小字，和训练详情的「依据与参考」一种写法，不占一整张卡
+            if !isDemo {
+                Section {
+                    HStack {
+                        Spacer(minLength: 0)
                         Button {
                             HealthApp.open()
                         } label: {
-                            HStack {
+                            HStack(spacing: 2) {
                                 Text("在「健康」里查看")
-                                Spacer()
                                 Image(systemName: "arrow.up.right")
-                                    .font(.footnote.weight(.semibold))
+                                    .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
                             }
+                            .contentShape(Rectangle())
                         }
-                        .foregroundStyle(.primary)
+                        .font(.footnote.weight(.medium))
+                        .buttonStyle(.plain)
                     }
+                    .frame(minHeight: 28)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
-            }
-            .readingList()
-            .sensoryFeedback(.selection, trigger: toggleCount)
-            .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil) {
-                if let onQuickLog {
-                    SheetHeaderButton(title: L10n.pick(zhHans: "记一次", zhHant: "記一次", en: "Log Workout"), action: onQuickLog)
-                }
-            }
-            // 点一条在同一个弹层里推进详情，不再叠一个弹层；在详情里点「问偶人」由训练页收起弹层再打开对话
-            .navigationDestination(item: $selectedWorkout) { workout in
-                WorkoutDetailView(
-                    workout: workouts.first { $0.id == workout.id } ?? workout,
-                    context: context,
-                    allowsAI: allowsAI,
-                    onAskReview: onAskReview,
-                    onToggleIgnore: onToggleIgnore,
-                    onDeleteManual: onDeleteManual
-                )
-                .pushedInSheet()
+                .listSectionSpacing(8)
             }
         }
-        .presentationDetents([.medium, .large])
-        .readingSheetBackground()
+        // 一天一张卡：分组标题自己带着上下留白，系统再加一截默认间距就太松，几天就要滚两屏。
+        // 间距压到很小，卡和卡之间靠日期标题隔开
+        .listSectionSpacing(2)
+        .readingList()
+        .sensoryFeedback(.selection, trigger: toggleCount)
+        .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil) {
+            if let onQuickLog {
+                SheetHeaderButton(title: L10n.pick(zhHans: "记一次", zhHant: "記一次", en: "Log Workout"), action: onQuickLog)
+            }
+        }
+        // 点一条在同一个弹层里推进详情，不再叠一个弹层；在详情里点「问偶人」由训练页收起弹层再打开对话
+        .navigationDestination(item: $selectedWorkout) { workout in
+            WorkoutDetailView(
+                workout: workouts.first { $0.id == workout.id } ?? workout,
+                context: context,
+                allowsAI: allowsAI,
+                onAskReview: onAskReview,
+                onToggleIgnore: onToggleIgnore,
+                onDeleteManual: onDeleteManual,
+                onFittedHeight: fit.pushed
+            )
+            .pushedInSheet()
+        }
+        .onChange(of: selectedWorkout != nil) { _, pushed in fit.push(pushed) }
     }
 }

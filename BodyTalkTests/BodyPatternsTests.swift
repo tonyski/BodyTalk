@@ -175,14 +175,63 @@ struct BodyPatternsTests {
             day(1, weather: .sunny, hrv: 54, sleep: 8.4),
             day(0, weather: .sunny, hrv: 55, sleep: 7.5),
         ]
-        let keyDays = BodyPatterns.keyDays(in: records)
+        let keyDays = BodyPatterns.keyDays(in: records, calendar: calendar)
         let rainy = keyDays.first { if case .rainy = $0.reason { true } else { false } }
         #expect(rainy != nil)
         #expect(rainy?.isAlert == true)
-        #expect(rainy?.subtitle.contains("睡得偏少") == true)
+        #expect(rainy?.dayCount == 1)
+        #expect(rainy?.title.contains("睡得偏少") == true)
 
         let peak = keyDays.first { if case .peakHRV(61) = $0.reason { true } else { false } }
         #expect(peak != nil)
+        // 最近的排在前面
+        #expect(keyDays.map(\.endDate) == keyDays.map(\.endDate).sorted(by: >))
+    }
+
+    @Test func keyDaysMergeConsecutiveDaysIntoOneEntry() {
+        let records = [
+            day(9, condition: .period),
+            day(8, condition: .period),
+            day(7, condition: .period),
+            day(6),
+            day(4, weather: .showers, hrv: 44, sleep: 5.0),
+            day(3, weather: .storm, hrv: 42, sleep: 5.2),
+            day(2, weather: .showers, hrv: 45, sleep: 7.4),
+            day(1),
+        ]
+        let keyDays = BodyPatterns.keyDays(in: records, calendar: calendar)
+        #expect(keyDays.count == 2)
+
+        let rainy = keyDays.first { if case .rainy = $0.reason { true } else { false } }
+        #expect(rainy?.dayCount == 3)
+        #expect(rainy?.record.id == day(4).id)
+        #expect(rainy?.endDate == day(2).id)
+        // 几天由日期范围表达，标题只写最常见的原因
+        #expect(rainy?.title.contains("连续") == false)
+
+        let period = keyDays.first { if case .condition(.period) = $0.reason { true } else { false } }
+        #expect(period?.dayCount == 3)
+        #expect(period?.record.id == day(9).id)
+    }
+
+    @Test func keyDaysSkipPeakWithoutRealGapAndKeepAGoodDayAmongRain() {
+        // 53 对均值 52：算不上高光
+        let flat = (0 ..< 8).map { day($0, hrv: $0 == 3 ? 53 : 52) }
+        #expect(BodyPatterns.keyDays(in: flat, calendar: calendar).isEmpty)
+
+        // 两段雨 + 一天明显的好日子 + 特别状态：限 3 条时让出的是第二段雨，好日子留着
+        let records = [
+            day(12, weather: .showers, sleep: 5.0),
+            day(10, hrv: 66),
+            day(8, condition: .sore),
+            day(6), day(5),
+            day(3, weather: .showers, sleep: 5.0),
+            day(1),
+        ]
+        let keyDays = BodyPatterns.keyDays(in: records, calendar: calendar)
+        #expect(keyDays.count == 3)
+        #expect(keyDays.contains { if case .peakHRV = $0.reason { true } else { false } })
+        #expect(!keyDays.contains { $0.record.id == day(12).id })
     }
 
     @Test func sliceRespectsWindowAndChronologicalOrder() {

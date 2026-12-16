@@ -145,9 +145,9 @@ struct RhythmChartCard: View {
                     ForEach(available) { item in
                         let isOn = item == metric
                         Button {
+                            // 换指标不丢选中的那天：看完这天的 HRV 接着看这天睡得怎么样
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                 selectedMetric = item
-                                inspectedDate = nil
                             }
                         } label: {
                             Text(item.title)
@@ -179,48 +179,77 @@ struct RhythmChartCard: View {
                 inspectedDate: inspectedRecord?.id
             )
 
-            HStack(spacing: 10) {
-                if let first = records.first?.id {
-                    Text(Fmt.date(first, "M/d"))
-                        .font(.caption2.monospacedDigit())
-                        .opacity(0.5)
-                }
-                Spacer()
-                HStack(spacing: 10) {
-                    // 天色用一蓝一橙两颗点，读起来就是下面那排彩点，不和单颗的「偏离」橙点混淆
-                    HStack(spacing: 4) {
-                        HStack(spacing: 2) {
-                            Circle().fill(Weather.cloudy.barColor).frame(width: 5, height: 5)
-                            Circle().fill(Weather.sunny.barColor).frame(width: 5, height: 5)
-                        }
-                        Text("天色")
-                    }
-                    HStack(spacing: 4) {
-                        Capsule().fill(.white.opacity(0.8)).frame(width: 5, height: 2.5)
-                        Text("训练")
-                    }
-                    // 这段时间没有偏离日时不放图例，免得解释一个图上不存在的东西
-                    if hasAlert {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.alertOnSky).frame(width: 5, height: 5)
-                            Text("偏离")
-                        }
-                    }
-                }
-                .font(.caption2)
-                .opacity(0.55)
-                .accessibilityHidden(true)
-                Spacer()
-                if let last = records.last?.id {
-                    Text(endDateLabel(last))
-                        .font(.caption2.monospacedDigit())
-                        .opacity(0.5)
-                }
+            // 图例和两端日期一排放下、都不折行；放不下（英文看 14 天带数字时最长）就省掉「平时」后面的数字，
+            // 读屏照样从图表的 accessibilityValue 听到平时值
+            let showsBaselineValue = windowDays < 30 || (metric == .sleep && sleepBaseline == nil)
+            ViewThatFits(in: .horizontal) {
+                legendRow(metric: metric, baseline: baseline, showsValue: showsBaselineValue, hasAlert: hasAlert)
+                legendRow(metric: metric, baseline: baseline, showsValue: false, hasAlert: hasAlert)
             }
         }
         .padding(.horizontal, SkyCard.paddingH)
         .padding(.vertical, SkyCard.paddingV)
         .glassCard()
+    }
+
+    // MARK: - 图下一排：起止日期 + 图例
+
+    private func legendRow(metric: RhythmMetric, baseline: Double?, showsValue: Bool, hasAlert: Bool) -> some View {
+        HStack(spacing: 10) {
+            if let first = records.first?.id {
+                Text(Fmt.date(first, "M/d"))
+                    .font(.caption2.monospacedDigit())
+                    .opacity(0.5)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                // 「平时」参考线的图例和其他图例放在一排，不单独挂在右上角（只有一截虚线时像缺了个数）。
+                // 「平时」就是「健康」里近 30 天的平均：看 30 天时它和上面的均值几乎同一个数，只留图例不报数；
+                // 看 14 天、或没有个人睡眠基线（虚线是固定的够睡时长）时，两个数说的是不同的事，照样报
+                if let baseline {
+                    HStack(spacing: 4) {
+                        dashSwatch
+                        Text(showsValue
+                             ? L10n.pick(
+                                 zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
+                                 zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
+                                 en: "Usual \(metric.format(baseline)) \(metric.unit)")
+                             : L10n.pick(zhHans: "平时", zhHant: "平時", en: "Usual"))
+                            .monospacedDigit()
+                    }
+                }
+                // 天色用一蓝一橙两颗点，读起来就是下面那排彩点，不和单颗的「偏离」橙点混淆
+                HStack(spacing: 4) {
+                    HStack(spacing: 2) {
+                        Circle().fill(Weather.cloudy.barColor).frame(width: 5, height: 5)
+                        Circle().fill(Weather.sunny.barColor).frame(width: 5, height: 5)
+                    }
+                    Text("天色")
+                }
+                HStack(spacing: 4) {
+                    Capsule().fill(.white.opacity(0.8)).frame(width: 5, height: 2.5)
+                    Text("训练")
+                }
+                // 这段时间没有偏离日时不放图例，免得解释一个图上不存在的东西
+                if hasAlert {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.alertOnSky).frame(width: 5, height: 5)
+                        Text("偏离")
+                    }
+                }
+            }
+            .font(.caption2)
+            .opacity(0.55)
+            .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            if let last = records.last?.id {
+                Text(endDateLabel(last))
+                    .font(.caption2.monospacedDigit())
+                    .opacity(0.5)
+            }
+        }
+        // ViewThatFits 按这一排的理想宽度（各段不折行、中间不留空）挑能放下的一档，放下后两个 Spacer 再撑开
+        .lineLimit(1)
     }
 
     // MARK: - 顶部固定两行读数（防抖动）
@@ -237,11 +266,10 @@ struct RhythmChartCard: View {
                 let flags = BodyPatterns.flags(for: record)
                 let isAlert = metric.isAlert(in: flags)
                 let alertWord = metric.alertWord(in: flags)
-                let valueText = plotValue(metric, record).map { metric.format($0) } ?? "–"
-                let dateTitle = [
-                    RecordsFormat.relativeDay(record.id, today: today, calendar: calendar),
-                    Fmt.monthDayWeekday(record.id),
-                ].compactMap { $0 }.joined(separator: " · ")
+                // 今天的步数还在涨：图上不画那根柱子（像是走得特别少），读数照样给，写明截至现在
+                let isPartial = metric == .steps && calendar.isDate(record.id, inSameDayAs: today)
+                let valueText = metric.value(in: record).map { metric.format($0) } ?? "–"
+                let dateTitle = RecordsFormat.dayHeading(record.id, today: today, calendar: calendar)
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
@@ -289,6 +317,11 @@ struct RhythmChartCard: View {
                         Text(metric.unit)
                             .font(.caption)
                             .opacity(0.7)
+                        if isPartial {
+                            Text(L10n.pick(zhHans: "截至现在", zhHant: "截至現在", en: "so far"))
+                                .font(.caption)
+                                .opacity(0.7)
+                        }
                         if let alertWord {
                             Text(alertWord)
                                 .font(.caption2.weight(.semibold))
@@ -319,25 +352,6 @@ struct RhythmChartCard: View {
                         Text(spanLabel)
                             .font(.caption.weight(.medium))
                             .opacity(0.65)
-                        Spacer()
-                        if let baseline {
-                            // 虚线小样就是图里那条「平时」参考线的图例，图内不再重复标数字。
-                            // 「平时」本来就是「健康」里近 30 天的平均：看 30 天时它和左边的均值几乎是同一个数，只留图例不报数；
-                            // 看 14 天、或刚装 App 记录还不满两周时，两个数说的是不同的事，照样报。没有个人睡眠基线时虚线是固定的够睡时长，也报数
-                            let showsValue = windowDays < 30 || (metric == .sleep && sleepBaseline == nil)
-                            HStack(spacing: 5) {
-                                dashSwatch
-                                Text(showsValue
-                                     ? L10n.pick(
-                                         zhHans: "平时 \(metric.format(baseline)) \(metric.unit)",
-                                         zhHant: "平時 \(metric.format(baseline)) \(metric.unit)",
-                                         en: "Usual \(metric.format(baseline)) \(metric.unit)")
-                                     : L10n.pick(zhHans: "平时", zhHant: "平時", en: "Usual"))
-                                    .monospacedDigit()
-                            }
-                            .font(.caption.weight(.medium))
-                            .opacity(0.58)
-                        }
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {

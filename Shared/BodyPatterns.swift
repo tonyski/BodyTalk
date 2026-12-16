@@ -45,20 +45,25 @@ enum BodyPatterns {
         }
     }
 
-    /// 一条值得回看的日子（下雨归因、状态高光、或记过体感/事件）
+    /// 一条值得回看的日子：下雨、特别状态或心情低落、恢复最足的一天。
+    /// 连着几天的同一件事（连下 3 天雨、来了 5 天的生理期）合成一段，只占一条
     struct KeyDay: Equatable, Sendable, Identifiable {
         enum Reason: Equatable, Sendable {
             case rainy(causes: [String])
             case peakHRV(Int)
-            case peakSleep(Double)
             case condition(Condition)
             case lowMood
         }
 
+        /// 点开看的那天：一段连着的日子取第一天，从哪天开始不对劲
         let record: DayRecord
+        /// 这段的最后一天；单日时和 record 是同一天
+        let endDate: Date
+        /// 连着几天
+        let dayCount: Int
         let reason: Reason
-        let badge: String
-        let subtitle: String
+        /// 发生了什么：卡片上的主标题
+        let title: String
         let isAlert: Bool
 
         var id: Date { record.id }
@@ -725,108 +730,139 @@ enum BodyPatterns {
 
     // MARK: - 3. 值得回看的日子（自动拎出关键节点，不逼用户一个个格子戳）
 
+    /// 最多 `limit` 条，按最后一天从新到旧排。挑的顺序：最近一段雨 → 最近一次特别状态或心情低落 →
+    /// 恢复明显好的一天 → 第二段雨。好日子排在第二段雨前面，常下雨的人也不会整张卡都是雨
     static func keyDays(
         in records: [DayRecord],
         config: WeatherConfig = .standard,
-        limit: Int = 4
+        calendar: Calendar = .current,
+        limit: Int = 3
     ) -> [KeyDay] {
         guard !records.isEmpty else { return [] }
-        var picked: [KeyDay] = []
+        let sorted = records.sorted { $0.id < $1.id }
         var usedDates: Set<Date> = []
 
-        // 1) 最近的下雨 / 雷雨日（最多 2 天），自带自动归因
-        let rainy = records
-            .filter { $0.summary.weather == .storm || $0.summary.weather == .showers }
-            .sorted { $0.id > $1.id }
+        // 1) 下雨 / 雷雨：连着的几天合成一段，最近两段
+        let rainyRuns = Array(runs(in: sorted, calendar: calendar) { day -> Bool? in
+            day.summary.weather == .storm || day.summary.weather == .showers ? true : nil
+        }.prefix(2))
+        let rainy = rainyRuns.map { rainyKeyDay($0, config: config) }
+        rainyRuns.joined().forEach { usedDates.insert($0.id) }
 
-        for day in rainy.prefix(2) {
-            let dayFlags = flags(for: day, config: config)
-            let causes = dayFlags.causeLabels
-            let subtitle: String
-            if !causes.isEmpty {
-                subtitle = causes.prefix(2).joined(separator: " · ")
-            } else if let condition = day.summary.condition {
-                subtitle = condition.summaryText
-            } else if let headline = day.copy?.headline {
-                subtitle = headline
-            } else {
-                subtitle = day.summary.weather?.stateText ?? L10n.pick(zhHans: "状态偏低", zhHant: "狀態偏低", en: "Low readiness")
+        // 2) 最近一段特别状态（生病 / 生理期 / 熬夜 / 酸痛）或心情低落，不和上面的雨天重复
+        let special = runs(in: sorted, calendar: calendar) { day -> SpecialKey? in
+            guard !usedDates.contains(day.id) else { return nil }
+            if let condition = day.summary.condition { return .condition(condition) }
+            return day.summary.mood == .low ? .lowMood : nil
+        }.first.map(specialKeyDay)
+        if let special {
+            for day in sorted where day.id >= special.record.id && day.id <= special.endDate { usedDates.insert(day.id) }
+        }
+
+        // 3) 恢复最足的一天：至少 5 天才挑，HRV 还得比这段时间的均值高 10%，免得 53 对 52 也算高光
+        let peak = peakHRVDay(in: sorted, excluding: usedDates)
+
+        let picked = [rainy.first, special, peak, rainy.dropFirst().first].compactMap { $0 }
+        return Array(picked.prefix(limit)).sorted { $0.endDate > $1.endDate }
+    }
+
+    private enum SpecialKey: Equatable {
+        case condition(Condition)
+        case lowMood
+    }
+
+    /// 按日子连着、且 `key` 相同切成一段段，最新的一段在前。`key` 为 nil 的日子不算，也会把前后切开
+    private static func runs<Key: Equatable>(
+        in sorted: [DayRecord],
+        calendar: Calendar,
+        key: (DayRecord) -> Key?
+    ) -> [[DayRecord]] {
+        var result: [[DayRecord]] = []
+        var current: [DayRecord] = []
+        var currentKey: Key?
+        for day in sorted {
+            guard let k = key(day) else {
+                if !current.isEmpty { result.append(current) }
+                current = []
+                currentKey = nil
+                continue
             }
-            picked.append(KeyDay(
-                record: day,
-                reason: .rainy(causes: causes),
-                badge: day.summary.weather?.name ?? L10n.pick(zhHans: "有雨", zhHant: "有雨", en: "Rainy"),
-                subtitle: subtitle,
-                isAlert: true
-            ))
-            usedDates.insert(day.id)
-        }
-
-        // 2) 最近记过特别状态（生病 / 生理期 / 熬夜 / 酸痛 / 心情低落）的一天
-        if let special = records.reversed().first(where: {
-            !usedDates.contains($0.id) && ($0.summary.condition != nil || $0.summary.mood == .low)
-        }) {
-            if let condition = special.summary.condition {
-                picked.append(KeyDay(
-                    record: special,
-                    reason: .condition(condition),
-                    badge: condition.tag,
-                    subtitle: condition.summaryText,
-                    isAlert: false
-                ))
+            if let last = current.last, currentKey == k,
+               calendar.dateComponents([.day], from: last.id, to: day.id).day == 1 {
+                current.append(day)
             } else {
-                picked.append(KeyDay(
-                    record: special,
-                    reason: .lowMood,
-                    badge: L10n.pick(zhHans: "心情低落", zhHant: "心情低落", en: "Low mood"),
-                    subtitle: special.copy?.headline ?? L10n.pick(
-                        zhHans: "那天记下了心情不太好",
-                        zhHant: "那天記下了心情不太好",
-                        en: "Noted feeling down that day"
-                    ),
-                    isAlert: false
-                ))
+                if !current.isEmpty { result.append(current) }
+                current = [day]
+                currentKey = k
             }
-            usedDates.insert(special.id)
         }
+        if !current.isEmpty { result.append(current) }
+        return result.reversed()
+    }
 
-        // 3) 阶段内 HRV 最高的高光日（至少 5 天才挑「最高」，免得头两天毫无意义）
-        if records.count >= 5,
-           let peak = records.filter({ $0.summary.hrv3d != nil && !usedDates.contains($0.id) })
-               .max(by: { ($0.summary.hrv3d ?? 0) < ($1.summary.hrv3d ?? 0) }),
-           let hrv = peak.summary.hrv3d {
-            let ms = Int(hrv.rounded())
-            picked.append(KeyDay(
-                record: peak,
-                reason: .peakHRV(ms),
-                badge: L10n.pick(zhHans: "HRV 最高", zhHant: "HRV 最高", en: "Peak HRV"),
-                subtitle: L10n.pick(
-                    zhHans: "达到 \(ms) ms，这段时间恢复最足的一天",
-                    zhHant: "達到 \(ms) ms，這段時間恢復最足的一天",
-                    en: "Reached \(ms) ms — your strongest recovery day in this stretch"
-                ),
-                isAlert: false
-            ))
-            usedDates.insert(peak.id)
+    private static func rainyKeyDay(_ run: [DayRecord], config: WeatherConfig) -> KeyDay {
+        // 一段里出现最多的原因排前面，次数一样按固定顺序
+        var counts: [DayFlags.Cause: Int] = [:]
+        for day in run {
+            for cause in flags(for: day, config: config).causes { counts[cause, default: 0] += 1 }
         }
-
-        // 4) 阶段内睡得最久的一晚（若还有空位）
-        if picked.count < limit, records.count >= 5,
-           let bestSleep = records.filter({ ($0.summary.sleepHours ?? 0) >= 7.0 && !usedDates.contains($0.id) })
-               .max(by: { ($0.summary.sleepHours ?? 0) < ($1.summary.sleepHours ?? 0) }),
-           let hours = bestSleep.summary.sleepHours {
-            let h = Fmt.one(hours)
-            picked.append(KeyDay(
-                record: bestSleep,
-                reason: .peakSleep(hours),
-                badge: L10n.pick(zhHans: "睡得最久", zhHant: "睡得最久", en: "Longest sleep"),
-                subtitle: L10n.pick(zhHans: "睡了 \(h) 小时", zhHant: "睡了 \(h) 小時", en: "Slept \(h) hours"),
-                isAlert: false
-            ))
-            usedDates.insert(bestSleep.id)
+        let causes = DayFlags.Cause.allCases
+            .filter { counts[$0] != nil }
+            .sorted { counts[$0]! > counts[$1]! }
+            .map(\.label)
+        let first = run[0]
+        let title: String
+        // 标题只写原因：是雨天由左边的天气图标说，几天由下面的日期范围说，单日、多日同一种写法
+        if run.count > 1, let cause = causes.first {
+            title = cause
+        } else if run.count > 1 {
+            let n = run.count
+            title = L10n.pick(zhHans: "连续 \(n) 天有雨", zhHant: "連續 \(n) 天有雨", en: "\(n) rainy days in a row")
+        } else if !causes.isEmpty {
+            title = L10n.list(Array(causes.prefix(2)))
+        } else if let condition = first.summary.condition {
+            title = condition.summaryText
+        } else if let headline = first.copy?.headline {
+            title = headline
+        } else {
+            title = first.summary.weather?.stateText ?? L10n.pick(zhHans: "状态偏低", zhHant: "狀態偏低", en: "Low readiness")
         }
+        return KeyDay(
+            record: first, endDate: run[run.count - 1].id, dayCount: run.count,
+            reason: .rainy(causes: causes), title: title, isAlert: true)
+    }
 
-        return Array(picked.sorted { $0.record.id > $1.record.id }.prefix(limit))
+    private static func specialKeyDay(_ run: [DayRecord]) -> KeyDay {
+        let first = run[0]
+        let reason: KeyDay.Reason
+        let title: String
+        if let condition = first.summary.condition {
+            reason = .condition(condition)
+            title = condition.summaryText
+        } else {
+            reason = .lowMood
+            title = L10n.pick(zhHans: "心情低落", zhHant: "心情低落", en: "Feeling down")
+        }
+        return KeyDay(
+            record: first, endDate: run[run.count - 1].id, dayCount: run.count,
+            reason: reason, title: title, isAlert: false)
+    }
+
+    private static func peakHRVDay(in sorted: [DayRecord], excluding used: Set<Date>) -> KeyDay? {
+        let values = sorted.compactMap(\.summary.hrv3d)
+        guard sorted.count >= 5, !values.isEmpty else { return nil }
+        let mean = values.reduce(0, +) / Double(values.count)
+        guard let peak = sorted.filter({ $0.summary.hrv3d != nil && !used.contains($0.id) })
+                .max(by: { ($0.summary.hrv3d ?? 0) < ($1.summary.hrv3d ?? 0) }),
+              let hrv = peak.summary.hrv3d, hrv >= mean * 1.1 else { return nil }
+        let ms = Int(hrv.rounded())
+        return KeyDay(
+            record: peak, endDate: peak.id, dayCount: 1, reason: .peakHRV(ms),
+            title: L10n.pick(
+                zhHans: "恢复最足的一天 · HRV \(ms) ms",
+                zhHant: "恢復最足的一天 · HRV \(ms) ms",
+                en: "Best recovery day · HRV \(ms) ms"),
+            isAlert: false)
     }
 
     // MARK: - 4. 对话入口

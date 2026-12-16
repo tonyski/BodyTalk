@@ -189,16 +189,16 @@ enum WorkoutRecovery {
 
     // MARK: - 对比近 28 天同类平时水平
 
-    private static func compareWithHistory(
-        workout: RecentTraining.RecordedWorkout,
+    /// 拿来比的「平时」：前 28 天里同类的训练。同大类优先；常练项目（跳绳、HIIT）、混合和认不出类型的按名称匹配，
+    /// 排除本次自己。按大类比时也不把常练项目算进去：跳绳归在跑步下，但不是一次跑步
+    private static func peers(
+        of workout: RecentTraining.RecordedWorkout,
         history: [WorkoutEntry],
         calendar: Calendar
-    ) -> String? {
+    ) -> [WorkoutEntry] {
         let anchor = calendar.startOfDay(for: workout.date)
-        guard let windowStart = calendar.date(byAdding: .day, value: -28, to: anchor) else { return nil }
-        // 同大类优先；常练项目（跳绳、HIIT）、混合和认不出类型的按名称匹配，排除本次自己。
-        // 按大类比时也不把常练项目算进去：跳绳归在跑步下，但不是一次跑步
-        let peers = history.filter { entry in
+        guard let windowStart = calendar.date(byAdding: .day, value: -28, to: anchor) else { return [] }
+        return history.filter { entry in
             guard entry.stableID != workout.id,
                   entry.date >= windowStart,
                   entry.date <= workout.date
@@ -208,10 +208,56 @@ enum WorkoutRecovery {
             }
             return entry.displayName == workout.name
         }
+    }
+
+    /// 「和平时差不多」的界线：距离、时长偏离平时 8% 以内，努力差 1.5 分以内。
+    /// 训练详情的刻度条和这里的对比句共用，同一次训练两处不会一个说差不多、一个说多了几分钟
+    static let sameRatio = 0.08
+    static let sameEffort = 1.5
+
+    /// 同类训练的平时水平，给简报里「和平时比」的刻度条用。口径和对比那句话一样：够 3 次才算
+    struct Usual: Equatable {
+        /// 拿来比的有几次
+        let count: Int
+        let minutes: Double
+        /// 带距离的同类够 3 次才有
+        var distanceKm: Double? = nil
+        /// 手表记的努力分平均；手动补记的是估的，不算
+        var effort: Double? = nil
+    }
+
+    static func usual(
+        for workout: RecentTraining.RecordedWorkout,
+        history: [WorkoutEntry],
+        calendar: Calendar = .current
+    ) -> Usual? {
+        let peers = peers(of: workout, history: history, calendar: calendar)
+        guard peers.count >= 3 else { return nil }
+        let minutes = peers.reduce(0.0) { $0 + $1.minutes } / Double(peers.count)
+        var usual = Usual(count: peers.count, minutes: minutes)
+        let withDistance = peers.filter { $0.distanceKm != nil }
+        if withDistance.count >= 3 {
+            let totalKm = withDistance.reduce(0.0) { $0 + ($1.distanceKm ?? 0) }
+            usual.distanceKm = totalKm / Double(withDistance.count)
+        }
+        let efforts = peers.filter { !ManualWorkout.isManualID($0.stableID) }.compactMap(\.effortScore)
+        if efforts.count >= 3 {
+            usual.effort = Double(efforts.reduce(0, +)) / Double(efforts.count)
+        }
+        return usual
+    }
+
+    private static func compareWithHistory(
+        workout: RecentTraining.RecordedWorkout,
+        history: [WorkoutEntry],
+        calendar: Calendar
+    ) -> String? {
+        let peers = peers(of: workout, history: history, calendar: calendar)
         guard peers.count >= 3 else { return nil }
 
         let avgMinutes = peers.reduce(0.0) { $0 + $1.minutes } / Double(peers.count)
         let diffMinutes = Int((Double(workout.minutes) - avgMinutes).rounded())
+        let minutesDiffer = avgMinutes > 0 && abs(Double(workout.minutes) / avgMinutes - 1) >= sameRatio && diffMinutes != 0
 
         var parts: [String] = []
         if let km = workout.distanceKm {
@@ -219,7 +265,7 @@ enum WorkoutRecovery {
             if peerDistances.count >= 3 {
                 let avgKm = peerDistances.reduce(0, +) / Double(peerDistances.count)
                 let diffKm = km - avgKm
-                if abs(diffKm) >= 0.8 {
+                if avgKm > 0, abs(diffKm / avgKm) >= sameRatio {
                     let delta = Fmt.distanceParts(km: abs(diffKm), sport: workout.sport)
                     parts.append(L10n.pick(
                         zhHans: "距离比平时\(diffKm > 0 ? "多" : "少") \(delta.value) \(delta.unit)",
@@ -237,7 +283,7 @@ enum WorkoutRecovery {
         }
         if parts.isEmpty {
             let inlineName = inlineEnglishName(workout.name)
-            if abs(diffMinutes) >= 8 {
+            if minutesDiffer {
                 let absMins = abs(diffMinutes)
                 parts.append(L10n.pick(
                     zhHans: "时长比平时\(workout.name)\(diffMinutes > 0 ? "多" : "少") \(absMins) 分钟",
@@ -251,7 +297,7 @@ enum WorkoutRecovery {
                     en: "Duration right around your usual \(inlineName)"
                 ))
             }
-        } else if abs(diffMinutes) >= 10 {
+        } else if minutesDiffer {
             let absMins = abs(diffMinutes)
             parts.append(L10n.pick(
                 zhHans: "时间\(diffMinutes > 0 ? "多了" : "少了") \(absMins) 分钟",
@@ -265,13 +311,13 @@ enum WorkoutRecovery {
             let peerEfforts = peers.filter { !ManualWorkout.isManualID($0.stableID) }.compactMap(\.effortScore)
             if peerEfforts.count >= 3 {
                 let avgEffort = peerEfforts.reduce(0, +) / Double(peerEfforts.count)
-                if Double(effort) - avgEffort >= 1.5 {
+                if Double(effort) - avgEffort >= sameEffort {
                     parts.append(L10n.pick(
                         zhHans: "体感比平时吃力",
                         zhHant: "體感比平時吃力",
                         en: "felt tougher than usual"
                     ))
-                } else if avgEffort - Double(effort) >= 1.5 {
+                } else if avgEffort - Double(effort) >= sameEffort {
                     parts.append(L10n.pick(
                         zhHans: "体感比平时轻松",
                         zhHant: "體感比平時輕鬆",

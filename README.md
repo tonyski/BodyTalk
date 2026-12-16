@@ -27,7 +27,7 @@ xcodebuild test -project BodyTalk.xcodeproj -scheme BodyTalk -destination 'platf
 | `Shared/` | 数据模型、基线计算、`WeatherEngine`（纯函数）、本地存储、偶人角色。App、小组件、测试共用 |
 | `BodyTalk/Health/` | HealthKit 封装、演示数据、`TodayPipeline`（读数据 → 算天气 → 存历史） |
 | `BodyTalk/AI/` | `AIProvider` 协议、`ChatProvider`（经自建后台转发）、提示词、本地模板、工具执行 |
-| `BodyTalk/Features/` | 今天、问问偶人、记录（阶段判断、身体节奏曲线、规律、值得回看的日子、全部记录）、训练（本周安排、训练偏好、补记与复盘）、周日来信、呼吸、设置、引导页 |
+| `BodyTalk/Features/` | 今天、问问偶人、记录（阶段判断、身体节奏曲线、规律、值得回看的日子）、训练（本周安排、训练偏好、补记与复盘）、周日来信、呼吸、设置、引导页 |
 | `BodyTalkWidgets/` | 锁屏和桌面小组件；同一份代码也编译成 Apple Watch 的表盘复杂功能 |
 | `BodyTalkWatch/` | Apple Watch App：执行今天的建议、离线计时、触觉呼吸；可选择并授权在「健康」中记录正式训练 |
 | `backend/` | 转发后台（TypeScript，零运行时依赖），见 `backend/README.md` |

@@ -8,8 +8,8 @@ struct WorkoutReviewRequest: Hashable {
     var label: String? = nil
 }
 
-/// 单次训练简报：纯本地算出的数据对比、练后恢复、补给方向与下一步建议。
-/// 无 AI 或离线时完整可用；开通 AI 后可一键带上下文转去「问问偶人」细聊。
+/// 单次训练简报：从上到下是练了什么、几格数字、和平时比、一句建议，依据和记录管理收成最底下一行小字。弹层按内容定高，不留空也不用滚。
+/// 纯本地算，无 AI 或离线时完整可用；开通 AI 后顶栏「聊聊这次」带上下文去问问偶人。
 struct WorkoutDetailView: View {
     let workout: RecentTraining.RecordedWorkout
     let context: WorkoutRecovery.Context
@@ -17,226 +17,408 @@ struct WorkoutDetailView: View {
     var onAskReview: ((WorkoutReviewRequest) -> Void)? = nil
     var onToggleIgnore: ((_ id: String, _ ignored: Bool) -> Void)? = nil
     var onDeleteManual: ((_ id: String) -> Void)? = nil
+    /// 推进在别的弹层里时，自己定不了弹层高度（见 rootSheetDetents）：把量出的高度交给外层去定
+    var onFittedHeight: ((CGFloat) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingDelete = false
-    @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 32
+    /// 正好装下内容的弹层高度（见 fittingSheetHeader）；还没量出来时是 nil
+    @State private var fittedHeight: CGFloat?
     private let calendar = Calendar.current
 
     private var brief: WorkoutBrief {
         WorkoutRecovery.brief(for: workout, context: context, calendar: calendar)
     }
 
-    /// 「练后怎么恢复、这顿怎么吃」只对今天练完的训练有意义（含跨零点刚练完的夜练）；更早的只看对比，最近一次还有「下次」
+    /// 「练后怎么恢复、这顿怎么吃」只对今天练完的训练有意义（含跨零点刚练完的夜练）；昨天练的、且是同类里最近一次的，给接下来怎么安排；再早的只看对比
     private var showsRecovery: Bool { workout.finishedToday(calendar: calendar) }
 
-    /// 「下次」只给同类运动里最近的一次（见 WorkoutRecovery.showsNextStep）
+    /// 「下次」只给昨天练的、且是同类运动里最近的一次（见 WorkoutRecovery.showsNextStep）。
+    /// 这几句说的是练完接下来一两天（「先休一天」「接下来 1–2 天休息」），再早的已经过去了，不给
     private var showsNextStep: Bool {
-        WorkoutRecovery.showsNextStep(for: workout, history: context.history)
+        calendar.isDateInYesterday(workout.date)
+            && WorkoutRecovery.showsNextStep(for: workout, history: context.history)
     }
 
     private var isManual: Bool { workout.isManual == true }
 
-    private var subtitle: String {
-        let time = Fmt.workoutTime(workout.date, timeUnknown: workout.timeUnknown == true, calendar: calendar)
-        return isManual
-            ? L10n.pick(zhHans: "\(time) · 手动记录", zhHant: "\(time) · 手動記錄", en: "\(time) · Manual")
-            : time
+    /// 卡里第一行小字：「昨天 07:00 · Apple Watch」，手动记的写「手动记录」
+    private var whenLine: String {
+        var parts = [timeText]
+        if isManual {
+            parts.append(L10n.pick(zhHans: "手动记录", zhHant: "手動記錄", en: "Manual"))
+        } else if let source = workout.sourceName, !source.isEmpty {
+            parts.append(source)
+        }
+        // 只有一格数字时不单开一排（左边一小格、右边全空），并进这一行：「今天 16:13 · 手动记录 · 感觉刚好」
+        let stats = stats
+        if stats.count == 1 { parts.append(stats[0].inline) }
+        return parts.joined(separator: " · ")
     }
 
-    private var hasManageAction: Bool {
-        (isManual && onDeleteManual != nil) || (!isManual && onToggleIgnore != nil)
+    /// 今天、昨天照列表的写法；更早的写全「12月13日 周日 19:00」，和单日详情的标题一个写法，不用列表里挤的「12/13周日」
+    private var timeText: String {
+        let date = workout.date
+        let timeUnknown = workout.timeUnknown == true
+        if calendar.isDateInToday(date) || calendar.isDateInYesterday(date) {
+            return Fmt.workoutTime(date, timeUnknown: timeUnknown, calendar: calendar)
+        }
+        let day = Fmt.monthDayWeekday(date, timeZone: calendar.timeZone)
+        return timeUnknown ? day : "\(day) \(Fmt.date(date, "HH:mm", timeZone: calendar.timeZone))"
     }
 
     var body: some View {
         let brief = brief
+        // 不计入的那条不和平时比
+        let usual = workout.isIgnored ? nil : WorkoutRecovery.usual(for: workout, history: context.history, calendar: calendar)
+        let rows = usual.map(compareRows) ?? []
+        let advice = adviceLine(brief)
         List {
+            // 从上到下：练了什么 → 几格数字 → 和平时比 → 建议；依据和记录管理收成最底下一行小字
             Section {
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        metricsRow
-                        if let secondary = secondaryLine {
-                            Text(secondary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if !workout.isIgnored, let comparison = brief.comparison {
-                        Divider()
-                        Text(comparison)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary.opacity(0.9))
-                            .lineSpacing(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                    if stats.count > 1 {
+                        Divider().padding(.vertical, 14)
+                        statsRow
                     }
                 }
                 .padding(.vertical, 6)
             }
 
-            if workout.isIgnored {
+            if let usual, !rows.isEmpty {
                 Section {
-                    Text("这条不计入训练负荷和完成打卡。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    compareBlock(rows, count: usual.count)
                 }
-            } else {
-                if showsRecovery || showsNextStep {
-                    Section {
-                        if showsRecovery {
-                            guidanceRow(icon: "figure.cooldown", title: L10n.pick(zhHans: "恢复", zhHant: "恢復", en: "Recovery"), text: brief.recovery)
-                            guidanceRow(icon: "drop.fill", title: L10n.pick(zhHans: "吃喝", zhHant: "飲食", en: "Fuel"), text: brief.nutrition)
-                        }
-                        if showsNextStep {
-                            guidanceRow(icon: "arrow.forward.circle", title: L10n.pick(zhHans: "下次", zhHant: "下次", en: "Next"), text: brief.nextStep)
-                        }
-                    }
-                }
+            }
 
-                if allowsAI, let onAskReview {
-                    AskDollListSection(title: L10n.pick(zhHans: "和偶人复盘这次", zhHant: "和偶人回顧這次", en: "Review this workout with Dollman")) {
-                        onAskReview(WorkoutReviewRequest(
-                            workoutID: workout.id,
-                            question: WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar),
-                            label: WorkoutRecovery.reviewLabel(for: workout, calendar: calendar)))
+            if workout.isIgnored || advice != nil {
+                Section {
+                    if workout.isIgnored {
+                        // 状态和撤销放在同一行，不用让人自己去底下找
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("这条不计入训练负荷和完成打卡。")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            if !isManual, let onToggleIgnore {
+                                Button("恢复计入") {
+                                    onToggleIgnore(workout.id, false)
+                                }
+                                .font(.callout.weight(.semibold))
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.primary)
+                                .fixedSize()
+                            }
+                        }
+                    } else if let advice {
+                        // 和「和平时比」同一种写法：灰色小标签压在卡片顶上
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(advice.label)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(advice.text)
+                                .font(.callout)
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
 
-            if !workout.isIgnored || hasManageAction {
-                utilitySection
+            // 透明底的一行，不放分组脚注：脚注会给里面套上灰色小字，从这里弹出的「依据与参考」也会跟着变浅
+            if !workout.isIgnored || isManual {
+                Section {
+                    footerLinks
+                    .frame(minHeight: 28)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                }
+                .listSectionSpacing(8)
             }
         }
         .readingList()
         .listSectionSpacing(14)
-        .sheetHeader(Text(workout.name), subtitle: subtitle)
-        .rootSheetDetents([.medium, .large])
-        .readingSheetBackground()
-    }
-
-    // MARK: - 数据：主要的两到三项大字，其余一行小字
-
-    private struct Metric: Identifiable {
-        enum Kind: String { case duration, distance, pace, feel, effort }
-        let kind: Kind
-        let label: String
-        let value: String
-        let unit: String
-        var id: String { kind.rawValue }
-    }
-
-    private var metrics: [Metric] {
-        let duration = workout.durationParts
-        var list = [Metric(
-            kind: .duration,
-            label: L10n.pick(zhHans: "时长", zhHant: "時長", en: "Duration"),
-            value: duration.value,
-            unit: duration.unit
-        )]
-        if let distance = workout.distanceParts {
-            list.append(Metric(
-                kind: .distance,
-                label: L10n.pick(zhHans: "距离", zhHant: "距離", en: "Distance"),
-                value: distance.value,
-                unit: distance.unit
-            ))
-        }
-        if let pace = workout.paceValue {
-            list.append(Metric(
-                kind: .pace,
-                label: L10n.pick(zhHans: "配速", zhHant: "配速", en: "Pace"),
-                value: pace,
-                unit: Fmt.paceUnit
-            ))
-        }
-        if list.count < 3 {
-            if let feel = workout.manualFeel {
-                list.append(Metric(
-                    kind: .feel,
-                    label: L10n.pick(zhHans: "感觉", zhHant: "感覺", en: "Feel"),
-                    value: feel.title,
-                    unit: ""
-                ))
-            } else if let effort = workout.effortScore {
-                list.append(Metric(
-                    kind: .effort,
-                    label: L10n.pick(zhHans: "努力", zhHant: "努力", en: "Effort"),
-                    value: "\(effort)",
-                    unit: "/10"
-                ))
-            }
-        }
-        return list
-    }
-
-    /// 按实际指标数等宽分栏并以细竖线分隔
-    @ViewBuilder
-    private var metricsRow: some View {
-        let dividerPadding: CGFloat = metrics.count == 2 ? 16 : 10
-        HStack(alignment: .center, spacing: 0) {
-            ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Color(.separator))
-                        .frame(width: 0.5, height: 32)
-                        .padding(.horizontal, dividerPadding)
+        .environment(\.defaultMinListRowHeight, 28)
+        // 列表自带的底部留白收小：最底下是一行小字，再留一大截就空了
+        .contentMargins(.bottom, 12, for: .scrollContent)
+        // 内容随情况长短不一（有没有建议、对比几行）：弹层按内容定高
+        .fittingSheetHeader(titleText, onFittedHeight: { fittedHeight = $0 }) {
+            if allowsAI, !workout.isIgnored, let onAskReview {
+                // 平时说话的口气，跑步、力量都能用；「复盘」像开会
+                SheetHeaderButton(title: L10n.pick(zhHans: "聊聊这次", zhHant: "聊聊這次", en: "Talk it over")) {
+                    onAskReview(WorkoutReviewRequest(
+                        workoutID: workout.id,
+                        question: WorkoutRecovery.reviewQuestion(for: workout, calendar: calendar),
+                        label: WorkoutRecovery.reviewLabel(for: workout, calendar: calendar)))
                 }
-                metricView(metric)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Text(L10n.pick(zhHans: "和偶人复盘这次训练", zhHant: "和偶人回顧這次訓練", en: "Review this workout with Dollman")))
             }
+        }
+        // 推进到别的弹层里时，顶栏会露出外层的白底，和下面的灰底接出一道缝：整页自己铺上同一种灰
+        .background(Color(uiColor: .systemGroupedBackground))
+        .rootSheetDetents(fittedDetents)
+        .readingSheetBackground()
+        .onChange(of: fittedHeight, initial: true) { _, height in
+            if let height { onFittedHeight?(height) }
+        }
+    }
+
+    /// 标题前带运动图标（和训练页那张卡同一个图标），比光秃秃两个字更好认；和名字同色，读成一个整体
+    private var titleText: Text {
+        let symbol = workout.sport?.symbol ?? "figure.mixed.cardio"
+        // 读屏只念名字：图标也会被念成「跑步」，标题就成了「跑步 跑步」
+        return Text("\(Image(systemName: symbol)) \(workout.name)")
+            .accessibilityLabel(Text(workout.name))
+    }
+
+    /// 正好装下内容的高度，再留一档全屏；还没量出来时先按半屏
+    private var fittedDetents: Set<PresentationDetent> {
+        guard let fittedHeight else { return [.medium, .large] }
+        return [.height(fittedHeight), .large]
+    }
+
+    // MARK: - 练了什么：练了多少（有距离写距离，没有写时长），下面是什么时候、哪来的
+
+    private var amount: (value: String, unit: String) {
+        workout.distanceParts ?? workout.durationParts
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(amount.value)
+                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text(amount.unit)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            Text(whenLine)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func metricView(_ metric: Metric) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(metric.value)
-                    .font(.system(.title2, design: .rounded).weight(.semibold))
-                    .monospacedDigit()
-                if !metric.unit.isEmpty {
-                    Text(metric.unit)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.secondary)
+    // MARK: - 几格数字：标题里没写的，最多三格
+
+    private struct Stat: Identifiable {
+        let id: String
+        let name: String
+        let value: String
+        let unit: String
+        /// 只有这一格时并进时间那行的写法
+        let inline: String
+    }
+
+    /// 时长（标题写的是距离时）、配速、努力或手动记的感觉、消耗，按这个顺序取前三格。
+    /// 努力排在消耗前面：偶人看的是身体吃不吃得消，不是烧了多少
+    private var stats: [Stat] {
+        var list: [Stat] = []
+        if workout.distanceParts != nil {
+            let d = workout.durationParts
+            list.append(Stat(id: "duration", name: L10n.pick(zhHans: "时长", zhHant: "時長", en: "Time"), value: d.value, unit: d.unit,
+                             inline: workout.durationText))
+        }
+        if let pace = workout.paceValue {
+            list.append(Stat(id: "pace", name: L10n.pick(zhHans: "配速", zhHant: "配速", en: "Pace"), value: pace, unit: Fmt.paceUnit,
+                             inline: L10n.pick(zhHans: "配速 \(pace)\(Fmt.paceUnit)", zhHant: "配速 \(pace)\(Fmt.paceUnit)", en: "\(pace)\(Fmt.paceUnit) pace")))
+        }
+        if let feel = workout.manualFeel {
+            list.append(Stat(id: "feel", name: L10n.pick(zhHans: "感觉", zhHant: "感覺", en: "Feel"), value: feel.title, unit: "",
+                             inline: workout.effortText))
+        } else if let effort = workout.effortScore {
+            list.append(Stat(id: "effort", name: L10n.pick(zhHans: "努力", zhHant: "努力", en: "Effort"), value: "\(effort)", unit: "/10",
+                             inline: workout.effortText))
+        }
+        if let kcal = workout.kcal, kcal >= 20 {
+            let unit = L10n.pick(zhHans: "千卡", zhHant: "大卡", en: "kcal")
+            list.append(Stat(id: "kcal", name: L10n.pick(zhHans: "消耗", zhHant: "消耗", en: "Energy"), value: Fmt.int(kcal), unit: unit,
+                             inline: "\(Fmt.int(kcal)) \(unit)"))
+        }
+        return Array(list.prefix(3))
+    }
+
+    @ViewBuilder
+    private var statsRow: some View {
+        let stats = stats
+        if !stats.isEmpty {
+            HStack(alignment: .top, spacing: 8) {
+                // 格子之间不画竖线，靠留白分开：和单日详情的指标格一个写法
+                ForEach(stats) { stat in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stat.name)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text(stat.value)
+                                .font(.system(.title3, design: .rounded).weight(.semibold))
+                                .monospacedDigit()
+                            if !stat.unit.isEmpty {
+                                Text(stat.unit)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
                 }
             }
-            // 数字不许折行：放不下就整体缩小
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Text(metric.label)
+        }
+    }
+
+    // MARK: - 建议
+
+    /// 两种都叫「建议」：内容多半说的是接下来几天，叫「下次」名不副实
+    private var adviceTitle: String { L10n.pick(zhHans: "建议", zhHant: "建議", en: "Advice") }
+
+    /// 今天练的说怎么恢复（恢复和吃喝并成一句）；更早的、同类里最近一次说接下来怎么安排
+    private func adviceLine(_ brief: WorkoutBrief) -> (label: String, text: String)? {
+        guard !workout.isIgnored else { return nil }
+        if showsRecovery {
+            return (adviceTitle, L10n.sentenceJoin([brief.recovery, brief.nutrition]))
+        }
+        if showsNextStep {
+            return (adviceTitle, brief.nextStep)
+        }
+        return nil
+    }
+
+    // MARK: - 和平时比：竖线是平时，黑点是这次；只比距离、时长、努力
+
+    private struct CompareRow: Identifiable {
+        let id: String
+        let name: String
+        /// 这次在条上的位置，0...1，0.5 是平时
+        let position: Double
+        let text: String
+        var isSame = false
+    }
+
+    /// 判定为「差不多」的那条，圆点就画在中线上，图和字说的是同一件事。
+    /// 偏离平时多少算「差不多」、条的两端代表多大：距离和时长按比例（±8% 内差不多，±50% 到头），努力按分数（±1.5 分、±3 分）
+    private func compareRows(_ usual: WorkoutRecovery.Usual) -> [CompareRow] {
+        let same = L10n.pick(zhHans: "差不多", zhHant: "差不多", en: "About usual")
+        func position(_ ratio: Double, span: Double) -> Double {
+            min(max(0.5 + ratio / span * 0.5, 0.03), 0.97)
+        }
+        var rows: [CompareRow] = []
+        if let km = workout.distanceKm, let usualKm = usual.distanceKm, usualKm > 0 {
+            let ratio = km / usualKm - 1
+            let delta = Fmt.distanceParts(km: abs(km - usualKm), sport: workout.sport)
+            let more = km > usualKm
+            let isSame = abs(ratio) < WorkoutRecovery.sameRatio
+            rows.append(CompareRow(
+                id: "distance", name: L10n.pick(zhHans: "距离", zhHant: "距離", en: "Distance"),
+                position: isSame ? 0.5 : position(ratio, span: 0.5),
+                text: isSame ? same : L10n.pick(
+                    zhHans: "\(more ? "多" : "少") \(delta.value) \(delta.unit)",
+                    zhHant: "\(more ? "多" : "少") \(delta.value) \(delta.unit)",
+                    en: "\(delta.value) \(delta.unit) \(more ? "longer" : "shorter")"),
+                isSame: isSame))
+        }
+        // 不到一分钟、按秒记的，和平时的分钟数比不了
+        if workout.shortDurationSeconds == nil, usual.minutes > 0 {
+            let ratio = Double(workout.minutes) / usual.minutes - 1
+            let mins = Int(abs(Double(workout.minutes) - usual.minutes).rounded())
+            let more = Double(workout.minutes) > usual.minutes
+            let isSame = abs(ratio) < WorkoutRecovery.sameRatio || mins == 0
+            rows.append(CompareRow(
+                id: "duration", name: L10n.pick(zhHans: "时长", zhHant: "時長", en: "Time"),
+                position: isSame ? 0.5 : position(ratio, span: 0.5),
+                text: isSame ? same : L10n.pick(
+                    zhHans: "\(more ? "多" : "少") \(mins) 分钟",
+                    zhHant: "\(more ? "多" : "少") \(mins) 分鐘",
+                    en: "\(mins) min \(more ? "longer" : "shorter")"),
+                isSame: isSame))
+        }
+        // 手动补记的努力分是估的，不拿来和手表的比
+        if !isManual, let effort = workout.effortScore, let usualEffort = usual.effort {
+            let diff = Double(effort) - usualEffort
+            let isSame = abs(diff) < WorkoutRecovery.sameEffort
+            rows.append(CompareRow(
+                id: "effort", name: L10n.pick(zhHans: "努力", zhHant: "努力", en: "Effort"),
+                position: isSame ? 0.5 : position(diff, span: 3),
+                text: diff >= WorkoutRecovery.sameEffort
+                    ? L10n.pick(zhHans: "吃力一些", zhHant: "吃力一些", en: "Harder")
+                    : diff <= -WorkoutRecovery.sameEffort ? L10n.pick(zhHans: "轻松一些", zhHant: "輕鬆一些", en: "Easier") : same,
+                isSame: isSame))
+        }
+        return rows
+    }
+
+    private func compareBlock(_ rows: [CompareRow], count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.pick(
+                zhHans: "和平时比 · 近 4 周 \(count) 次\(workout.name)",
+                zhHant: "和平時比 · 近 4 週 \(count) 次\(workout.name)",
+                en: "Vs. usual · \(count) in the last 4 weeks"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    /// 没进大字的补充信息：努力程度（大字里没放时）、千卡、同步来源（手动记录已收进顶栏副标题）
-    private var secondaryLine: String? {
-        var parts: [String] = []
-        let shownEffort = metrics.contains { $0.kind == .effort || $0.kind == .feel }
-        if !shownEffort { parts.append(workout.effortText) }
-        if let kcal = workout.kcal, kcal >= 20 {
-            parts.append(L10n.pick(
-                zhHans: "\(Int(kcal.rounded())) 千卡",
-                zhHant: "\(Int(kcal.rounded())) 大卡",
-                en: "\(Int(kcal.rounded())) kcal"
-            ))
-        }
-        if !isManual, let source = workout.sourceName, !source.isEmpty { parts.append(source) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    // MARK: - 底部次级分组：依据与参考 + 记录管理合并为一张卡，避免多个单行白胶囊堆叠
-
-    private var utilitySection: some View {
-        Section {
-            if !workout.isIgnored {
-                SourcesLink(focus: [.activity, .load, .recovery])
+                .lineLimit(1)
+            if rows.allSatisfy(\.isSame) {
+                // 每条都差不多时不画空刻度条，一句话说完：练得稳定的人多半是这样
+                Text(sameSummary(rows))
+                    .font(.callout)
+            } else {
+            // 三列网格：名称、刻度条、结果。结果按最长那条定宽（英文「1.4 km shorter」也不截断），
+            // 几条刻度条一样长，「平时」的竖线上下对齐
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                ForEach(rows) { row in
+                    GridRow {
+                        Text(row.name)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        CompareTrack(position: row.position)
+                        Text(row.text)
+                            .font(.footnote.weight(.medium))
+                            .monospacedDigit()
+                            .gridColumnAlignment(.trailing)
+                    }
+                    // 修饰 GridRow 会落到每一格上，所以读屏不在这里合并：名称和结果各读一次，刻度条本身不读
+                    .lineLimit(1)
+                }
             }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// 「距离、时长都差不多」「时长差不多」
+    private func sameSummary(_ rows: [CompareRow]) -> String {
+        let names = rows.map(\.name)
+        if names.count == 1 {
+            return L10n.pick(zhHans: "\(names[0])差不多", zhHant: "\(names[0])差不多", en: "\(names[0]) about usual")
+        }
+        let zh = names.joined(separator: "、")
+        // 英文：「Distance and time」「Distance, time, and effort」，首个词以外小写
+        let rest = names.dropFirst().map { $0.lowercased() }
+        let en = names.count == 2
+            ? "\(names[0]) and \(rest[0])"
+            : "\(names[0]), \(rest.dropLast().joined(separator: ", ")), and \(rest.last ?? "")"
+        return L10n.pick(zhHans: "\(zh)都差不多", zhHant: "\(zh)都差不多", en: "\(en) all about usual")
+    }
+
+    // MARK: - 最底下一行小字：记录管理和依据，和「为什么是雷雨」底部同一种文字链接，不各占一整行
+
+    private var footerLinks: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Spacer(minLength: 0)
             if isManual, let onDeleteManual {
-                // 手动记的不在「健康」里，删了找不回来；这一行又紧挨着「依据与参考」，点了先确认一下。
-                // 列表里左滑删除不再问：滑出来再点，本身就是确认
-                Button("删除这条记录", role: .destructive) {
+                // 手动记的不在「健康」里，删了找不回来，点了先确认一下
+                Button(L10n.pick(zhHans: "删除", zhHant: "刪除", en: "Delete")) {
                     confirmingDelete = true
                 }
+                // 灰色，不做整页唯一的彩色去抢视线；点了还要确认，危险的红色留给确认框里那个按钮
+                .foregroundStyle(.secondary)
                 .confirmationDialog(
                     L10n.pick(zhHans: "删除这条记录？", zhHant: "刪除這條記錄？", en: "Delete this workout?"),
                     isPresented: $confirmingDelete,
@@ -247,41 +429,59 @@ struct WorkoutDetailView: View {
                         dismiss()
                     }
                 } message: {
-                    // 顶栏已写着「手动记录」，这里只说后果；短到一行，不把「健康」之类的词拆成两行
                     Text(L10n.pick(zhHans: "删了就找不回来。", zhHant: "刪了就找不回來。", en: "This can't be undone."))
                 }
-            } else if !isManual, let onToggleIgnore {
-                Button(workout.isIgnored ? "恢复计入" : "不计入训练") {
-                    onToggleIgnore(workout.id, !workout.isIgnored)
+            } else if !isManual, !workout.isIgnored, let onToggleIgnore {
+                // 不计入随时能改回来（状态卡里有「恢复计入」），不用再解释
+                Button("不计入训练") {
+                    onToggleIgnore(workout.id, true)
+                }
+                .foregroundStyle(.secondary)
+            }
+            if !workout.isIgnored {
+                SourcesButton(focus: [.activity, .load, .recovery]) {
+                    FooterLink(text: L10n.pick(zhHans: "依据与参考", zhHant: "依據與參考", en: "Sources"))
                 }
                 .foregroundStyle(.primary)
             }
-        } footer: {
-            if !isManual, onToggleIgnore != nil, !workout.isIgnored {
-                Text("误记的散步可以不计入，不影响「健康」里的原记录。")
-            }
         }
+        .font(.footnote.weight(.medium))
+        .buttonStyle(.plain)
     }
+}
 
-    private func guidanceRow(icon: String, title: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary.opacity(0.75))
-                .frame(width: badgeSize, height: badgeSize)
-                .background(Color(.tertiarySystemFill), in: Circle())
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text(text)
-                    .font(.subheadline)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
+/// 和平时比的刻度条：和「为什么是雷雨」同一种画法。练多练少不分好坏，不用橙色
+private struct CompareTrack: View {
+    /// 0...1，0.5 是平时
+    let position: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let mid = geo.size.height / 2
+            let x = position * w
+            ZStack {
+                Capsule()
+                    .fill(WhyStyle.track)
+                    .frame(height: 6)
+                    .position(x: w / 2, y: mid)
+                // 平时到这次之间那一段稍深一点，一眼看出往哪边偏了多少
+                Rectangle()
+                    .fill(Color.ink.opacity(0.16))
+                    .frame(width: abs(x - w / 2), height: 6)
+                    .position(x: (x + w / 2) / 2, y: mid)
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(WhyStyle.usual)
+                    .frame(width: 2, height: 12)
+                    .position(x: w / 2, y: mid)
+                Circle()
+                    .fill(WhyStyle.mark)
+                    .frame(width: 11, height: 11)
+                    .overlay(Circle().strokeBorder(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 2))
+                    .position(x: x, y: mid)
             }
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
+        .frame(height: 14)
+        .accessibilityHidden(true)
     }
 }

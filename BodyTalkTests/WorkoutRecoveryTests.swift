@@ -162,6 +162,25 @@ struct WorkoutRecoveryTests {
         #expect(runBrief.comparison == nil)
     }
 
+    @Test func comparisonUsesSameAboutUsualLineAsDetail() {
+        // 平时 100 分钟：多 5 分钟（5%）算差不多，多 10 分钟（10%）才说多了，和训练详情刻度条同一条界线
+        let ropes = (1 ... 3).map { idx in
+            ManualWorkout(
+                id: ManualWorkout.idPrefix + "rope-\(idx)", date: date(dayOffset: -idx, hour: 7),
+                sport: .running, minutes: 100, feel: .moderate, label: "跳绳"
+            ).asWorkoutEntry
+        }
+        func comparison(_ minutes: Int) -> String? {
+            let rope = ManualWorkout(
+                date: date(dayOffset: 0, hour: 7), sport: .running, minutes: minutes, feel: .moderate, label: "跳绳"
+            ).asRecordedWorkout
+            return WorkoutRecovery.brief(
+                for: rope, context: .init(history: ropes, weather: .sunny), calendar: calendar).comparison
+        }
+        #expect(comparison(105)?.contains("差不多") == true)
+        #expect(comparison(110)?.contains("多 10 分钟") == true)
+    }
+
     @Test func pastManualWithoutTimeIsNeverMergedButSimilarRunIsFlagged() {
         let day = date(dayOffset: -1, hour: 0)
         let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day)!
