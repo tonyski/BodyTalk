@@ -445,7 +445,9 @@ enum MonthReviewTemplate {
                 en: "In \(nextMonthName), get your sleep back first, then build up slowly."
             )
         }
-        if stats.trainedDays < 8 {
+        // 按记的那些天里练了多少算：平均一周不到 2 天才劝「每周认真练一次」。
+        // 不看总天数：月中才开始用的人半个月练 7 天（一周三次多），按总数会被劝成一周一次
+        if stats.trainedDays * 7 < max(stats.recordedDays, 1) * 2 {
             return L10n.pick(
                 zhHans: "\(nextMonthName)每周挑一个晴天，认真练一次。",
                 zhHant: "\(nextMonthName)每週挑一個晴天，認真練一次。",

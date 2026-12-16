@@ -118,6 +118,19 @@ struct MonthReviewTests {
         #expect(MonthReviewRules.nextMonthName(DayKey(year: 2026, month: 12, day: 1)) == MonthReviewRules.monthName(DayKey(year: 2027, month: 1, day: 1)))
     }
 
+    @Test func nextStepJudgesTrainingByShareOfRecordedDays() {
+        let weekly = "十二月每周挑一个晴天"
+        // 月中才开始用：记了 16 天练了 7 天，一周三次多，不该被劝成一周一次
+        let lateStarter = MonthReview.Stats(sunny: 16, trainedDays: 7)
+        #expect(!MonthReviewTemplate.nextStep(lateStarter, pattern: nil, nextMonthName: "十二月").hasPrefix(weekly))
+        // 记满一个月只练了 7 天：一周不到 2 天
+        let wholeMonth = MonthReview.Stats(sunny: 30, trainedDays: 7)
+        #expect(MonthReviewTemplate.nextStep(wholeMonth, pattern: nil, nextMonthName: "十二月").hasPrefix(weekly))
+        // 正好一周 2 天不算少
+        let twicePerWeek = MonthReview.Stats(sunny: 28, trainedDays: 8)
+        #expect(!MonthReviewTemplate.nextStep(twicePerWeek, pattern: nil, nextMonthName: "十二月").hasPrefix(weekly))
+    }
+
     @Test func vitalsCompareMonthAveragesWithLastMonth() {
         var days: [DayRecord] = []
         for day in 1 ... 30 {
