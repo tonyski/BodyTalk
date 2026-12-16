@@ -39,11 +39,13 @@ struct RecordsPage: View {
         case dayDetail(DayRecord)
         case allRecords
         case ask(String)
+        case monthReview(MonthReview)
 
         var id: String {
             switch self {
             case let .dayDetail(record): "day-\(record.id.timeIntervalSince1970)"
             case .allRecords: "allRecords"
+            case let .monthReview(review): "month-\(review.month)"
             case .ask: "ask"
             }
         }
@@ -80,6 +82,10 @@ struct RecordsPage: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !allDays.isEmpty {
                         verdictHeader(verdict: verdict, showsRangeToggle: showsRangeToggle)
+                        // 刚寄到、还没打开的月度回顾放在最上面；打开过或过了那个月挪到最下面，随时能回看
+                        if let review = model.monthReviews.first, showsReviewOnTop(review, today: today) {
+                            monthReviewCard(review)
+                        }
                         // 一两根柱子看不出节奏：记满 3 天再出图，之前只看下面的进度
                         if slice.count >= Self.minChartDays {
                             RhythmChartCard(
@@ -104,6 +110,9 @@ struct RecordsPage: View {
                         letterCard(
                             today: today,
                             progressDays: patterns.isEmpty && slice.count < Self.patternTargetDays ? slice.count : nil)
+                        if let review = model.monthReviews.first, !showsReviewOnTop(review, today: today) {
+                            monthReviewCard(review)
+                        }
                     } else {
                         emptyHeader
                     }
@@ -127,6 +136,15 @@ struct RecordsPage: View {
             if !showsAllPatterns { await Membership.shared.loadPlans() }
         }
         .onChange(of: sheet != nil || showingPaywall) { _, presented in isSheetPresented = presented }
+        .onChange(of: model.monthReviewOpenRequest) {
+            guard let latest = model.monthReviews.first else { return }
+            sheet = .monthReview(latest)
+        }
+        .onChange(of: sheet?.id) { _, id in
+            guard id?.hasPrefix("month-") == true else { return }
+            // 等弹窗盖住记录页再记为看过：顶上的卡在弹窗后面挪走，不当着面跳
+            Task { try? await Task.sleep(for: .milliseconds(450)); model.markMonthReviewSeen() }
+        }
         .onChange(of: dismissSheetRequest) {
             nextSheet = nil
             sheet = nil
@@ -170,6 +188,10 @@ struct RecordsPage: View {
                     workouts: model.activeWorkouts,
                     workoutContext: workoutContext
                 )
+            case let .monthReview(review):
+                MonthReviewView(review: review, startedOn: model.firstDay.map { DayKey($0, calendar: .current) }) {
+                    sheet = nil
+                }
             case let .ask(question):
                 AskView(
                     suggestions: model.askSuggestions,
@@ -516,6 +538,56 @@ struct RecordsPage: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .glassCard()
+    }
+
+    // MARK: - 月度回顾
+
+    /// 回顾的是上个月：这个月里都算刚寄到
+    private func isFresh(_ review: MonthReview, today: Date) -> Bool {
+        let thisMonth = MonthReviewRules.firstOfMonth(DayKey(today, calendar: calendar))
+        return review.month == MonthReviewRules.monthKey(MonthReviewRules.previousMonth(thisMonth))
+    }
+
+    /// 刚寄到、还没打开过才放在最上面；看过就回到最下面，不一直压着节奏图
+    private func showsReviewOnTop(_ review: MonthReview, today: Date) -> Bool {
+        isFresh(review, today: today) && model.hasUnreadMonthReview
+    }
+
+    /// 月度回顾的入口：只有标题，没打开过时带一个小橙点
+    private func monthReviewCard(_ review: MonthReview) -> some View {
+        let unread = review.month == model.monthReviews.first?.month && model.hasUnreadMonthReview
+        return Button { sheet = .monthReview(review) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .background(.white.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
+                        .font(.subheadline.weight(.semibold))
+                    if unread {
+                        Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
+                    }
+                }
+                // 不放整月的天气小点：记录页上面的节奏图已经有一排天气点，点开回顾再看月历
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.5)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel(Text(L10n.clauseJoin([
+            review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "",
+            unread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
+        ].compactMap { $0 })))
     }
 
     // MARK: - 周日来信

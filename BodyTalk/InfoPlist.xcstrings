@@ -89,19 +89,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saves Sunday Letters as images to your Photos library."
+            "value": "Saves your letters, weather cards and monthly reviews as images to your Photos library."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "把周日来信存成图片放进相册。"
+            "value": "把来信、天气卡和月度回顾存成图片放进相册。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "把週日來信存成圖片放進相簿。"
+            "value": "把來信、天氣卡和月度回顧存成圖片放進相簿。"
           }
         }
       }

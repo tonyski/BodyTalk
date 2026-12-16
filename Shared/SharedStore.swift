@@ -60,7 +60,7 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan, rhythm, recent, ignored, manual, condition
+        case days, today, letters, sport, plan, rhythm, recent, ignored, manual, condition, months
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
@@ -291,6 +291,28 @@ enum SharedStore {
         }
     }
 
+    // MARK: - 月度回顾
+
+    /// 从新到旧
+    static func loadMonthReviews(demo: Bool = false) -> [MonthReview] {
+        (load([MonthReview].self, from: DemoFile.months.name(demo: demo)) ?? []).sorted { $0.month > $1.month }
+    }
+
+    static func saveMonthReviews(_ reviews: [MonthReview], demo: Bool = false) {
+        storeLock.withLock { _ = save(reviews, to: DemoFile.months.name(demo: demo)) }
+    }
+
+    /// 在锁里读出最新的、改完写回（写回顾要等 AI，这段时间 iCloud 可能合并进了别的设备写的）
+    @discardableResult
+    static func updateMonthReviews(demo: Bool = false, _ change: (inout [MonthReview]) -> Void) -> [MonthReview] {
+        storeLock.withLock {
+            var reviews = loadMonthReviews(demo: demo)
+            change(&reviews)
+            save(reviews, to: DemoFile.months.name(demo: demo))
+            return reviews
+        }
+    }
+
     // MARK: - 小组件
 
     static func loadWidgetSnapshot() -> WidgetSnapshot? {
@@ -449,7 +471,7 @@ enum SharedStore {
     /// 会同步到 iCloud 的真实数据（不含演示），只在这里列一次：写入提醒、同步时整份读写都从这里来。
     /// 加一类时下面两个 switch 不补全就编译不过
     enum SyncedFile: String, CaseIterable {
-        case days, letters, profile, memory, plan, condition, manual, ignored
+        case days, letters, profile, memory, plan, condition, manual, ignored, months
 
         var fileName: String { "\(rawValue).json" }
     }
@@ -468,6 +490,7 @@ enum SharedStore {
             case .condition: data.condition = loadCondition()
             case .manual: data.manual = loadManualWorkouts()
             case .ignored: data.ignored = loadIgnoredWorkouts()
+            case .months: data.months = loadMonthReviews()
             }
         }
         return data
@@ -485,6 +508,7 @@ enum SharedStore {
             case .condition: if merged.condition != old.condition { saveCondition(merged.condition) }
             case .manual: if merged.manual != old.manual { saveManualWorkouts(merged.manual) }
             case .ignored: if merged.ignored != old.ignored { saveIgnoredWorkouts(merged.ignored) }
+            case .months: if merged.months != old.months { saveMonthReviews(merged.months) }
             }
         }
     }
@@ -588,4 +612,5 @@ struct SyncData: Equatable, Sendable {
     var manual: [ManualWorkout] = []
     /// 忽略的训练：id → 忽略的时间
     var ignored: [String: Date] = [:]
+    var months: [MonthReview] = []
 }

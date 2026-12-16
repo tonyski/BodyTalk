@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { createApp } from "../src/app.ts";
 import type { AppConfig } from "../src/app.ts";
 import { signSession, verifySession, SESSION_TTL_SECONDS } from "../src/session.ts";
-import { MemoryStore } from "../src/store.ts";
+import { MemoryStore, mergeDay, summarize } from "../src/store.ts";
 
 // ———— 测试替身：自己搭一条「根 → 中间 → 设备」证书链，模拟 App Attest ————
 
@@ -1218,4 +1218,55 @@ test("未知路径返回 404", async () => {
   const { app } = setup();
   assert.equal((await app(new Request("http://localhost/nope"))).status, 404);
   assert.equal((await app(new Request("http://localhost/health"))).status, 200);
+});
+
+// ———— 运营统计 ————
+
+test("运营统计：没设令牌就没有这个接口，令牌不对拒绝", async () => {
+  const plain = setup();
+  assert.equal((await plain.app(new Request("http://localhost/admin/stats"))).status, 404);
+  const { app } = setup({ adminToken: "a".repeat(32) });
+  assert.equal((await app(new Request("http://localhost/admin/stats"))).status, 401);
+  const wrong = new Request("http://localhost/admin/stats", { headers: { authorization: `Bearer ${"b".repeat(32)}` } });
+  assert.equal((await app(wrong)).status, 401);
+});
+
+test("运营统计：只给每天的合计，不带设备标识，碰到上限的次数也记下", async () => {
+  const adminToken = "a".repeat(32);
+  const { app, post, signIn } = setup({ adminToken });
+  const first = await signIn();
+  const second = await signIn();
+  for (let i = 0; i < 3; i++) await post("/chat", chatBody, { ...first.auth, ...asChat });
+  await post("/chat", chatBody, { ...second.auth, ...asChat });
+
+  const response = await app(new Request("http://localhost/admin/stats?days=7", { headers: { authorization: `Bearer ${adminToken}` } }));
+  assert.equal(response.status, 200);
+  const text = await response.text();
+  assert.ok(!text.includes(first.device.keyId) && !text.includes(second.device.keyId));
+  const stats = JSON.parse(text) as { days: { day: string; newDevices: number; aiDevices: number; requests: Record<string, number>; limitHits: Record<string, number> }[]; subscriptions: { active: number } };
+  const today = stats.days.find((day) => day.day === beijingToday())!;
+  assert.equal(today.newDevices, 2);
+  assert.equal(today.aiDevices, 2);
+  // 免费每天 2 问：第一台问了 3 次，被拦下 1 次
+  assert.equal(today.requests.chat, 3);
+  assert.equal(today.limitHits.chat, 1);
+  assert.equal(stats.subscriptions.active, 0);
+});
+
+test("运营统计：汇总时跳过终身次数、追问和重问的计数键，会员范围算会员", () => {
+  const rows = [
+    { day: "2026-12-01", id: "*", kind: "new_devices", value: 2 },
+    { day: "2026-12-01", id: "d1", kind: "tokens", value: 500 },
+    { day: "2026-12-01", id: "d1", kind: "plan", value: 1 },
+    { day: "2026-12-01", id: "pro:s1", kind: "tokens", value: 900 },
+    { day: "2026-12-01", id: "pro:s1", kind: "chat", value: 4 },
+    { day: "2026-12-01", id: "turn:d1:t", kind: "followup", value: 2 },
+    { day: "lifetime", id: "d1", kind: "plan", value: 3 },
+  ];
+  const [day] = summarize(rows, () => false);
+  assert.deepEqual(day, {
+    day: "2026-12-01", newDevices: 2, aiDevices: 2, aiProDevices: 1, tokens: 0,
+    requests: { plan: 1, chat: 4 }, limitHits: {},
+  });
+  assert.deepEqual(mergeDay(day!, day!).requests, { plan: 2, chat: 8 });
 });

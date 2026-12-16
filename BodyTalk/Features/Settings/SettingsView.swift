@@ -330,7 +330,8 @@ struct SettingsView: View {
 
             SettingsHairline().padding(.leading, 46)
             Toggle(isOn: notifyBinding(.letter)) {
-                SettingsLabel(icon: "envelope", title: "周日来信")
+                // 周日来信和每月 1 号的月度回顾共用这一个开关
+                SettingsLabel(icon: "envelope", title: "来信")
             }
             .tint(Color.done)
             .settingsRowFrame()

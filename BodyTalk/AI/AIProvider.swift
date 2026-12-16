@@ -10,6 +10,8 @@ protocol AIProvider: Sendable {
     func weeklyLetter(
         for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
     ) async throws -> String
+    /// 月度回顾里偶人说的几句话和下个月的一件小事。`facts` 是本地算好的这个月的事实（已按界面语言写好）
+    func monthlyNote(facts: String) async throws -> MonthlyNote
     /// 问问偶人里给用户点的问题选项。`history` 为空时是刚打开对话页；
     /// `avoid` 是「换一批」时正在显示的那些，新的一批要避开。
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion]
@@ -20,6 +22,17 @@ protocol AIProvider: Sendable {
         sports: [Profile.Sport], customSports: [String], daysPerWeek: Int, adjustment: String?, target: PlanDraft.Target,
         countsAsAdjustment: Bool
     ) async throws -> PlanDraft
+}
+
+/// 月度回顾里 AI 写的那两段
+struct MonthlyNote: Decodable, Sendable, Equatable {
+    let note: String
+    let nextStep: String
+
+    private enum CodingKeys: String, CodingKey {
+        case note
+        case nextStep = "next_step"
+    }
 }
 
 enum AIError: Error, Equatable {
@@ -181,6 +194,10 @@ struct DemoAskProvider: AIProvider {
     func weeklyLetter(
         for week: [DailySummary], previousLetter: String?, planProgress: (done: Int, due: Int)?
     ) async throws -> String {
+        throw AIError.notAvailable
+    }
+
+    func monthlyNote(facts: String) async throws -> MonthlyNote {
         throw AIError.notAvailable
     }
 
@@ -519,6 +536,10 @@ struct FakeAskProvider: AIProvider {
     ) async throws -> String {
         try await ChatProvider(onEvidence: nil).weeklyLetter(
             for: week, previousLetter: previousLetter, planProgress: planProgress)
+    }
+
+    func monthlyNote(facts: String) async throws -> MonthlyNote {
+        try await ChatProvider(onEvidence: nil).monthlyNote(facts: facts)
     }
 
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {

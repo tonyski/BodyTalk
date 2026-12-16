@@ -24,6 +24,9 @@ enum SyncChunker {
         for (name, letters) in Dictionary(grouping: data.letters, by: { SyncName.letters($0.resolvedWeekEndKey(in: utc)) }) {
             payloads[name] = SyncCoding.encode(LettersChunk(letters: letters.sorted { $0.resolvedWeekEndKey(in: utc) < $1.resolvedWeekEndKey(in: utc) }))
         }
+        for (name, months) in Dictionary(grouping: data.months, by: { SyncName.months($0.month) }) {
+            payloads[name] = SyncCoding.encode(MonthsChunk(months: months.sorted { $0.month < $1.month }))
+        }
         payloads[SyncName.profile] = SyncCoding.encode(ValueChunk(value: data.profile))
         payloads[SyncName.memory] = SyncCoding.encode(ValueChunk(value: data.memory))
         payloads[SyncName.plan] = SyncCoding.encode(ValueChunk(value: data.plan))
@@ -92,6 +95,10 @@ enum SyncMerger {
             } else if SyncName.isLetters(name) {
                 if let chunk = SyncCoding.decode(LettersChunk.self, from: record.payload) {
                     result.letters = mergeLetters(result.letters, chunk.letters, calendar: calendar)
+                }
+            } else if SyncName.isMonths(name) {
+                if let chunk = SyncCoding.decode(MonthsChunk.self, from: record.payload) {
+                    result.months = mergeMonths(result.months, chunk.months)
                 }
             } else if name == SyncName.manual {
                 if let chunk = SyncCoding.decode(ManualChunk.self, from: record.payload) {
@@ -191,6 +198,23 @@ enum SyncMerger {
             byWeek[key] = kept
         }
         return byWeek.values.sorted { $0.resolvedWeekEndKey(in: calendar) > $1.resolvedWeekEndKey(in: calendar) }
+    }
+
+    /// 月度回顾按月合并：同一个月两份时留 AI 写的，都是或都不是就留先写的
+    static func mergeMonths(_ local: [MonthReview], _ remote: [MonthReview]) -> [MonthReview] {
+        var byMonth = Dictionary(local.map { ($0.month, $0) }, uniquingKeysWith: { $1 })
+        for theirs in remote {
+            guard let mine = byMonth[theirs.month] else {
+                byMonth[theirs.month] = theirs
+                continue
+            }
+            if mine.isAI != theirs.isAI {
+                byMonth[theirs.month] = mine.isAI ? mine : theirs
+            } else {
+                byMonth[theirs.month] = mine.createdAt <= theirs.createdAt ? mine : theirs
+            }
+        }
+        return byMonth.values.sorted { $0.month > $1.month }
     }
 
     /// 手动训练按 id 取并集，两边墓碑里的都去掉

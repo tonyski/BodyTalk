@@ -164,9 +164,10 @@ struct TrainingView: View {
         HStack(spacing: 12) {
             DollAvatar(expression: hasAnyChoice ? .happy : .normal, size: 36)
             Text(L10n.pick(
-                zhHans: "告诉我你平时怎么练。排训练、每天的话和周日来信，都会照着这里来。",
-                zhHant: "告訴我你平時怎麼練。排訓練、每天的話和週日來信，都會照著這裡來。",
-                en: "Tell me how you train. Plans, daily notes and Sunday Letters all follow this."
+                // 「周日来信」中间加不断行的连接符：折行时不拆成「周日 / 来信」
+                zhHans: "告诉我你平时怎么练，排课、每天的建议和周\u{2060}日\u{2060}来\u{2060}信都会照着来。",
+                zhHant: "告訴我你平時怎麼練，排課、每天的建議和週\u{2060}日\u{2060}來\u{2060}信都會照著來。",
+                en: "Tell me how you train — plans, daily tips and Sunday Letters all follow this."
             ))
             .font(.footnote)
             .lineSpacing(2.5)
@@ -182,7 +183,7 @@ struct TrainingView: View {
         SettingsSection(
             header: "常练的类型",
             footer: selectedSports.isEmpty && customSports.isEmpty
-                ? "不选时按近期训练记录判断，现在是：\(inferredSportsText)。"
+                ? "不选就按你最近练的：\(inferredSportsText)。"
                 : nil
         ) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {

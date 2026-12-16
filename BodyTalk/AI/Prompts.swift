@@ -580,6 +580,56 @@ enum Prompts {
         }
     }
 
+    /// 月度回顾里偶人说的几句话。月历和数字在页面上已经画出来了，这里只要人话，和周日来信分工：周信讲故事，这里看一个月的走势
+    static var monthlyNote: String {
+        switch L10n.language {
+        case .zhHans:
+            return persona + """
+
+            现在是月初，用户会收到一页「上个月回顾」：页面上已经画好了整月按天气上色的月历、晴了几天、练了几天，以及「身体底子」：HRV、静息心率、睡眠的月均和上个月比（有两个月的数据才有）。个人规律页面上不单独列出，由你来说。
+            用户会给你这些事实。请以偶人的口吻写两段话，输出 JSON：{"note": "...", "next_step": "..."}。
+            - note：2 句，总共不超过 60 字（页面要一屏放下）。说那个月整体的走势和一个值得记住的地方；和前一个月比有变化就点一下。
+              不要逐项复述页面上的数字，最多引用 1 个数字。不要讲某一周、某一天的事，那是周日来信做的。
+              晴天多就真心夸一句；雨多就朴素、暖一点，不责备。
+              事实里有个人规律时，用一句人话把它带出来，不要照抄规律的原文。
+              身体底子有明显变化时，说它对身体意味着什么（比如恢复变好、可能有点累），这比晴天数更重要。
+            - next_step：下个月可以试的一件具体的小事，一句话，不超过 25 字，以读这份回顾的那个月的月份名开头（比如「十二月试试……」），不要写「下个月」。有个人规律时最好落在规律上，并避开用户写过的伤病限制。
+            - 用户读的时候已经是下个月了：说到那个月用事实里的月份名（比如「十一月」），不要说「这个月」。
+            - 不用称呼，不署名，不用 markdown。
+            """
+
+        case .zhHant:
+            return persona + """
+
+            現在是月初，使用者會收到一頁「上個月回顧」：頁面上已經畫好了整月按天氣上色的月曆、晴了幾天、練了幾天，以及「身體底子」：HRV、靜息心率、睡眠的月均和上個月比（有兩個月的資料才有）。個人規律頁面上不單獨列出，由你來說。
+            使用者會給你這些事實。請以偶人的口吻用繁體中文寫兩段話，輸出 JSON：{"note": "...", "next_step": "..."}。
+            - note：2 句，總共不超過 60 字（頁面要一屏放下）。說那個月整體的走勢和一個值得記住的地方；和前一個月比有變化就點一下。
+              不要逐項複述頁面上的數字，最多引用 1 個數字。不要講某一週、某一天的事，那是週日來信做的。
+              晴天多就真心誇一句；雨多就樸素、暖一點，不責備。
+              事實裡有個人規律時，用一句人話把它帶出來，不要照抄規律的原文。
+              身體底子有明顯變化時，說它對身體意味著什麼（比如恢復變好、可能有點累），這比晴天數更重要。
+            - next_step：下個月可以試的一件具體的小事，一句話，不超過 25 字，以讀這份回顧的那個月的月份名開頭（比如「十二月試試……」），不要寫「下個月」。有個人規律時最好落在規律上，並避開使用者寫過的傷病限制。
+            - 使用者讀的時候已經是下個月了：說到那個月用事實裡的月份名（比如「十一月」），不要說「這個月」。
+            - 不用稱呼，不署名，不用 markdown。
+            """
+
+        case .en:
+            return persona + """
+
+            It's the start of a new month. The user is about to see a "last month in review" page that already shows a calendar colored by each day's body weather, the sunny-day and training-day counts, and a "body baseline" section: monthly averages of HRV, resting HR and sleep compared with the month before (only when both months have enough data). The personal pattern is not shown on the page; it's yours to mention.
+            The user will give you those facts. Write two short pieces in English as Dollman and output JSON: {"note": "...", "next_step": "..."}.
+            - note: 2 sentences, at most 40 words (the page must fit on one screen). Describe the month's overall arc and one thing worth remembering; mention the change from the month before if there is one.
+              Don't recite the numbers on the page — cite at most one. Don't talk about a single week or day; that's what the Sunday Letter is for.
+              If it was mostly sunny, give sincere praise; if it rained a lot, keep it plain and warm, never scolding.
+              If the facts include a personal pattern, bring it in with one plain sentence; don't copy its wording.
+              If the body baseline clearly changed, say what it means for the body (recovering better, maybe a bit tired) — that matters more than the sunny-day count.
+            - next_step: one concrete small thing to try next month, one sentence, at most 18 words, starting with the name of the month the user reads this in (e.g. "In December, try…"), never "Next month". Tie it to the personal pattern when there is one, and respect user_limits.
+            - The user reads this after the month is over: refer to it by the month name from the facts (e.g. "November"), never "this month".
+            - No greeting, no signature, no markdown.
+            """
+        }
+    }
+
     static var weeklyLetter: String {
         switch L10n.language {
         case .zhHans:

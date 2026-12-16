@@ -457,25 +457,25 @@
         }
       }
     },
-    "不选时按近期训练记录判断，现在是：%@。" : {
+    "不选就按你最近练的：%@。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If none selected, inferred from recent workouts: %@."
+            "value" : "If none selected, I'll use what you've done lately: %@."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不选时按近期训练记录判断，现在是：%@。"
+            "value" : "不选就按你最近练的：%@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不選時按近期訓練記錄判斷，現在是：%@。"
+            "value" : "不選就按你最近練的：%@。"
           }
         }
       }
@@ -2204,29 +2204,6 @@
         }
       }
     },
-    "安排这周" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan This Week"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安排这周"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安排這週"
-          }
-        }
-      }
-    },
     "完成" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3584,29 +3561,6 @@
         }
       }
     },
-    "每周日汇总这一周的身体记录写一封信。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every Sunday, Dollman summarizes your week in a letter."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每周日汇总这一周的身体记录写一封信。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週日彙總這一週的身體記錄寫一封信。"
-          }
-        }
-      }
-    },
     "每天出了身体天气，这里会帮你看出长期的恢复规律。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4190,29 +4144,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "練了"
-          }
-        }
-      }
-    },
-    "继续安排这周" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan This Week"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "继续安排这周"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "繼續安排這週"
           }
         }
       }
@@ -4838,25 +4769,25 @@
         }
       }
     },
-    "这周还没有安排" : {
+    "这周还空着" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Plan Yet"
+            "value" : "Week's Wide Open"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这周还没有安排"
+            "value" : "这周还空着"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這週還沒有安排"
+            "value" : "這週還空著"
           }
         }
       }

@@ -19,6 +19,9 @@ export function configFromEnv(env: Env): AppConfig {
   const sessionSecret = required("SESSION_SECRET");
   if (sessionSecret.length < 32) fail("SESSION_SECRET 至少要 32 个字符");
 
+  const adminToken = env.ADMIN_TOKEN || undefined;
+  if (adminToken && adminToken.length < 32) fail("ADMIN_TOKEN 至少要 32 个字符");
+
   const allowDevAttestation = env.ALLOW_DEV_ATTEST === "1";
   // 打开后任何人都能不经设备验证拿到会话令牌，只允许在 NODE_ENV=development 时打开
   if (allowDevAttestation && env.NODE_ENV !== "development") fail("ALLOW_DEV_ATTEST 只能在 NODE_ENV=development 时打开");
@@ -86,5 +89,6 @@ export function configFromEnv(env: Env): AppConfig {
     dailyTokensGlobal,
     dailyNewDevices: number("DAILY_NEW_DEVICES", 500),
     maxTokens: 1000,
+    adminToken,
   };
 }
