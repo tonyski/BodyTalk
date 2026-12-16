@@ -72,10 +72,10 @@ struct RecordsPage: View {
         let slice = recentSlice.isEmpty && !allDays.isEmpty
             ? BodyPatterns.slice(allDays, windowDays: effectiveWindow, today: allDays.last!.id, calendar: calendar)
             : recentSlice
-        let sleepBaseline = model.snapshot?.sleepBaselineHours
-        let verdict = BodyPatterns.verdict(for: slice, windowDays: effectiveWindow, sleepBaseline: sleepBaseline)
+        let sleepBaseline = model.snapshot?.summary.sleepBaseline
+        let verdict = BodyPatterns.verdict(for: slice, windowDays: effectiveWindow)
         let patterns = BodyPatterns.patterns(in: slice, sleepBaseline: sleepBaseline, calendar: calendar)
-        let keyDays = BodyPatterns.keyDays(in: slice, sleepBaseline: sleepBaseline)
+        let keyDays = BodyPatterns.keyDays(in: slice)
 
         Group {
             ScrollView {
@@ -83,7 +83,7 @@ struct RecordsPage: View {
                     if !allDays.isEmpty {
                         verdictHeader(verdict: verdict, showsRangeToggle: showsRangeToggle)
                         // 刚寄到、还没打开的月度回顾放在最上面；打开过或过了那个月挪到最下面，随时能回看
-                        if let review = model.monthReviews.first, showsReviewOnTop(review, today: today) {
+                        if let review = model.monthReviews.first, model.hasUnreadMonthReview {
                             monthReviewCard(review)
                         }
                         // 一两根柱子看不出节奏：记满 3 天再出图，之前只看下面的进度
@@ -110,7 +110,7 @@ struct RecordsPage: View {
                         letterCard(
                             today: today,
                             progressDays: patterns.isEmpty && slice.count < Self.patternTargetDays ? slice.count : nil)
-                        if let review = model.monthReviews.first, !showsReviewOnTop(review, today: today) {
+                        if let review = model.monthReviews.first, !model.hasUnreadMonthReview {
                             monthReviewCard(review)
                         }
                     } else {
@@ -166,7 +166,6 @@ struct RecordsPage: View {
                 SheetNavigation {
                     DayRecordDetailSheet(
                         record: record,
-                        sleepBaseline: sleepBaseline,
                         plan: model.plan,
                         allowsAI: allowsAI,
                         onAskDay: relayAsk,
@@ -181,7 +180,6 @@ struct RecordsPage: View {
             case .allRecords:
                 AllRecordsArchiveSheet(
                     records: allDays.reversed(),
-                    sleepBaseline: sleepBaseline,
                     plan: model.plan,
                     allowsAI: allowsAI,
                     onAskDay: relayAsk,
@@ -541,17 +539,6 @@ struct RecordsPage: View {
     }
 
     // MARK: - 月度回顾
-
-    /// 回顾的是上个月：这个月里都算刚寄到
-    private func isFresh(_ review: MonthReview, today: Date) -> Bool {
-        let thisMonth = MonthReviewRules.firstOfMonth(DayKey(today, calendar: calendar))
-        return review.month == MonthReviewRules.monthKey(MonthReviewRules.previousMonth(thisMonth))
-    }
-
-    /// 刚寄到、还没打开过才放在最上面；看过就回到最下面，不一直压着节奏图
-    private func showsReviewOnTop(_ review: MonthReview, today: Date) -> Bool {
-        isFresh(review, today: today) && model.hasUnreadMonthReview
-    }
 
     /// 月度回顾的入口：只有标题，没打开过时带一个小橙点
     private func monthReviewCard(_ review: MonthReview) -> some View {

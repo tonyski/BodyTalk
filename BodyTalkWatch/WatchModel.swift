@@ -34,7 +34,12 @@ final class WatchModel {
         storageURL = URL.applicationSupportDirectory.appending(path: "Dollman/watch-records.json")
         do {
             let data = try Data(contentsOf: storageURL)
-            state = try JSONDecoder().decode(WatchLocalState.self, from: data)
+            if let decoded = try? JSONDecoder().decode(WatchLocalState.self, from: data) {
+                state = decoded
+            } else {
+                // 格式对不上（比如以后加了字段）：从空状态开始，下次存的时候覆盖掉，不让手表从此一条都存不了
+                state = WatchLocalState()
+            }
             storageReadable = true
         } catch let failure as CocoaError where failure.code == .fileReadNoSuchFile {
             state = WatchLocalState()
@@ -45,6 +50,7 @@ final class WatchModel {
             self.error = L10n.pick(zhHans: "暂时读不到手表记录。", zhHant: "暫時讀不到手錶記錄。", en: "Watch records couldn’t be loaded.")
         }
         snapshot = Self.debugSample ?? SharedStore.loadWidgetSnapshot()
+        WatchWorkout.shared.keepLocal = { [weak self] in self?.save($0) ?? false }
         receiver.onContext = { [weak self] payload, receipts in
             self?.receive(snapshotData: payload, receipts: receipts)
         }
@@ -94,6 +100,15 @@ final class WatchModel {
         guard let draft, canSave else { return .failed }
         let seconds = draft.elapsed(at: endedAt)
         guard seconds > 0 else { return discardDraft() ? .empty : .failed }
+        // 超过一天多半是忘了关：iPhone 不收这种记录，在这儿就说清楚，不显示成已记下
+        guard seconds <= 86_400 else {
+            error = L10n.pick(
+                zhHans: "计时超过 24 小时，多半是忘了关，这次没记。",
+                zhHant: "計時超過 24 小時，多半是忘了關，這次沒記。",
+                en: "The timer ran over 24 hours, so it probably wasn’t stopped. This one wasn’t saved."
+            )
+            return discardDraft() ? .empty : .failed
+        }
         let workout = ManualWorkout(
             id: ManualWorkout.idPrefix + draft.id.uuidString, date: draft.startedAt, sport: draft.action.sport,
             minutes: Int((seconds / 60).rounded()), feel: feel, durationSeconds: seconds, endedAt: endedAt

@@ -8,7 +8,7 @@ enum MorningRules {
     /// 今天早上 seenFromHour 点以后打开过，今天这条就不再推
     static func seenToday(lastSeen: Date?, now: Date, calendar: Calendar = .current) -> Bool {
         guard let lastSeen,
-              let morning = calendar.date(byAdding: .hour, value: seenFromHour, to: calendar.startOfDay(for: now))
+              let morning = calendar.date(bySettingHour: seenFromHour, minute: 0, second: 0, of: now)
         else { return false }
         return lastSeen >= morning && lastSeen <= now
     }

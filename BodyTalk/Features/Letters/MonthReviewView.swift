@@ -48,7 +48,8 @@ struct MonthReviewView: View {
         .background(SkyBackground.gradient(dominant).ignoresSafeArea())
         .onSky()
         .task {
-            // 弹层动画先走完再画分享图
+            // 演示里不分享（和首页天气卡一样）；弹层动画先走完再画分享图
+            guard !TodayPipeline.isDemo else { return }
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
             let renderer = ImageRenderer(content: MonthReviewShareCard(review: review, startedOn: startedOn))
@@ -343,24 +344,9 @@ struct MonthReviewShareCard: View {
     private var dominant: Weather? { review.dominantWeather }
     private var monthName: String { review.firstDay.map(MonthReviewRules.monthName) ?? "" }
 
-    /// 偶人那几句的第一句：带数字就换成本地模板的首句（不带数字）。切过语言就用现在语言的模板，不中英混排
+    /// 发给别人看的：只用本地模板那句（只说晴了几天、练了几天），不取偶人写的话，免得带出养病、生理期这类近况
     private var line: String {
-        let headline = MonthReviewTemplate.headline(review.stats, monthName: monthName)
-        guard review.language == L10n.code else { return headline }
-        let first = Self.firstSentence(review.note)
-        let hasDigits = first.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) }
-        return first.isEmpty || hasDigits ? headline : first
-    }
-
-    static func firstSentence(_ text: String) -> String {
-        let chars = Array(text)
-        for (index, char) in chars.enumerated() {
-            let next = index + 1 < chars.count ? chars[index + 1] : nil
-            if "。！？!?".contains(char) || (char == "." && (next == nil || next == " ")) {
-                return String(chars[...index]).trimmingCharacters(in: .whitespaces)
-            }
-        }
-        return text.trimmingCharacters(in: .whitespaces)
+        MonthReviewTemplate.headline(review.stats, monthName: monthName)
     }
 
     var body: some View {

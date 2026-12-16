@@ -32,7 +32,7 @@ export interface Reservation {
   limit: number;
   tokens: number;
   globalLimit: number;
-  deviceLimit?: number;
+  deviceLimit: number;
 }
 
 export type ReservationFailure = "global_budget_exhausted" | "daily_token_budget_reached" | "daily_limit_reached";
@@ -46,7 +46,7 @@ export interface Ledger {
 export function reserve(ledger: Ledger, request: Reservation): ReservationFailure | undefined {
   const { day, scope, countDay, countScope, kind, limit, tokens, globalLimit, deviceLimit } = request;
   if (ledger.read(day, "*", "tokens") + tokens > globalLimit) return "global_budget_exhausted";
-  if (deviceLimit !== undefined && ledger.read(day, scope, "tokens") + tokens > deviceLimit) {
+  if (ledger.read(day, scope, "tokens") + tokens > deviceLimit) {
     return "daily_token_budget_reached";
   }
   if (ledger.read(countDay, countScope, kind) >= limit) {

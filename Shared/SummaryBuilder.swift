@@ -92,7 +92,6 @@ enum SummaryBuilder {
         return TodaySnapshot(
             summary: summary,
             assessment: assessment,
-            sleepBaselineHours: sleepBaseline,
             baselineDays: hrvBaselineValues.count,
             hasWatchData: !raw.hrvDaily.isEmpty || !raw.restingHRDaily.isEmpty,
             coverage: coverage(of: raw, through: today, days: window, calendar: calendar),

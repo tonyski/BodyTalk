@@ -31,7 +31,7 @@ struct MetricsCard: View {
             title: L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep"),
             value: summary.sleepHours.map { String(format: "%.1f", $0) },
             unit: L10n.pick(zhHans: "小时", zhHant: "小時", en: "h"),
-            delta: delta(summary.sleepHours, snapshot.sleepBaselineHours, 0.25),
+            delta: delta(summary.sleepHours, snapshot.summary.sleepBaseline, 0.25),
             alert: alert(.sleep, L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short")),
             spokenUnit: L10n.pick(zhHans: "小时", zhHant: "小時", en: "hours"))
         if snapshot.dataProfile == .wearable {

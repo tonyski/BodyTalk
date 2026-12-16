@@ -44,7 +44,6 @@ enum RecordsFormat {
 
 struct DayRecordDetailSheet: View {
     let record: DayRecord
-    let sleepBaseline: Double?
     let plan: WeekPlan?
     var allowsAI: Bool = false
     var onAskDay: ((String) -> Void)? = nil
@@ -69,7 +68,7 @@ struct DayRecordDetailSheet: View {
 
     var body: some View {
         let summary = record.summary
-        let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
+        let flags = BodyPatterns.flags(for: record)
 
         List {
             Section {
@@ -120,7 +119,7 @@ struct DayRecordDetailSheet: View {
                         metricRow(
                             L10n.pick(zhHans: "昨晚睡眠", zhHant: "昨晚睡眠", en: "Sleep"),
                             value: L10n.pick(zhHans: "\(Fmt.one(sleep)) 小时", zhHant: "\(Fmt.one(sleep)) 小時", en: "\(Fmt.one(sleep)) hrs"),
-                            baseline: (summary.sleepBaseline ?? sleepBaseline).map {
+                            baseline: summary.sleepBaseline.map {
                                 L10n.pick(zhHans: "平时 \(Fmt.one($0)) 小时", zhHant: "平時 \(Fmt.one($0)) 小時", en: "Usual \(Fmt.one($0)) hrs")
                             },
                             alert: flags.sleepShort ? L10n.pick(zhHans: "偏少", zhHant: "偏少", en: "Short") : nil
@@ -153,9 +152,9 @@ struct DayRecordDetailSheet: View {
                 }
             }
 
-            if allowsAI, let onAskDay, BodyPatterns.isNotableForAsk(record, sleepBaseline: sleepBaseline) {
+            if allowsAI, let onAskDay, BodyPatterns.isNotableForAsk(record) {
                 AskDollListSection(title: L10n.pick(zhHans: "问偶人聊聊这天", zhHant: "問偶人聊聊這天", en: "Ask Dollman about this day")) {
-                    onAskDay(BodyPatterns.askQuestion(for: record, sleepBaseline: sleepBaseline))
+                    onAskDay(BodyPatterns.askQuestion(for: record))
                 }
             }
         }
@@ -221,7 +220,6 @@ struct DayRecordDetailSheet: View {
 struct AllRecordsArchiveSheet: View {
     /// 从新到旧
     let records: [DayRecord]
-    let sleepBaseline: Double?
     let plan: WeekPlan?
     var allowsAI: Bool = false
     var onAskDay: ((String) -> Void)? = nil
@@ -263,7 +261,6 @@ struct AllRecordsArchiveSheet: View {
                 if let record = records.first(where: { $0.id == day }) {
                     DayRecordDetailSheet(
                         record: record,
-                        sleepBaseline: sleepBaseline,
                         plan: plan,
                         allowsAI: allowsAI && onAskDay != nil,
                         onAskDay: onAskDay,
@@ -279,7 +276,7 @@ struct AllRecordsArchiveSheet: View {
 
     private func archiveRow(_ record: DayRecord, today: Date) -> some View {
         let summary = record.summary
-        let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
+        let flags = BodyPatterns.flags(for: record)
         var meta: [String] = []
         if let hrv = summary.hrv3d { meta.append("HRV \(Fmt.int(hrv))") }
         if let sleep = summary.sleepHours {

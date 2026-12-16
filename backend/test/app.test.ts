@@ -266,7 +266,7 @@ function setup(overrides: Partial<AppConfig> = {}) {
 }
 
 const chatBody = { model: "some-other-model", stream: true, max_tokens: 99999, messages: [{ role: "user", content: "hi" }] };
-const asChat = { "x-bodytalk-purpose": "chat" };
+const asChat = { "x-bodytalk-purpose": "ask" };
 const beijingToday = (offset = 0) => new Date(Date.now() + offset + 8 * 3600_000).toISOString().slice(0, 10);
 
 // ———— 会话令牌 ————
@@ -471,7 +471,7 @@ test("请求次数：提问、后续轮次、天气文案分开计数", async ()
   const { post, signIn } = setup();
   const { auth } = await signIn();
   const chat = { ...auth, ...asChat };
-  const followUp = { ...auth, "x-bodytalk-purpose": "chat-followup" };
+  const followUp = { ...auth, "x-bodytalk-purpose": "tool-followup" };
 
   assert.equal((await post("/chat", chatBody, chat)).status, 200);
   assert.equal((await post("/chat", chatBody, chat)).status, 200);
@@ -566,7 +566,8 @@ test("token 预算：先按保守上限预留，再按上游的实际用量结�
   assert.equal(((await blocked.json()) as { error: string }).error, "daily_token_budget_reached");
   assert.equal(upstreamCalls.length, 2);
 
-  assert.equal((await post("/chat", short, auth)).status, 200);
+  // 首页那句话也算在这台设备的额度里：正常用远碰不到，碰到了 App 回落本地模板
+  assert.equal((await post("/chat", short, auth)).status, 429);
   const another = await signIn();
   assert.equal((await post("/chat", short, another.auth)).status, 200);
 });
@@ -783,6 +784,7 @@ test("早先单独计的免费调整次数算进共用的 3 次", async () => {
     await store.reserveRequest({
       day: "lifetime", scope: device.keyId, kind: "adjust", tokens: 0, limit: 2,
       countDay: "lifetime", countScope: device.keyId, globalLimit: Number.MAX_SAFE_INTEGER,
+      deviceLimit: Number.MAX_SAFE_INTEGER,
     });
   }
   const remaining = async () =>
@@ -807,6 +809,14 @@ test("AI 周日来信免费和会员一样每周都写，只有按日的防滥�
   // 第二天又能写，不是一次性体验
   clock.offset += 86_400_000;
   assert.equal((await post("/chat", request, letter)).status, 200);
+});
+
+test("/chat：认不出的用途直接拒绝，不再兜底成另一份次数", async () => {
+  const { post, signIn } = setup();
+  const { auth } = await signIn();
+  const request = { ...chatBody, stream: false };
+  assert.equal((await post("/chat", request, { ...auth, "x-bodytalk-purpose": "anything" })).status, 400);
+  assert.equal((await post("/chat", request, { ...auth, "x-bodytalk-purpose": "system" })).status, 200);
 });
 
 test("排课回包缺日期或训练天数错误时返还体验；有效草案才扣次", async () => {
@@ -867,8 +877,6 @@ test("提问工具后续轮次与原始会话绑定，每次提问最多三轮",
   // 三轮追问都不占提问次数：只扣了首轮那一次
   const quota = await (await app(new Request("http://localhost/usage", { headers: first.auth }))).json() as { questionsRemaining: number };
   assert.equal(quota.questionsRemaining, 1);
-  // 不带令牌的「chat-followup」同样拒收
-  assert.equal((await post("/chat", chatBody, { ...first.auth, "x-bodytalk-purpose": "chat-followup" })).status, 400);
 });
 
 // ———— 其他 ————

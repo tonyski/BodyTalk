@@ -273,11 +273,11 @@ enum HealthToolbox {
         let demo = TodayPipeline.isDemo
         let windowDays = min(max((args["days"] as? Int) ?? 30, 7), 30)
         let allDays = SharedStore.loadDays(demo: demo)
-        let sleepBaseline = SharedStore.loadToday(demo: demo)?.sleepBaselineHours
+        let sleepBaseline = SharedStore.loadToday(demo: demo)?.summary.sleepBaseline
         let slice = BodyPatterns.slice(allDays, windowDays: windowDays, today: now)
-        let verdict = BodyPatterns.verdict(for: slice, windowDays: windowDays, sleepBaseline: sleepBaseline)
+        let verdict = BodyPatterns.verdict(for: slice, windowDays: windowDays)
         let patterns = BodyPatterns.patterns(in: slice, sleepBaseline: sleepBaseline)
-        let keyDays = BodyPatterns.keyDays(in: slice, sleepBaseline: sleepBaseline)
+        let keyDays = BodyPatterns.keyDays(in: slice)
 
         let object: [String: Any] = [
             "window_days": windowDays,
@@ -457,8 +457,8 @@ enum BodyStress {
 
         let sleepName = L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep")
         if let sleep = s.sleepHours {
-            let threshold = WeatherEngine.sleepThreshold(baseline: snapshot.sleepBaselineHours, config)
-            let usual = snapshot.sleepBaselineHours
+            let threshold = WeatherEngine.sleepThreshold(baseline: snapshot.summary.sleepBaseline, config)
+            let usual = snapshot.summary.sleepBaseline
             let short = usual.map { sleep < $0 - 0.5 } ?? (sleep < threshold + 0.5)
             let sh = Fmt.one(sleep)
             let detail = if let usual {

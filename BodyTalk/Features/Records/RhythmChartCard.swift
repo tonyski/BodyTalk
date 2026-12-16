@@ -127,7 +127,7 @@ struct RhythmChartCard: View {
         let totalSlots = max((calendar.dateComponents([.day], from: firstDate, to: lastDate).day ?? 0) + 1, 1)
         let entries = records.map { record in
             let slot = max(calendar.dateComponents([.day], from: firstDate, to: record.id).day ?? 0, 0)
-            let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
+            let flags = BodyPatterns.flags(for: record)
             return PlotEntry(
                 record: record,
                 slot: slot,
@@ -234,7 +234,7 @@ struct RhythmChartCard: View {
     ) -> some View {
         Group {
             if let record = inspected {
-                let flags = BodyPatterns.flags(for: record, sleepBaseline: sleepBaseline)
+                let flags = BodyPatterns.flags(for: record)
                 let isAlert = metric.isAlert(in: flags)
                 let alertWord = metric.alertWord(in: flags)
                 let valueText = plotValue(metric, record).map { metric.format($0) } ?? "–"

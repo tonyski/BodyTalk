@@ -21,7 +21,7 @@ extension WorkoutRecovery.Context {
             history: ignoredIDs.isEmpty ? workouts : workouts.filter { !ignoredIDs.contains($0.stableID) },
             weather: snapshot?.summary.weather,
             sleepHours: snapshot?.summary.sleepHours,
-            sleepBaseline: snapshot?.sleepBaselineHours,
+            sleepBaseline: snapshot?.summary.sleepBaseline,
             memory: memory
         )
     }

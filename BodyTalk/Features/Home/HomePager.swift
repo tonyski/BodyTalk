@@ -117,7 +117,8 @@ struct HomePager: View {
                             showsPagerTabs: canPage,
                             isPaging: canPage && scroll.isPaging,
                             onOpenSettings: { showSettings = true },
-                            onOpenLatestLetter: { openLatestLetter() }
+                            onOpenLatestLetter: { openLatestLetter() },
+                            onOpenMonthReview: { openMonthReviewFromNotification() }
                         )
                         .containerRelativeFrame(.horizontal)
                         .id(HomePage.today)
@@ -290,6 +291,27 @@ struct HomePager: View {
             guard isLatest else { return }
             try? await Task.sleep(for: .milliseconds(450))
             model.markMonthReviewSeen()
+        }
+    }
+
+    /// 点了月度回顾的通知：和周日来信一样，先收起开着的弹窗和信纸，再到记录页打开最新的回顾
+    private func openMonthReviewFromNotification() {
+        let needsDelay = anySheetPresented
+        if activeLetter != nil {
+            letterOpenedFromArchive = false
+            closeLetter()
+        }
+        showSettings = false
+        showLettersArchive = false
+        monthReviewFromArchive = false
+        activeMonthReview = nil
+        if recordsSheet || todaySheet || trainingSheet {
+            dismissChildSheetsRequest += 1
+        }
+        pageBinding.wrappedValue = .records
+        Task {
+            if needsDelay { try? await Task.sleep(for: .milliseconds(320)) }
+            model.requestOpenMonthReview()
         }
     }
 

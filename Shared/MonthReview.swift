@@ -84,6 +84,11 @@ enum MonthReviewRules {
 
     static func monthKey(_ first: DayKey) -> String { first.yearMonth }
 
+    /// 刚寄到的那份：回顾的是上个月，这个月里都算新
+    static func isFresh(_ review: MonthReview, now: Date, calendar: Calendar = .current) -> Bool {
+        review.month == monthKey(previousMonth(firstOfMonth(DayKey(now, calendar: calendar))))
+    }
+
     /// 「十一月」「November」
     static func monthName(_ first: DayKey) -> String {
         Fmt.localized(first.startOfDay(), template: "MMMM")
@@ -127,7 +132,7 @@ enum MonthReviewRules {
 
     /// `first` 这个月的回顾什么时候寄：寄出那天 20:00
     static func releaseDate(for first: DayKey, calendar: Calendar = .current) -> Date? {
-        calendar.date(byAdding: .hour, value: releaseHour, to: releaseDay(for: first, calendar: calendar))
+        calendar.date(bySettingHour: releaseHour, minute: 0, second: 0, of: releaseDay(for: first, calendar: calendar))
     }
 
     /// 现在该有哪个月的回顾了（那个月的 1 号）：最近一个已经到了寄出时间的月份

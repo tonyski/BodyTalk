@@ -7,7 +7,7 @@ enum LetterService {
         let today = calendar.startOfDay(for: now)
         let daysSinceSunday = calendar.component(.weekday, from: today) - 1 // 周日 = 1
         guard var sunday = calendar.date(byAdding: .day, value: -daysSinceSunday, to: today) else { return nil }
-        if let ready = calendar.date(byAdding: .hour, value: 18, to: sunday), ready > now {
+        if let ready = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: sunday), ready > now {
             guard let previous = calendar.date(byAdding: .day, value: -7, to: sunday) else { return nil }
             sunday = previous
         }
@@ -100,11 +100,12 @@ enum LetterService {
         }
         guard !Task.isCancelled, scenario == DemoScenario.current else { return nil }
 
-        // 「本周之最」是本地算好的确定事实，接在署名前，不交给 AI 写
-        text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries, previousLetter: previousText), into: text)
+        // 步数和「本周之最」是本地算好的确定事实，接在署名前，不交给 AI 写。
+        // 「本周之最」要最后插：信纸只认署名前最后一段当「附：」
         let hasWearable = SharedStore.loadToday(demo: demo)?.dataProfile == .wearable
         text = Highlights.insertBestOf(
             LetterTemplate.stepsLine(for: week.compactMap { $0 }, hasWearable: hasWearable, today: now), into: text)
+        text = Highlights.insertBestOf(Highlights.bestOfWeek(summaries, previousLetter: previousText), into: text)
 
         let letter = Letter(
             id: UUID(), weekEnd: weekEnd, weathers: week.map { $0?.summary.weather },

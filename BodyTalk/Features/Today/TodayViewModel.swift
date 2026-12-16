@@ -64,10 +64,10 @@ final class TodayViewModel {
     var hasLetters: Bool { !letters.isEmpty }
     /// 月度回顾，从新到旧
     private(set) var monthReviews: [MonthReview] = []
-    /// 最新一份月度回顾还没打开过
+    /// 刚寄到的那份月度回顾还没打开过。看过没看过只记在本机：换机、重装后 iCloud 拉回来的旧回顾当作看过，不亮小点
     var hasUnreadMonthReview: Bool {
-        guard let latest = monthReviews.first?.month else { return false }
-        return latest > seenMonthReview
+        guard let latest = monthReviews.first, latest.month > seenMonthReview else { return false }
+        return MonthReviewRules.isFresh(latest, now: Date())
     }
 
     private(set) var nudge: Nudge?
@@ -921,7 +921,8 @@ final class TodayViewModel {
     func markMonthReviewSeen() {
         guard let latest = monthReviews.first?.month, latest > seenMonthReview else { return }
         withMutation(keyPath: \.monthReviews) { seenMonthReview = latest }
-        MorningNotifier.removeDeliveredMonthReview()
+        // 演示里看的是假回顾，不动通知中心里真回顾的提醒
+        if !isDemo { MorningNotifier.removeDeliveredMonthReview() }
     }
 
     private var seenLetters: Int {

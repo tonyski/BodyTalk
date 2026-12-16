@@ -4,7 +4,7 @@ import Security
 protocol AIProvider: Sendable {
     /// `recentHeadlines`：最近几天说过的话，让模型换个说法；`highlights`：本地挑出的值得夸的事。
     func weatherCopy(for day: DailySummary, recentHeadlines: [String], highlights: [String]) async throws -> WeatherCopy
-    /// `isWorkoutReview`：练完复盘请求标记（与普通提问统一计入每日提问额度）
+    /// `isWorkoutReview`：练完复盘请求标记（单独计次，不占每天的提问）
     func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error>
     /// `previousLetter`：上一封周日来信（用于跨周呼应，没有时 nil）；`planProgress`：本周计划进度（有计划时传入）。
     func weeklyLetter(

@@ -115,7 +115,6 @@ enum BodyPatterns {
 
     static func flags(
         for record: DayRecord,
-        sleepBaseline: Double? = nil,
         config: WeatherConfig = .standard
     ) -> DayFlags {
         let s = record.summary
@@ -129,8 +128,8 @@ enum BodyPatterns {
         } else {
             false
         }
-        // 先用这天自己记下的平时（和当天判定一致）；旧记录没有才用传进来的今天的
-        let sleepThreshold = WeatherEngine.sleepThreshold(baseline: s.sleepBaseline ?? sleepBaseline, config)
+        // 用这天自己记下的平时，和当天的天气判定一致（不满 7 晚没有平时，当天也是按固定门槛判的）
+        let sleepThreshold = WeatherEngine.sleepThreshold(baseline: s.sleepBaseline, config)
         let sleepShort = s.sleepHours.map { $0 < sleepThreshold } ?? false
         let loadHigh = if let load = s.load7d, let avg = s.load28dAvg, avg > 0, avg * 4 - load > 0.001 {
             load > avg * (1 + config.loadSpikeRatio)
@@ -166,7 +165,8 @@ enum BodyPatterns {
 
     static func isTrained(_ record: DayRecord) -> Bool {
         guard record.markedDone != false else { return false }
-        return (record.workoutMinutes ?? 0) > 0 || record.markedDone == true
+        // 和首页「练完了」一个口径：没有计划时长时至少 15 分钟，手表自动记的几分钟散步不算
+        return TrainingDone.counts(Double(record.workoutMinutes ?? 0), planned: nil) || record.markedDone == true
     }
 
     // MARK: - 1. 阶段走向判断
@@ -174,7 +174,6 @@ enum BodyPatterns {
     static func verdict(
         for records: [DayRecord],
         windowDays: Int,
-        sleepBaseline: Double? = nil,
         config: WeatherConfig = .standard
     ) -> Verdict {
         let total = records.count
@@ -272,7 +271,7 @@ enum BodyPatterns {
         }
 
         if recentDip, fairRatio >= 0.7 {
-            if let topCause = dominantRainyCause(in: Array(records.suffix(5)), sleepBaseline: sleepBaseline, config: config) {
+            if let topCause = dominantRainyCause(in: Array(records.suffix(5)), config: config) {
                 sentences.append(L10n.pick(
                     zhHans: "前面底子挺稳，这几天转雨主要跟着「\(topCause.label)」。",
                     zhHant: "前面底子挺穩，這幾天轉雨主要跟著「\(topCause.label)」。",
@@ -286,7 +285,7 @@ enum BodyPatterns {
                 ))
             }
         } else if rainyCount >= 2 {
-            if let topCause = dominantRainyCause(in: records, sleepBaseline: sleepBaseline, config: config) {
+            if let topCause = dominantRainyCause(in: records, config: config) {
                 sentences.append(L10n.pick(
                     zhHans: "下雨多半跟着「\(topCause.label)」。",
                     zhHant: "下雨多半跟著「\(topCause.label)」。",
@@ -662,7 +661,14 @@ enum BodyPatterns {
         // 找这一段状态结束后的第一个好天气（如果有）
         let after = records.filter { $0.id > lastCondition.id }
         if let recovered = after.first(where: { $0.summary.condition != condition && $0.summary.weather?.isFair == true }) {
-            let days = max(1, calendar.dateComponents([.day], from: lastCondition.id, to: recovered.id).day ?? 1)
+            // 从这一段开始那天算：从最后一天算的话，说「好了」的第二天放晴就总是「1 天」，看不出缓了多久
+            var start = lastCondition.id
+            for record in records.reversed() where record.id < start {
+                guard record.summary.condition == condition,
+                      calendar.dateComponents([.day], from: record.id, to: start).day == 1 else { break }
+                start = record.id
+            }
+            let days = max(1, calendar.dateComponents([.day], from: start, to: recovered.id).day ?? 1)
             let dateText = Fmt.monthDay(recovered.id)
             return Pattern(
                 kind: .condition,
@@ -721,7 +727,6 @@ enum BodyPatterns {
 
     static func keyDays(
         in records: [DayRecord],
-        sleepBaseline: Double? = nil,
         config: WeatherConfig = .standard,
         limit: Int = 4
     ) -> [KeyDay] {
@@ -735,7 +740,7 @@ enum BodyPatterns {
             .sorted { $0.id > $1.id }
 
         for day in rainy.prefix(2) {
-            let dayFlags = flags(for: day, sleepBaseline: sleepBaseline, config: config)
+            let dayFlags = flags(for: day, config: config)
             let causes = dayFlags.causeLabels
             let subtitle: String
             if !causes.isEmpty {
@@ -830,7 +835,6 @@ enum BodyPatterns {
     /// 超过 30 天的旧归档日 AI 工具查不到对应数据，常规晴天也保持安静）。
     static func isNotableForAsk(
         _ record: DayRecord,
-        sleepBaseline: Double? = nil,
         today: Date = Date(),
         maxAgeDays: Int = 30,
         calendar: Calendar = .current,
@@ -843,7 +847,7 @@ enum BodyPatterns {
         }
         if let weather = record.summary.weather, !weather.isFair { return true }
         if record.summary.condition != nil || record.summary.mood == .low { return true }
-        return !flags(for: record, sleepBaseline: sleepBaseline, config: config).causes.isEmpty
+        return !flags(for: record, config: config).causes.isEmpty
     }
 
     /// 记录页点击一条需要留意的规律后，带进「问问偶人」的用户口吻提问。
@@ -903,11 +907,10 @@ enum BodyPatterns {
     /// 单日详情里点「问偶人聊聊这天」带进「问问偶人」的用户口吻提问。
     static func askQuestion(
         for record: DayRecord,
-        sleepBaseline: Double? = nil,
         config: WeatherConfig = .standard
     ) -> String {
         let dateText = Fmt.monthDay(record.id)
-        let causeItems = flags(for: record, sleepBaseline: sleepBaseline, config: config).causes
+        let causeItems = flags(for: record, config: config).causes
         if let weather = record.summary.weather, !weather.isFair {
             if !causeItems.isEmpty {
                 let reason = L10n.list(Array(causeItems.prefix(2)).map(\.inlineLabel))
@@ -986,14 +989,13 @@ enum BodyPatterns {
 
     private static func dominantRainyCause(
         in records: [DayRecord],
-        sleepBaseline: Double?,
         config: WeatherConfig
     ) -> DayFlags.Cause? {
         let rainy = records.filter { $0.summary.weather == .showers || $0.summary.weather == .storm }
         guard !rainy.isEmpty else { return nil }
         var counts: [DayFlags.Cause: Int] = [:]
         for day in rainy {
-            for cause in flags(for: day, sleepBaseline: sleepBaseline, config: config).causes {
+            for cause in flags(for: day, config: config).causes {
                 counts[cause, default: 0] += 1
             }
         }

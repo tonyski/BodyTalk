@@ -266,7 +266,7 @@ enum LocalTemplates {
                     break
                 }
             }
-            if let sleep = s.sleepHours, let usual = snapshot.sleepBaselineHours, sleep >= usual + 0.5 {
+            if let sleep = s.sleepHours, let usual = snapshot.summary.sleepBaseline, sleep >= usual + 0.5 {
                 let h = Fmt.one(sleep)
                 return L10n.pick(
                     zhHans: "昨晚睡了 \(h) 小时，比平时多，今天电量是满的。",

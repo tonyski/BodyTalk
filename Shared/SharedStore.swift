@@ -7,6 +7,8 @@ enum SharedStore {
 
     /// 写过会同步到 iCloud 的那几份真实数据后调一下：App 用它提醒 iCloud 同步看看有没有要上传的。小组件和手表扩展里不设
     nonisolated(unsafe) static var onWrite: (@Sendable () -> Void)?
+    /// 现在是不是演示：App 启动时接上。演示里点的训练偏好和偶人记得的事单独存，不进真实数据和 iCloud
+    nonisolated(unsafe) static var isDemo: @Sendable () -> Bool = { false }
 
     /// 写了要提醒同步的文件，从 `SyncedFile` 来；其余文件（今天的快照、小组件、推算的运动、演示数据……）写了不提醒
     private static let syncedFiles = Set(SyncedFile.allCases.map(\.fileName))
@@ -60,7 +62,7 @@ enum SharedStore {
 
     /// 演示数据单独一份，不污染真实历史。这几种文件分演示和真实，切换演示场景时整组清掉。
     private enum DemoFile: String, CaseIterable {
-        case days, today, letters, sport, plan, rhythm, recent, ignored, manual, condition, months
+        case days, today, letters, sport, plan, rhythm, recent, ignored, manual, condition, months, profile, memory
 
         func name(demo: Bool) -> String { demo ? "\(rawValue)-demo.json" : "\(rawValue).json" }
     }
@@ -330,15 +332,15 @@ enum SharedStore {
     // MARK: - 个人资料
 
     /// 用户手动选的常练类型；没选过是 nil。
-    static func loadProfile() -> Profile? {
-        guard let profile = load(Profile.self, from: "profile.json"), !profile.isEmpty else { return nil }
+    static func loadProfile(demo: Bool = isDemo()) -> Profile? {
+        guard let profile = load(Profile.self, from: DemoFile.profile.name(demo: demo)), !profile.isEmpty else { return nil }
         return profile
     }
 
     /// 传 nil 或空列表表示改回「自动」。
-    static func saveProfile(_ profile: Profile?) {
+    static func saveProfile(_ profile: Profile?, demo: Bool = isDemo()) {
         let valid = profile.flatMap { $0.isEmpty ? nil : $0 }
-        storeLock.withLock { save(valid, orRemove: "profile.json") }
+        storeLock.withLock { save(valid, orRemove: DemoFile.profile.name(demo: demo)) }
     }
 
     /// 从训练记录推断出来的常练类型（支持多项，兼容旧版单值 sport.json）。
@@ -361,7 +363,7 @@ enum SharedStore {
     /// 实际使用的训练类型列表：手动选的优先，否则用推断出的类型列表。
     static func effectiveSports(demo: Bool = false) -> [Profile.Sport] {
         // 只选了认不出大类的具体项目（如「划船」）时，大类仍按训练记录判断
-        if let selected = loadProfile()?.categories, !selected.isEmpty {
+        if let selected = loadProfile(demo: demo)?.categories, !selected.isEmpty {
             return selected
         }
         return loadInferredSports(demo: demo)
@@ -374,7 +376,7 @@ enum SharedStore {
 
     /// 给摘要、提示词和界面看的运动类型描述，没有具体类型时返回 nil。
     static func effectiveSportsDescription(demo: Bool = false) -> String? {
-        if let text = loadProfile()?.summaryText { return text }
+        if let text = loadProfile(demo: demo)?.summaryText { return text }
         let list = effectiveSports(demo: demo)
         return list.isEmpty ? nil : L10n.list(list.map(\.title))
     }
@@ -388,14 +390,14 @@ enum SharedStore {
         save(value, to: DemoFile.rhythm.name(demo: demo))
     }
 
-    // MARK: - 偶人记得的事（不分演示和真实：这是用户亲口说的）
+    // MARK: - 偶人记得的事（目标、一周几天、伤病限制……）
 
-    static func loadMemory() -> UserMemory {
-        load(UserMemory.self, from: "memory.json") ?? UserMemory()
+    static func loadMemory(demo: Bool = isDemo()) -> UserMemory {
+        load(UserMemory.self, from: DemoFile.memory.name(demo: demo)) ?? UserMemory()
     }
 
-    static func saveMemory(_ memory: UserMemory) {
-        storeLock.withLock { save(memory.isEmpty ? nil : memory, orRemove: "memory.json") }
+    static func saveMemory(_ memory: UserMemory, demo: Bool = isDemo()) {
+        storeLock.withLock { save(memory.isEmpty ? nil : memory, orRemove: DemoFile.memory.name(demo: demo)) }
     }
 
     // MARK: - 最近这阵子（生病、酸痛……），只存一段
@@ -482,9 +484,9 @@ enum SharedStore {
             switch file {
             case .days: data.days = loadDays()
             case .letters: data.letters = loadLetters()
-            case .profile: data.profile = loadProfile()
+            case .profile: data.profile = loadProfile(demo: false)
             case .memory:
-                let memory = loadMemory()
+                let memory = loadMemory(demo: false)
                 data.memory = memory.isEmpty ? nil : memory
             case .plan: data.plan = loadPlan()
             case .condition: data.condition = loadCondition()
@@ -502,8 +504,8 @@ enum SharedStore {
             switch file {
             case .days: if merged.days != old.days { saveDays(merged.days) }
             case .letters: if merged.letters != old.letters { saveLetters(merged.letters) }
-            case .profile: if merged.profile != old.profile { saveProfile(merged.profile) }
-            case .memory: if merged.memory != old.memory { saveMemory(merged.memory ?? UserMemory()) }
+            case .profile: if merged.profile != old.profile { saveProfile(merged.profile, demo: false) }
+            case .memory: if merged.memory != old.memory { saveMemory(merged.memory ?? UserMemory(), demo: false) }
             case .plan: if merged.plan != old.plan { savePlan(merged.plan) }
             case .condition: if merged.condition != old.condition { saveCondition(merged.condition) }
             case .manual: if merged.manual != old.manual { saveManualWorkouts(merged.manual) }
@@ -566,10 +568,13 @@ enum SharedStore {
             else { return true }
             let cutoff = calendar.date(byAdding: .day, value: -(ManualWorkout.keepDays + 3), to: now) ?? now
             guard workout.date >= cutoff else { return true }
-            var list = loadManualWorkouts().filter { $0.date >= cutoff }
-            if list.contains(where: { $0.id == workout.id }) { return true }
-            list.append(workout)
-            return save(list.sorted { $0.date < $1.date }, to: DemoFile.manual.name(demo: false))
+            // 和 iCloud 合并用同一把锁：不然合并写回时会把刚导入、已回执的这条盖掉
+            return storeLock.withLock {
+                var list = loadManualWorkouts().filter { $0.date >= cutoff }
+                if list.contains(where: { $0.id == workout.id }) { return true }
+                list.append(workout)
+                return save(list.sorted { $0.date < $1.date }, to: DemoFile.manual.name(demo: false))
+            }
         case let .feeling(feeling):
             return recordFeeling(feeling, at: record.capturedAt, calendar: calendar)
         case let .reflection(reflection):
@@ -593,6 +598,15 @@ enum SharedStore {
     /// 切换演示场景时清掉上一个场景留下的演示记录：过去的日子记下后不再改写，不清的话会混在一起。
     static func eraseDemoData() {
         for file in DemoFile.allCases { remove(file.name(demo: true)) }
+    }
+
+    /// 换了 Apple ID 时清掉会同步到 iCloud 的那几份真实数据（不提醒同步：这时还没有新账号的账）
+    static func eraseSyncedData() {
+        storeLock.withLock {
+            for file in SyncedFile.allCases {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(file.fileName))
+            }
+        }
     }
 
     /// 删除账号 / 重置时清空本地数据。

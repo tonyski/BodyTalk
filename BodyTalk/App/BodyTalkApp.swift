@@ -15,6 +15,7 @@ struct BodyTalkApp: App {
         Membership.shared.start()
         // iCloud 同步：本地写过文件就让它看看有没有要上传的；启动时先拉一轮云端
         SharedStore.onWrite = { Task { await CloudSync.shared.noteLocalWrite() } }
+        SharedStore.isDemo = { TodayPipeline.isDemo }
         Task { await CloudSync.shared.start() }
         // 手表同步了新的睡眠 / HRV / 体能训练时，在后台重算天气、刷新小组件和早安推送
         if HealthKitSource.isAvailable, !TodayPipeline.isDemo {

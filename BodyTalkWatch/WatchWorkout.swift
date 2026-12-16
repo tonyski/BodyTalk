@@ -21,6 +21,8 @@ final class WatchWorkout: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuild
     private(set) var busy = false
     var result: WatchHealthResult?
     var error: String?
+    /// 「健康」没存上的那次训练交给本地记录照常回传 iPhone（WatchModel 启动时接上），存成功返回 true
+    @ObservationIgnored var keepLocal: ((WatchRecord) -> Bool)?
 
     @ObservationIgnored private let store = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
@@ -122,9 +124,23 @@ final class WatchWorkout: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuild
             result = Self.result(for: workout)
             WKInterfaceDevice.current().play(.success)
         } catch {
-            showFailure()
+            showFailure(keptLocally: keepLocally(until: date))
         }
         session.end()
+    }
+
+    /// 「健康」没存上时按本地记录存一份；存下了返回 true
+    private func keepLocally(until date: Date) -> Bool {
+        guard let builder, let action, let start = builder.startDate else { return false }
+        let seconds = builder.elapsedTime(at: date)
+        guard seconds >= 60 else { return false }
+        let id = UUID()
+        let workout = ManualWorkout(
+            id: ManualWorkout.idPrefix + id.uuidString, date: start, sport: action.sport,
+            minutes: Int((seconds / 60).rounded()), feel: nil, durationSeconds: seconds, endedAt: date
+        )
+        // 当场写盘，不等界面刷新：App 在后台时界面不动，进程被回收就丢了
+        return keepLocal?(WatchRecord(id: id, capturedAt: date, payload: .workout(workout))) ?? false
     }
 
     private func clearSession() {
@@ -138,7 +154,15 @@ final class WatchWorkout: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuild
         UserDefaults.standard.removeObject(forKey: recoveryKey)
     }
 
-    private func showFailure() {
+    private func showFailure(keptLocally: Bool = false) {
+        if keptLocally {
+            error = L10n.pick(
+                zhHans: "「健康」没记上，这次先记在手表上，会同步到 iPhone。",
+                zhHant: "「健康」沒記上，這次先記在手錶上，會同步到 iPhone。",
+                en: "Apple Health didn’t save it, so it’s kept on your watch and will sync to iPhone."
+            )
+            return
+        }
         error = L10n.pick(
             zhHans: "「健康」记录没完成。请检查权限或其他正在进行的训练。",
             zhHant: "「健康」記錄沒完成。請檢查權限或其他正在進行的訓練。",
@@ -156,8 +180,9 @@ final class WatchWorkout: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuild
             self.phase = toState
             if toState == .stopped { await self.finish(at: date) }
             if toState == .ended, self.session.map(ObjectIdentifier.init) == id {
+                let kept = self.keepLocally(until: date)
                 self.clearSession()
-                self.showFailure()
+                self.showFailure(keptLocally: kept)
             }
         }
     }
@@ -166,9 +191,10 @@ final class WatchWorkout: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuild
         let id = ObjectIdentifier(workoutSession)
         Task { @MainActor in
             guard self.session.map(ObjectIdentifier.init) == id else { return }
+            let kept = self.keepLocally(until: Date())
             self.session?.end()
             self.clearSession()
-            self.showFailure()
+            self.showFailure(keptLocally: kept)
         }
     }
 

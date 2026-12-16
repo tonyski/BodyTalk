@@ -19,6 +19,8 @@ struct TodayView: View {
     var onOpenSettings: () -> Void = {}
     /// 点击周日来信推送时通知记录页直接打开最新来信
     var onOpenLatestLetter: () -> Void = {}
+    /// 点击月度回顾推送时去记录页打开最新的回顾（开着的弹窗由翻页器先收起）
+    var onOpenMonthReview: () -> Void = {}
     @State private var sheet: Sheet?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -126,8 +128,7 @@ struct TodayView: View {
             if model.phase == .ready, MorningNotifier.consumePendingOpenMonth() {
                 // 月度回顾的通知点进来：去记录页打开最新的回顾
                 await model.prepareLetter()
-                page = .records
-                model.requestOpenMonthReview()
+                onOpenMonthReview()
             } else if model.phase == .ready, MorningNotifier.consumePendingOpenWeek() {
                 // 周日来信的通知点进来：停在首页并直接打开最新来信
                 page = .today
@@ -185,8 +186,7 @@ struct TodayView: View {
                 await model.prepareLetter()
                 if MorningNotifier.consumePendingOpenMonth() {
                     sheet = nil
-                    page = .records
-                    model.requestOpenMonthReview()
+                    onOpenMonthReview()
                 }
             }
         }

@@ -222,7 +222,7 @@ struct SummaryBuilderTests {
         #expect(s.restingHR == 55)                    // 回落到昨天
         #expect(s.sleepHours == 8)
         #expect(s.deepSleepRatio == 0.25)
-        #expect(snapshot.sleepBaselineHours == 7)
+        #expect(snapshot.summary.sleepBaseline == 7)
         #expect(s.load7d == 60)
         #expect(s.load28dAvg == 60)
         #expect(s.weather == .sunny)

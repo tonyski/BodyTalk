@@ -28,7 +28,7 @@ enum MonthReviewService {
         let stats = MonthReviewRules.stats(of: first, in: days, calendar: calendar)
         guard force || stats.recordedDays >= MonthReviewRules.minDays else { return nil }
 
-        let sleepBaseline = SharedStore.loadToday(demo: demo)?.sleepBaselineHours
+        let sleepBaseline = SharedStore.loadToday(demo: demo)?.summary.sleepBaseline
         let pattern = BodyPatterns.patterns(
             in: records.compactMap { $0 }.filter { $0.summary.weather != nil },
             sleepBaseline: sleepBaseline, calendar: calendar

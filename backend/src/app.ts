@@ -68,6 +68,12 @@ const FREE_AI_PLANS = 3;
 // 练完复盘不占每天那一问：免费每天最多复盘几次（防滥用，App 里只说「一直免费」）；会员按提问上限
 const FREE_DAILY_REVIEWS = 3;
 const LIFETIME_KEY = "lifetime";
+// X-BodyTalk-Purpose → 计到哪一类次数。提问计入 chat（免费每天 1 问）；练完复盘单独计 review；
+// 调整已有安排和排课一样计入 plan；周日来信走 letter；首页那句话走 system
+const USAGE_KINDS = new Map<string, UsageKind>([
+  ["ask", "chat"], ["review", "review"], ["plan", "plan"], ["plan-adjust", "plan"],
+  ["letter", "letter"], ["tool-followup", "followup"], ["suggestions", "suggestions"], ["system", "system"],
+]);
 // 没答完的那一问（断网、中途关掉、答了个空）当天可以重问几次，不另算一问
 const RETRIES_PER_QUESTION = 2;
 /** 两次改时区至少隔这么久：出差换了时区照常跟上，来回拨系统时区刷不出额外的次数 */
@@ -379,27 +385,13 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
     const localOffset = offsetOf(device);
     const localDay = quotaDay(startedAt, localOffset);
     const scope = scopeFor(device, pro);
-    const purpose = request.headers.get("x-bodytalk-purpose");
+    // 只认 App 实际会发的几种（见 USAGE_KINDS），不带按 system 计；认不出的直接拒，不再另给一份次数
+    const kind = USAGE_KINDS.get(request.headers.get("x-bodytalk-purpose") ?? "system");
+    if (!kind) return json(400, { error: "invalid_purpose" });
     // 追问只认首轮签发的 turn 令牌（每轮最多 3 次），不能用来绕开每天的提问次数
-    const isFollowup = purpose === "tool-followup" || purpose === "chat-followup";
+    const isFollowup = kind === "followup";
     const turn = isFollowup ? turnClaims(request, deviceId, localOffset) : null;
     if (isFollowup && !turn) return json(400, { error: "invalid_turn" });
-    // 提问计入 chat（免费每天 1 问、会员 200 次/天）；练完复盘单独计 review，不占每天那一问；
-    // 周日来信走 letter，免费和会员一样每周都由 AI 写，按日兜底防滥用；
-    // 调整已有安排走 plan-adjust：和排课一样计入 plan，免费的几次两样共用
-    const kind: UsageKind = purpose === "chat" || purpose === "ask"
-      ? "chat"
-      : purpose === "review"
-        ? "review"
-        : purpose === "plan"
-        ? "plan"
-        : purpose === "plan-adjust"
-        ? "plan"
-        : purpose === "letter"
-          ? "letter"
-          : isFollowup
-            ? "followup"
-            : purpose === "suggestions" ? "suggestions" : "system";
     // 没答完的那一问带着首轮的令牌重问：不占每天的次数，按那一问单独计
     const isPlan = kind === "plan";
     // 免费的几次里要扣掉早先单独计的调整次数（见 FREE_AI_PLANS）
@@ -445,7 +437,7 @@ export function createApp(deps: AppDeps): (request: Request) => Promise<Response
       countDay: turn?.day ?? (isLifetimeTrial ? LIFETIME_KEY : localDay),
       countScope: turn ? `turn:${deviceId}:${turn.turnId}` : retry ? `retry:${deviceId}:${retry.rootId}` : scope,
       globalLimit: config.dailyTokensGlobal - (pro ? 0 : config.dailyTokensReservedPro),
-      deviceLimit: kind === "system" ? undefined : tokensPerDevice,
+      deviceLimit: tokensPerDevice,
     };
     const blocked = await store.reserveRequest(reservation);
     if (blocked === "global_budget_exhausted") return json(503, { error: blocked });

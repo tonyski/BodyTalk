@@ -583,7 +583,7 @@ private struct SignalReading {
                 value = Fmt.one(sleep)
                 unit = L10n.pick(zhHans: "小时", zhHant: "小時", en: "hrs")
                 var parts: [String] = []
-                if let usual = snapshot.sleepBaselineHours {
+                if let usual = snapshot.summary.sleepBaseline {
                     parts.append(L10n.pick(zhHans: "平时 \(Fmt.one(usual))", zhHant: "平時 \(Fmt.one(usual))", en: "Usual \(Fmt.one(usual))"))
                 }
                 if let ratio = s.deepSleepRatio {
@@ -594,8 +594,8 @@ private struct SignalReading {
                 // 门槛跟着个人基线走；没有基线时以门槛上方 1 小时为中线，不画「平时」
                 // 中线是平时；没有基线、或平时离门槛不到半小时（平时就睡得少，门槛被 5 小时兜底），
                 // 中线放在门槛上方半小时到一小时处，不画「平时」。门槛永远正好落在偏离区边上，圆点和橙段不会对不上
-                let line = WeatherEngine.sleepThreshold(baseline: snapshot.sleepBaselineHours)
-                let usual = snapshot.sleepBaselineHours.flatMap { $0 - line >= 0.5 ? $0 : nil }
+                let line = WeatherEngine.sleepThreshold(baseline: snapshot.summary.sleepBaseline)
+                let usual = snapshot.summary.sleepBaseline.flatMap { $0 - line >= 0.5 ? $0 : nil }
                 let center = usual ?? line + 1
                 gauge = GaugeModel(delta: sleep - center, limit: center - line, offIsLow: true, hasUsual: usual != nil)
             } else {

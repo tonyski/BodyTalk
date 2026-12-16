@@ -524,7 +524,6 @@ enum DataProfile: Sendable, Equatable {
 struct TodaySnapshot: Codable, Sendable, Equatable {
     let summary: DailySummary
     let assessment: Assessment
-    let sleepBaselineHours: Double?
     /// 基线窗口内有 HRV 数据的天数
     let baselineDays: Int
     /// 有没有来自穿戴设备的心率类数据（HRV 或静息心率）
@@ -542,7 +541,7 @@ struct TodaySnapshot: Codable, Sendable, Equatable {
     var dataCoverage: DataCoverage {
         coverage ?? DataCoverage(
             hrv: hasWatchData, restingHR: hasWatchData,
-            sleep: summary.sleepHours != nil || sleepBaselineHours != nil,
+            sleep: summary.sleepHours != nil || summary.sleepBaseline != nil,
             workouts: summary.load28dAvg != nil)
     }
 

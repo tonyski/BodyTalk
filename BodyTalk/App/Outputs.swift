@@ -443,8 +443,12 @@ enum MorningNotifier {
         let todayKey = DayKey(now, calendar: calendar)
         // 今天已经说过体感（比如在手表上）就不再带按钮；以后几天还不知道，先都带上
         let feltToday = days.contains { $0.dayKey(in: calendar) == todayKey && $0.summary.feeling != nil }
-        // 没戴表的人每天要先说体感才出天气：推送直接问这一句，长按就能答
-        let asksFeeling = !isDemo && SharedStore.loadToday(demo: isDemo)?.dataProfile != .wearable
+        // 简化判定（没戴表，或刚戴表 HRV 还不够 14 天）每天要先说体感才出天气：推送直接问这一句，长按就能答
+        let todaySnapshot = SharedStore.loadToday(demo: isDemo)
+        let asksFeeling = !isDemo && todaySnapshot?.isSimplified != false
+        // 推送里写的结论得算上了昨晚的睡眠：凌晨睡前打开算出的天气还不知道今晚睡得怎样，不拿来推。
+        // 从来没有睡眠数据的人不用等
+        let sleepCounted = todaySnapshot.map { $0.summary.sleepHours != nil || !$0.dataCoverage.sleep } ?? false
         let time = Self.time  // 读一次，不在循环里每轮读两次 UserDefaults
         for offset in 0 ..< (morningEnabled ? scheduledDays : 0) {
             guard let day = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { continue }
@@ -455,7 +459,7 @@ enum MorningNotifier {
             if offset == 0, skipsToday { continue }
 
             let content = UNMutableNotificationContent()
-            if offset == 0, let today, let weather = today.weather {
+            if offset == 0, sleepCounted, let today, let weather = today.weather {
                 // 状态在前、天气在后：锁屏上只看到「阵雨」两个字，会被当成真的天气预报
                 content.title = "\(weather.stateText) · \(weather.name)"
                 let demoPrefix = today.showsDemoTag
@@ -501,7 +505,7 @@ enum MorningNotifier {
         // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
         // 18:00 以后已经打开 App 读过这封信的，也不再响一次。
         if letterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
-           let fireDate = calendar.date(byAdding: .hour, value: 20, to: sunday), fireDate > now,
+           let fireDate = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: sunday), fireDate > now,
            LetterService.hasEnoughDays(endingOn: sunday, in: days),
            // 只有周日当天才可能不排（信 18:00 才写；当天才装上的人这周没有信）：平时不用去读信箱
            isDemo || !calendar.isDate(now, inSameDayAs: sunday) || Self.remindsLetterToday(sunday: sunday, calendar: calendar) {

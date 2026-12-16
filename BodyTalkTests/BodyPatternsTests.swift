@@ -162,7 +162,8 @@ struct BodyPatternsTests {
         let condition = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .condition }
         #expect(condition != nil)
         #expect(condition?.title.contains("熬夜") == true)
-        #expect(condition?.title.contains("2 天") == true)
+        // 从熬夜开始那天（第 5 天前）算到重新放晴（第 2 天前）：3 天
+        #expect(condition?.title.contains("3 天") == true)
     }
 
     @Test func keyDaysHighlightsRainyCausesAndPeakHRV() {
@@ -242,14 +243,14 @@ struct BodyPatternsTests {
     // MARK: - 回看某天睡得偏不偏少：跟那天的平时比
 
     @Test func pastDaySleepUsesThatDaysOwnBaseline() {
-        // 那天平时只睡 6 小时（门槛 5 小时），5.5 小时不算偏少；拿今天的平时 8 小时（门槛 6 小时）去套才会算偏少
+        // 那天平时只睡 6 小时（门槛 5 小时），5.5 小时不算偏少
         var record = day(10, sleep: 5.5)
         record.summary.sleepBaseline = 6
-        #expect(!BodyPatterns.flags(for: record, sleepBaseline: 8).sleepShort)
+        #expect(!BodyPatterns.flags(for: record).sleepShort)
 
-        // 旧记录没有那天的平时：退回用传进来的今天的
-        let legacy = day(10, sleep: 5.5)
-        #expect(BodyPatterns.flags(for: legacy, sleepBaseline: 8).sleepShort)
+        // 那天还不满 7 晚、没有平时：和当天一样按固定 6 小时判
+        #expect(BodyPatterns.flags(for: day(10, sleep: 5.5)).sleepShort)
+        #expect(!BodyPatterns.flags(for: day(10, sleep: 6.2)).sleepShort)
     }
 
     @Test func summaryRecordsSleepBaselineOnlyOnceEnoughNights() {
@@ -266,7 +267,6 @@ struct BodyPatternsTests {
         // 够 7 夜：记下判定用的平时，和 snapshot 给首页的一致
         let snapshot = SummaryBuilder.build(from: raw, now: now, calendar: calendar)
         #expect(snapshot.summary.sleepBaseline == 7)
-        #expect(snapshot.sleepBaselineHours == 7)
     }
 
     @Test func dailySummaryWithoutSleepBaselineStillDecodes() throws {

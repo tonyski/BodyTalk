@@ -202,6 +202,21 @@ actor CloudSync: CKSyncEngineDelegate {
             await setStatus(.idle(lastSynced: nil))
             return
         }
+        if let previous = ledger.accountID, previous != account {
+            // 换了 Apple ID（直接切换，或先退出再登录别的）：上一个账号的记录、来信、偏好不并进新账号。
+            // 本地会同步的那几份和上次的切块一起清掉（切块留着会把「清空」当成最新改动，盖掉新账号云端的），
+            // 再从新账号拉；近 30 天的天气按「健康」重新回填
+            await stopAndForget()
+            localRecords = [:]
+            saveLocalRecords()
+            SharedStore.eraseSyncedData()
+            UserDefaults.standard.removeObject(forKey: TodayPipeline.fullBackfillDoneKey)
+            ledger.accountID = account
+            saveLedger()
+            await MainActor.run { NotificationCenter.default.post(name: Self.didApplyRemote, object: nil) }
+            restart()
+            return
+        }
         ledger.accountID = account
         saveLedger()
         let engine = engine ?? makeEngine()
@@ -311,7 +326,7 @@ actor CloudSync: CKSyncEngineDelegate {
                 await stopAndForget()
                 await setStatus(.noAccount)
             case .switchAccounts:
-                // 换了 Apple ID：本地数据和本地修改时间都留着，按新账号重新来一遍首轮拉取
+                // 换了 Apple ID：重新来一轮，run 里核对出账号变了会清掉上一个账号的数据
                 await stopAndForget()
                 restart()
             @unknown default:

@@ -262,7 +262,6 @@ struct SyncMergeTests {
         let sfSnapshot = TodaySnapshot(
             summary: sfSummary,
             assessment: WeatherEngine.assess(WeatherInput(baselineDays: 20)),
-            sleepBaselineHours: 7.5,
             baselineDays: 20,
             hasWatchData: true
         )

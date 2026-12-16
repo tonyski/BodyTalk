@@ -329,7 +329,7 @@ struct ChatProvider: AIProvider {
     private static func recentPatterns(today: Date = Date(), days: [DayRecord]? = nil) -> [BodyPatterns.Pattern] {
         let demo = TodayPipeline.isDemo
         let allDays = days ?? SharedStore.loadDays(demo: demo)
-        let sleepBaseline = SharedStore.loadToday(demo: demo)?.sleepBaselineHours
+        let sleepBaseline = SharedStore.loadToday(demo: demo)?.summary.sleepBaseline
         return BodyPatterns.patterns(
             in: BodyPatterns.slice(allDays, windowDays: 30, today: today),
             sleepBaseline: sleepBaseline
