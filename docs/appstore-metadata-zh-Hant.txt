@@ -34,6 +34,12 @@
 
 使用條款（EULA）：https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 
+## 此版本的新增内容（1.5）
+
+· 新增月度回顧：每月 1 號回看上個月的身體
+· 首頁能分享今天的身體天氣卡片
+· 記錄頁和訓練詳情重新設計
+
 ## 此版本的新增内容（1.4）
 
 偶人學會了幾樣新本事：
