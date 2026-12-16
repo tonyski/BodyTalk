@@ -2204,29 +2204,6 @@
         }
       }
     },
-    "安排这周" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan This Week"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安排这周"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安排這週"
-          }
-        }
-      }
-    },
     "完成" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4171,29 +4148,6 @@
         }
       }
     },
-    "继续安排这周" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan This Week"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "继续安排这周"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "繼續安排這週"
-          }
-        }
-      }
-    },
     "编辑这天" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4815,25 +4769,25 @@
         }
       }
     },
-    "这周还没有安排" : {
+    "这周还空着" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Plan Yet"
+            "value" : "Week's Wide Open"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这周还没有安排"
+            "value" : "这周还空着"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這週還沒有安排"
+            "value" : "這週還空著"
           }
         }
       }

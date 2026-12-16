@@ -304,8 +304,8 @@ struct PlanPage: View {
                 header(weathers: weathers)
                     // 「⋯」的下拉面板要盖在下面的卡片上
                     .zIndex(showingMoreMenu ? 1 : 0)
-                // 刚练完最想看的就是这一练，放在最上面；没有安排时多留一点距离，
-                // 免得看起来像是「安排这周」按钮的一部分
+                // 刚练完最想看的就是这一练，放在最上面；没有安排时页头是一块标题加按钮，
+                // 和下面的卡片多隔开一点，比卡片之间的间距松
                 latestWorkoutSection
                     .padding(.top, plan == nil ? 10 : 0)
                 if isGeneratingPlan {
@@ -482,10 +482,43 @@ struct PlanPage: View {
 
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
-        return VStack(alignment: .leading, spacing: 6) {
+        // 还没安排时：左边标题和那句话，右边「开启这一周」按钮，和整块文字上下居中
+        return HStack(alignment: .center, spacing: 16) {
+            headerText(weathers: weathers, lastFinished: lastFinished)
+            if plan == nil, !isGeneratingPlan, preview == nil {
+                startTile(continuing: lastFinished != nil)
+            }
+        }
+        // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
+        .padding(.leading, 4)
+    }
+
+    /// 「开启这一周」：和有安排时的「调整」同一个胶囊位置，白底标出这是这一屏要点的那个。
+    /// 不带图标：✦ 在 App 里是「偶人 AI / 会员」的记号，放这儿像要付费
+    private func startTile(continuing: Bool) -> some View {
+        Button { sheet = .builder } label: {
+            // 接着标题「这周还空着」：把排课说成开始新的一周，有点仪式感；点开的弹窗标题仍是「安排这周」
+            Text(continuing
+                 ? L10n.pick(zhHans: "开启新一周", zhHant: "開啟新一週", en: "Start New Week")
+                 : L10n.pick(zhHans: "开启这一周", zhHant: "開啟這一週", en: "Start My Week"))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .background(.white, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+    }
+
+    private func headerText(weathers: [Date: Weather], lastFinished: WeekPlan?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
                 // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
-                Text(plan != nil ? "这周的安排" : "这周还没有安排")
+                Text(plan != nil ? "这周的安排" : "这周还空着")
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -534,23 +567,7 @@ struct PlanPage: View {
                     return .handled
                 })
 
-            if plan == nil, !isGeneratingPlan, preview == nil {
-                Button { sheet = .builder } label: {
-                    Text(lastFinished != nil ? "继续安排这周" : "安排这周")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 44)
-                        .foregroundStyle(Color.ink)
-                        .background(.white, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .padding(.top, 8)
-            }
         }
-        // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
-        .padding(.leading, 4)
     }
 
     /// 有安排时唯一的「改这周」入口：让偶人调、或重新选类型和天数都从这里进。
@@ -591,24 +608,27 @@ struct PlanPage: View {
         guard let plan else {
             if let lastFinished {
                 let progress = lastFinished.progress(today: today, weathers: weathers)
-                if progress.due > 0 {
-                    return L10n.pick(
-                        zhHans: "上一周练了 \(progress.done) / \(progress.due) 天。要按这个节奏继续排这周吗？",
-                        zhHant: "上一週練了 \(progress.done) / \(progress.due) 天。要按這個節奏繼續排這週嗎？",
-                        en: "You finished \(progress.done) of \(progress.due) sessions last week. Want to keep this rhythm going?"
-                    )
+                // 只说上一周怎么样；「接着排」由右边的按钮说，不在句子里再问一遍
+                if progress.due > 0, progress.done >= progress.due {
+                    return L10n.pick(zhHans: "上周排的都练完了，漂亮！",
+                                     zhHant: "上週排的都練完了，漂亮！",
+                                     en: "Nailed every session last week!")
                 }
-                return L10n.pick(
-                    zhHans: "上一周过完了，要顺手排一份这周的安排吗？",
-                    zhHant: "上一週過完了，要順手排一份這週的安排嗎？",
-                    en: "Last week wrapped up — ready to plan this week?"
-                )
+                if progress.due > 0 {
+                    return L10n.pick(zhHans: "上周练了 \(progress.done) / \(progress.due) 天，接着来。",
+                                     zhHant: "上週練了 \(progress.done) / \(progress.due) 天，接著來。",
+                                     en: "\(progress.done) of \(progress.due) last week. Onward!")
+                }
+                return L10n.pick(zhHans: "上周翻篇了，这周重新来。",
+                                 zhHant: "上週翻篇了，這週重新來。",
+                                 en: "Last week's done. Fresh start!")
             }
             return L10n.pick(
-                // 「身体天气」中间加不断行的连接符：折行时不拆成「身体 / 天气」
-                zhHans: "选好想练的，我帮你排这周，之后每天跟着身\u{2060}体\u{2060}天\u{2060}气来调整。",
-                zhHant: "選好想練的，我幫你排這週，之後每天跟著身\u{2060}體\u{2060}天\u{2060}氣來調整。",
-                en: "Pick what you'd like to train — I'll plan your week and adjust each day to your body weather."
+                // 标题说现状、按钮说动作，这句说排好以后怎么跟着身体天气走（PlanAdjuster：阵雨减量、雷雨休息，
+                // 晴和多云照排）；和右边按钮并排，一行说完
+                zhHans: "身体下雨就减量，打雷就歇着。",
+                zhHant: "身體下雨就減量，打雷就歇著。",
+                en: "Rain? Ease up. Storm? Rest."
             )
         }
         guard plan.items.contains(where: { $0.intensity != .rest }) else {
@@ -832,7 +852,7 @@ struct PlanPage: View {
             .contentShape(RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
         }
         .buttonStyle(PressScaleButtonStyle())
-        // 和上面的「安排这周」按钮是同一件事：读屏只读按钮，不再念一遍
+        // 和页头的「开启这一周」按钮是同一件事：读屏只读按钮，不再念一遍
         .accessibilityHidden(true)
     }
 
