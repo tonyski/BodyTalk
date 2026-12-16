@@ -278,9 +278,28 @@ struct MonthCalendarGrid: View {
                     }
                 }
             }
+            legend
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilitySummary))
+    }
+
+    /// 图例：颜色不说明，看的人（尤其是分享图的朋友）不知道黄色是晴。只列这个月出现过的天气
+    @ViewBuilder private var legend: some View {
+        let present = Weather.allCases.filter { weathers.contains($0) }
+        if !present.isEmpty {
+            HStack(spacing: 14) {
+                ForEach(present, id: \.self) { weather in
+                    HStack(spacing: 5) {
+                        // 只淡化字，色点要和月历上的一样亮，不然对不上
+                        Circle().fill(weather.barColor).frame(width: 9, height: 9)
+                        Text(weather.name).opacity(0.75)
+                    }
+                }
+            }
+            .font(.caption2.weight(.medium))
+            .padding(.top, 4)
+        }
     }
 
     private func isBeforeStart(_ index: Int) -> Bool {
