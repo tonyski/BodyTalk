@@ -103,9 +103,12 @@ struct MonthReviewTests {
         // 和哪个月比说月份名：12 月读的时候「上个月」会被当成十一月
         #expect(note.contains("比十月多了 3 天"))
         #expect(!note.contains("上个月"))
-        #expect(note.contains("连着晴了 6 天"))
+        // 只说两句（回顾页要一屏放下）：有和上个月的比较就不再说连晴
+        #expect(!note.contains("连着晴"))
         stats.previousSunny = nil
-        #expect(!MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月").contains("十月"))
+        let withoutComparison = MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月")
+        #expect(!withoutComparison.contains("十月"))
+        #expect(withoutComparison.contains("连着晴了 6 天"))
         #expect(MonthReviewTemplate.nextStep(stats, pattern: nil, nextMonthName: "十二月").hasPrefix("十二月"))
         #expect(MonthReviewRules.nextMonthName(DayKey(year: 2026, month: 12, day: 1)) == MonthReviewRules.monthName(DayKey(year: 2027, month: 1, day: 1)))
     }

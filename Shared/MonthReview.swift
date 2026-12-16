@@ -1,7 +1,7 @@
 import Foundation
 
 /// 月度回顾：每月 1 号晚上回看上个月。和周日来信分工——周信讲这一周的故事，月度看一个月的走势：
-/// 一张按天气上色的月历、三个数、一条这个月才看得出的规律、偶人几句话和下个月的一件小事。
+/// 一张按天气上色的月历、晴了几天练了几天、身体底子和上个月比、偶人几句话和下个月的一件小事。
 /// 图和数都在本机算，只有「偶人几句话」和「下个月一件事」交给 AI 写，没有 AI 时用本地模板，体验差不多
 struct MonthReview: Codable, Sendable, Equatable, Identifiable {
     /// 「2026-11」：按公历年月，不带时区
@@ -294,23 +294,23 @@ struct VitalChange: Equatable, Sendable {
     func phrase(previousMonthName name: String) -> String {
         switch (kind, trend) {
         case (.hrv, .better):
-            L10n.pick(zhHans: "恢复力比\(name)好一点", zhHant: "恢復力比\(name)好一點", en: "Recovering a little better than in \(name)")
+            L10n.pick(zhHans: "恢复力比\(name)好一点", zhHant: "恢復力比\(name)好一點", en: "Recovering a bit better")
         case (.hrv, .same):
             L10n.pick(zhHans: "稳稳保持住了", zhHant: "穩穩保持住了", en: "Holding steady")
         case (.hrv, .worse):
-            L10n.pick(zhHans: "恢复力比\(name)弱一点，多留点休息", zhHant: "恢復力比\(name)弱一點，多留點休息", en: "Recovery dipped from \(name) — leave room to rest")
+            L10n.pick(zhHans: "恢复力比\(name)弱一点，多留点休息", zhHant: "恢復力比\(name)弱一點，多留點休息", en: "Dipped a little — rest more")
         case (.restingHR, .better):
-            L10n.pick(zhHans: "比\(name)低，心脏更省力了", zhHant: "比\(name)低，心臟更省力了", en: "Lower than \(name) — your heart is working easier")
+            L10n.pick(zhHans: "比\(name)低，心脏更省力了", zhHant: "比\(name)低，心臟更省力了", en: "Lower — your heart works easier")
         case (.restingHR, .same):
             L10n.pick(zhHans: "一直很稳", zhHant: "一直很穩", en: "Steady all month")
         case (.restingHR, .worse):
-            L10n.pick(zhHans: "比\(name)高一点，可能有点累", zhHant: "比\(name)高一點，可能有點累", en: "A bit higher than \(name) — you may be tired")
+            L10n.pick(zhHans: "比\(name)高一点，可能有点累", zhHant: "比\(name)高一點，可能有點累", en: "A bit higher — you may be tired")
         case (.sleep, .better):
-            L10n.pick(zhHans: "比\(name)睡得多", zhHant: "比\(name)睡得多", en: "More sleep than in \(name)")
+            L10n.pick(zhHans: "比\(name)睡得多", zhHant: "比\(name)睡得多", en: "Sleeping more")
         case (.sleep, .same):
             L10n.pick(zhHans: "每晚睡得很规律", zhHant: "每晚睡得很規律", en: "Steady night after night")
         case (.sleep, .worse):
-            L10n.pick(zhHans: "比\(name)睡得少，先把觉补回来", zhHant: "比\(name)睡得少，先把覺補回來", en: "Less sleep than in \(name) — catch up first")
+            L10n.pick(zhHans: "比\(name)睡得少，先把觉补回来", zhHant: "比\(name)睡得少，先把覺補回來", en: "Sleeping less — catch up first")
         }
     }
 }
@@ -366,7 +366,10 @@ enum MonthReviewTemplate {
             ))
         }
         if headlineOnly { return parts[0] }
-        if let previous = stats.previousSunny {
+        // 只说两句，回顾页要一屏放下：首句之后挑最值得说的一件，身体底子的变化优先，其次和上个月比晴天，再次连晴
+        if let body = stats.vitalChanges.lazy.compactMap({ $0.sentence(previousMonthName: previousMonthName) }).first {
+            parts.append(body)
+        } else if let previous = stats.previousSunny {
             let diff = stats.sunny - previous
             if diff > 0 {
                 parts.append(L10n.pick(
@@ -387,10 +390,6 @@ enum MonthReviewTemplate {
                     en: "Just as many sunny days as in \(previousMonthName) — holding steady is progress too."
                 ))
             }
-        }
-        // 身体底子有变化就说它，比连晴、练了几天更是这个月才看得出的事
-        if let body = stats.vitalChanges.lazy.compactMap({ $0.sentence(previousMonthName: previousMonthName) }).first {
-            parts.append(body)
         } else if stats.longestSunny >= 5 {
             parts.append(L10n.pick(
                 zhHans: "最长连着晴了 \(stats.longestSunny) 天，那几天你的节奏特别对。",

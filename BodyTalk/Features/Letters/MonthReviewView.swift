@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 月度回顾页：一个月的走势，从上到下是月历、三个数、身体底子（和上个月比）、偶人几句话和下个月的一件事。
+/// 月度回顾页：一个月的走势，从上到下是标题（下面一行晴了几天、练了几天）、月历、身体底子（和上个月比）、偶人几句话和下个月的一件事。
+/// 尽量一屏放下：晴天和练了几天是月历的小结，放在标题下一行，不单独成卡
 /// 规律不单独放卡：1 号前后记录页近 30 天算出的是同一条，用户刚看过；它交给偶人那几句话去说
 /// 和周日来信的信纸分开：信纸讲故事，这一页是看的。铺在这个月最多的那种天气的天空上，白字、半透明深色卡片，和记录页一个样子
 struct MonthReviewView: View {
@@ -32,7 +33,6 @@ struct MonthReviewView: View {
                         .padding(.vertical, SkyCard.paddingV)
                         .glassCard()
                 }
-                MonthStatsRow(stats: review.stats, previousMonthName: previousMonthName)
                 vitalsCard
                 noteCard
             }
@@ -126,17 +126,24 @@ struct MonthReviewView: View {
         first.map { MonthReviewRules.title(for: $0) } ?? ""
     }
 
+    /// 「晴 14 天 · 练了 7 天」：和上个月比由偶人那几句说，这里不重复
+    private var summary: String {
+        let stats = review.stats
+        return L10n.pick(
+            zhHans: "晴 \(stats.sunny)\u{00A0}天 · 练了 \(stats.trainedDays)\u{00A0}天",
+            zhHant: "晴 \(stats.sunny)\u{00A0}天 · 練了 \(stats.trainedDays)\u{00A0}天",
+            en: "\(stats.sunny)\u{00A0}sunny \(stats.sunny == 1 ? "day" : "days") · trained \(stats.trainedDays)\u{00A0}\(stats.trainedDays == 1 ? "day" : "days")"
+        )
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
-            Text(L10n.pick(
-                zhHans: "偶人陪你记了 \(review.stats.recordedDays)\u{00A0}天",
-                zhHant: "偶人陪你記了 \(review.stats.recordedDays)\u{00A0}天",
-                en: "Dollman kept track of \(review.stats.recordedDays)\u{00A0}days with you"
-            ))
-            .font(.subheadline.weight(.medium))
-            .opacity(0.8)
+            Text(summary)
+                .font(.subheadline.weight(.medium))
+                .opacity(0.8)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 4)
         .accessibilityElement(children: .combine)
@@ -305,73 +312,6 @@ struct MonthCalendarGrid: View {
             return L10n.pick(zhHans: "\(weather.name) \(count) 天", zhHant: "\(weather.name) \(count) 天", en: "\(weather.name) \(count) days")
         }
         return counts.joined(separator: L10n.isEnglish ? ", " : "，")
-    }
-}
-
-/// 三个数：晴天几天（和上个月比）、练了几天、最长连晴（和晴天数一样时换成记了几天，也一样就只留两格）
-struct MonthStatsRow: View {
-    let stats: MonthReview.Stats
-    /// 「十月」：读的时候已经是下下个月了，说「上月」会被当成刚过完的那个月
-    var previousMonthName: String
-    var compact = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            tile(
-                value: stats.sunny,
-                label: L10n.pick(zhHans: "晴天", zhHant: "晴天", en: "Sunny"),
-                note: comparison
-            )
-            tile(value: stats.trainedDays, label: L10n.pick(zhHans: "练了", zhHant: "練了", en: "Trained"), note: nil)
-            // 晴天都连在一起时最长连晴和晴天数一样，第三格换成记了几天，不重复报同一个数（也不放可能是 0 的雨天）；
-            // 记的每一天都是晴天时记了几天也一样，只留两格
-            if stats.longestSunny == stats.sunny {
-                if stats.recordedDays != stats.sunny {
-                    tile(value: stats.recordedDays, label: L10n.pick(zhHans: "记了", zhHant: "記了", en: "Logged"), note: nil)
-                }
-            } else {
-                tile(value: stats.longestSunny, label: L10n.pick(zhHans: "最长连晴", zhHant: "最長連晴", en: "Sunny streak"), note: nil)
-            }
-        }
-    }
-
-    /// 和上个月比的那一行：上个月没记够就不比
-    private var comparison: String? {
-        guard let previous = stats.previousSunny else { return nil }
-        let diff = stats.sunny - previous
-        let name = previousMonthName
-        if diff == 0 { return L10n.pick(zhHans: "和\(name)一样", zhHant: "和\(name)一樣", en: "Same as \(name)") }
-        let sign = diff > 0 ? "+" : "−"
-        return L10n.pick(
-            zhHans: "比\(name) \(sign)\(abs(diff))",
-            zhHant: "比\(name) \(sign)\(abs(diff))",
-            en: "\(sign)\(abs(diff)) vs \(name)"
-        )
-    }
-
-    private func tile(value: Int, label: String, note: String?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption.weight(.medium))
-                .opacity(0.7)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text("\(value)")
-                    .font(.system(size: compact ? 24 : 28, weight: .bold, design: .rounded))
-                Text(L10n.pick(zhHans: "天", zhHant: "天", en: value == 1 ? " day" : " days"))
-                    .font(.caption.weight(.medium))
-                    .opacity(0.75)
-            }
-            Text(note ?? " ")
-                .font(.caption2.weight(.medium))
-                .opacity(note == nil ? 0 : 0.7)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: SkyCard.stripRadius)
-        .accessibilityElement(children: .combine)
     }
 }
 
