@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 月度回顾页：一个月的走势，从上到下是月历、三个数、偶人几句话和下个月的一件事。
+/// 月度回顾页：一个月的走势，从上到下是月历、三个数、身体底子（和上个月比）、偶人几句话和下个月的一件事。
 /// 规律不单独放卡：1 号前后记录页近 30 天算出的是同一条，用户刚看过；它交给偶人那几句话去说
 /// 和周日来信的信纸分开：信纸讲故事，这一页是看的。铺在这个月最多的那种天气的天空上，白字、半透明深色卡片，和记录页一个样子
 struct MonthReviewView: View {
@@ -17,6 +17,10 @@ struct MonthReviewView: View {
 
     /// 「十一月」：读的时候已经是下个月了，不说「这个月」
     private var monthName: String { first.map(MonthReviewRules.monthName) ?? "" }
+    /// 「十月」：晴天数和身体底子都和它比
+    private var previousMonthName: String {
+        first.map { MonthReviewRules.monthName(MonthReviewRules.previousMonth($0)) } ?? ""
+    }
 
     var body: some View {
         ScrollView {
@@ -28,7 +32,8 @@ struct MonthReviewView: View {
                         .padding(.vertical, SkyCard.paddingV)
                         .glassCard()
                 }
-                MonthStatsRow(stats: review.stats)
+                MonthStatsRow(stats: review.stats, previousMonthName: previousMonthName)
+                vitalsCard
                 noteCard
             }
             .padding(.horizontal, 20)
@@ -95,7 +100,9 @@ struct MonthReviewView: View {
     /// 数字和后面的单位不拆到两行（小屏上「20」和「天」会被折开）
     private var note: String {
         LetterFormat.keepNumbersTogether(
-            sameLanguage ? review.note : MonthReviewTemplate.note(review.stats, monthName: monthName))
+            sameLanguage
+                ? review.note
+                : MonthReviewTemplate.note(review.stats, monthName: monthName, previousMonthName: previousMonthName))
     }
     private var nextStep: String {
         LetterFormat.keepNumbersTogether(
@@ -132,6 +139,60 @@ struct MonthReviewView: View {
             .opacity(0.8)
         }
         .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 身体底子：HRV、静息心率、睡眠这个月的平均和上个月比。两个月都记够了才有，第一个月不出现。
+    /// 每行配一句人话，裸数字大多数人看不懂。只在这一页，不进分享图（健康数字不外传）
+    @ViewBuilder private var vitalsCard: some View {
+        let changes = review.stats.vitalChanges
+        if !changes.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.pick(
+                    zhHans: "身体底子 · 和\(previousMonthName)比",
+                    zhHant: "身體底子 · 和\(previousMonthName)比",
+                    en: "Body baseline vs \(previousMonthName)"
+                ))
+                .font(.caption.weight(.medium))
+                .opacity(0.7)
+                ForEach(Array(changes.enumerated()), id: \.offset) { index, change in
+                    if index > 0 { Divider().overlay(.white.opacity(0.18)) }
+                    vitalRow(change)
+                }
+            }
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard()
+        }
+    }
+
+    private func vitalRow(_ change: VitalChange) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(change.label)
+                    .font(.subheadline.weight(.semibold))
+                Text(change.phrase(previousMonthName: previousMonthName))
+                    .font(.footnote)
+                    .opacity(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(change.valueText)
+                        .font(.system(.title3, design: .rounded).weight(.bold))
+                    Text(change.unit)
+                        .font(.caption.weight(.medium))
+                        .opacity(0.75)
+                }
+                Text(change.diffText(previousMonthName: previousMonthName))
+                    .font(.caption2.weight(.medium))
+                    .opacity(0.7)
+            }
+            .lineLimit(1)
+            .fixedSize()
+        }
         .accessibilityElement(children: .combine)
     }
 
@@ -250,6 +311,8 @@ struct MonthCalendarGrid: View {
 /// 三个数：晴天几天（和上个月比）、练了几天、最长连晴（和晴天数一样时换成记了几天，也一样就只留两格）
 struct MonthStatsRow: View {
     let stats: MonthReview.Stats
+    /// 「十月」：读的时候已经是下下个月了，说「上月」会被当成刚过完的那个月
+    var previousMonthName: String
     var compact = false
 
     var body: some View {
@@ -276,12 +339,13 @@ struct MonthStatsRow: View {
     private var comparison: String? {
         guard let previous = stats.previousSunny else { return nil }
         let diff = stats.sunny - previous
-        if diff == 0 { return L10n.pick(zhHans: "和上月一样", zhHant: "和上月一樣", en: "Same as last month") }
+        let name = previousMonthName
+        if diff == 0 { return L10n.pick(zhHans: "和\(name)一样", zhHant: "和\(name)一樣", en: "Same as \(name)") }
         let sign = diff > 0 ? "+" : "−"
         return L10n.pick(
-            zhHans: "比上月 \(sign)\(abs(diff))",
-            zhHant: "比上月 \(sign)\(abs(diff))",
-            en: "\(sign)\(abs(diff)) vs last month"
+            zhHans: "比\(name) \(sign)\(abs(diff))",
+            zhHant: "比\(name) \(sign)\(abs(diff))",
+            en: "\(sign)\(abs(diff)) vs \(name)"
         )
     }
 
@@ -311,7 +375,8 @@ struct MonthStatsRow: View {
     }
 }
 
-/// 分享图：月历和三个数，不放偶人那几句话和规律（那是写给自己看的）。固定 360×480pt，3 倍出 1080×1440
+/// 分享图：偶人对这个月的一句话 + 按天气上色的月历。和首页的天气卡一个思路（今天 + 一句话 → 这个月 + 一句话）。
+/// 不放数字卡和身体底子：健康数字不外传，「晴 14 天」这种报表朋友看了也没感觉。固定 360×480pt，3 倍出 1080×1440
 struct MonthReviewShareCard: View {
     let review: MonthReview
     var startedOn: DayKey?
@@ -319,8 +384,28 @@ struct MonthReviewShareCard: View {
     private var dominant: Weather? { review.dominantWeather }
     private var monthName: String { review.firstDay.map(MonthReviewRules.monthName) ?? "" }
 
+    /// 偶人那几句的第一句：带数字就换成本地模板的首句（不带数字）。切过语言就用现在语言的模板，不中英混排
+    private var line: String {
+        let headline = MonthReviewTemplate.headline(review.stats, monthName: monthName)
+        guard review.language == L10n.code else { return headline }
+        let first = Self.firstSentence(review.note)
+        let hasDigits = first.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) }
+        return first.isEmpty || hasDigits ? headline : first
+    }
+
+    static func firstSentence(_ text: String) -> String {
+        let chars = Array(text)
+        for (index, char) in chars.enumerated() {
+            let next = index + 1 < chars.count ? chars[index + 1] : nil
+            if "。！？!?".contains(char) || (char == "." && (next == nil || next == " ")) {
+                return String(chars[...index]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
                     // 英文的长月份（September in Review）一行放不下时缩一点，不截断
@@ -330,22 +415,41 @@ struct MonthReviewShareCard: View {
                         .minimumScaleFactor(0.6)
                     // 标题已经有月份，副标题不再说一遍
                     Text(L10n.pick(zhHans: "我的身体天气", zhHant: "我的身體天氣", en: "My body weather"))
-                    .font(.system(size: 14, weight: .medium))
-                    .opacity(0.8)
+                        .font(.system(size: 14, weight: .medium))
+                        .opacity(0.8)
                 }
                 Spacer(minLength: 0)
                 DollView(pose: .init(weather: dominant), size: 56)
                     .frame(width: 56, height: 56)
             }
-            // 月历和数字在标题和落款之间居中：5 行的月份不会在数字下面空出一大块
-            Spacer(minLength: 0)
+
+            Spacer(minLength: 12)
+
+            // 偶人那句话：白底气泡，和天气卡一个样子
+            Text(line)
+                .font(.system(size: 16, weight: .medium))
+                .lineSpacing(4)
+                .foregroundStyle(Color.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.10), radius: 10, y: 4)
+
+            Spacer(minLength: 12)
+
             if let first = review.firstDay {
-                MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn, dotSize: 24)
+                MonthCalendarGrid(first: first, weathers: review.weathers, startedOn: startedOn, dotSize: 26)
                     .padding(12)
                     .glassCard(cornerRadius: SkyCard.stripRadius)
             }
-            MonthStatsRow(stats: review.stats, compact: true)
-            Spacer(minLength: 0)
+
+            Spacer(minLength: 12)
+
             ShareCardFooter()
         }
         .foregroundStyle(.white)

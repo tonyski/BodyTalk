@@ -36,7 +36,9 @@ enum MonthReviewService {
             MonthReview.PatternLine(icon: $0.icon, title: $0.title, detail: $0.detail, topic: $0.topic.rawValue)
         }
 
-        var note = MonthReviewTemplate.note(stats, monthName: MonthReviewRules.monthName(first))
+        var note = MonthReviewTemplate.note(
+            stats, monthName: MonthReviewRules.monthName(first),
+            previousMonthName: MonthReviewRules.monthName(MonthReviewRules.previousMonth(first)))
         var nextStep = MonthReviewTemplate.nextStep(
             stats, pattern: pattern, nextMonthName: MonthReviewRules.nextMonthName(first))
         var isAI = false
@@ -97,6 +99,17 @@ enum MonthReviewService {
                 zhHans: "\(previousName)晴 \(previous) 天",
                 zhHant: "\(previousName)晴 \(previous) 天",
                 en: "\(previousName): \(previous) sunny days"
+            ))
+        }
+        // 身体底子：页面上画了的这几行，原样告诉 AI（月均、和上个月比、那句人话）
+        let previousName = MonthReviewRules.monthName(MonthReviewRules.previousMonth(first))
+        for change in stats.vitalChanges {
+            let previousValue = change.kind == .sleep
+                ? String(format: "%.1f", change.previous) : String(format: "%.0f", change.previous)
+            lines.append(L10n.pick(
+                zhHans: "身体底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase(previousMonthName: previousName))",
+                zhHant: "身體底子·\(change.label)：月均 \(change.valueText) \(change.unit)（\(previousName) \(previousValue)），\(change.phrase(previousMonthName: previousName))",
+                en: "Body baseline · \(change.label): monthly average \(change.valueText) \(change.unit) (\(previousName): \(previousValue)) — \(change.phrase(previousMonthName: previousName))"
             ))
         }
         if let pattern {

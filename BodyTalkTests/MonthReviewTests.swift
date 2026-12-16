@@ -13,10 +13,13 @@ struct MonthReviewTests {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
     }
 
-    private func record(_ key: DayKey, weather: Weather?, minutes: Int? = nil) -> DayRecord {
+    private func record(
+        _ key: DayKey, weather: Weather?, minutes: Int? = nil,
+        hrv: Double? = nil, restingHR: Double? = nil, sleep: Double? = nil
+    ) -> DayRecord {
         var record = DayRecord(summary: DailySummary(
-            date: key.startOfDay(in: calendar), hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
-            sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: weather, dayKey: key))
+            date: key.startOfDay(in: calendar), hrv3d: hrv, hrvBaseline: nil, restingHR: restingHR, restingHRBaseline: nil,
+            sleepHours: sleep, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: weather, dayKey: key))
         record.workoutMinutes = minutes
         return record
     }
@@ -92,17 +95,52 @@ struct MonthReviewTests {
 
     @Test func templateComparesWithLastMonth() {
         var stats = MonthReview.Stats(sunny: 15, cloudy: 5, showers: 2, storm: 0, trainedDays: 10, longestSunny: 6, previousSunny: 12)
-        let note = MonthReviewTemplate.note(stats, monthName: "十一月")
+        let note = MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月")
         // 读的时候已经是下个月：说月份名，不说「这个月」
         #expect(note.hasPrefix("十一月"))
         #expect(!note.contains("这个月"))
         #expect(note.contains("大多是晴天"))
-        #expect(note.contains("多了 3 天"))
+        // 和哪个月比说月份名：12 月读的时候「上个月」会被当成十一月
+        #expect(note.contains("比十月多了 3 天"))
+        #expect(!note.contains("上个月"))
         #expect(note.contains("连着晴了 6 天"))
         stats.previousSunny = nil
-        #expect(!MonthReviewTemplate.note(stats, monthName: "十一月").contains("上个月"))
+        #expect(!MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月").contains("十月"))
         #expect(MonthReviewTemplate.nextStep(stats, pattern: nil, nextMonthName: "十二月").hasPrefix("十二月"))
         #expect(MonthReviewRules.nextMonthName(DayKey(year: 2026, month: 12, day: 1)) == MonthReviewRules.monthName(DayKey(year: 2027, month: 1, day: 1)))
+    }
+
+    @Test func vitalsCompareMonthAveragesWithLastMonth() {
+        var days: [DayRecord] = []
+        for day in 1 ... 30 {
+            days.append(record(DayKey(year: 2026, month: 11, day: day), weather: .sunny, hrv: 52.4, restingHR: 56.3, sleep: 7.32))
+        }
+        for day in 1 ... 31 {
+            days.append(record(DayKey(year: 2026, month: 10, day: day), weather: .cloudy, hrv: 49, restingHR: 56, sleep: day <= 9 ? 6.9 : nil))
+        }
+        let stats = MonthReviewRules.stats(of: DayKey(year: 2026, month: 11, day: 1), in: days, calendar: calendar)
+        let changes = stats.vitalChanges
+        // 十月的睡眠只有 9 天有值，不够一个月的样子：睡眠这一行不比
+        #expect(changes.map(\.kind) == [.hrv, .restingHR])
+        let hrv = changes[0]
+        #expect(hrv.current == 52 && hrv.previous == 49 && hrv.trend == .better)
+        #expect(hrv.diffText(previousMonthName: "十月") == "比十月 +3")
+        // 静息心率 56 对 56：持平
+        #expect(changes[1].trend == .same)
+        #expect(changes[1].diffText(previousMonthName: "十月") == "和十月一样")
+
+        // 偶人那几句：身体底子有变化就说它，不说连晴
+        let note = MonthReviewTemplate.note(stats, monthName: "十一月", previousMonthName: "十月")
+        #expect(note.contains("同样的训练量"))
+        #expect(!note.contains("连着晴"))
+        // 分享图用的首句不带数字
+        #expect(!MonthReviewTemplate.headline(stats, monthName: "十一月").unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) })
+    }
+
+    @Test func restingHeartRateGoingUpIsWorse() {
+        let change = VitalChange(kind: .restingHR, current: 58, previous: 55)
+        #expect(change.trend == .worse)
+        #expect(VitalChange(kind: .sleep, current: 7.0, previous: 7.1).trend == .same)
     }
 
     @Test func mergeKeepsAIWrittenReview() {
