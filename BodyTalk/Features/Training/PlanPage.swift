@@ -154,7 +154,9 @@ struct PlanPage: View {
                     Task { await Membership.shared.loadUsage() }
                 }
             }
-            .confirmationDialog("清空这周的安排？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            // 不可撤销的确认一律用居中提示框：压暗背景、「取消」和红色确认并排（README「核心约定」）
+            .alert("清空这周的安排？", isPresented: $confirmDelete) {
+                Button("取消", role: .cancel) {}
                 Button("清空", role: .destructive, action: deletePlan)
             }
             // 额度先取好：次数用完时「调整」里直接说明，不用先转一圈「生成中」

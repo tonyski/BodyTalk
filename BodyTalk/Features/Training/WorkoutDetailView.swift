@@ -419,11 +419,11 @@ struct WorkoutDetailView: View {
                 }
                 // 灰色，不做整页唯一的彩色去抢视线；点了还要确认，危险的红色留给确认框里那个按钮
                 .foregroundStyle(.secondary)
-                .confirmationDialog(
+                .alert(
                     L10n.pick(zhHans: "删除这条记录？", zhHant: "刪除這條記錄？", en: "Delete this workout?"),
-                    isPresented: $confirmingDelete,
-                    titleVisibility: .visible
+                    isPresented: $confirmingDelete
                 ) {
+                    Button("取消", role: .cancel) {}
                     Button("删除", role: .destructive) {
                         onDeleteManual(workout.id)
                         dismiss()

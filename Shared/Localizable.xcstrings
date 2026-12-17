@@ -1423,25 +1423,25 @@
         }
       }
     },
-    "删除全部数据？无法撤销。" : {
+    "删除全部数据？" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete all data? This cannot be undone."
+            "value" : "Delete all data?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "删除全部数据？无法撤销。"
+            "value" : "删除全部数据？"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪除全部資料？無法復原。"
+            "value" : "刪除全部資料？"
           }
         }
       }
@@ -3425,25 +3425,25 @@
         }
       }
     },
-    "会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。" : {
+    "无法撤销。会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deletes records, letters, and settings on this iPhone, your iCloud backup, and the device record on our servers. Your subscription and Apple Health data aren't affected."
+            "value" : "This can't be undone. Deletes records, letters, and settings on this iPhone, your iCloud backup, and the device record on our servers. Your subscription and Apple Health data aren't affected."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。"
+            "value" : "无法撤销。会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "會刪掉這台 iPhone 上的記錄、來信和設定，iCloud 裡的備份，以及伺服器上的裝置記錄。訂閱和「健康」裡的資料不受影響。"
+            "value" : "無法復原。會刪掉這台 iPhone 上的記錄、來信和設定，iCloud 裡的備份，以及伺服器上的裝置記錄。訂閱和「健康」裡的資料不受影響。"
           }
         }
       }
