@@ -127,8 +127,6 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     var spacing: CGFloat = 20
     /// 顶栏关闭钮左边的一个小操作（可选）
     let accessory: Accessory
-    /// 卡片里展开了输入行时给它的 id：键盘会盖住半屏卡的下半截，这时卡片拉到全屏、把输入行滚到看得见的地方
-    var editingID: String? = nil
     @ViewBuilder let content: () -> Content
 
     @State private var sheetHeight: CGFloat
@@ -141,11 +139,9 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
-        editingID: String? = nil,
         @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.editingID = editingID
         self.title = title
         self.subtitle = subtitle
         self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
@@ -156,25 +152,15 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: spacing) {
-                    SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
-                    VStack(alignment: .leading, spacing: spacing, content: content)
-                        .padding(.horizontal, 20)
-                }
-                .padding(.bottom, 12)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if height > 0 { sheetHeight = ceil(height) + 2 }
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: spacing) {
+                SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
+                VStack(alignment: .leading, spacing: spacing, content: content)
+                    .padding(.horizontal, 20)
             }
-            // 等卡片拉高、键盘升到位，再把输入行滚到中间
-            .onChange(of: editingID) { _, id in
-                guard let id else { return }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(400))
-                    withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
-                }
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if height > 0 { sheetHeight = ceil(height) + 2 }
             }
         }
         .scrollIndicators(.hidden)
@@ -182,7 +168,7 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         // 内容从顶上排，铺进底部安全区也不会被盖住；量出安全区多高，iOS 26 给弹窗高度扣掉
         .ignoresSafeArea(.container, edges: .bottom)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
-        .presentationDetents(editingID == nil ? [.height(fittedHeight)] : [.large])
+        .presentationDetents([.height(fittedHeight)])
         .presentationDragIndicator(.visible)
         .presentationBackground {
             Rectangle()
@@ -208,12 +194,11 @@ extension FittedSheet where Accessory == EmptyView {
         closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
-        editingID: String? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
             title: title, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
-            initialHeight: initialHeight, editingID: editingID, accessory: { EmptyView() }, content: content)
+            initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -679,45 +664,57 @@ struct SportTileGrid: View {
     let isSelected: (Profile.Sport) -> Bool
     let onSelect: (Profile.Sport) -> Void
 
-    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
-
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-    }
-
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: SportTile.columns, spacing: 8) {
             ForEach(sports) { sport in
-                let selected = isSelected(sport)
-                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-                Button { onSelect(sport) } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: sport.symbol)
-                            .font(.body.weight(selected ? .semibold : .medium))
-                            .frame(height: tileIconHeight)
-                            .accessibilityHidden(true)
-                        Text(sport.title)
-                            .font(.footnote.weight(selected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.68)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 11)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(selected ? Color.onAccent : .primary)
-                    .background {
-                        if selected {
-                            shape.fill(Color.accentColor)
-                        } else {
-                            Color.clear.sheetSurface(in: shape)
-                        }
-                    }
-                    .contentShape(shape)
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                SportTile(icon: sport.symbol, title: sport.title, selected: isSelected(sport)) { onSelect(sport) }
             }
         }
+    }
+}
+
+/// 一格训练类型：图标在上、名字在下。虚线格是「＋ 自定义」这类添加入口
+struct SportTile: View {
+    let icon: String
+    let title: String
+    let selected: Bool
+    var dashed = false
+    let action: () -> Void
+
+    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
+
+    static let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.body.weight(selected ? .semibold : .medium))
+                    .frame(height: tileIconHeight)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.footnote.weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(selected ? Color.onAccent : (dashed ? .secondary : .primary))
+            .background {
+                if selected {
+                    shape.fill(Color.accentColor)
+                } else if dashed {
+                    shape.strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                } else {
+                    Color.clear.sheetSurface(in: shape)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

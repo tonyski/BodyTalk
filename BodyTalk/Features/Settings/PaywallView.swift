@@ -2,10 +2,10 @@ import StoreKit
 import SwiftUI
 
 /// 偶人会员。非会员：整页晴天，眉题、标题、一句偶人读到的数据，偶人在白卡上沿轮流跑步、游泳、跳舞；
-/// 白卡里是免费 / 会员三列对比 → 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
+/// 白卡里是免费 / 会员三列对比（AI 排课、问问偶人，顺序固定）→ 一句「会员还有：全部个人规律、比赛计划」→ 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
 struct PaywallView: View {
-    /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
-    enum Reason { case general, questions, plan, goal }
+    /// 从哪儿点进来：换标题
+    enum Reason { case general, questions, plan, goal, patterns }
 
     var reason: Reason = .general
     var onUnlocked: (() -> Void)? = nil
@@ -27,10 +27,10 @@ struct PaywallView: View {
     @State private var heroBeat = HeroBeat()
     private let membership = Membership.shared
 
-    /// 这次点进来要的东西到手了没有：比赛计划的骨架在本机算，StoreKit 一确认就能开始；
+    /// 这次点进来要的东西到手了没有：比赛计划的骨架和全部个人规律在本机算，StoreKit 一确认就能用；
     /// 提问、排课要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「再确认一次」
     private var isUnlockedForReason: Bool {
-        reason == .goal ? membership.unlocksGoalPlan : membership.isActivated
+        reason == .goal || reason == .patterns ? membership.hasProFeatures : membership.isActivated
     }
 
     private static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -69,20 +69,22 @@ struct PaywallView: View {
 
     // MARK: - 非会员
 
-    private var orderedBenefits: [Benefit] {
-        switch reason {
-        case .questions: [.ask, .goal, .plan]
-        case .plan: [.plan, .goal, .ask]
-        // 主推比赛计划：会员卖的是「陪你跑到比赛那天」，不是次数
-        case .goal, .general: [.goal, .plan, .ask]
-        }
+    /// 对比表只比有次数的两样，顺序固定，不跟着从哪儿点进来变；会员独有的（全部个人规律、比赛计划，以后还会加）放在表下面另列
+    private static let comparedBenefits: [Benefit] = [.plan, .ask]
+
+    /// 只有会员才有的功能，不进对比表，表下面一句话列出来。以后加新的往这里加
+    private var memberExtras: [String] {
+        [L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "all body patterns"),
+         L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "race plans")]
     }
 
     private var headline: String {
         switch reason {
         case .questions: L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?")
         case .plan: L10n.pick(zhHans: "让偶人帮你排好每一周", zhHant: "讓偶人幫你排好每一週", en: "Let Dollman plan your week")
-        case .goal: L10n.pick(zhHans: "让偶人陪你跑到比赛那天", zhHant: "讓偶人陪你跑到比賽那天", en: "Let Dollman get you to race day")
+        // 和别的标题一样一行放得下，不把偶人往下挤
+        case .goal: L10n.pick(zhHans: "陪你跑到比赛那天", zhHant: "陪你跑到比賽那天", en: "All the way to race day")
+        case .patterns: L10n.pick(zhHans: "你的全部身体规律", zhHant: "你的全部身體規律", en: "All your body patterns")
         case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }
@@ -94,7 +96,15 @@ struct PaywallView: View {
                          en: "Free questions reset at \(usage.resetTime)")
     }
 
-    private enum Benefit { case goal, plan, ask }
+    private enum Benefit {
+        case plan, ask
+        var icon: String {
+            switch self {
+            case .plan: "calendar"
+            case .ask: "bubble.left.and.bubble.right"
+            }
+        }
+    }
 
     /// 一项权益在免费和会员下各是什么：都写成一两个字的量，放进同一行对着比
     private func entry(_ benefit: Benefit) -> (name: String, free: String, pro: String) {
@@ -108,11 +118,6 @@ struct PaywallView: View {
             let n = membership.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
             return (L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"),
                     L10n.pick(zhHans: "每天 \(n) 问", zhHant: "每天 \(n) 問", en: "\(n) a day"), unlimited)
-        case .goal:
-            // 免费也能定比赛、看倒推出来的几段；会员按这份计划一周周排到比赛那天
-            return (L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plan"),
-                    L10n.pick(zhHans: "预览", zhHant: "預覽", en: "Preview"),
-                    L10n.pick(zhHans: "全程", zhHant: "全程", en: "Full"))
         }
     }
 
@@ -169,6 +174,22 @@ struct PaywallView: View {
             L10n.pick(zhHans: "\($0.name)：免费\($0.free)，会员\($0.pro)", zhHant: "\($0.name)：免費\($0.free)，會員\($0.pro)",
                       en: "\($0.name): free \($0.free), Pro \($0.pro)")
         }.joined(separator: "；")))
+    }
+
+    /// 表下面一句「会员还有：全部个人规律、比赛计划」：小星星和会员表头同一颗，字和表头一样小
+    private var extras: some View {
+        extrasLine(L10n.pick(zhHans: "会员还有：", zhHant: "會員還有：", en: "Also with Pro: "))
+    }
+
+    /// 付费墙和已开通会员页共用这一句，列的东西都来自 memberExtras，两边永远一致
+    private func extrasLine(_ lead: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "sparkles").font(.caption2.weight(.bold)).foregroundStyle(Self.warmAccent)
+            Text(lead + L10n.list(memberExtras))
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 表头：会员那格带一颗和偶人气泡同款的小星星
@@ -478,7 +499,10 @@ struct PaywallView: View {
     /// 付费墙白卡：对比表 → 选方案、购买按钮、续订说明
     private func offerCard(compact: Bool) -> some View {
         VStack(spacing: 18) {
-            comparison(orderedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
+            VStack(spacing: compact ? 4 : 8) {
+                comparison(Self.comparedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
+                extras
+            }
             VStack(spacing: 12) { purchaseControls }
         }
     }
@@ -595,27 +619,35 @@ struct PaywallView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 会员有哪几样：三格并排，图标、量（大）、名字（小），三格一样大。对外都不说上限次数
+    /// 会员有哪几样：和付费墙同一份清单。对比表那几样并排成格（图标、量、名字），会员独有的跟在下面一句话
+    /// 以后加会员功能只改 comparedBenefits / memberExtras，付费墙和这里一起变。对外都不说上限次数
     private func memberBenefits(compact: Bool) -> some View {
-        let items: [(Benefit, String)] = [(.goal, "flag.checkered"), (.plan, "calendar"), (.ask, "bubble.left.and.bubble.right")]
-        return HStack(spacing: 10) {
-            ForEach(items, id: \.1) { benefit, icon in
-                let row = entry(benefit)
-                VStack(spacing: compact ? 4 : 6) {
-                    Image(systemName: icon)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Self.warmAccent)
-                        .frame(height: 24)
-                    Text(row.pro).font(.headline)
-                    Text(row.name).font(.footnote).foregroundStyle(WhyStyle.text2)
+        VStack(spacing: compact ? 8 : 12) {
+            HStack(spacing: 10) {
+                ForEach(Self.comparedBenefits, id: \.self) { benefit in
+                    benefitTile(benefit, compact: compact)
                 }
-                .foregroundStyle(WhyStyle.text)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, compact ? 12 : 16)
-                .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityElement(children: .combine)
             }
+            extrasLine(L10n.pick(zhHans: "还解锁了：", zhHant: "還解鎖了：", en: "Also unlocked: "))
+                .padding(.horizontal, 4)
         }
+    }
+
+    private func benefitTile(_ benefit: Benefit, compact: Bool) -> some View {
+        let row = entry(benefit)
+        return VStack(spacing: compact ? 4 : 6) {
+            Image(systemName: benefit.icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Self.warmAccent)
+                .frame(height: 24)
+            Text(row.pro).font(.headline)
+            Text(row.name).font(.footnote).foregroundStyle(WhyStyle.text2)
+        }
+        .foregroundStyle(WhyStyle.text)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, compact ? 12 : 16)
+        .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     /// 还没开通：没开偶人 AI 先请他开（同意后顺手和后台确认）；开了就是确认中的转圈或「再确认一次」
@@ -642,9 +674,9 @@ struct PaywallView: View {
         Text(membership.isActivated
              ? L10n.pick(zhHans: "开启「偶人 AI」，就能排课和提问。", zhHant: "開啟「偶人 AI」，就能排課和提問。",
                          en: "Turn on Dollman AI to plan and ask.")
-             : L10n.pick(zhHans: "比赛计划已经解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
-                         zhHant: "比賽計畫已經解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
-                         en: "Race plans are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
+             : L10n.pick(zhHans: "全部个人规律和比赛计划已经解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
+                         zhHant: "全部個人規律和比賽計畫已經解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
+                         en: "All body patterns and race plans are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
             .font(.subheadline).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         Text(AIConsent.disclosure)

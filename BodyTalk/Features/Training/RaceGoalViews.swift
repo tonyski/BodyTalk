@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 文案
 
-/// 比赛计划几处共用的说法：训练页的小胶囊、计划弹窗的标题、训练偏好里「备赛」下面那行
+/// 比赛计划几处共用的说法：训练页的比赛卡、计划弹窗的标题、训练偏好里「备赛」下面那行
 enum RaceGoalText {
     static func weeks(_ n: Int) -> String {
         L10n.pick(zhHans: "\(n) 周", zhHant: "\(n) 週", en: n == 1 ? "1 week" : "\(n) weeks")
@@ -171,18 +171,16 @@ struct RaceGoalSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: L10n.pick(zhHans: "哪天比赛", zhHant: "哪天比賽", en: "Race day"))
-                DatePicker(selection: $date, in: dateRange, displayedComponents: .date) {
-                    // 日子本身在右边的按钮上，左边说离现在多久
-                    Text(L10n.pick(zhHans: "\(RaceGoalText.weeks(weeksAway))后", zhHant: "\(RaceGoalText.weeks(weeksAway))後",
-                                   en: "In \(RaceGoalText.weeks(weeksAway))"))
-                        .font(.subheadline.weight(.medium))
-                        .monospacedDigit()
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 8)
-                .frame(minHeight: 44)
-                .sheetSurface(in: Capsule())
+                // 离现在多久放在小标题右边（和别的分组提示一个位置）；日期只用系统那颗按钮，外面不再套一层胶囊
+                SheetSectionHeader(
+                    title: L10n.pick(zhHans: "哪天比赛", zhHant: "哪天比賽", en: "Race day"),
+                    hint: L10n.pick(zhHans: "\(RaceGoalText.weeks(weeksAway))后", zhHant: "\(RaceGoalText.weeks(weeksAway))後",
+                                    en: "In \(RaceGoalText.weeks(weeksAway))")
+                )
+                DatePicker(L10n.pick(zhHans: "哪天比赛", zhHant: "哪天比賽", en: "Race day"),
+                           selection: $date, in: dateRange, displayedComponents: .date)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Text(note)
@@ -197,7 +195,7 @@ struct RaceGoalSheet: View {
                 PrimarySheetButton(title: current == nil
                     ? L10n.pick(zhHans: "按这份计划开始", zhHant: "按這份計畫開始", en: "Start This Plan")
                     : L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")) {
-                    if TodayPipeline.isDemo || Membership.shared.unlocksGoalPlan {
+                    if TodayPipeline.isDemo || Membership.shared.hasProFeatures {
                         save(draft)
                     } else {
                         showingPaywall = true
@@ -214,7 +212,7 @@ struct RaceGoalSheet: View {
         }
         .sensoryFeedback(.selection, trigger: taps)
         // 可能要弹付费墙：先备好价格和试用
-        .task { if !Membership.shared.unlocksGoalPlan { await Membership.shared.loadPlans() } }
+        .task { if !Membership.shared.hasProFeatures { await Membership.shared.loadPlans() } }
         .sheet(isPresented: $showingPaywall) {
             PaywallView(reason: .goal) { save(draft) }
         }
@@ -228,38 +226,27 @@ struct RaceGoalSheet: View {
 
 // MARK: - 计划
 
-/// 训练页标题上方的小胶囊：「半马 · 还有 9 周 · 打基础」，点开看整份计划
-struct RaceCountdownChip: View {
+/// 训练页标题下面的比赛卡：「10 公里 · 2月15日」「还有 9 周 · 打基础」，点开看整份计划。
+/// 和「刚练完的这一练」同一种两行轻卡
+struct RaceCountdownCard: View {
     let goal: RaceGoal
     let weeks: [GoalWeek]
     let today: DayKey
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "flag.checkered")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-                Text("\(goal.race.title) · \(RaceGoalText.status(goal, weeks: weeks, today: today))")
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .opacity(0.6)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .skyChip(in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
+        TwoLineCardButton(
+            icon: "flag.checkered",
+            title: RaceGoalText.title(goal),
+            subtitle: RaceGoalText.status(goal, weeks: weeks, today: today),
+            action: action
+        )
     }
 }
 
-/// 整份计划：一周一行，这周、跑多少、最长一次。过去的周写实际跑了多少；身体天气让哪周不加量也写上。
+/// 整份计划。和「近 7 天训练记录」同一种列表弹层：标题、「改」和关闭钉在顶上，内容长了只滚列表，默认半屏、可拉满。
+/// 先回答「这周要跑多少」（两格数字，和训练简报一个读法），再用一排细柱看整份计划怎么加量、回落、减量；
+/// 下面按阶段分组，一周一行。过去的周写实际跑了多少、下面小字是计划，这周和训练页的「今天」一样铺一块内缩的圆角浅底。
 /// 数字都是本地按规则算的（`GoalPlanner`），每周排课照这个来。
 struct RacePlanSheet: View {
     let goal: RaceGoal
@@ -269,57 +256,124 @@ struct RacePlanSheet: View {
     let today: DayKey
     let onEdit: () -> Void
 
+    var body: some View {
+        FittingSheet(fitsRoot: false) { _ in
+            RacePlanList(goal: goal, weeks: weeks, actuals: actuals, today: today, onEdit: onEdit)
+        }
+    }
+}
+
+private struct RacePlanList: View {
+    let goal: RaceGoal
+    let weeks: [GoalWeek]
+    let actuals: [GoalWeekActual]
+    let today: DayKey
+    let onEdit: () -> Void
+
+    @Environment(\.closeSheet) private var closeSheet
     @Environment(\.dismiss) private var dismiss
 
-    private var currentIndex: Int? { GoalPlanner.week(containing: today, in: weeks)?.index }
+    private var current: GoalWeek? { GoalPlanner.week(containing: today, in: weeks) }
+
+    /// 连着同一阶段的几周放一段
+    private var phases: [[GoalWeek]] {
+        var groups: [[GoalWeek]] = []
+        for week in weeks {
+            if let last = groups.last?.last, last.phase == week.phase {
+                groups[groups.count - 1].append(week)
+            } else {
+                groups.append([week])
+            }
+        }
+        return groups
+    }
 
     var body: some View {
-        FittedSheet(
-            title: RaceGoalText.title(goal),
-            subtitle: RaceGoalText.status(goal, weeks: weeks, today: today),
-            spacing: 14,
-            initialHeight: 560
-        ) {
-            Button {
-                dismiss()
-                onEdit()
-            } label: {
-                Text(L10n.pick(zhHans: "改", zhHant: "改", en: "Edit"))
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-        } content: {
-            VStack(spacing: 0) {
-                ForEach(weeks) { week in
-                    if week.index > 0 {
-                        Divider().padding(.leading, 16)
+        List {
+            // 不另起「这周」标题：格子名字就写着「这周跑」，顶栏小字说着还有几周、哪一段。
+            // 跑量跟不上的提醒挂在这张卡下面：半屏一打开就看得到，不压在列表最底下
+            if let focus = current ?? weeks.first {
+                // 数字和走势是同一件事：一行装下，中间不要列表自动加的分隔线
+                Section {
+                    VStack(spacing: 6) {
+                        MetricGrid(items: metrics(focus))
+                        RacePlanBars(weeks: weeks, actuals: actuals, currentIndex: current?.index)
                     }
-                    row(week)
+                } footer: {
+                    if !GoalPlanner.isOnTrack(weeks, race: goal.race) {
+                        Text(L10n.pick(zhHans: "照最近跑的量有点赶，先以跑完为目标，别追成绩。",
+                                       zhHant: "照最近跑的量有點趕，先以跑完為目標，別追成績。",
+                                       en: "It's tight for how much you've been running. Aim to finish, not for a time."))
+                    }
                 }
             }
-            .sheetSurface(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-            if !GoalPlanner.isOnTrack(weeks, race: goal.race) {
-                Text(L10n.pick(zhHans: "照最近跑的量有点赶，先以跑完为目标，别追成绩。",
-                               zhHant: "照最近跑的量有點趕，先以跑完為目標，別追成績。",
-                               en: "It's tight for how much you've been running. Aim to finish, not for a time."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            ForEach(phases, id: \.first!.index) { group in
+                Section {
+                    ForEach(group) { week in
+                        row(week)
+                            .listRowBackground(rowBackground(isCurrent: week.index == current?.index))
+                    }
+                } header: {
+                    groupHeader("\(group[0].phase.title) · \(range(group))")
+                }
+            }
+        }
+        .listSectionSpacing(2)
+        .readingList()
+        .sheetHeader(Text(RaceGoalText.title(goal)), subtitle: RaceGoalText.status(goal, weeks: weeks, today: today)) {
+            SheetHeaderButton(title: L10n.pick(zhHans: "改", zhHant: "改", en: "Edit")) {
+                (closeSheet ?? dismiss)()
+                onEdit()
             }
         }
     }
 
+    // MARK: 这周
+
+    /// 三格：跑多少、最长一次、第几周。半屏时列表里高亮的那行常在折叠下面，「第 4 / 12 周」得在这里说。
+    /// 比赛那周没有「最长一次」（比赛就是那一次）；计划还没开始时第三格说一共几周
+    private func metrics(_ week: GoalWeek) -> [MetricItem] {
+        let minutes = L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min")
+        var items = [MetricItem(
+            id: "total",
+            name: current == nil ? L10n.pick(zhHans: "第一周跑", zhHant: "第一週跑", en: "Week 1 run")
+                : L10n.pick(zhHans: "这周跑", zhHant: "這週跑", en: "Run this week"),
+            value: "\(week.targetMinutes)", unit: minutes,
+            reference: week.isHeld ? L10n.pick(zhHans: "身体要缓，不加量", zhHant: "身體要緩，不加量", en: "Holding steady") : nil
+        )]
+        if let long = week.longRunMinutes {
+            items.append(MetricItem(id: "long", name: L10n.pick(zhHans: "最长一次", zhHant: "最長一次", en: "Longest run"),
+                                    value: "\(long)", unit: minutes))
+        }
+        if current != nil {
+            items.append(MetricItem(id: "week", name: L10n.pick(zhHans: "第几周", zhHant: "第幾週", en: "Week"),
+                                    value: "\(week.index + 1)", unit: "/ \(weeks.count)",
+                                    spoken: L10n.pick(zhHans: "第 \(week.index + 1) 周，共 \(weeks.count) 周",
+                                                      zhHant: "第 \(week.index + 1) 週，共 \(weeks.count) 週",
+                                                      en: "Week \(week.index + 1) of \(weeks.count)")))
+        } else {
+            items.append(MetricItem(id: "week", name: L10n.pick(zhHans: "一共", zhHant: "一共", en: "Plan length"),
+                                    value: "\(weeks.count)", unit: L10n.pick(zhHans: "周", zhHant: "週", en: "wk"),
+                                    spoken: RaceGoalText.weeks(weeks.count)))
+        }
+        return items
+    }
+
+    // MARK: 一周一行
+
     private func row(_ week: GoalWeek) -> some View {
-        let isCurrent = week.index == currentIndex
+        let isCurrent = week.index == current?.index
         let actual = week.index < actuals.count ? actuals[week.index] : nil
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.pick(zhHans: "第 \(week.index + 1) 周", zhHant: "第 \(week.index + 1) 週", en: "Week \(week.index + 1)"))
-                    .font(.subheadline.weight(isCurrent ? .bold : .medium))
-                Text(phaseLine(week))
+                    .font(.subheadline.weight(isCurrent ? .semibold : .regular))
+                // 「缓一缓」「比赛周」跟在日期后面，和训练记录里「不计入」一样写成小字，不另造一种小标
+                Text([dates(week), tag(week)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
@@ -334,28 +388,45 @@ struct RacePlanSheet: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .opacity(actual == nil || isCurrent ? 1 : 0.6)
-        .background(alignment: .leading) {
-            if isCurrent {
-                Capsule().fill(Color.accentColor).frame(width: 3, height: 22).padding(.leading, 6)
-            }
-        }
+        // 过完的周整行退一档：一眼分出已经跑过的和还没跑的
+        .foregroundStyle(actual == nil || isCurrent ? .primary : .secondary)
+        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        // 这周靠浅底认，看不见浅底的读屏要念出来
+        .accessibilityValue(isCurrent ? L10n.pick(zhHans: "这周", zhHant: "這週", en: "This week") : "")
     }
 
-    private func phaseLine(_ week: GoalWeek) -> String {
-        RaceGoalText.phase(week, weekCount: weeks.count)
+    /// 和训练页「今天」那行一样：行里内缩一圈的圆角浅底，不铺满整行
+    @ViewBuilder
+    private func rowBackground(isCurrent: Bool) -> some View {
+        let base = Color(uiColor: .secondarySystemGroupedBackground)
+        if isCurrent {
+            base.overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+                    .padding(4)
+            }
+        } else {
+            base
+        }
+    }
+
+    /// 日期后面带的一句：回落的「缓一缓」、比赛周。这周靠整行浅底认，阶段名在分组标题上，都不再写
+    private func tag(_ week: GoalWeek) -> String? {
+        if week.index == weeks.count - 1 || week.isRecovery { return RaceGoalText.phase(week, weekCount: weeks.count) }
+        return nil
+    }
+
+    private func dates(_ week: GoalWeek) -> String {
+        let format = { (key: DayKey) in Fmt.localized(key.startOfDay(), template: "Md") }
+        return "\(format(week.start))–\(format(week.end))"
     }
 
     private func amountLine(_ week: GoalWeek, actual: GoalWeekActual?) -> String {
-        if let actual {
-            return L10n.pick(zhHans: "跑了 \(RaceGoalText.minutes(actual.runMinutes))",
-                             zhHant: "跑了 \(RaceGoalText.minutes(actual.runMinutes))",
-                             en: "Ran \(RaceGoalText.minutes(actual.runMinutes))")
-        }
-        return RaceGoalText.minutes(week.targetMinutes)
+        guard let actual else { return RaceGoalText.minutes(week.targetMinutes) }
+        return L10n.pick(zhHans: "跑了 \(RaceGoalText.minutes(actual.runMinutes))",
+                         zhHant: "跑了 \(RaceGoalText.minutes(actual.runMinutes))",
+                         en: "Ran \(RaceGoalText.minutes(actual.runMinutes))")
     }
 
     private func detailLine(_ week: GoalWeek, actual: GoalWeekActual?) -> String? {
@@ -364,12 +435,66 @@ struct RacePlanSheet: View {
                              zhHant: "計畫 \(RaceGoalText.minutes(week.targetMinutes))",
                              en: "Plan \(RaceGoalText.minutes(week.targetMinutes))")
         }
-        if week.isHeld {
-            return L10n.pick(zhHans: "身体要缓，不加量", zhHant: "身體要緩，不加量", en: "Holding steady")
-        }
+        if week.isHeld { return L10n.pick(zhHans: "身体要缓，不加量", zhHant: "身體要緩，不加量", en: "Holding steady") }
         guard let long = week.longRunMinutes else { return nil }
         return L10n.pick(zhHans: "最长一次 \(RaceGoalText.minutes(long))",
                          zhHant: "最長一次 \(RaceGoalText.minutes(long))",
                          en: "Longest \(RaceGoalText.minutes(long))")
+    }
+
+    /// 段标题：「第 1–5 周」，只有一周时「第 12 周」
+    private func range(_ group: [GoalWeek]) -> String {
+        let first = group[0].index + 1, last = group[group.count - 1].index + 1
+        if first == last {
+            return L10n.pick(zhHans: "第 \(first) 周", zhHant: "第 \(first) 週", en: "Week \(first)")
+        }
+        return L10n.pick(zhHans: "第 \(first)–\(last) 周", zhHant: "第 \(first)–\(last) 週", en: "Weeks \(first)–\(last)")
+    }
+
+    /// 分组标题和「近 7 天训练记录」的日期标题一个写法
+    private func groupHeader(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Color(uiColor: .secondaryLabel))
+            .textCase(nil)
+    }
+}
+
+/// 整份计划一周一根细柱，柱高是这周跑多少：过完的周画实际跑的，这周石墨实底，往后的浅灰；最右那根是比赛周。
+/// 不带坐标，只为看出走势（先加量、每几周缓一缓、最后减量），具体数字在下面的列表里，读屏只念一句概括
+private struct RacePlanBars: View {
+    let weeks: [GoalWeek]
+    let actuals: [GoalWeekActual]
+    let currentIndex: Int?
+
+    private let chartHeight: CGFloat = 56
+
+    private func minutes(_ week: GoalWeek) -> Int {
+        week.index < actuals.count ? actuals[week.index].runMinutes : week.targetMinutes
+    }
+
+    var body: some View {
+        let peak = max(weeks.map(minutes).max() ?? 1, 1)
+        HStack(alignment: .bottom, spacing: 4) {
+            ForEach(weeks) { week in
+                let ratio = CGFloat(minutes(week)) / CGFloat(peak)
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(color(week))
+                    .frame(height: max(4, chartHeight * ratio))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: chartHeight, alignment: .bottom)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.pick(zhHans: "计划走势：先加量，中间缓一缓，比赛前减量",
+                                      zhHant: "計畫走勢：先加量，中間緩一緩，比賽前減量",
+                                      en: "Plan shape: build up, ease off now and then, taper before the race"))
+    }
+
+    private func color(_ week: GoalWeek) -> Color {
+        if week.index == currentIndex { return .accentColor }
+        if week.index < actuals.count { return Color(uiColor: .systemGray3) }
+        return Color(uiColor: .systemGray5)
     }
 }

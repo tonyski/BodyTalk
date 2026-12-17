@@ -82,6 +82,8 @@ struct TrainingView: View {
     /// 定下的比赛：在「备赛」那格点开定
     @State private var race: RaceGoal?
     @State private var showingRaceSheet = false
+    /// 定着比赛时换成别的目标：先问一句，确认了才不跟这场比赛
+    @State private var pendingGoal: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 保留用户上次排课时记住的天数，避免在这里保存偏好时被抹掉
@@ -152,6 +154,34 @@ struct TrainingView: View {
             }
         }
         .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
+        .confirmationDialog(
+            pendingGoal.map { L10n.pick(zhHans: "改成「\($0)」？", zhHant: "改成「\($0)」？", en: "Switch to \"\($0)\"?") } ?? "",
+            isPresented: Binding(get: { pendingGoal != nil }, set: { if !$0 { pendingGoal = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingGoal
+        ) { option in
+            Button(L10n.pick(zhHans: "改目标，不跑这场了", zhHant: "改目標，不跑這場了", en: "Switch and Drop Race"), role: .destructive) {
+                race = nil
+                goal = option
+                saveMemory(discardCopy: true)
+            }
+        } message: { _ in
+            if let race {
+                Text(L10n.pick(
+                    zhHans: "「\(RaceGoalText.title(race))」的比赛计划和训练页的倒计时会一起去掉。",
+                    zhHant: "「\(RaceGoalText.title(race))」的比賽計畫和訓練頁的倒數會一起拿掉。",
+                    en: "The plan and countdown for \(RaceGoalText.title(race)) will be removed."))
+            }
+        }
+    }
+
+    /// 选一个目标。目标只能选一个，定着比赛时换成别的就是不跑这场了：先确认，不悄悄留着一场没人看的比赛
+    private func selectGoal(_ option: String) {
+        if race != nil, option != Self.racePreset {
+            pendingGoal = option
+        } else {
+            goal = option
+        }
     }
 
     // MARK: - 三组点选
@@ -181,20 +211,25 @@ struct TrainingView: View {
     }
 
     private var goalSection: some View {
+        // 定了比赛，「备赛」那枚直接写上是哪场：「备赛：10 公里 · 2月15日」，点它改；不另起一行脚注
         chipSection("训练目标", entry: .goal, presets: Self.goalPresets, added: $addedGoals,
-                    footer: race.map { race in
-                        let title = RaceGoalText.title(race)
-                        return L10n.pick(zhHans: "\(title)。点「备赛」修改。", zhHant: "\(title)。點「備賽」修改。",
-                                         en: "\(title). Tap Race prep to change it.")
+                    title: { option in
+                        guard option == Self.racePreset, let race else { return option }
+                        return L10n.pick(zhHans: "\(option)：", zhHant: "\(option)：", en: "\(option): ") + RaceGoalText.title(race)
                     },
-                    isSelected: { goal == $0 }) { option in
+                    // 定着比赛时选中的就是「备赛」：以比赛为准，不看目标那一栏写的字
+                    isSelected: { race != nil ? $0 == Self.racePreset : goal == $0 }) { option in
             // 「备赛」点开就是定一场比赛，定好了才选上；定过比赛的，再点是改或者不跑了。
             // 以前只选了「备赛」、没定比赛的，照常点一下取消
             if option == Self.racePreset, race != nil || goal != option {
                 showingRaceSheet = true
                 return
             }
-            goal = goal == option ? "" : option
+            if goal == option, race == nil {
+                goal = ""
+            } else {
+                selectGoal(option)
+            }
         }
     }
 
@@ -211,15 +246,15 @@ struct TrainingView: View {
         entry: Entry,
         presets: [String],
         added: Binding<[String]>,
-        footer: String? = nil,
+        title: @escaping (String) -> String = { $0 },
         isSelected: @escaping (String) -> Bool,
         toggle: @escaping (String) -> Void
     ) -> some View {
-        SettingsSection(header: header, footer: footer.map { LocalizedStringKey(stringLiteral: $0) }) {
+        SettingsSection(header: header) {
             ChipFlow(spacing: 8) {
                 ForEach(presets + added.wrappedValue, id: \.self) { option in
                     let selected = isSelected(option)
-                    OptionChip(title: option, selected: selected, onRemove: removable(option, from: added, selected: selected)) {
+                    OptionChip(title: title(option), selected: selected, onRemove: removable(option, from: added, selected: selected)) {
                         chipTaps += 1
                         toggle(option)
                     }
@@ -279,7 +314,7 @@ struct TrainingView: View {
                 if !Self.goalPresets.contains(option), !addedGoals.contains(option) {
                     addedGoals.append(option)
                 }
-                goal = option
+                selectGoal(option)
             }
         case .limits:
             // 一次写了好几条（用顿号、逗号隔开）就拆成几枚
@@ -400,7 +435,7 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
                     if selected {
                         shape.fill(Color.accentColor)
                     } else if dashed {
-                        shape.strokeBorder(.black.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        shape.strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     } else {
                         shape.fill(Color.settingsPaper)
                     }
@@ -435,16 +470,14 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
 }
 
 /// 卡片里就地展开的输入行：输入框 + 字数 + 取消/保存。
-/// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存。
-/// 训练偏好的卡片里四周留 14pt；「安排这周」里直接放在胶囊下面，不留
-struct InlineEntryField: View {
+/// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存
+private struct InlineEntryField: View {
     let placeholder: String
     @Binding var text: String
     let limit: Int
     let submitTitle: String
     let onSubmit: () -> Void
     let onCancel: () -> Void
-    var insets: CGFloat = 14
 
     @FocusState private var focused: Bool
 
@@ -500,7 +533,7 @@ struct InlineEntryField: View {
                 .disabled(!canSubmit)
             }
         }
-        .padding(insets)
+        .padding(14)
         // 不在输入时截断：拼音输入法打字时还没选字的字母也算进 text，截了就打不出字。
         // 超了只把字数标红、先不让保存，选完字自然就回到限额以内
         .task { focused = true }

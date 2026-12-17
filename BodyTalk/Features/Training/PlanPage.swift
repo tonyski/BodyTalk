@@ -39,7 +39,7 @@ struct PlanPage: View {
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
     @State private var showingPaywall = false
-    /// 定了比赛（会员）：标题上方挂倒计时小胶囊，点开看整份计划
+    /// 定了比赛（会员）：标题下面挂一张比赛卡，点开看整份计划
     @State private var race: PlanService.Race?
 
     private struct Adjustment {
@@ -312,7 +312,7 @@ struct PlanPage: View {
                     .zIndex(showingMoreMenu ? 1 : 0)
                 // 刚练完最想看的就是这一练，放在最上面；没有安排时页头是一块标题加按钮，
                 // 和下面的卡片多隔开一点，比卡片之间的间距松
-                latestWorkoutSection
+                topCards
                     .padding(.top, plan == nil ? 10 : 0)
                 if isGeneratingPlan {
                     generatingPlanCard
@@ -501,27 +501,18 @@ struct PlanPage: View {
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
         // 还没安排时：左边标题和那句话，右边「开启这一周」按钮，和整块文字上下居中。
-        // 定了比赛时，倒计时小胶囊单独占标题上面一行，不和按钮挤
-        return VStack(alignment: .leading, spacing: 0) {
-            if let race {
-                RaceCountdownChip(goal: race.goal, weeks: race.weeks, today: race.today) {
-                    sheet = .racePlan(race)
-                }
-                .padding(.leading, -4)
-                .padding(.top, -6)
-            }
-            HStack(alignment: .center, spacing: 16) {
-                headerText(weathers: weathers, lastFinished: lastFinished)
-                if plan == nil, !isGeneratingPlan, preview == nil {
-                    startTile(continuing: lastFinished != nil)
-                }
+        // 有安排时「调整 | ⋯」叠在标题那一行右边，不占高度：标题和那句话之间和记录页一样紧
+        return HStack(alignment: .center, spacing: 16) {
+            headerText(weathers: weathers, lastFinished: lastFinished)
+            if plan == nil, !isGeneratingPlan, preview == nil {
+                startTile(continuing: lastFinished != nil)
             }
         }
         // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
         .padding(.leading, 4)
     }
 
-    /// 「开启这一周」：和有安排时的「调整」同一个胶囊位置，白底标出这是这一屏要点的那个。
+    /// 「开启这一周」：和有安排时的「调整 | ⋯」同在标题右边，白底标出这是这一屏要点的那个。
     /// 不带图标：✦ 在 App 里是「偶人 AI / 会员」的记号，放这儿像要付费
     private func startTile(continuing: Bool) -> some View {
         Button { sheet = .builder } label: {
@@ -544,39 +535,17 @@ struct PlanPage: View {
 
     private func headerText(weathers: [Date: Weather], lastFinished: WeekPlan?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-
-            HStack(alignment: .center, spacing: 8) {
-                // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
-                Text(plan != nil ? "这周的安排" : "这周还空着")
-                    .font(.system(.title2, design: .rounded).weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                if plan != nil {
-                    adjustButton
-                    Button {
-                        withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 36, height: 36)
-                            .skyChip(in: Circle())
-                            // 面板展开时再压深一点，看得出是它打开的
-                            .background(.black.opacity(showingMoreMenu ? 0.08 : 0), in: Circle())
-                            // 圆贴右缘，和下面卡片、顶栏胶囊的右边对齐；热区仍是 44pt，往左多出来的 4pt 用负间距抵掉
-                            .frame(width: 44, height: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("更多")
-                    .padding(.leading, -4)
-                    .skyDropdown(isPresented: $showingMoreMenu, alignment: .topTrailing, offsetY: 46) {
-                        moreMenu
-                    }
+            // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
+            Text(plan != nil ? "这周的安排" : "这周还空着")
+                .font(.system(.title2, design: .rounded).weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .trailing) {
+                    if plan != nil { headerControls }
                 }
-            }
-            // 面板挂在这一行上，要盖住下面那句话
-            .zIndex(1)
+                // 面板挂在这一行上，要盖住下面那句话
+                .zIndex(1)
 
             Text(dollText(weathers: weathers, lastFinished: lastFinished))
                 .font(.subheadline)
@@ -584,7 +553,6 @@ struct PlanPage: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
-
         }
     }
 
@@ -620,6 +588,33 @@ struct PlanPage: View {
         .accessibilityValue(preferencesChanged
             ? L10n.pick(zhHans: "训练偏好已更新", zhHant: "訓練偏好已更新", en: "Preferences updated") : "")
     }
+
+    /// 标题右边：「调整」胶囊和「⋯」圆钮，各自分开
+    private var headerControls: some View {
+        HStack(spacing: 8) {
+            adjustButton
+            Button {
+                withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .skyChip(in: Circle())
+                    // 面板展开时再压深一点，看得出是它打开的
+                    .background(.black.opacity(showingMoreMenu ? 0.08 : 0), in: Circle())
+                    // 圆贴右缘，和下面卡片、顶栏胶囊的右边对齐；热区仍是 44pt，往左多出来的 4pt 用负间距抵掉
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .accessibilityLabel("更多")
+            .padding(.leading, -4)
+            .skyDropdown(isPresented: $showingMoreMenu, alignment: .topTrailing, offsetY: 46) {
+                moreMenu
+            }
+        }
+    }
+
 
     private func dollText(weathers: [Date: Weather], lastFinished: WeekPlan? = nil) -> String {
         if let planNote, !planNote.isEmpty { return planNote }
@@ -780,6 +775,18 @@ struct PlanPage: View {
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { offersLocalFallback = true }
+        }
+    }
+
+    /// 标题下面的两张轻卡：定了比赛的倒计时，今天刚练完的这一练（或补记入口）。都没有时不占位
+    private var topCards: some View {
+        VStack(spacing: 14) {
+            if let race {
+                RaceCountdownCard(goal: race.goal, weeks: race.weeks, today: race.today) {
+                    sheet = .racePlan(race)
+                }
+            }
+            latestWorkoutSection
         }
     }
 
@@ -1301,7 +1308,7 @@ struct PlanPage: View {
         profile = SharedStore.loadProfile()
         memory = SharedStore.loadMemory()
         // 会员才挂倒计时；过期了比赛还记着，续上就回来
-        race = model.isDemo || Membership.shared.unlocksGoalPlan ? PlanService.race() : nil
+        race = model.isDemo || Membership.shared.hasProFeatures ? PlanService.race() : nil
     }
 
     /// 调整好的安排用半屏卡确认（不再在页面里插一张卡）。被清掉（换天、切演示、重新排、应用）时一并收起
