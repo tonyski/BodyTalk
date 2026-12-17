@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 文案
 
-/// 比赛计划几处共用的说法：训练页的小胶囊、计划弹窗的标题、训练偏好里「备赛」下面那行
+/// 比赛计划几处共用的说法：训练页的比赛卡、计划弹窗的标题、训练偏好里「备赛」下面那行
 enum RaceGoalText {
     static func weeks(_ n: Int) -> String {
         L10n.pick(zhHans: "\(n) 周", zhHant: "\(n) 週", en: n == 1 ? "1 week" : "\(n) weeks")
@@ -228,34 +228,21 @@ struct RaceGoalSheet: View {
 
 // MARK: - 计划
 
-/// 训练页标题上方的小胶囊：「半马 · 还有 9 周 · 打基础」，点开看整份计划
-struct RaceCountdownChip: View {
+/// 训练页标题下面的比赛卡：「10 公里 · 2月15日」「还有 9 周 · 打基础」，点开看整份计划。
+/// 和「刚练完的这一练」同一种两行轻卡
+struct RaceCountdownCard: View {
     let goal: RaceGoal
     let weeks: [GoalWeek]
     let today: DayKey
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "flag.checkered")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-                Text("\(goal.race.title) · \(RaceGoalText.status(goal, weeks: weeks, today: today))")
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .opacity(0.6)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .skyChip(in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
+        TwoLineCardButton(
+            icon: "flag.checkered",
+            title: RaceGoalText.title(goal),
+            subtitle: RaceGoalText.status(goal, weeks: weeks, today: today),
+            action: action
+        )
     }
 }
 

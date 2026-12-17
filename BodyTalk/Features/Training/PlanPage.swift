@@ -39,7 +39,7 @@ struct PlanPage: View {
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
     @State private var showingPaywall = false
-    /// 定了比赛（会员）：标题上方挂倒计时小胶囊，点开看整份计划
+    /// 定了比赛（会员）：标题下面挂一张比赛卡，点开看整份计划
     @State private var race: PlanService.Race?
 
     private struct Adjustment {
@@ -312,7 +312,7 @@ struct PlanPage: View {
                     .zIndex(showingMoreMenu ? 1 : 0)
                 // 刚练完最想看的就是这一练，放在最上面；没有安排时页头是一块标题加按钮，
                 // 和下面的卡片多隔开一点，比卡片之间的间距松
-                latestWorkoutSection
+                topCards
                     .padding(.top, plan == nil ? 10 : 0)
                 if isGeneratingPlan {
                     generatingPlanCard
@@ -501,20 +501,11 @@ struct PlanPage: View {
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
         // 还没安排时：左边标题和那句话，右边「开启这一周」按钮，和整块文字上下居中。
-        // 定了比赛时，倒计时小胶囊单独占标题上面一行，不和按钮挤
-        return VStack(alignment: .leading, spacing: 0) {
-            if let race {
-                RaceCountdownChip(goal: race.goal, weeks: race.weeks, today: race.today) {
-                    sheet = .racePlan(race)
-                }
-                .padding(.leading, -4)
-                .padding(.top, -6)
-            }
-            HStack(alignment: .center, spacing: 16) {
-                headerText(weathers: weathers, lastFinished: lastFinished)
-                if plan == nil, !isGeneratingPlan, preview == nil {
-                    startTile(continuing: lastFinished != nil)
-                }
+        // 定了比赛不挂在标题上，在标题下面单独一张卡（见 topCards）
+        return HStack(alignment: .center, spacing: 16) {
+            headerText(weathers: weathers, lastFinished: lastFinished)
+            if plan == nil, !isGeneratingPlan, preview == nil {
+                startTile(continuing: lastFinished != nil)
             }
         }
         // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
@@ -780,6 +771,18 @@ struct PlanPage: View {
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { offersLocalFallback = true }
+        }
+    }
+
+    /// 标题下面的两张轻卡：定了比赛的倒计时，今天刚练完的这一练（或补记入口）。都没有时不占位
+    private var topCards: some View {
+        VStack(spacing: 14) {
+            if let race {
+                RaceCountdownCard(goal: race.goal, weeks: race.weeks, today: race.today) {
+                    sheet = .racePlan(race)
+                }
+            }
+            latestWorkoutSection
         }
     }
 
