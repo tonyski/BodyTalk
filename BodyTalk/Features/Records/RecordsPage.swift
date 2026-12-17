@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 记录（过去）：认识自己的身体。
-/// - 顶部：阶段状态判断（回升 / 稳定 / 起伏 / 偏消耗）+ 14天/30天切换 + 偶人一句话总览
+/// - 顶部：阶段状态判断（回升 / 稳定 / 起伏 / 偏消耗）+ 偶人一句话总览。固定看近 30 天（记不满 14 天时看 14 天），不给切换
 /// - 主角：身体节奏曲线卡（见 `RhythmChartCard`）
 /// - 灵魂：偶人观察到的规律（本地真实数据算出的睡眠、训练、基线与恢复规律）
 /// - 底部：值得回看的日子（自动拎出雨天、特别状态和恢复最足的一天）。不另设「全部记录」：
@@ -15,7 +15,6 @@ struct RecordsPage: View {
     /// HomePager 打开周日来信前递增，单向收起本页弹窗
     var dismissSheetRequest = 0
 
-    @State private var windowDays = 30
     /// 记满几天才出节奏图：一两根柱子看不出节奏
     private static let minChartDays = 3
     /// 规律卡的进度条要凑够几天
@@ -27,7 +26,6 @@ struct RecordsPage: View {
     /// 弹层打开时读一次的偏好：单日详情里训练简报要用（见 workoutContext）
     /// 默认值不读盘：@State 的初始值每次重建页面都会算一遍。只在每次开弹层时读（见 onChange(of: sheet?.id)）
     @State private var sheetMemory = UserMemory()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
@@ -61,8 +59,8 @@ struct RecordsPage: View {
     var body: some View {
         let today = calendar.startOfDay(for: Date())
         let allDays = allWeatherDays
-        let showsRangeToggle = allDays.count > 14
-        let effectiveWindow = showsRangeToggle ? windowDays : max(allDays.count, 14)
+        // 30 天的图已经包含最近 14 天，点图还能看单日：不再给 14/30 切换。刚开始用、记不满 14 天的先按 14 天画，图不至于大半空着
+        let effectiveWindow = allDays.count > 14 ? 30 : 14
         let recentSlice = BodyPatterns.slice(allDays, windowDays: effectiveWindow, today: today, calendar: calendar)
         // 老用户超过窗口期未打开后回归：回退到最新一条历史记录为锚点，避免主区画出空卡
         let slice = recentSlice.isEmpty && !allDays.isEmpty
@@ -78,7 +76,7 @@ struct RecordsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if !allDays.isEmpty {
-                        verdictHeader(verdict: verdict, showsRangeToggle: showsRangeToggle)
+                        verdictHeader(verdict: verdict)
                         // 刚寄到、还没打开的月度回顾放在最上面；打开过或过了那个月挪到最下面，随时能回看
                         if let review = model.monthReviews.first, model.hasUnreadMonthReview {
                             monthReviewCard(review)
@@ -208,29 +206,13 @@ struct RecordsPage: View {
 
     // MARK: - 顶部：阶段状态判断（与训练页同源语法）
 
-    private func verdictHeader(verdict: BodyPatterns.Verdict, showsRangeToggle: Bool) -> some View {
+    private func verdictHeader(verdict: BodyPatterns.Verdict) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(verdict.title)
-                    .font(.system(.title2, design: .rounded).weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .contentTransition(.opacity)
-                Spacer(minLength: 8)
-                if showsRangeToggle {
-                    HStack(spacing: 2) {
-                        rangePill(14, title: "14 天")
-                        rangePill(30, title: "30 天")
-                    }
-                    .padding(3)
-                    .background {
-                        Capsule()
-                            .fill(.black.opacity(0.22))
-                            .frame(height: 32)
-                    }
-                    .padding(.vertical, -6)
-                }
-            }
+            Text(verdict.title)
+                .font(.system(.title2, design: .rounded).weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .contentTransition(.opacity)
 
             Text(verdict.summary)
                 .font(.subheadline)
@@ -239,29 +221,9 @@ struct RecordsPage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
         }
-        // 只让文字往里缩 4pt；右侧切换贴齐 20pt 页边
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // 和训练页页头一样，文字往里缩 4pt
         .padding(.leading, 4)
-    }
-
-    private func rangePill(_ days: Int, title: LocalizedStringKey) -> some View {
-        let active = windowDays == days
-        return Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                windowDays = days
-            }
-        } label: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .opacity(active ? 1 : 0.65)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(active ? .white.opacity(0.22) : .clear, in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var emptyHeader: some View {

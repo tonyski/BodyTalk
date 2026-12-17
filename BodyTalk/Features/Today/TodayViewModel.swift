@@ -284,10 +284,10 @@ final class TodayViewModel {
     }
 
     /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
-    /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）；有安排时，「排」换成「调」。
+    /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）。
+    /// 训练那一问只问今天怎么练，不出「帮我排这周」：排课只在训练页
     var askSuggestions: [String] {
-        let planText = PlanService.planQuestion(hasPlan: plan != nil)
-        var base = weatherSuggestions(planText: planText)
+        var base = weatherSuggestions
         if isDoneToday, base.count == 3, snapshot?.summary.weather != .sunny {
             base[2] = L10n.pick(
                 zhHans: "今天练完怎么恢复？",
@@ -298,17 +298,17 @@ final class TodayViewModel {
         return base
     }
 
-    private func weatherSuggestions(planText: String) -> [String] {
+    private var weatherSuggestions: [String] {
         switch snapshot?.summary.weather {
         case .sunny:
             [
-                planText,
+                L10n.pick(zhHans: "今天练到多猛合适？", zhHant: "今天練到多猛合適？", en: "How hard should I go today?"),
                 L10n.pick(zhHans: "这周睡得怎么样？", zhHant: "這週睡得怎麼樣？", en: "How has my sleep been this week?"),
                 L10n.pick(zhHans: "练完吃点什么恢复快？", zhHant: "練完吃點什麼恢復快？", en: "What should I eat after working out?"),
             ]
         case .cloudy:
             [
-                planText,
+                L10n.pick(zhHans: "今天怎么练合适？", zhHant: "今天怎麼練合適？", en: "How should I train today?"),
                 L10n.pick(zhHans: "我最近身体压力大吗？", zhHant: "我最近身體壓力大嗎？", en: "Is my physical stress high lately?"),
                 L10n.pick(zhHans: "下午总犯困怎么办？", zhHant: "下午總犯睏怎麼辦？", en: "Why do I crash every afternoon?"),
             ]

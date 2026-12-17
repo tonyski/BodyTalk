@@ -885,18 +885,14 @@ struct TwoLineCardButton: View {
     }
 }
 
-/// 训练页顶部「最近这一练」：今天或昨天练过才出现，点开看恢复、吃喝与下次建议
+/// 训练页顶部「刚练完的这一练」：今天练过才出现，点开看恢复、吃喝与下次建议
 struct LatestWorkoutReviewCard: View {
     let workout: RecentTraining.RecordedWorkout
     let onTap: () -> Void
 
-    private var isToday: Bool { Calendar.current.isDateInToday(workout.date) }
-
+    /// 只有今天练完的才挂在这里（见 WorkoutRecovery.latestReviewable）
     private var title: String {
-        let day = isToday
-            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
-            : L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "Yesterday")
-        var parts = [day, workout.name, workout.durationText]
+        var parts = [L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today"), workout.name, workout.durationText]
         if let distance = workout.distanceText { parts.append(distance) }
         return parts.joined(separator: " · ")
     }
@@ -1064,7 +1060,6 @@ struct RecentWorkoutsSheet: View {
     let onAskReview: (WorkoutReviewRequest) -> Void
     let onToggleIgnore: (_ id: String, _ ignored: Bool) -> Void
     let onDeleteManual: (_ id: String) -> Void
-    var onQuickLog: (() -> Void)? = nil
 
     @State private var toggleCount = 0
     @State private var selectedWorkout: RecentTraining.RecordedWorkout?
@@ -1211,11 +1206,8 @@ struct RecentWorkoutsSheet: View {
         .listSectionSpacing(2)
         .readingList()
         .sensoryFeedback(.selection, trigger: toggleCount)
-        .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil) {
-            if let onQuickLog {
-                SheetHeaderButton(title: L10n.pick(zhHans: "记一次", zhHant: "記一次", en: "Log Workout"), action: onQuickLog)
-            }
-        }
+        // 只看记录：补记走训练页「⋯ → 记一次训练」或长按那一天
+        .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil)
         // 点一条在同一个弹层里推进详情，不再叠一个弹层；在详情里点「问偶人」由训练页收起弹层再打开对话
         .navigationDestination(item: $selectedWorkout) { workout in
             WorkoutDetailView(

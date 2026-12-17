@@ -225,52 +225,6 @@
         }
       }
     },
-    "14 天" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "14d"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "14 天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "14 天"
-          }
-        }
-      }
-    },
-    "30 天" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "30d"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "30 天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "30 天"
-          }
-        }
-      }
-    },
     "HRV 和静息心率会受训练、睡眠、喝酒、生病影响，工作和情绪上的压力也会影响它们。数据能看出身体在扛事，但分不出扛的是哪件事，也看不出心情好坏。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -453,29 +407,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不計入訓練"
-          }
-        }
-      }
-    },
-    "不选就按你最近练的：%@。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If none selected, I'll use what you've done lately: %@."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不选就按你最近练的：%@。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不選就按你最近練的：%@。"
           }
         }
       }
@@ -2309,29 +2240,6 @@
         }
       }
     },
-    "常练的类型" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usual Workouts"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "常练的类型"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "常練的類型"
-          }
-        }
-      }
-    },
     "开启" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3931,29 +3839,6 @@
         }
       }
     },
-    "编辑这天" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit Day"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑这天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編輯這天"
-          }
-        }
-      }
-    },
     "能看到偶人查了什么" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4249,29 +4134,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "誤記的散步可以不計入，不影響「健康」裡的原記錄。"
-          }
-        }
-      }
-    },
-    "调整训练类型、目标或伤病" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update sports, goals, or limits"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "调整训练类型、目标或伤病"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "調整訓練類型、目標或傷病"
           }
         }
       }

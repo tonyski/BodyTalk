@@ -1004,8 +1004,8 @@ enum PlanTemplate {
 // MARK: - 问问偶人结构化推荐问题
 
 /// 问问偶人里排课问题的结构化意图：不再靠裸文本是否带问号硬猜。
+/// 排整周只在训练页（「开启这一周」「调整」）；问问偶人里只留复盘后「调整下一练」这一种
 enum AskPlanIntent: String, Sendable, Equatable, Hashable {
-    case week
     case nextWorkout
 }
 
@@ -1054,7 +1054,8 @@ struct SuggestedQuestion: Sendable, Equatable, Hashable {
                 rawIntent = nil
             }
             let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, text.count <= maxLen, seen.insert(text).inserted else { continue }
+            guard !text.isEmpty, text.count <= maxLen, !asksForWeekPlan(rawIntent: rawIntent, text: text),
+                  seen.insert(text).inserted else { continue }
             result.append(SuggestedQuestion(text: text, planIntent: resolvePlanIntent(rawIntent: rawIntent, text: text)))
             if result.count >= maxCount { break }
         }
@@ -1062,21 +1063,31 @@ struct SuggestedQuestion: Sendable, Equatable, Hashable {
     }
 
     static func resolvePlanIntent(rawIntent: String?, text: String) -> AskPlanIntent? {
-        switch rawIntent?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
-        case "plan_week", "week": return .week
+        switch normalizedIntent(rawIntent) {
         case "plan_next", "next", "next_workout": return .nextWorkout
         default: break
         }
-        let normalized = text.trimmingCharacters(in: CharacterSet(charactersIn: "？?。!！ "))
-        let lower = normalized.lowercased()
         let nextHints = ["调下一练", "調下一練", "调整下一练", "調整下一練", "adjust my next", "adjust next workout"]
-        if nextHints.contains(where: { lower.contains($0) }) { return .nextWorkout }
+        return nextHints.contains(where: { normalizedText(text).contains($0) }) ? .nextWorkout : nil
+    }
+
+    /// 排整周、调整周的问题不出在问问偶人里：排课只在训练页。模型偶尔还会出，这里滤掉
+    static func asksForWeekPlan(rawIntent: String?, text: String) -> Bool {
+        if ["plan_week", "week"].contains(normalizedIntent(rawIntent)) { return true }
         let weekHints = [
             "排这周", "排這週", "重排这周", "重排這週", "调这周", "調這週", "调一下这周", "調一下這週",
             "这周剩下的调", "這週剩下的調", "这周安排调", "這週安排調",
             "plan this week", "plan my training", "build my training plan", "rebuild this week", "adjust my plan", "tweak my plan",
         ]
-        if weekHints.contains(where: { lower.contains($0) }) { return .week }
-        return nil
+        let lower = normalizedText(text)
+        return weekHints.contains(where: { lower.contains($0) })
+    }
+
+    private static func normalizedIntent(_ raw: String?) -> String? {
+        raw?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func normalizedText(_ text: String) -> String {
+        text.trimmingCharacters(in: CharacterSet(charactersIn: "？?。!！ ")).lowercased()
     }
 }

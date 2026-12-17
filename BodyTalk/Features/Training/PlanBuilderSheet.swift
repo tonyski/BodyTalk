@@ -1,15 +1,16 @@
 import SwiftUI
 
 /// 安排这周：贴合内容高度的轻量半屏卡，只做两件事——选想练的类型 + 选一周几天。
-/// 支持透传用户在「训练偏好」里添加的自定义项目；首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
+/// 这里选的类型就是「常练的类型」（训练偏好里不再单独选一遍）：大类方格下面一排具体项目（HIIT、跳绳、登山和自己加的），
+/// 末尾「＋ 自定义」就地展开输入行。首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
 struct PlanBuilderSheet: View {
     let hasExistingPlan: Bool
     let allowsAI: Bool
     let inferredSports: [Profile.Sport]
-    /// 用户在「训练偏好」里自己选过常练类型；没选过时预选的是按训练记录推断出的类型
+    /// 用户自己选过常练类型；没选过时预选的是按训练记录推断出的类型
     let hasProfile: Bool
     let initialSports: [Profile.Sport]
-    /// 用户在「训练偏好」里加过的自定义项目（如飞盘、攀岩），排课时保留并可点选
+    /// 上次选中的具体项目（如跳绳、飞盘），打开时选上
     var availableCustomSports: [String] = []
     let initialDays: Int
     /// 按近 4 周训练频率推断出的默认天数（仅用户还没自己选过天数时传入）
@@ -20,6 +21,10 @@ struct PlanBuilderSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedSports: Set<Profile.Sport>
     @State private var selectedCustomSports: [String]
+    /// 自己加过的具体项目：取消选中也留在这一排，想再选不用重新输入
+    @State private var addedCustomSports: [String]
+    @State private var addingCustom = false
+    @State private var customDraft = ""
     @State private var days: Int
     @State private var confirmingConsent = false
     @State private var taps = 0
@@ -47,6 +52,7 @@ struct PlanBuilderSheet: View {
         self.onConfirm = onConfirm
         _selectedSports = State(initialValue: Set(initialSports.filter { $0 != .mixed }))
         _selectedCustomSports = State(initialValue: availableCustomSports)
+        _addedCustomSports = State(initialValue: availableCustomSports.filter { !Profile.customPresets.contains($0) })
         let clampedDays = min(max(initialDays, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
         _days = State(initialValue: clampedDays)
     }
@@ -151,6 +157,25 @@ struct PlanBuilderSheet: View {
         return L10n.pick(zhHans: "按你近 4 周的习惯", zhHant: "按你近 4 週的習慣", en: "Based on your last 4 weeks")
     }
 
+    /// 具体项目的名字是胶囊上的短词，英文放宽至 20 字符
+    private static var maxCustomChars: Int { L10n.isEnglish ? 20 : 6 }
+
+    /// 写的正好是某个大类（如「游泳」）就选上那个大类；和已有项目同名就选上那一个，不重复加
+    private func addCustomSport() {
+        let name = String((UserMemory.clean(customDraft) ?? "").prefix(Self.maxCustomChars))
+        if let sport = Profile.Sport.selectableCases.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
+            selectedSports.insert(sport)
+        } else if !name.isEmpty {
+            let canonical = Profile.canonicalCustom(name)
+            let existing = (Profile.customPresets + addedCustomSports).first { $0.caseInsensitiveCompare(canonical) == .orderedSame }
+            let option = existing ?? canonical
+            if existing == nil { addedCustomSports.append(option) }
+            if !selectedCustomSports.contains(option) { selectedCustomSports.append(option) }
+        }
+        taps += 1
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false }
+    }
+
     var body: some View {
         FittedSheet(
             title: hasExistingPlan
@@ -173,21 +198,42 @@ struct PlanBuilderSheet: View {
                         selectedSports.insert(sport)
                     }
                 }
-                if !availableCustomSports.isEmpty {
-                    ChipFlow(spacing: 8) {
-                        ForEach(availableCustomSports, id: \.self) { name in
-                            let selected = selectedCustomSports.contains(name)
-                            ChoiceChip(title: Profile.displayName(forCustom: name), icon: Profile.symbol(forCustom: name), selected: selected) {
-                                taps += 1
-                                if selected {
-                                    selectedCustomSports.removeAll { $0 == name }
-                                } else {
-                                    selectedCustomSports.append(name)
-                                }
+                ChipFlow(spacing: 8) {
+                    ForEach(Profile.customPresets + addedCustomSports, id: \.self) { name in
+                        let selected = selectedCustomSports.contains(name)
+                        ChoiceChip(title: Profile.displayName(forCustom: name), icon: Profile.symbol(forCustom: name), selected: selected) {
+                            taps += 1
+                            if selected {
+                                selectedCustomSports.removeAll { $0 == name }
+                            } else {
+                                selectedCustomSports.append(name)
                             }
                         }
                     }
-                    .padding(.top, 2)
+                    // 末尾虚线「＋ 自定义」：点开输入行，开着时变成实底 ×，再点收起（和训练偏好里一样）
+                    ChoiceChip(
+                        title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"),
+                        icon: addingCustom ? "xmark" : nil,
+                        selected: addingCustom,
+                        dashed: !addingCustom
+                    ) {
+                        customDraft = ""
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom.toggle() }
+                    }
+                }
+                .padding(.top, 2)
+                if addingCustom {
+                    InlineEntryField(
+                        placeholder: L10n.pick(zhHans: "例如：飞盘、攀岩", zhHant: "例如：飛盤、攀岩", en: "e.g. Climbing, Rowing"),
+                        text: $customDraft,
+                        limit: Self.maxCustomChars,
+                        submitTitle: L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"),
+                        onSubmit: addCustomSport,
+                        onCancel: { withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false } },
+                        insets: 0
+                    )
+                    .padding(.top, 4)
+                    .transition(.opacity)
                 }
             }
 
@@ -327,6 +373,25 @@ struct PlanDraftSheet: View {
     var onApply: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+
+    /// 具体项目的名字是胶囊上的短词，英文放宽至 20 字符
+    private static var maxCustomChars: Int { L10n.isEnglish ? 20 : 6 }
+
+    /// 写的正好是某个大类（如「游泳」）就选上那个大类；和已有项目同名就选上那一个，不重复加
+    private func addCustomSport() {
+        let name = String((UserMemory.clean(customDraft) ?? "").prefix(Self.maxCustomChars))
+        if let sport = Profile.Sport.selectableCases.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
+            selectedSports.insert(sport)
+        } else if !name.isEmpty {
+            let canonical = Profile.canonicalCustom(name)
+            let existing = (Profile.customPresets + addedCustomSports).first { $0.caseInsensitiveCompare(canonical) == .orderedSame }
+            let option = existing ?? canonical
+            if existing == nil { addedCustomSports.append(option) }
+            if !selectedCustomSports.contains(option) { selectedCustomSports.append(option) }
+        }
+        taps += 1
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false }
+    }
 
     var body: some View {
         FittedSheet(
