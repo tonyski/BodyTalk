@@ -179,6 +179,13 @@ struct DetailView: View {
             )
         }
         let count = snapshot.assessment.abnormalCount
+        if snapshot.assessment.cycleMerged == true {
+            return L10n.pick(
+                zhHans: "\(count) 项不在平时水平。经前几天 HRV 和静息心率常一起变，这两项只算一项，所以是\(weather.name)。",
+                zhHant: "\(count) 項不在平時水準。經前幾天 HRV 和靜息心率常一起變，這兩項只算一項，所以是\(weather.name)。",
+                en: "\(count) signals are off your usual. HRV and resting heart rate often shift together in the days before a period, so they count as one — today is \(weather.name)."
+            )
+        }
         if count > 0 {
             return L10n.pick(
                 zhHans: "\(count) 项不在平时水平，所以是\(weather.name)。",
