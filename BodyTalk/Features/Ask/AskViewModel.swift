@@ -66,14 +66,14 @@ final class AskViewModel {
         let mode = demo ? "demo:\(DemoScenario.current.rawValue)" : "live"
         let record = SharedStore.loadDays(demo: demo).last
         let today = record?.summary
-        let calendar = Calendar.current
-        let todayWorkoutID = SharedStore.loadRecentTraining(demo: demo)?.workouts?
-            .first { !$0.isIgnored && $0.isFormal && calendar.isDateInToday($0.date) }?.id ?? "-"
-        let marked = record?.markedDone.map { $0 ? "1" : "0" } ?? "-"
+        // 今天练没练读每日记录：正式训练分钟数和自己标的
+        let todayRecord = record.flatMap { Calendar.current.isDateInToday($0.id) ? $0 : nil }
+        let workoutMinutes = todayRecord?.workoutMinutes.map(String.init) ?? "-"
+        let marked = todayRecord?.markedDone.map { $0 ? "1" : "0" } ?? "-"
         return [Fmt.isoDate(Date()), L10n.code, mode, fallback.joined(),
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
                 today?.condition?.rawValue ?? "-",
-                todayWorkoutID, marked].joined(separator: "|")
+                workoutMinutes, marked].joined(separator: "|")
     }
 
     /// 当天的对话缓存在内存里：下拉关掉再打开还能接着看，不必防误关。跨天或切演示时自动失效。

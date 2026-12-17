@@ -41,6 +41,18 @@ struct TrainingView: View {
         ("不做跳跃", "不做跳躍", "No jumping"),
     ]
 
+    /// 「备赛」那一格
+    private static var racePreset: String {
+        let triple = goalPresetTriples[4]
+        return L10n.pick(zhHans: triple.zhHans, zhHant: triple.zhHant, en: triple.en)
+    }
+
+    /// 近 4 周平均每周跑几分钟：定比赛时当起点
+    private static func recentRunMinutes() -> Int {
+        let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
+        return GoalPlanner.baseMinutes(runMinutes: GoalPlanner.runMinutes(in: days), today: DayKey(Date()))
+    }
+
     private static var goalPresets: [String] {
         goalPresetTriples.map { L10n.pick(zhHans: $0.zhHans, zhHant: $0.zhHant, en: $0.en) }
     }
@@ -76,6 +88,9 @@ struct TrainingView: View {
     @State private var selectedLimits: Set<String>
     @State private var addedLimits: [String]
     @State private var chipTaps = 0
+    /// 定下的比赛：在「备赛」那格点开定
+    @State private var race: RaceGoal?
+    @State private var showingRaceSheet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 保留用户上次排课时记住的天数，避免在这里保存偏好时被抹掉
@@ -97,6 +112,7 @@ struct TrainingView: View {
         _customSports = State(initialValue: profile?.custom ?? [])
         _addedSports = State(initialValue: (profile?.custom ?? []).filter { !Profile.customPresets.contains($0) })
         _goal = State(initialValue: goal)
+        _race = State(initialValue: PlanService.race()?.goal)
         _addedGoals = State(initialValue: goal.isEmpty || Self.goalPresets.contains(goal) ? [] : [goal])
         _selectedLimits = State(initialValue: parsedLimits.presets.union(parsedLimits.custom))
         _addedLimits = State(initialValue: parsedLimits.custom)
@@ -110,7 +126,8 @@ struct TrainingView: View {
         UserMemory(
             goal: UserMemory.clean(String(goal.prefix(Self.maxChars))),
             daysPerWeek: rememberedDays,
-            limits: Self.composeLimits(selected: selectedLimits, added: addedLimits)
+            limits: Self.composeLimits(selected: selectedLimits, added: addedLimits),
+            race: race
         )
     }
 
@@ -149,6 +166,13 @@ struct TrainingView: View {
         .onChange(of: selectedSports) { saveSports() }
         .onChange(of: customSports) { saveSports() }
         .onChange(of: goal) { saveMemory() }
+        .sheet(isPresented: $showingRaceSheet) {
+            RaceGoalSheet(current: race, baseMinutes: Self.recentRunMinutes()) { saved in
+                race = saved
+                goal = saved == nil ? "" : Self.racePreset
+                saveMemory(discardCopy: true)
+            }
+        }
         .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
     }
 
@@ -214,7 +238,18 @@ struct TrainingView: View {
 
     private var goalSection: some View {
         chipSection("训练目标", entry: .goal, presets: Self.goalPresets, added: $addedGoals,
+                    footer: race.map { race in
+                        let title = RaceGoalText.title(race)
+                        return L10n.pick(zhHans: "\(title)。点「备赛」修改。", zhHant: "\(title)。點「備賽」修改。",
+                                         en: "\(title). Tap Race prep to change it.")
+                    },
                     isSelected: { goal == $0 }) { option in
+            // 「备赛」点开就是定一场比赛，定好了才选上；定过比赛的，再点是改或者不跑了。
+            // 以前只选了「备赛」、没定比赛的，照常点一下取消
+            if option == Self.racePreset, race != nil || goal != option {
+                showingRaceSheet = true
+                return
+            }
             goal = goal == option ? "" : option
         }
     }
@@ -232,10 +267,11 @@ struct TrainingView: View {
         entry: Entry,
         presets: [String],
         added: Binding<[String]>,
+        footer: String? = nil,
         isSelected: @escaping (String) -> Bool,
         toggle: @escaping (String) -> Void
     ) -> some View {
-        SettingsSection(header: header) {
+        SettingsSection(header: header, footer: footer.map { LocalizedStringKey(stringLiteral: $0) }) {
             ChipFlow(spacing: 8) {
                 ForEach(presets + added.wrappedValue, id: \.self) { option in
                     let selected = isSelected(option)

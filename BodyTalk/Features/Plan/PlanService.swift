@@ -10,6 +10,58 @@ enum PlanService {
         return plan
     }
 
+    /// 还没过完的安排，挂上进度（练没练从每日记录现算，见 `WeekPlan.withProgress`）
+    static func currentWithProgress(now: Date = Date()) -> WeekPlan? {
+        current(now: now)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
+    }
+
+    /// 比赛计划（会员）：定了比赛、还没比完时，整份计划和今天在第几周。过完的周按每日记录算实际跑了多少
+    struct Race: Sendable, Equatable {
+        let goal: RaceGoal
+        let weeks: [GoalWeek]
+        let actuals: [GoalWeekActual]
+        let today: DayKey
+        /// 今天所在的那一周；计划还没开始是 nil
+        var week: GoalWeek? { GoalPlanner.week(containing: today, in: weeks) }
+    }
+
+    static func race(now: Date = Date()) -> Race? {
+        let today = DayKey(now)
+        guard let goal = debugRace(today: today) ?? SharedStore.loadMemory().race, goal.raceDay >= today else { return nil }
+        let actuals = GoalPlanner.actuals(for: goal, today: today, days: SharedStore.loadDays(demo: demo))
+        return Race(goal: goal, weeks: GoalPlanner.weeks(for: goal, actuals: actuals), actuals: actuals, today: today)
+    }
+
+    /// 调试：演示模式下 `-debug.race tenK|half` 直接挂一场 9 周后的比赛、已经练了 3 周，不用先去偏好里定
+    private static func debugRace(today: DayKey) -> RaceGoal? {
+        #if DEBUG
+        guard demo, let raw = UserDefaults.standard.string(forKey: "debug.race"), let race = RaceGoal.Race(rawValue: raw)
+        else { return nil }
+        return RaceGoal(race: race, raceDay: today.adding(days: 7 * 9 - 3), baseMinutes: 110, createdOn: today.adding(days: -21))
+        #else
+        return nil
+        #endif
+    }
+
+    /// 排这周时附给模型的比赛计划这一周；没定比赛、计划还没开始，或不是会员时是 nil
+    @MainActor
+    static func raceWeekHint(now: Date = Date()) -> String? {
+        guard demo || Membership.shared.unlocksGoalPlan, let race = race(now: now), let week = race.week,
+              let json = try? Prompts.raceWeekJSON(goal: race.goal, week: week, weekCount: race.weeks.count)
+        else { return nil }
+        return L10n.pick(zhHans: "\n比赛计划这一周（race_week）：", zhHant: "\n比賽計畫這一週（race_week）：",
+                         en: "\nRace plan this week (race_week): ") + json
+    }
+
+    /// 比赛计划把这份安排的量定死：本机排的照骨架重排跑步，偶人排的只往下压超出的分钟
+    @MainActor
+    static func applyingRace(to plan: WeekPlan, byAI: Bool, now: Date = Date()) -> WeekPlan {
+        guard demo || Membership.shared.unlocksGoalPlan, let race = race(now: now), let week = race.week else { return plan }
+        return byAI
+            ? GoalPlanner.capped(plan, week: week, today: race.today)
+            : GoalPlanner.shaped(plan, goal: race.goal, week: week, today: race.today)
+    }
+
     static func planQuestion(hasPlan: Bool) -> String {
         hasPlan
             ? L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
@@ -26,7 +78,8 @@ enum PlanService {
         now: Date = Date(), trainingDays: Int? = nil, workoutDayChange: Int? = nil,
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
     ) -> PlanDraft.Target {
-        let original = SharedStore.loadPlan(demo: demo)
+        // 已经练过的日子不让改：进度从每日记录现算
+        let original = SharedStore.loadPlan(demo: demo)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
         let requestedDays = workoutDayChange.flatMap { change in
             original.map { $0.items.filter { $0.intensity != .rest }.count + change }
         }
@@ -37,14 +90,12 @@ enum PlanService {
                                 weather: weather)
     }
 
+    /// 今天已经记到正式训练或自己标了练完：今天的安排不再动。读每日记录，不另查「健康」
     private static func protectedDates(now: Date, demo: Bool) -> Set<Date> {
         let today = Calendar.current.startOfDay(for: now)
-        let logged = SharedStore.loadRecentTraining(demo: demo)?.workouts?.contains {
-            !$0.isIgnored && $0.isFormal && Calendar.current.isDate($0.date, inSameDayAs: today)
-        } ?? false
         let todayKey = DayKey(today)
-        let marked = SharedStore.loadDays(demo: demo).contains { $0.dayKey == todayKey && $0.markedDone == true }
-        return logged || marked ? [today] : []
+        guard let record = SharedStore.loadDays(demo: demo).last(where: { $0.dayKey == todayKey }) else { return [] }
+        return record.workoutMinutes != nil || record.markedDone == true ? [today] : []
     }
 
     @MainActor
@@ -128,6 +179,11 @@ enum PlanService {
 
     /// 写今天的一句话时附给模型的一行。
     static func copyHint(for day: DailySummary) -> String? {
+        if let goal = SharedStore.loadMemory().race, goal.raceDay == DayKey(day.date) {
+            return L10n.pick(zhHans: "今天是用户的\(goal.race.title)比赛日，为比赛说一句",
+                             zhHant: "今天是使用者的\(goal.race.title)比賽日，為比賽說一句",
+                             en: "Today is the user's \(goal.race.title) race day; say something for the race")
+        }
         guard let today = today(for: day) else { return nil }
         let planned = today.planned.text
         let action = today.action
@@ -178,7 +234,7 @@ enum PlanService {
             let end = L10n.isEnglish ? "." : "。"
             parts.append(prefix + memoryLines.joined(separator: sep) + end)
         }
-        if let plan = current(now: now) {
+        if let plan = currentWithProgress(now: now) {
             let days = plan.items.map { item -> String in
                 let dateStr = Fmt.shortMonthDayWeekday(item.date)
                 var text = L10n.isEnglish
@@ -201,7 +257,8 @@ enum PlanService {
         return "\n" + parts.joined(separator: "\n")
     }
 
-    /// 从本地缓存读今天已经记录的正式训练，避免对话前额外同步查询 HealthKit。
+    /// 今天已经记到的正式训练，逐条带时间、距离、配速和努力程度，给偶人回答用。
+    /// 读首页刷新时存下的近 7 天明细（问问偶人只在前台打开，那时刚刷新过），不另查「健康」
     private static func todayWorkoutsLine(now: Date, calendar: Calendar = .current) -> String? {
         guard let workouts = SharedStore.loadRecentTraining(demo: demo)?.workouts else { return nil }
         let today = workouts
