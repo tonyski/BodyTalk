@@ -228,7 +228,7 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    /// 首页体感旁的两个字：说的是这几天在做什么，而不是贴病名
+    /// 首页体感旁的短说法（两三个字，英文 Period 本来就更宽）：说的是这几天在做什么，而不是贴病名
     var tag: String {
         switch self {
         case .sick: L10n.pick(zhHans: "养病", zhHant: "養病", en: "Sick")

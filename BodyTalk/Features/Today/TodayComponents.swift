@@ -508,7 +508,7 @@ struct ConditionSign: View {
     let isEnabled: Bool
     /// 牌子下面那根小木桩多长：站着的偶人旁边插得高一点，躺着的矮一点
     var postHeight: CGFloat = 14
-    /// 旁边窄（躺着的偶人头边）时换成两个字的短说法：养病中 → 养病
+    /// 旁边窄（躺着的偶人头边）时换成短说法：养病中 → 养病；生理期不再缩成「经期」，叫法和追问里一致
     var isCompact = false
     let action: () -> Void
 
