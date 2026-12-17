@@ -236,6 +236,7 @@ struct ChatProvider: AIProvider {
             )
         }
 
+        if let race = await PlanService.raceWeekHint(now: target.today) { user += race }
         user += PlanService.draftScope(target)
         let validation = PlanValidation(target)
         let content = try await complete(
@@ -255,8 +256,10 @@ struct ChatProvider: AIProvider {
                 return !locked.contains(date)
             }
         }
-        let plan = try WeekPlan.parse(arguments: object, today: target.today, calendar: target.calendar,
-                                      original: target.isAdjustment ? target.original : nil)
+        let parsed = try WeekPlan.parse(arguments: object, today: target.today, calendar: target.calendar,
+                                        original: target.isAdjustment ? target.original : nil)
+        // 新排一周时按比赛计划压住跑量；调整只改得了几天，不动
+        let plan = target.isAdjustment ? parsed : await PlanService.applyingRace(to: parsed, byAI: true, now: target.today)
         let note = UserMemory.clean(object["note"] as? String ?? "")
         return try target.draft(from: plan, note: note)
     }

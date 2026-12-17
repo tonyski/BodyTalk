@@ -27,14 +27,11 @@ struct RecordsPage: View {
     /// 弹层打开时读一次的偏好：单日详情里训练简报要用（见 workoutContext）
     /// 默认值不读盘：@State 的初始值每次重建页面都会算一遍。只在每次开弹层时读（见 onChange(of: sheet?.id)）
     @State private var sheetMemory = UserMemory()
-    @State private var showingPaywall = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     private let calendar = Calendar.current
     private var allowsAI: Bool { AIAccess.isAvailable && aiConsentRaw != AIConsent.denied.rawValue }
-    /// 14 天、30 天节奏人人都能看；全部个人规律是会员的（演示模式也全开），免费只看第一条
-    private var showsAllPatterns: Bool { model.isDemo || Membership.shared.hasProInsights }
 
     private enum Sheet: Identifiable {
         case dayDetail(DayRecord)
@@ -129,11 +126,7 @@ struct RecordsPage: View {
                 Color.clear.frame(height: 44)
             }
         }
-        // 规律解锁行会唤起付费墙：进入记录页时先备好价格和试用徽章
-        .task(id: showsAllPatterns) {
-            if !showsAllPatterns { await Membership.shared.loadPlans() }
-        }
-        .onChange(of: sheet != nil || showingPaywall) { _, presented in isSheetPresented = presented }
+        .onChange(of: sheet != nil) { _, presented in isSheetPresented = presented }
         .onChange(of: model.monthReviewOpenRequest) {
             guard let latest = model.monthReviews.first else { return }
             sheet = .monthReview(latest)
@@ -146,10 +139,6 @@ struct RecordsPage: View {
         .onChange(of: dismissSheetRequest) {
             nextSheet = nil
             sheet = nil
-            showingPaywall = false
-        }
-        .sheet(isPresented: $showingPaywall) {
-            PaywallView(reason: .patterns)
         }
         .onChange(of: sheet?.id) { _, _ in
             if let sheet {
@@ -319,9 +308,9 @@ struct RecordsPage: View {
                     }
                 }
             } else {
-                let visible = showsAllPatterns ? patterns : Array(patterns.prefix(1))
+                // 个人规律人人都能全看：会员卖的是比赛计划，不锁留存的东西
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(visible.enumerated()), id: \.element.id) { idx, pattern in
+                    ForEach(Array(patterns.enumerated()), id: \.element.id) { idx, pattern in
                         if idx > 0 {
                             Rectangle()
                                 .fill(.white.opacity(0.08))
@@ -339,39 +328,6 @@ struct RecordsPage: View {
                         } else {
                             patternRow(pattern, tappable: false)
                         }
-                    }
-                    // 真有没显示的规律才引导解锁：只有这一条时，开通了页面也不会变
-                    let hidden = patterns.count - visible.count
-                    if hidden > 0 {
-                        Rectangle()
-                            .fill(.white.opacity(0.08))
-                            .frame(height: 0.5)
-                            .padding(.vertical, 11)
-                        Button {
-                            showingPaywall = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "lock.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .opacity(0.75)
-                                // 不写条数：最多只藏一两条，写出来显得小气
-                                Text(L10n.pick(
-                                    zhHans: "更多个人规律 · 会员解锁",
-                                    zhHant: "更多個人規律 · 會員解鎖",
-                                    en: "More body patterns · Pro"
-                                ))
-                                    .font(.footnote.weight(.medium))
-                                    .opacity(0.85)
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 4)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .opacity(0.45)
-                            }
-                            .frame(minHeight: 34)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressScaleButtonStyle())
                     }
                 }
             }

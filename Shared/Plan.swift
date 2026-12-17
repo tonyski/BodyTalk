@@ -11,8 +11,10 @@ struct UserMemory: Codable, Sendable, Equatable {
     var daysPerWeek: Int?
     /// 伤病和限制，例如「右膝旧伤，不跳」
     var limits: String?
+    /// 定下的一场比赛（会员）：在训练偏好「备赛」里定，和其他偏好一起同步
+    var race: RaceGoal? = nil
 
-    var isEmpty: Bool { goal == nil && daysPerWeek == nil && limits == nil }
+    var isEmpty: Bool { goal == nil && daysPerWeek == nil && limits == nil && race == nil }
 
     /// 合并更新：只覆盖这次说到的项，空字符串表示清除这一项。
     func merging(goal: String?, daysPerWeek: Int?, limits: String?) -> UserMemory {
@@ -38,6 +40,11 @@ struct UserMemory: Codable, Sendable, Equatable {
         }
         if let limits {
             lines.append(L10n.pick(zhHans: "限制：\(limits)", zhHant: "限制：\(limits)", en: "Limits: \(limits)"))
+        }
+        if let race {
+            let day = Fmt.localized(race.raceDay.startOfDay(), template: "yMMMd")
+            lines.append(L10n.pick(zhHans: "比赛：\(race.race.title)，\(day)", zhHant: "比賽：\(race.race.title)，\(day)",
+                                   en: "Race: \(race.race.title), \(day)"))
         }
         return lines
     }
