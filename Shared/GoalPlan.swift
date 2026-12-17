@@ -124,16 +124,19 @@ enum GoalPlanner {
         return .ready(weeks: weeks)
     }
 
-    /// 近 4 周（不含今天）平均每周正式跑步几分钟
-    static func baseMinutes(from workouts: [WorkoutEntry], today: Date, calendar: Calendar = .current) -> Int {
-        let todayKey = DayKey(today, calendar: calendar)
-        let from = todayKey.adding(days: -28)
-        let total = workouts.reduce(0.0) { sum, workout in
-            guard workout.sport == .running, workout.isFormal else { return sum }
-            let day = DayKey(workout.date, calendar: calendar)
-            return from <= day && day < todayKey ? sum + workout.minutes : sum
+    /// 每天正式跑步几分钟：那天练得最久的是跑步，就把那天的正式训练分钟都算进去
+    static func runMinutes(in days: [DayRecord]) -> [DayKey: Int] {
+        var result: [DayKey: Int] = [:]
+        for day in days where day.workoutSports?.first == .running {
+            if let minutes = day.workoutMinutes, minutes > 0 { result[day.dayKey] = minutes }
         }
-        return Int((total / 4).rounded())
+        return result
+    }
+
+    /// 近 4 周（不含今天）平均每周跑几分钟
+    static func baseMinutes(runMinutes: [DayKey: Int], today: DayKey) -> Int {
+        let total = (1 ... 28).reduce(0) { $0 + (runMinutes[today.adding(days: -$1)] ?? 0) }
+        return Int((Double(total) / 4).rounded())
     }
 
     /// 计划一共几周：定目标那天到比赛那天，最多 16 周
@@ -238,6 +241,16 @@ enum GoalPlanner {
             result.append(GoalWeekActual(runMinutes: minutes, held: storms >= heldStormDays || resting))
         }
         return result
+    }
+
+    /// 同上，直接从每日记录读：雷雨看那天的天气，养病、生理期看那天挂的路牌
+    static func actuals(for goal: RaceGoal, today: DayKey, days: [DayRecord]) -> [GoalWeekActual] {
+        let resting: Set<Condition> = [.sick, .period]
+        return actuals(
+            for: goal, today: today, runMinutes: runMinutes(in: days),
+            stormDays: Set(days.filter { $0.summary.weather == .storm }.map(\.dayKey)),
+            restingDays: Set(days.filter { $0.summary.condition.map(resting.contains) == true }.map(\.dayKey))
+        )
     }
 
     private static func isBehind(_ actual: GoalWeekActual, target: Int) -> Bool {

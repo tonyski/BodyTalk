@@ -109,15 +109,9 @@ struct GoalPlanTests {
         #expect(GoalPlanner.week(containing: today, in: weeks)?.index == 2)
     }
 
-    @Test func baseMinutesAveragesFormalRunsOverFourWeeks() {
-        let calendar = Calendar(identifier: .gregorian)
-        let today = created.startOfDay(in: calendar)
-        let run = { (daysAgo: Int, minutes: Double, sport: Profile.Sport) in
-            WorkoutEntry(date: calendar.date(byAdding: .day, value: -daysAgo, to: today)!, minutes: minutes,
-                         intensity: 1, sport: sport)
-        }
-        let workouts = [run(1, 40, .running), run(10, 40, .running), run(20, 40, .running),
-                        run(30, 40, .running), run(2, 60, .cycling), run(0, 30, .running)]
-        #expect(GoalPlanner.baseMinutes(from: workouts, today: today, calendar: calendar) == 30)
+    @Test func baseMinutesAveragesRunsOverFourWeeksBeforeToday() {
+        let runs = [created.adding(days: -1): 40, created.adding(days: -10): 40, created.adding(days: -20): 40,
+                    created.adding(days: -30): 40, created: 30]
+        #expect(GoalPlanner.baseMinutes(runMinutes: runs, today: created) == 30)
     }
 }
