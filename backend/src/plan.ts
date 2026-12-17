@@ -11,6 +11,9 @@ interface PlanValidation {
   originalDays: PlanDay[];
   trainingDays?: number;
   intensityLimits: Record<string, "rest" | "easy">;
+  // Whether this edits an existing week. A new week can still carry locked days (race-plan runs), so
+  // "no original days" no longer means "new week". Older clients omit it; for them it is original-days-empty.
+  adjustment?: boolean;
 }
 
 const intensities = new Set(["rest", "easy", "moderate", "hard"]);
@@ -31,7 +34,7 @@ function planTitle(value: string): string {
 
 export function planValidation(value: unknown): PlanValidation | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { editableDates, originalDays, trainingDays, intensityLimits = {} } = value as Partial<PlanValidation>;
+  const { editableDates, originalDays, trainingDays, intensityLimits = {}, adjustment } = value as Partial<PlanValidation>;
   if (!Array.isArray(editableDates) || editableDates.length < 1 || editableDates.length > 7 ||
       !editableDates.every((day) => typeof day === "string" && dayPattern.test(day)) ||
       new Set(editableDates).size !== editableDates.length || !Array.isArray(originalDays) ||
@@ -41,10 +44,11 @@ export function planValidation(value: unknown): PlanValidation | undefined {
       (trainingDays !== undefined && (!Number.isInteger(trainingDays) || trainingDays < 0 || trainingDays > 7)) ||
       !intensityLimits || typeof intensityLimits !== "object" || Array.isArray(intensityLimits) ||
       Object.entries(intensityLimits).some(([date, limit]) =>
-        !editableDates.includes(date) || (limit !== "rest" && limit !== "easy"))) {
+        !editableDates.includes(date) || (limit !== "rest" && limit !== "easy")) ||
+      (adjustment !== undefined && typeof adjustment !== "boolean")) {
     return undefined;
   }
-  return { editableDates, originalDays, trainingDays, intensityLimits };
+  return { editableDates, originalDays, trainingDays, intensityLimits, adjustment };
 }
 
 // "unchanged": a valid adjustment that keeps every editable day as it was. The app says the plan
@@ -56,7 +60,7 @@ export function checkPlan(days: unknown, validation: PlanValidation | undefined)
   // Older clients only send the model prompt.
   if (!validation) return days.length > 0 ? "ok" : "invalid";
 
-  const { editableDates, originalDays, trainingDays, intensityLimits } = validation;
+  const { editableDates, originalDays, trainingDays, intensityLimits, adjustment } = validation;
   const allowed = new Set(editableDates);
   const original = new Map(originalDays.map((day) => [day.date, day]));
   const proposed = new Map<string, PlanDay>();
@@ -82,7 +86,7 @@ export function checkPlan(days: unknown, validation: PlanValidation | undefined)
 
   // A new plan must fill every editable day. An adjustment is told to return only the days it changes, so an
   // empty list (or only locked days) means "keep the original": it is checked below like any other result.
-  if (original.size === 0 && proposed.size !== allowed.size) return "invalid";
+  if (!(adjustment ?? original.size > 0) && proposed.size !== allowed.size) return "invalid";
   const changed = new Set<string>();
   for (const [date, day] of proposed) {
     const old = original.get(date);

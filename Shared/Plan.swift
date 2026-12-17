@@ -11,7 +11,7 @@ struct UserMemory: Codable, Sendable, Equatable {
     var daysPerWeek: Int?
     /// 伤病和限制，例如「右膝旧伤，不跳」
     var limits: String?
-    /// 定下的一场比赛（会员）：在训练偏好「备赛」里定，和其他偏好一起同步
+    /// 定下的一场比赛（会员）：在训练页「⋯」里定，和其他偏好一起同步
     var race: RaceGoal? = nil
 
     var isEmpty: Bool { goal == nil && daysPerWeek == nil && limits == nil && race == nil }
@@ -41,7 +41,8 @@ struct UserMemory: Codable, Sendable, Equatable {
         if let limits {
             lines.append(L10n.pick(zhHans: "限制：\(limits)", zhHant: "限制：\(limits)", en: "Limits: \(limits)"))
         }
-        if let race {
+        // 比完的比赛不再告诉偶人，不让它接着当成在备赛
+        if let race, race.raceDay >= DayKey(Date()) {
             let day = Fmt.localized(race.raceDay.startOfDay(), template: "yMMMd")
             lines.append(L10n.pick(zhHans: "比赛：\(race.race.title)，\(day)", zhHant: "比賽：\(race.race.title)，\(day)",
                                    en: "Race: \(race.race.title), \(day)"))
@@ -140,12 +141,14 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     var isDefaultSession: Bool? = nil
     /// 不带时区的日历日主键；旧安排没有时按 `date` 回退推导
     var dayKey: DayKey? = nil
+    /// 比赛计划里的比赛那天：按身体天气也不改（见 `PlanAdjuster.adjust`）
+    var isRace: Bool? = nil
     /// 这天练得怎样：只在内存里，由 `WeekPlan.withProgress` 从每日记录现算，不落盘、不进 iCloud
     var progress: Progress? = nil
 
     /// 只存「排了什么」。旧 plan.json 里的 doneMinutes、recordedMinutes 等进度字段解码时忽略
     enum CodingKeys: String, CodingKey {
-        case date, title, minutes, intensity, sport, isDefaultSession, dayKey
+        case date, title, minutes, intensity, sport, isDefaultSession, dayKey, isRace
     }
 
     var id: Date { date }
@@ -347,10 +350,12 @@ struct WeekPlan: Codable, Sendable, Equatable {
         let a = items[idxA], b = items[idxB]
         next[idxA] = PlanItem(
             date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity, sport: b.sport,
-            isDefaultSession: b.isDefaultSession, dayKey: a.resolvedDayKey(in: calendar), progress: a.progress)
+            isDefaultSession: b.isDefaultSession, dayKey: a.resolvedDayKey(in: calendar), isRace: b.isRace,
+            progress: a.progress)
         next[idxB] = PlanItem(
             date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity, sport: a.sport,
-            isDefaultSession: a.isDefaultSession, dayKey: b.resolvedDayKey(in: calendar), progress: b.progress)
+            isDefaultSession: a.isDefaultSession, dayKey: b.resolvedDayKey(in: calendar), isRace: a.isRace,
+            progress: b.progress)
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
@@ -373,6 +378,8 @@ struct WeekPlan: Codable, Sendable, Equatable {
             sport: resolvedSport,
             isDefaultSession: draft.isDefaultSession,
             dayKey: current.resolvedDayKey(in: calendar),
+            // 比赛那天只改了时长还是比赛；改成别的项目或休息就不是了
+            isRace: current.isRace == true && !isRest && resolvedSport == .running ? true : nil,
             progress: current.progress
         )
         return WeekPlan(items: next, createdAt: createdAt)
@@ -463,12 +470,14 @@ struct PlanDraft: Sendable, Equatable {
         let isAdjustment: Bool
         let trainingDays: Int?
         let intensityLimits: [Date: PlanIntensity]
+        /// 比赛计划定死的那几天跑步（落在能改的日子里的）：排课不碰它们，只排别的日子
+        let fixed: [PlanItem]
         let calendar: Calendar
 
         init(
             original: WeekPlan?, now: Date, trainingDays: Int? = nil,
             nextWorkoutOnly: Bool = false, protectedDates: Set<Date> = [], weather: Weather? = nil,
-            calendar: Calendar = .current
+            fixed: [PlanItem] = [], calendar: Calendar = .current
         ) {
             let today = calendar.startOfDay(for: now)
             self.original = original
@@ -477,16 +486,24 @@ struct PlanDraft: Sendable, Equatable {
             let current = original.flatMap { $0.isOver(today: today, calendar: calendar) ? nil : $0 }
             isAdjustment = current != nil
             self.trainingDays = trainingDays
+            let candidates: [Date]
             if let current {
                 let editable = current.items.filter {
                     $0.date >= today && !$0.trained && $0.recordedMinutes == nil && !protectedDates.contains($0.date)
                 }
-                dates = nextWorkoutOnly
+                candidates = nextWorkoutOnly
                     ? editable.first { $0.intensity != .rest }.map { [$0.date] } ?? []
                     : editable.map(\.date)
             } else {
-                dates = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+                candidates = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
             }
+            let editable = Set(candidates)
+            // 只改下一练时那一天就是要改的，不锁；这周还没安排时「下一练」也是排整周，照样锁比赛跑步
+            let fixed = nextWorkoutOnly && current != nil ? [] : fixed.filter { editable.contains($0.date) }
+            self.fixed = fixed
+            let fixedDates = Set(fixed.map(\.date))
+            let dates = candidates.filter { !fixedDates.contains($0) }
+            self.dates = dates
             if let weather, weather == .storm || weather == .showers,
                let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) {
                 let limit: PlanIntensity = weather == .storm ? .rest : .easy
@@ -497,15 +514,23 @@ struct PlanDraft: Sendable, Equatable {
             }
         }
 
-        var lockedTrainingDays: Int {
-            guard isAdjustment, let original else { return 0 }
+        /// 不归这次排的日子：调整时原安排里改不了的那几天，再加上比赛计划定死的跑步
+        var lockedItems: [PlanItem] {
+            let fixedDates = Set(fixed.map(\.date))
             let editable = Set(dates)
-            return original.items.count { !editable.contains($0.date) && $0.intensity != .rest }
+            let kept = (isAdjustment ? original?.items ?? [] : []).filter {
+                !editable.contains($0.date) && !fixedDates.contains($0.date)
+            }
+            return (kept + fixed).sorted { $0.date < $1.date }
+        }
+
+        var lockedTrainingDays: Int {
+            lockedItems.count { $0.intensity != .rest }
         }
 
         var canMeetTrainingDays: Bool {
             guard let trainingDays else { return true }
-            let cycleSize = isAdjustment ? original?.items.count ?? dates.count : dates.count
+            let cycleSize = isAdjustment ? original?.items.count ?? dates.count : dates.count + fixed.count
             let available = dates.count { intensityLimits[$0] != .rest }
             let maximum = min(lockedTrainingDays + available, cycleSize == 7 ? 6 : cycleSize)
             return trainingDays >= lockedTrainingDays && trainingDays <= maximum
@@ -513,9 +538,15 @@ struct PlanDraft: Sendable, Equatable {
 
         func draft(from proposal: WeekPlan, note: String?) throws -> PlanDraft {
             let allowed = Set(dates)
-            let proposed = proposal.items.filter { allowed.contains($0.date) }
+            // 比赛计划定了跑步的这几天之外，别的日子排到跑步也只轻松跑：一周跑多少由比赛计划定，模型改不了
+            let proposed = proposal.items.filter { allowed.contains($0.date) }.map { item in
+                guard !fixed.isEmpty, item.intensity != .rest, item.resolvedSport == .running else { return item }
+                let session = Profile.Sport.running.defaultSession(for: .easy)
+                return PlanItem(date: item.date, title: session.title, minutes: session.minutes, intensity: .easy,
+                                sport: .running, isDefaultSession: true, dayKey: item.dayKey)
+            } + fixed
             guard !proposed.isEmpty else { throw ValidationError.incomplete }
-            if !isAdjustment, proposed.count != dates.count {
+            if !isAdjustment, proposed.count != dates.count + fixed.count {
                 throw ValidationError.incomplete
             }
             let existing = isAdjustment ? original?.items ?? [] : []
@@ -527,12 +558,12 @@ struct PlanDraft: Sendable, Equatable {
                     || candidate.intensity != old.intensity || candidate.resolvedSport != old.resolvedSport
             }.map(\.date))
             guard !changedDates.isEmpty else { throw ValidationError.empty }
-            guard proposed.allSatisfy({ $0.intensity == .rest || $0.minutes != nil }) else {
+            guard proposed.allSatisfy({ $0.intensity == .rest || $0.minutes != nil || $0.isRace == true }) else {
                 throw ValidationError.invalidSchedule
             }
             let items = isAdjustment ? existing.map { item in
                 changedDates.contains(item.date) ? replacements[item.date] ?? item : item
-            } : proposed
+            } : proposed.sorted { $0.date < $1.date }
             guard items.allSatisfy({ item in
                 guard let limit = intensityLimits[item.date] else { return true }
                 return item.intensity == .rest || item.intensity == limit
@@ -624,6 +655,8 @@ enum PlanAdjuster {
     static func adjust(
         _ item: PlanItem, weather: Weather, mood: Mood? = nil, condition: Condition? = nil, sport: Profile.Sport
     ) -> Today {
+        // 比赛那天照比赛来：身体天气只影响偶人那句话的语气（配速别冲），不把比赛改成休息或轻松跑
+        if item.isRace == true { return Today(planned: item, action: item.text, adjustedMinutes: nil) }
         if restsOn(weather), item.intensity != .rest {
             return Today(
                 planned: item,
@@ -847,8 +880,11 @@ enum PlanTemplate {
             throw PlanDraft.ValidationError.invalidSchedule
         }
 
+        // 比赛计划定了跑步的那几天之外，先排别的项目；只练跑步的，别的日子也是跑（落到安排上会降成轻松跑）
+        let others = sports.filter { $0 != .running }
+        let pool = target.fixed.isEmpty || (others.isEmpty && customSports.isEmpty) ? sports : others
         let sample = make(
-            daysPerWeek: remaining, sports: sports, customSports: customSports,
+            daysPerWeek: remaining, sports: pool, customSports: customSports,
             today: target.today, avoidHard: avoidHard, calendar: target.calendar
         )
         let workouts = sample.items.filter { $0.intensity != .rest }
@@ -856,9 +892,7 @@ enum PlanTemplate {
             (available[index * available.count / remaining], workouts[index])
         })
         let allowed = Set(target.dates)
-        let lockedHardDays = Set((target.original?.items ?? []).filter {
-            !allowed.contains($0.date) && $0.intensity == .hard
-        }.map(\.date))
+        let lockedHardDays = Set(target.lockedItems.filter { !allowed.contains($0.date) && $0.intensity == .hard }.map(\.date))
         let items = target.dates.map { date -> PlanItem in
             let key = DayKey(date, calendar: target.calendar)
             guard let workout = training[date] else {

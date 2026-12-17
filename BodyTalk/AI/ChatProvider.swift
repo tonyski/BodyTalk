@@ -236,7 +236,6 @@ struct ChatProvider: AIProvider {
             )
         }
 
-        if let race = await PlanService.raceWeekHint(now: target.today) { user += race }
         user += PlanService.draftScope(target)
         let validation = PlanValidation(target)
         let content = try await complete(
@@ -258,10 +257,8 @@ struct ChatProvider: AIProvider {
         }
         let parsed = try WeekPlan.parse(arguments: object, today: target.today, calendar: target.calendar,
                                         original: target.isAdjustment ? target.original : nil)
-        // 新排一周时按比赛计划压住跑量；调整只改得了几天，不动
-        let plan = target.isAdjustment ? parsed : await PlanService.applyingRace(to: parsed, byAI: true, now: target.today)
         let note = UserMemory.clean(object["note"] as? String ?? "")
-        return try target.draft(from: plan, note: note)
+        return try target.draft(from: parsed, note: note)
     }
 
     func ask(_ question: String, history: [ChatMessage], isWorkoutReview: Bool) -> AsyncThrowingStream<String, Error> {
@@ -392,16 +389,22 @@ struct ChatProvider: AIProvider {
         let originalDays: [Day]
         let trainingDays: Int?
         let intensityLimits: [String: PlanIntensity]
+        /// 是不是在改已有的一周：新排一周也可能带着比赛定死的跑步，后台不能再拿「有没有原有安排」来猜
+        let adjustment: Bool
 
         init(_ target: PlanDraft.Target) {
             func dateKey(_ date: Date) -> String { Fmt.isoDate(date, timeZone: target.calendar.timeZone) }
             editableDates = target.dates.map(dateKey)
-            originalDays = (target.isAdjustment ? target.original?.items ?? [] : []).map {
+            // 比赛计划定死的跑步也当成「原有的、改不了的」交给后台，训练天数一起数
+            let fixed = Dictionary(target.fixed.map { ($0.date, $0) }, uniquingKeysWith: { $1 })
+            let base = target.isAdjustment ? (target.original?.items ?? []).map { fixed[$0.date] ?? $0 } : target.fixed
+            originalDays = base.map {
                 Day(date: dateKey($0.date), title: $0.displayTitle, intensity: $0.intensity,
                     minutes: $0.minutes, sport: $0.resolvedSport)
             }
             trainingDays = target.trainingDays
             intensityLimits = Dictionary(uniqueKeysWithValues: target.intensityLimits.map { (dateKey($0.key), $0.value) })
+            adjustment = target.isAdjustment
         }
     }
 

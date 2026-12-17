@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 演示模式切换：顶栏左边的小胶囊，点开在它下面落下一块半透明面板。
+/// 演示模式切换：顶栏左边的「演示」，点开在它下面落下一块半透明面板。
 /// 三页模式挂在 HomePager 顶栏外层，未开放三页时挂在 TodayView 顶栏。
 ///
 /// 不用系统 Menu：系统菜单弹出、收起都有一拍停顿，选完还要等数据读完标签才变，
@@ -13,7 +13,7 @@ struct DemoMenuButton: View {
     @State private var closeTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// 胶囊上显示的场景。选了「退出演示」后胶囊马上会淡出，这期间不显示「关闭」
+    /// 按钮上显示的场景。选了「退出演示」后按钮马上会淡出，这期间不显示「关闭」
     private var shown: DemoScenario {
         let scenario = model.displayedDemoScenario
         return scenario == .off ? model.demoScenario : scenario
@@ -27,27 +27,22 @@ struct DemoMenuButton: View {
             withAnimation(openAnimation) { isOpen.toggle() }
         } label: {
             HStack(spacing: 4) {
-                // 英文三个标签更宽，带图标的胶囊会压到「Records」：英文只留字和箭头，场景展开面板再看
+                // 英文三个标签更宽，带图标会压到「Records」：英文只留字和箭头，场景展开面板再看
                 if !L10n.isEnglish {
                     Image(systemName: shown.switcherSymbol)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .contentTransition(.symbolEffect(.replace))
                 }
-                // 胶囊只说「演示」：它是「你在看演示」的标记，三页顶栏一直在。具体哪个场景看图标、展开面板再看。
+                // 只说「演示」：它是「你在看演示」的标记，三页顶栏一直在。具体哪个场景看图标、展开面板再看。
                 // 写场景名（「雷雨」）时紧挨着首页大标题像个天气筛选器，「只有手机」还会顶到「记录」
                 Text(L10n.pick(zhHans: "演示", zhHant: "示範", en: "Demo"))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .rotationEffect(.degrees(isOpen ? -180 : 0))
             }
-            .font(.footnote.weight(.medium))
+            // 不垫胶囊：和右边的齿轮一样只是白字白图标，左边和页面标题对齐；展开时靠箭头翻转示意
+            .font(.subheadline.weight(.semibold))
             .lineLimit(1)
-            .opacity(0.9)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .skyChip(in: Capsule())
-            // 面板展开时再压深一点，和训练页「⋯」一样
-            .background(.black.opacity(isOpen ? 0.08 : 0), in: Capsule())
             .animation(openAnimation, value: shown)
             .frame(minHeight: 44)
             .contentShape(Rectangle())

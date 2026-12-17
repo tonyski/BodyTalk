@@ -529,7 +529,6 @@ enum Prompts {
             - 一周至少留一天完全休息，两个高强度日之间至少隔一天；一周总量最多比平时加一成。
             - 如果附了个人身体规律，排课时避开诱发规律，并在 note 里顺口点明。
             - 有 user_limits（伤病限制）时必须避开相关动作。
-            - 如果附了 race_week（用户在为一场比赛按计划练），这周按它排：跑步总分钟数接近但不超过 target_run_minutes，其中一次长距离跑 long_run_minutes 分钟；key_session 为 moderate 时排一节节奏跑，hard 时排一节间歇跑，easy 时全是轻松跑。比赛周把 race_day 那天排成比赛（title 写比赛项目），比赛前两天只轻松跑或休息。这时一周总量以 target_run_minutes 为准，数字不要改。
             - 如果附了用户的调整要求，在当前安排基础上顺着改。
             - note 说清楚排课或调整的核心依据，不提技术词，不复述 7 天清单。
             """
@@ -551,7 +550,6 @@ enum Prompts {
             - 一週至少留一天完全休息，兩個高強度日之間至少隔一天；一週總量最多比平時加一成。
             - 如果附了個人身體規律，排課時避開誘發規律，並在 note 裡順口點明。
             - 有 user_limits（傷病限制）時必須避開相關動作。
-            - 如果附了 race_week（使用者在為一場比賽按計畫練），這週按它排：跑步總分鐘數接近但不超過 target_run_minutes，其中一次長距離跑 long_run_minutes 分鐘；key_session 為 moderate 時排一節節奏跑，hard 時排一節間歇跑，easy 時全是輕鬆跑。比賽週把 race_day 那天排成比賽（title 寫比賽項目），比賽前兩天只輕鬆跑或休息。這時一週總量以 target_run_minutes 為準，數字不要改。
             - 如果附了使用者的調整要求，在目前安排基礎上順著改。
             - note 說清楚排課或調整的核心依據，不提技術詞，不複述 7 天清單。
             """
@@ -573,7 +571,6 @@ enum Prompts {
             - Include at least 1 full rest day per week and never place two hard days back to back; keep weekly volume within +10% of usual.
             - If personal body patterns are included, schedule around triggers and briefly mention it in note.
             - Respect user_limits (injuries/restrictions).
-            - If race_week is included (the user is training for a race), build this week from it: total running minutes close to but not above target_run_minutes, including one long run of long_run_minutes; key_session moderate means one tempo run, hard means one interval session, easy means all easy runs. In race week, put the race on race_day (title = the race) and keep the 2 days before it easy or rest. Here target_run_minutes sets the weekly volume; don't change the numbers.
             - If an adjustment request is provided, adapt from the current plan accordingly.
             - Keep note clear and jargon-free without listing all 7 days.
             """
@@ -810,32 +807,6 @@ enum Prompts {
         payload.user_goal = memory.goal
         payload.user_limits = memory.limits
         return try encode(payload)
-    }
-
-    /// 比赛计划里这一周的骨架（会员）：排这周安排时附上，模型按它排、不改数字
-    static func raceWeekJSON(goal: RaceGoal, week: GoalWeek, weekCount: Int) throws -> String {
-        struct RaceWeek: Encodable {
-            let race: String
-            let race_day: String
-            let week: Int
-            let of_weeks: Int
-            let phase: String
-            let target_run_minutes: Int
-            let long_run_minutes: Int?
-            let key_session: String
-            let is_race_week: Bool
-        }
-        return try encode(RaceWeek(
-            race: goal.race == .tenK ? "10k" : "half_marathon",
-            race_day: goal.raceDay.rawValue,
-            week: week.index + 1,
-            of_weeks: weekCount,
-            phase: week.isRecovery ? "recovery" : week.phase.rawValue,
-            target_run_minutes: week.targetMinutes,
-            long_run_minutes: week.longRunMinutes,
-            key_session: week.keySession.rawValue,
-            is_race_week: week.index == weekCount - 1
-        ))
     }
 
     static func weekJSON(for week: [DailySummary]) throws -> String {

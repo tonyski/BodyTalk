@@ -15,51 +15,61 @@ enum PlanService {
         current(now: now)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
     }
 
-    /// 比赛计划（会员）：定了比赛、还没比完时，整份计划和今天在第几周。过完的周按每日记录算实际跑了多少
-    struct Race: Sendable, Equatable {
-        let goal: RaceGoal
-        let weeks: [GoalWeek]
-        let actuals: [GoalWeekActual]
-        let today: DayKey
-        /// 今天所在的那一周；计划还没开始是 nil
-        var week: GoalWeek? { GoalPlanner.week(containing: today, in: weeks) }
-    }
-
-    static func race(now: Date = Date()) -> Race? {
+    /// 比赛计划（会员）：定了比赛、比完 7 天以内时的整份计划。过完的周按每日记录算实际跑了多少
+    static func race(now: Date = Date()) -> GoalPlan? {
         let today = DayKey(now)
-        guard let goal = debugRace(today: today) ?? SharedStore.loadMemory().race, goal.raceDay >= today else { return nil }
-        let actuals = GoalPlanner.actuals(for: goal, today: today, days: SharedStore.loadDays(demo: demo))
-        return Race(goal: goal, weeks: GoalPlanner.weeks(for: goal, actuals: actuals), actuals: actuals, today: today)
+        guard let goal = debugRace(today: today) ?? SharedStore.loadMemory().race,
+              today <= goal.raceDay.adding(days: finishedDays) else { return nil }
+        let runs = GoalPlanner.runMinutes(in: SharedStore.loadDays(demo: demo))
+        return GoalPlanner.plan(for: goal, runMinutes: runs, today: today)
     }
 
-    /// 调试：演示模式下 `-debug.race tenK|half` 直接挂一场 9 周后的比赛、已经练了 3 周，不用先去偏好里定
-    private static func debugRace(today: DayKey) -> RaceGoal? {
+    /// 比完以后训练页的「跑完了」留几天；过了就自己收起
+    static let finishedDays = 7
+
+    /// 比赛计划正在管排课：会员（或演示）、定了比赛、还没比完
+    @MainActor
+    static func activeRace(now: Date = Date()) -> GoalPlan? {
+        guard demo || Membership.shared.hasProFeatures, let race = race(now: now), !race.isFinished else { return nil }
+        return race
+    }
+
+    /// 定、改、不跑了都从这里存：比赛只记在偏好里这一处。
+    /// 调试挂的那场比赛只管刚打开时有一场可看，存过一次就让位给存的这场，不然「取消比赛」「再备一场」都像没反应
+    static func saveRace(_ race: RaceGoal?) {
+        var memory = SharedStore.loadMemory()
+        memory.race = race
+        SharedStore.saveMemory(memory)
         #if DEBUG
-        guard demo, let raw = UserDefaults.standard.string(forKey: "debug.race"), let race = RaceGoal.Race(rawValue: raw)
-        else { return nil }
-        return RaceGoal(race: race, raceDay: today.adding(days: 7 * 9 - 3), baseMinutes: 110, createdOn: today.adding(days: -21))
-        #else
-        return nil
+        debugRaceReleased = true
         #endif
     }
 
-    /// 排这周时附给模型的比赛计划这一周；没定比赛、计划还没开始，或不是会员时是 nil
-    @MainActor
-    static func raceWeekHint(now: Date = Date()) -> String? {
-        guard demo || Membership.shared.hasProFeatures, let race = race(now: now), let week = race.week,
-              let json = try? Prompts.raceWeekJSON(goal: race.goal, week: week, weekCount: race.weeks.count)
-        else { return nil }
-        return L10n.pick(zhHans: "\n比赛计划这一周（race_week）：", zhHant: "\n比賽計畫這一週（race_week）：",
-                         en: "\nRace plan this week (race_week): ") + json
+    /// 比完了要再备一场、或者过了 7 天：把这场比赛从偏好里拿掉
+    static func clearRace() {
+        saveRace(nil)
     }
 
-    /// 比赛计划把这份安排的量定死：本机排的照骨架重排跑步，偶人排的只往下压超出的分钟
-    @MainActor
-    static func applyingRace(to plan: WeekPlan, byAI: Bool, now: Date = Date()) -> WeekPlan {
-        guard demo || Membership.shared.hasProFeatures, let race = race(now: now), let week = race.week else { return plan }
-        return byAI
-            ? GoalPlanner.capped(plan, week: week, today: race.today)
-            : GoalPlanner.shaped(plan, goal: race.goal, week: week, today: race.today)
+    /// 存着的比赛已经比完 7 天以上：拿掉，不让偶人再当成还在备赛
+    static func clearRaceIfStale(now: Date = Date()) {
+        guard let goal = SharedStore.loadMemory().race,
+              DayKey(now) > goal.raceDay.adding(days: finishedDays) else { return }
+        clearRace()
+    }
+
+    #if DEBUG
+    nonisolated(unsafe) private static var debugRaceReleased = false
+    #endif
+
+    /// 调试：演示模式下 `-debug.race tenK|half` 直接挂一场 9 周后的比赛、已经练了 3 周，不用先去「⋯」里定
+    private static func debugRace(today: DayKey) -> RaceGoal? {
+        #if DEBUG
+        guard demo, !debugRaceReleased, let raw = UserDefaults.standard.string(forKey: "debug.race"), let race = RaceGoal.Race(rawValue: raw)
+        else { return nil }
+        return RaceGoal(race: race, raceDay: today.adding(days: 7 * 9 - 3), createdOn: today.adding(days: -21))
+        #else
+        return nil
+        #endif
     }
 
     /// 调整完和原安排一模一样（偶人或本机都觉得不用改）：照实说不用动，不说成「没调成」
@@ -68,6 +78,7 @@ enum PlanService {
                   en: "Your current plan already fits. No changes needed.")
     }
 
+    @MainActor
     static func draftTarget(
         now: Date = Date(), trainingDays: Int? = nil,
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
@@ -78,7 +89,14 @@ enum PlanService {
         let weather = summary.flatMap { Calendar.current.isDate($0.date, inSameDayAs: now) ? $0.weather : nil }
         return PlanDraft.Target(original: original, now: now, trainingDays: trainingDays,
                                 nextWorkoutOnly: nextWorkoutOnly, protectedDates: protectedDates(now: now, demo: demo),
-                                weather: weather)
+                                weather: weather, fixed: raceItems(now: now))
+    }
+
+    /// 比赛计划定死的跑步：从今天起两周内的，落不落在这次能改的日子里由 `PlanDraft.Target` 自己筛
+    @MainActor
+    private static func raceItems(now: Date) -> [PlanItem] {
+        guard let race = activeRace(now: now) else { return [] }
+        return race.sessions(from: race.today, through: race.today.adding(days: 13)).map { $0.item(for: race.goal.race) }
     }
 
     /// 今天已经记到正式训练或自己标了练完：今天的安排不再动。读每日记录，不另查「健康」
@@ -112,6 +130,10 @@ enum PlanService {
             " The resulting full plan must contain \($0) training days. Locked training days: \(target.lockedTrainingDays)."
         } ?? ""
         var scope = "\nEditable plan dates (yyyy-MM-dd): \(dateList(target.dates)). \(coach)\(count)"
+        if !target.fixed.isEmpty {
+            scope += " Race-plan runs are already fixed on \(dateList(target.fixed.map(\.date))); don't return those dates."
+                + " Don't schedule running on the other dates; use the user's other sports."
+        }
         let rest = target.dates.filter { target.intensityLimits[$0] == .rest }
         let easy = target.dates.filter { target.intensityLimits[$0] == .easy }
         if !rest.isEmpty { scope += " Required rest dates: \(dateList(rest))." }
@@ -126,6 +148,12 @@ enum PlanService {
         if !target.canMeetTrainingDays {
             // 选少了：过去的和今天已经练过的训练日改不了，天数不能比它们还少
             let locked = target.lockedTrainingDays
+            if let days = target.trainingDays, days < locked, !target.fixed.isEmpty {
+                return L10n.pick(
+                    zhHans: "备赛这几天要跑 \(locked) 次，至少选 \(locked) 天。",
+                    zhHant: "備賽這幾天要跑 \(locked) 次，至少選 \(locked) 天。",
+                    en: "Your race plan has \(locked) runs here, so pick at least \(locked) days.")
+            }
             if let days = target.trainingDays, days < locked {
                 return L10n.pick(
                     zhHans: "已经过去或练过的训练日有 \(locked) 天改不了，这周至少 \(locked) 天。",
@@ -171,9 +199,9 @@ enum PlanService {
     /// 写今天的一句话时附给模型的一行。
     static func copyHint(for day: DailySummary) -> String? {
         if let goal = SharedStore.loadMemory().race, goal.raceDay == DayKey(day.date) {
-            return L10n.pick(zhHans: "今天是用户的\(goal.race.title)比赛日，为比赛说一句",
-                             zhHant: "今天是使用者的\(goal.race.title)比賽日，為比賽說一句",
-                             en: "Today is the user's \(goal.race.title) race day; say something for the race")
+            return L10n.pick(zhHans: "今天是用户的\(goal.race.title)比赛日，为比赛说一句；身体天气不好就提醒别冲配速，跑完就好",
+                             zhHant: "今天是使用者的\(goal.race.title)比賽日，為比賽說一句；身體天氣不好就提醒別衝配速，跑完就好",
+                             en: "Today is the user's \(goal.race.title) race day; say something for the race. If body weather is poor, remind them not to push the pace and just finish")
         }
         guard let today = today(for: day) else { return nil }
         let planned = today.planned.text

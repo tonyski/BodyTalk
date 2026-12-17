@@ -28,7 +28,7 @@ struct HomePager: View {
     @State private var todaySheet = false
     @State private var trainingSheet = false
     @State private var showSettings = false
-    /// 记录页顶栏「来信」打开的历史信件列表
+    /// 记录页「来信」卡打开的历史信件列表
     @State private var showLettersArchive = false
     /// 当前居中浮现展示的那一封信；nil = 未展开
     @State private var activeLetter: Letter?
@@ -39,8 +39,6 @@ struct HomePager: View {
     @State private var letterOpenedFromArchive = false
     /// 正在等别的弹窗收起、马上要浮现的那封信：防止等待期间连点再排一封
     @State private var pendingLetterID: Letter.ID?
-    /// 点训练页顶栏右上角偏好胶囊时递增，交给 PlanPage 打开「训练偏好」以保留偏好变更提示与动画暂停
-    @State private var trainingProfileRequest = 0
     /// 打开周日来信前单向通知首页/训练页收起当前弹窗（避免 isSheetPresented 双向绑定打断 nextSheet 接力）
     @State private var dismissChildSheetsRequest = 0
     /// 三页刚开放时抑制一次初始滚动落位触发的多余震动
@@ -101,7 +99,8 @@ struct HomePager: View {
                                     model: model,
                                     page: pageBinding,
                                     isSheetPresented: $recordsSheet,
-                                    dismissSheetRequest: dismissChildSheetsRequest
+                                    dismissSheetRequest: dismissChildSheetsRequest,
+                                    onOpenLetters: openLetters
                                 )
                             } else {
                                 Color.clear
@@ -128,7 +127,6 @@ struct HomePager: View {
                                     model: model,
                                     page: pageBinding,
                                     isSheetPresented: $trainingSheet,
-                                    openProfileRequest: trainingProfileRequest,
                                     dismissSheetRequest: dismissChildSheetsRequest
                                 )
                             } else {
@@ -169,9 +167,7 @@ struct HomePager: View {
                     model: model,
                     scroll: scroll,
                     onSelectPage: { pageBinding.wrappedValue = $0 },
-                    onOpenSettings: { showSettings = true },
-                    onOpenTrainingProfile: { trainingProfileRequest += 1 },
-                    onOpenLetters: openLetters
+                    onOpenSettings: { showSettings = true }
                 )
                 .transition(.opacity)
             }
@@ -267,7 +263,7 @@ struct HomePager: View {
         return url.host == "week" ? .records : .today
     }
 
-    /// 顶栏「来信」：多封（含月度回顾）先列出来挑，只有一封直接展开
+    /// 记录页「来信」卡：多封（含月度回顾）先列出来挑，只有一封直接展开
     private func openLetters() {
         if model.letters.count + model.monthReviews.count > 1 {
             showLettersArchive = true
@@ -419,15 +415,11 @@ private struct PagerTopBar: View {
     let scroll: PagerScrollState
     let onSelectPage: (HomePage) -> Void
     let onOpenSettings: () -> Void
-    let onOpenTrainingProfile: () -> Void
-    let onOpenLetters: () -> Void
 
     var body: some View {
         let progress = scroll.progress
         let away = min(abs(progress - 1), 1)
         let topBarOpacity = Double(1 - min(away * 2, 1))
-        let recordsBarOpacity = Double(max(0, min(1, (0.5 - progress) * 2)))
-        let trainingBarOpacity = Double(max(0, min(1, (progress - 1.5) * 2)))
 
         ZStack {
             HStack(spacing: 0) {
@@ -440,33 +432,8 @@ private struct PagerTopBar: View {
                         .pagedVisibility(topBarOpacity)
                 }
                 Spacer()
-                ZStack(alignment: .trailing) {
-                    if model.hasLetters || !model.monthReviews.isEmpty {
-                        TopBarPillButton(
-                            icon: "envelope.fill",
-                            title: "来信",
-                            // 红点只为周日来信亮：新的月度回顾由记录页顶上那张卡提醒，同一屏不亮两个红点
-                            unread: model.hasUnreadLetter,
-                            // 列表里也有月度回顾：读屏说「来信」，不只说周日来信
-                            accessibilityLabel: model.hasUnreadLetter
-                                ? LocalizedStringKey(L10n.pick(zhHans: "来信，有新的", zhHant: "來信，有新的", en: "Letters, unread"))
-                                : LocalizedStringKey(L10n.pick(zhHans: "来信", zhHant: "來信", en: "Letters")),
-                            action: onOpenLetters
-                        )
-                        .pagedVisibility(recordsBarOpacity)
-                    }
-
-                    SettingsGearButton(action: onOpenSettings)
-                        .pagedVisibility(topBarOpacity)
-
-                    TopBarPillButton(
-                        icon: "slider.horizontal.3",
-                        title: "偏好",
-                        accessibilityLabel: "训练偏好",
-                        action: onOpenTrainingProfile
-                    )
-                    .pagedVisibility(trainingBarOpacity)
-                }
+                // 三页右上角都是设置：训练偏好收进训练页「⋯」，来信收进记录页的「来信」卡
+                SettingsGearButton(action: onOpenSettings)
             }
             .padding(.leading, 20)
             .padding(.trailing, 6)
@@ -500,50 +467,6 @@ struct SettingsGearButton: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("设置")
-    }
-}
-
-/// 记录页「来信」与训练页「偏好」共用的顶栏胶囊入口：样式对称，可选右上角未读小橙点。
-private struct TopBarPillButton: View {
-    let icon: String
-    let title: LocalizedStringKey
-    var unread = false
-    let accessibilityLabel: LocalizedStringKey
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.caption.weight(.semibold))
-                // 英文三个标签更宽，「Letters」「Preferences」会压到「Training」：英文只留图标，名字交给旁白
-                if !L10n.isEnglish {
-                    Text(title)
-                        .font(.footnote.weight(.semibold))
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .opacity(0.9)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .skyChip(in: Capsule())
-            .overlay(alignment: .topTrailing) {
-                if unread {
-                    Circle()
-                        .fill(Color.alert)
-                        .frame(width: 7, height: 7)
-                        .offset(x: 1, y: -1)
-                }
-            }
-            // 英文只剩图标时胶囊不到 44pt 宽，热区补够
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
-        // 补足到 20pt 右边距，与下方卡片右缘及左侧演示胶囊对称对齐
-        .padding(.trailing, 14)
-        .accessibilityLabel(accessibilityLabel)
     }
 }
 
@@ -589,12 +512,12 @@ struct TimeTabs: View {
                         .opacity(0.55 + 0.45 * closeness)
                         .overlay(alignment: .topTrailing) {
                             if tab.page == .records, recordsUnread {
-                                // 白点：和顶栏白字一套，比没选中的淡字亮就够；橙色红点留给记录页里的卡和「来信」
+                                // 白点：和顶栏白字一套，比没选中的淡字亮就够；橙色红点留给记录页里的卡
                                 Circle()
                                     .fill(.white)
                                     .frame(width: 5, height: 5)
-                                    // 英文「Records」撑满页签，点再往外就挨着「Today」了
-                                    .offset(x: L10n.isEnglish ? -1 : 3, y: 1)
+                                    // 英文「Records」撑满页签，点再往外就挨着「Today」了：不往外挪，往上提到字顶上面，不压「s」
+                                    .offset(x: L10n.isEnglish ? 1 : 3, y: L10n.isEnglish ? -4 : 1)
                                     .opacity(1 - closeness)
                             }
                         }
