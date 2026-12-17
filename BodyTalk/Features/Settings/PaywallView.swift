@@ -96,7 +96,15 @@ struct PaywallView: View {
                          en: "Free questions reset at \(usage.resetTime)")
     }
 
-    private enum Benefit { case goal, plan, ask }
+    private enum Benefit {
+        case plan, ask
+        var icon: String {
+            switch self {
+            case .plan: "calendar"
+            case .ask: "bubble.left.and.bubble.right"
+            }
+        }
+    }
 
     /// 一项权益在免费和会员下各是什么：都写成一两个字的量，放进同一行对着比
     private func entry(_ benefit: Benefit) -> (name: String, free: String, pro: String) {
@@ -110,11 +118,6 @@ struct PaywallView: View {
             let n = membership.usage?.freeQuestionsLimit ?? Membership.freeDailyQuestions
             return (L10n.pick(zhHans: "问问偶人", zhHant: "問問偶人", en: "Ask Dollman"),
                     L10n.pick(zhHans: "每天 \(n) 问", zhHant: "每天 \(n) 問", en: "\(n) a day"), unlimited)
-        case .goal:
-            // 免费也能定比赛、看倒推出来的几段；会员按这份计划一周周排到比赛那天
-            return (L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plan"),
-                    L10n.pick(zhHans: "预览", zhHant: "預覽", en: "Preview"),
-                    L10n.pick(zhHans: "全程", zhHant: "全程", en: "Full"))
         }
     }
 
@@ -175,9 +178,14 @@ struct PaywallView: View {
 
     /// 表下面一句「会员还有：全部个人规律、比赛计划」：小星星和会员表头同一颗，字和表头一样小
     private var extras: some View {
+        extrasLine(L10n.pick(zhHans: "会员还有：", zhHant: "會員還有：", en: "Also with Pro: "))
+    }
+
+    /// 付费墙和已开通会员页共用这一句，列的东西都来自 memberExtras，两边永远一致
+    private func extrasLine(_ lead: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "sparkles").font(.caption2.weight(.bold)).foregroundStyle(Self.warmAccent)
-            Text(L10n.pick(zhHans: "会员还有：", zhHant: "會員還有：", en: "Also with Pro: ") + L10n.list(memberExtras))
+            Text(lead + L10n.list(memberExtras))
         }
         .font(.footnote.weight(.medium))
         .foregroundStyle(.secondary)
@@ -611,27 +619,35 @@ struct PaywallView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 会员有哪几样：三格并排，图标、量（大）、名字（小），三格一样大。对外都不说上限次数
+    /// 会员有哪几样：和付费墙同一份清单。对比表那几样并排成格（图标、量、名字），会员独有的跟在下面一句话
+    /// 以后加会员功能只改 comparedBenefits / memberExtras，付费墙和这里一起变。对外都不说上限次数
     private func memberBenefits(compact: Bool) -> some View {
-        let items: [(Benefit, String)] = [(.goal, "flag.checkered"), (.plan, "calendar"), (.ask, "bubble.left.and.bubble.right")]
-        return HStack(spacing: 10) {
-            ForEach(items, id: \.1) { benefit, icon in
-                let row = entry(benefit)
-                VStack(spacing: compact ? 4 : 6) {
-                    Image(systemName: icon)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Self.warmAccent)
-                        .frame(height: 24)
-                    Text(row.pro).font(.headline)
-                    Text(row.name).font(.footnote).foregroundStyle(WhyStyle.text2)
+        VStack(spacing: compact ? 8 : 12) {
+            HStack(spacing: 10) {
+                ForEach(Self.comparedBenefits, id: \.self) { benefit in
+                    benefitTile(benefit, compact: compact)
                 }
-                .foregroundStyle(WhyStyle.text)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, compact ? 12 : 16)
-                .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityElement(children: .combine)
             }
+            extrasLine(L10n.pick(zhHans: "还解锁了：", zhHant: "還解鎖了：", en: "Also unlocked: "))
+                .padding(.horizontal, 4)
         }
+    }
+
+    private func benefitTile(_ benefit: Benefit, compact: Bool) -> some View {
+        let row = entry(benefit)
+        return VStack(spacing: compact ? 4 : 6) {
+            Image(systemName: benefit.icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Self.warmAccent)
+                .frame(height: 24)
+            Text(row.pro).font(.headline)
+            Text(row.name).font(.footnote).foregroundStyle(WhyStyle.text2)
+        }
+        .foregroundStyle(WhyStyle.text)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, compact ? 12 : 16)
+        .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     /// 还没开通：没开偶人 AI 先请他开（同意后顺手和后台确认）；开了就是确认中的转圈或「再确认一次」
