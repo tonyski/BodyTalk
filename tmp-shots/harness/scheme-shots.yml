@@ -1,0 +1,10 @@
+  BodyTalkShots:
+    build:
+      targets:
+        BodyTalk: all
+        BodyTalkShotsUITests: [test]
+        BodyTalkShotsHostTests: [test]
+    test:
+      targets:
+        - BodyTalkShotsUITests
+        - BodyTalkShotsHostTests
