@@ -505,11 +505,21 @@ struct PlanPage: View {
 
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
-        // 还没安排时：左边标题和那句话，右边「开启这一周」按钮，和整块文字上下居中
-        return HStack(alignment: .center, spacing: 16) {
-            headerText(weathers: weathers, lastFinished: lastFinished)
-            if plan == nil, !isGeneratingPlan, preview == nil {
-                startTile(continuing: lastFinished != nil)
+        // 还没安排时：左边标题和那句话，右边「开启这一周」按钮，和整块文字上下居中。
+        // 定了比赛时，倒计时小胶囊单独占标题上面一行，不和按钮挤
+        return VStack(alignment: .leading, spacing: 0) {
+            if let race {
+                RaceCountdownChip(goal: race.goal, weeks: race.weeks, today: race.today) {
+                    sheet = .racePlan(race)
+                }
+                .padding(.leading, -4)
+                .padding(.top, -6)
+            }
+            HStack(alignment: .center, spacing: 16) {
+                headerText(weathers: weathers, lastFinished: lastFinished)
+                if plan == nil, !isGeneratingPlan, preview == nil {
+                    startTile(continuing: lastFinished != nil)
+                }
             }
         }
         // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
@@ -539,13 +549,7 @@ struct PlanPage: View {
 
     private func headerText(weathers: [Date: Weather], lastFinished: WeekPlan?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let race {
-                RaceCountdownChip(goal: race.goal, weeks: race.weeks, today: race.today) {
-                    sheet = .racePlan(race)
-                }
-                .padding(.leading, -4)
-                .padding(.vertical, -6)
-            }
+
             HStack(alignment: .center, spacing: 8) {
                 // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
                 Text(plan != nil ? "这周的安排" : "这周还空着")

@@ -35,7 +35,16 @@ enum RaceGoalText {
         }
         let left = GoalPlanner.weeksLeft(to: goal.raceDay, from: today)
         return L10n.pick(zhHans: "还有 \(Self.weeks(left))", zhHant: "還有 \(Self.weeks(left))", en: "\(Self.weeks(left)) to go")
-            + " · " + current.phase.title
+            + " · " + phase(current, weekCount: weeks.count)
+    }
+
+    /// 一周叫什么：比赛周、回落的「缓一缓」，其余按阶段
+    static func phase(_ week: GoalWeek, weekCount: Int) -> String {
+        if week.index == weekCount - 1 {
+            return L10n.pick(zhHans: "比赛周", zhHant: "比賽週", en: "Race week")
+        }
+        if week.isRecovery { return L10n.pick(zhHans: "缓一缓", zhHant: "緩一緩", en: "Easy week") }
+        return week.phase.title
     }
 
     /// 「一共 10 周：打基础 4 周、加强 4 周、冲一下 1 周、减量 1 周」
@@ -94,6 +103,10 @@ struct RaceGoalSheet: View {
     private var dateRange: ClosedRange<Date> {
         let start = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
         return start ... (calendar.date(byAdding: .year, value: 1, to: start) ?? start)
+    }
+
+    private var weeksAway: Int {
+        GoalPlanner.weeksLeft(to: DayKey(date, calendar: calendar), from: today)
     }
 
     private var readiness: GoalPlanner.Readiness {
@@ -160,8 +173,11 @@ struct RaceGoalSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 SheetSectionHeader(title: L10n.pick(zhHans: "哪天比赛", zhHant: "哪天比賽", en: "Race day"))
                 DatePicker(selection: $date, in: dateRange, displayedComponents: .date) {
-                    Text(RaceGoalText.day(DayKey(date, calendar: calendar)))
+                    // 日子本身在右边的按钮上，左边说离现在多久
+                    Text(L10n.pick(zhHans: "\(RaceGoalText.weeks(weeksAway))后", zhHant: "\(RaceGoalText.weeks(weeksAway))後",
+                                   en: "In \(RaceGoalText.weeks(weeksAway))"))
                         .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 8)
@@ -330,11 +346,7 @@ struct RacePlanSheet: View {
     }
 
     private func phaseLine(_ week: GoalWeek) -> String {
-        if week.index == weeks.count - 1 {
-            return L10n.pick(zhHans: "比赛周", zhHant: "比賽週", en: "Race week")
-        }
-        if week.isRecovery { return L10n.pick(zhHans: "缓一缓", zhHant: "緩一緩", en: "Easy week") }
-        return week.phase.title
+        RaceGoalText.phase(week, weekCount: weeks.count)
     }
 
     private func amountLine(_ week: GoalWeek, actual: GoalWeekActual?) -> String {

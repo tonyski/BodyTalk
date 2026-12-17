@@ -112,7 +112,7 @@ struct TrainingView: View {
         _customSports = State(initialValue: profile?.custom ?? [])
         _addedSports = State(initialValue: (profile?.custom ?? []).filter { !Profile.customPresets.contains($0) })
         _goal = State(initialValue: goal)
-        _race = State(initialValue: memory.race.flatMap { $0.raceDay < DayKey(Date()) ? nil : $0 })
+        _race = State(initialValue: PlanService.race()?.goal)
         _addedGoals = State(initialValue: goal.isEmpty || Self.goalPresets.contains(goal) ? [] : [goal])
         _selectedLimits = State(initialValue: parsedLimits.presets.union(parsedLimits.custom))
         _addedLimits = State(initialValue: parsedLimits.custom)
@@ -169,7 +169,7 @@ struct TrainingView: View {
         .sheet(isPresented: $showingRaceSheet) {
             RaceGoalSheet(current: race, baseMinutes: Self.recentRunMinutes()) { saved in
                 race = saved
-                if saved != nil { goal = Self.racePreset }
+                goal = saved == nil ? "" : Self.racePreset
                 saveMemory(discardCopy: true)
             }
         }
@@ -244,9 +244,9 @@ struct TrainingView: View {
                                          en: "\(title). Tap Race prep to change it.")
                     },
                     isSelected: { goal == $0 }) { option in
-            // 「备赛」点开就是定一场比赛；定过比赛的，再点是改或者不跑了，不直接取消
-            if option == Self.racePreset {
-                if goal != option { goal = option }
+            // 「备赛」点开就是定一场比赛，定好了才选上；定过比赛的，再点是改或者不跑了。
+            // 以前只选了「备赛」、没定比赛的，照常点一下取消
+            if option == Self.racePreset, race != nil || goal != option {
                 showingRaceSheet = true
                 return
             }
