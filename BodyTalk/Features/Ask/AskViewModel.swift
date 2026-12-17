@@ -47,13 +47,6 @@ final class AskViewModel {
     private var shownThisRound: [String] = []
     /// 选项旁边的一行提示：没换出来、今天换不了了
     private(set) var note: String?
-    /// 改完「训练偏好」后钉在最前面的那一个：出新选项、换一批时都留着，直到用户问了下一个问题
-    private var pinned: SuggestedQuestion?
-    /// 新出的一组选项：钉住的那个放最前面
-    private func withPinned(_ list: [SuggestedQuestion]) -> [SuggestedQuestion] {
-        guard let pinned else { return list }
-        return [pinned] + list.filter { $0.text != pinned.text }
-    }
     /// AI 出不了选项时（没开通、没连上、次数用完）用的本地推荐问题，按当天天气写好的
     var fallback: [String] = []
 
@@ -66,14 +59,14 @@ final class AskViewModel {
         let mode = demo ? "demo:\(DemoScenario.current.rawValue)" : "live"
         let record = SharedStore.loadDays(demo: demo).last
         let today = record?.summary
-        let calendar = Calendar.current
-        let todayWorkoutID = SharedStore.loadRecentTraining(demo: demo)?.workouts?
-            .first { !$0.isIgnored && $0.isFormal && calendar.isDateInToday($0.date) }?.id ?? "-"
-        let marked = record?.markedDone.map { $0 ? "1" : "0" } ?? "-"
+        // 今天练没练读每日记录：正式训练分钟数和自己标的
+        let todayRecord = record.flatMap { Calendar.current.isDateInToday($0.id) ? $0 : nil }
+        let workoutMinutes = todayRecord?.workoutMinutes.map(String.init) ?? "-"
+        let marked = todayRecord?.markedDone.map { $0 ? "1" : "0" } ?? "-"
         return [Fmt.isoDate(Date()), L10n.code, mode, fallback.joined(),
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
                 today?.condition?.rawValue ?? "-",
-                todayWorkoutID, marked].joined(separator: "|")
+                workoutMinutes, marked].joined(separator: "|")
     }
 
     /// 当天的对话缓存在内存里：下拉关掉再打开还能接着看，不必防误关。跨天或切演示时自动失效。
@@ -140,7 +133,6 @@ final class AskViewModel {
         turns = []
         options = []
         shownThisRound = []
-        pinned = nil
         note = nil
         if persistsSession { Self.sessionCache = nil }
         if let reviewKey { Self.reviewCache[reviewKey] = nil }
@@ -168,7 +160,6 @@ final class AskViewModel {
         stopSuggesting()
         options = []
         shownThisRound = []
-        pinned = nil
         let intent = planIntent ?? (turns.last?.failed == true && turns.dropLast().last?.text == question
             ? turns.dropLast().last?.planIntent : nil)
         // 重问同一句（「再问一次」、开通会员后接着问）时，气泡沿用原来的短说法
@@ -321,7 +312,7 @@ final class AskViewModel {
         let avoid = refresh ? Array(shownThisRound.suffix(15)) : []
         // 出的时候只放出好后还会留着的：开场的头两个本地问题、钉住的那个；其余位置由页面放骨架，
         // 不先放一会儿就被换掉的问题，免得正要点时被换走
-        options = withPinned(refresh ? previous : isOpening ? Array(localLeft.prefix(2)) : [])
+        options = refresh ? previous : isOpening ? Array(localLeft.prefix(2)) : []
         isSuggesting = true
         isRefreshing = refresh
         suggesting = Task { [weak self] in
@@ -345,7 +336,7 @@ final class AskViewModel {
                 if !fresh.isEmpty {
                     let quick = isOpening && !refresh ? Array(localLeft.prefix(2)) : []
                     let quickTexts = Set(quick.map(\.text))
-                    var list = self.withPinned(quick + fresh.filter { !quickTexts.contains($0.text) })
+                    var list = quick + fresh.filter { !quickTexts.contains($0.text) }
                     // 复盘下面已经有排课入口：去掉排课类问题，少了的用本地问题补上，仍凑满 3 个
                     if self.offersWorkoutPlan {
                         list = list.filter { $0.planIntent == nil }
@@ -366,7 +357,7 @@ final class AskViewModel {
                             : L10n.pick(zhHans: "今天换不了了，先从这几个里挑", zhHant: "今天換不了了，先從這幾個裡挑", en: "No more refreshes today — pick from these"))
                         : L10n.pick(zhHans: "这批没想出来，过会儿再点", zhHant: "這批沒想出來，過會兒再點", en: "Came up empty — try again in a bit")
                 } else {
-                    self.options = self.withPinned(localLeft)
+                    self.options = localLeft
                     // 首次出选项超时/断网回落本地后，仍保留「换一批」供网络恢复时重试
                     self.canRefresh = !limited
                     if self.options.isEmpty {
@@ -381,15 +372,6 @@ final class AskViewModel {
             }
             self.suggesting = nil
         }
-    }
-
-    /// 改完「训练偏好」回来：把「按刚改的重排」放到选项最前面，改了就能马上用上。
-    /// 这时选项可能还在出：记下来，出好时也放在最前面
-    func pin(_ option: String, planIntent: PlanIntent? = nil) {
-        // 今天的次数用完了：改偏好后的「按刚改的重排」点了也答不了，不放
-        guard turns.last?.blocked == nil else { return }
-        pinned = SuggestedQuestion(text: option, planIntent: planIntent)
-        options = withPinned(options)
     }
 
     /// 撞上免费额度、等开通会员的那一问：开通后接着发它
@@ -450,8 +432,8 @@ final class AskViewModel {
             return
         }
 
-        if let planIntent {
-            await makeDraft(for: question, intent: planIntent, history: history, answerID: id)
+        if planIntent != nil {
+            await makeDraft(for: question, history: history, answerID: id)
             return
         }
         // 模型每查完一项本地数据，依据卡片就立刻出现
@@ -525,12 +507,10 @@ final class AskViewModel {
         update(stream.turnID) { $0.text += text }
     }
 
-    private func makeDraft(for question: String, intent: PlanIntent, history: [ChatMessage], answerID: UUID) async {
+    /// 复盘后「调整下一练」：只改下一练，算一次调整。排整周只在训练页
+    private func makeDraft(for question: String, history: [ChatMessage], answerID: UUID) async {
         let demo = TodayPipeline.isDemo
-        let nextWorkout = intent == .nextWorkout
-        let daysPerWeek = SharedStore.loadMemory().daysPerWeek
-        let target = PlanService.draftTarget(trainingDays: nextWorkout ? nil : daysPerWeek,
-                                             nextWorkoutOnly: nextWorkout, usesWeatherLimits: true, demo: demo)
+        let target = PlanService.draftTarget(nextWorkoutOnly: true, usesWeatherLimits: true, demo: demo)
         if let reason = PlanService.draftBlockReason(target) {
             update(answerID) {
                 $0.text = reason
@@ -539,19 +519,19 @@ final class AskViewModel {
             return
         }
         let profile = SharedStore.loadProfile()
+        // 天数跟着这份安排现在的样子走（和训练页「让偶人调」一样）
         let days = target.original?.items.filter { $0.intensity != .rest }.count
-        let preferredDays = daysPerWeek ?? 3
-        let trainingDays = target.trainingDays ?? (target.isAdjustment ? days ?? preferredDays : preferredDays)
-        // AI 排课次数用完（已知或撞上）：和训练页一样，直接按偏好在本机排一份，说一声。
-        // 只调下一练算调整：免费用户的调整和排课共用一次性的那几次
+        let trainingDays = target.trainingDays ?? days ?? SharedStore.loadMemory().daysPerWeek ?? 3
+        // AI 调整次数用完（已知或撞上）：和训练页一样，直接按偏好在本机排一份，说一声。
+        // 免费用户的调整和排课共用一次性的那几次
         func planLocally() {
             update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays) }
         }
-        if !demo, nextWorkout ? Membership.shared.aiAdjustsUsedUp : Membership.shared.aiPlansUsedUp {
+        if !demo, Membership.shared.aiAdjustsUsedUp {
             planLocally()
             return
         }
-        let context = nextWorkout ? history.suffix(2).map(\.content).joined(separator: "\n") : ""
+        let context = history.suffix(2).map(\.content).joined(separator: "\n")
         let request = context.isEmpty ? question : question + "\n" + String(context.prefix(1500))
         // 用掉了一次或撞上额度：刷新剩余次数，训练页的排课弹窗就是准的
         defer { if !demo { Task { await Membership.shared.loadUsage() } } }
@@ -559,7 +539,7 @@ final class AskViewModel {
             let draft = try await AIAccess.provider().generateWeekPlan(
                 sports: profile?.sports ?? [], customSports: profile?.custom ?? [],
                 daysPerWeek: trainingDays,
-                adjustment: request, target: target, countsAsAdjustment: nextWorkout
+                adjustment: request, target: target, countsAsAdjustment: true
             )
             guard !Task.isCancelled, TodayPipeline.isDemo == demo else { return }
             update(answerID) {

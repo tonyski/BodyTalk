@@ -664,45 +664,57 @@ struct SportTileGrid: View {
     let isSelected: (Profile.Sport) -> Bool
     let onSelect: (Profile.Sport) -> Void
 
-    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
-
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-    }
-
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: SportTile.columns, spacing: 8) {
             ForEach(sports) { sport in
-                let selected = isSelected(sport)
-                let shape = RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous)
-                Button { onSelect(sport) } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: sport.symbol)
-                            .font(.body.weight(selected ? .semibold : .medium))
-                            .frame(height: tileIconHeight)
-                            .accessibilityHidden(true)
-                        Text(sport.title)
-                            .font(.footnote.weight(selected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.68)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 11)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(selected ? Color.onAccent : .primary)
-                    .background {
-                        if selected {
-                            shape.fill(Color.accentColor)
-                        } else {
-                            Color.clear.sheetCard(in: shape)
-                        }
-                    }
-                    .contentShape(shape)
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                SportTile(icon: sport.symbol, title: sport.title, selected: isSelected(sport)) { onSelect(sport) }
             }
         }
+    }
+}
+
+/// 一格训练类型：图标在上、名字在下。虚线格是「＋ 自定义」这类添加入口
+struct SportTile: View {
+    let icon: String
+    let title: String
+    let selected: Bool
+    var dashed = false
+    let action: () -> Void
+
+    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
+
+    static let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.body.weight(selected ? .semibold : .medium))
+                    .frame(height: tileIconHeight)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.footnote.weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(selected ? Color.onAccent : (dashed ? .secondary : .primary))
+            .background {
+                if selected {
+                    shape.fill(Color.accentColor)
+                } else if dashed {
+                    shape.strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                } else {
+                    Color.clear.sheetCard(in: shape)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -891,18 +903,14 @@ struct TwoLineCardButton: View {
     }
 }
 
-/// 训练页顶部「最近这一练」：今天或昨天练过才出现，点开看恢复、吃喝与下次建议
+/// 训练页顶部「刚练完的这一练」：今天练过才出现，点开看恢复、吃喝与下次建议
 struct LatestWorkoutReviewCard: View {
     let workout: RecentTraining.RecordedWorkout
     let onTap: () -> Void
 
-    private var isToday: Bool { Calendar.current.isDateInToday(workout.date) }
-
+    /// 只有今天练完的才挂在这里（见 WorkoutRecovery.latestReviewable）
     private var title: String {
-        let day = isToday
-            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
-            : L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "Yesterday")
-        var parts = [day, workout.name, workout.durationText]
+        var parts = [L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today"), workout.name, workout.durationText]
         if let distance = workout.distanceText { parts.append(distance) }
         return parts.joined(separator: " · ")
     }
@@ -1070,7 +1078,6 @@ struct RecentWorkoutsSheet: View {
     let onAskReview: (WorkoutReviewRequest) -> Void
     let onToggleIgnore: (_ id: String, _ ignored: Bool) -> Void
     let onDeleteManual: (_ id: String) -> Void
-    var onQuickLog: (() -> Void)? = nil
 
     @State private var toggleCount = 0
     @State private var selectedWorkout: RecentTraining.RecordedWorkout?
@@ -1092,7 +1099,7 @@ struct RecentWorkoutsSheet: View {
     /// 自己标了「没练」的日子天数、时长都不算（那天分钟数记为 0），次数、距离也跳过，一张卡里口径一致
     private var summary: [MetricItem] {
         guard let recent else { return [] }
-        let countedDays = Set(recent.days.filter { $0.minutes > 0 }.map { calendar.startOfDay(for: $0.date) })
+        let countedDays = Set(recent.days.filter(\.didTrain).map { calendar.startOfDay(for: $0.date) })
         let formal = workouts.filter {
             !$0.isIgnored && $0.isFormal && countedDays.contains(calendar.startOfDay(for: $0.date))
         }
@@ -1217,11 +1224,8 @@ struct RecentWorkoutsSheet: View {
         .listSectionSpacing(2)
         .readingList()
         .sensoryFeedback(.selection, trigger: toggleCount)
-        .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil) {
-            if let onQuickLog {
-                SheetHeaderButton(title: L10n.pick(zhHans: "记一次", zhHant: "記一次", en: "Log Workout"), action: onQuickLog)
-            }
-        }
+        // 只看记录：补记走训练页「⋯ → 记一次训练」或长按那一天
+        .sheetHeader(Text("近 7 天训练记录"), subtitle: L10n.isEnglish ? L10n.t("近 7 天") : nil)
         // 点一条在同一个弹层里推进详情，不再叠一个弹层；在详情里点「问偶人」由训练页收起弹层再打开对话
         .navigationDestination(item: $selectedWorkout) { workout in
             WorkoutDetailView(

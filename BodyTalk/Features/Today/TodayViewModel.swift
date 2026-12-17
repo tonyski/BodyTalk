@@ -284,10 +284,10 @@ final class TodayViewModel {
     }
 
     /// 根据当天天气给 3 个推荐问题：一个训练、一个看数据、一个生活里的事（吃、睡、作息），
-    /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）；有安排时，「排」换成「调」。
+    /// 让人知道不只能问训练。今天练完了，把生活那一问换成练后恢复（已经在问吃的就不换）。
+    /// 训练那一问只问今天怎么练，不出「帮我排这周」：排课只在训练页
     var askSuggestions: [String] {
-        let planText = PlanService.planQuestion(hasPlan: plan != nil)
-        var base = weatherSuggestions(planText: planText)
+        var base = weatherSuggestions
         if isDoneToday, base.count == 3, snapshot?.summary.weather != .sunny {
             base[2] = L10n.pick(
                 zhHans: "今天练完怎么恢复？",
@@ -298,17 +298,17 @@ final class TodayViewModel {
         return base
     }
 
-    private func weatherSuggestions(planText: String) -> [String] {
+    private var weatherSuggestions: [String] {
         switch snapshot?.summary.weather {
         case .sunny:
             [
-                planText,
+                L10n.pick(zhHans: "今天练到多猛合适？", zhHant: "今天練到多猛合適？", en: "How hard should I go today?"),
                 L10n.pick(zhHans: "这周睡得怎么样？", zhHant: "這週睡得怎麼樣？", en: "How has my sleep been this week?"),
                 L10n.pick(zhHans: "练完吃点什么恢复快？", zhHant: "練完吃點什麼恢復快？", en: "What should I eat after working out?"),
             ]
         case .cloudy:
             [
-                planText,
+                L10n.pick(zhHans: "今天怎么练合适？", zhHant: "今天怎麼練合適？", en: "How should I train today?"),
                 L10n.pick(zhHans: "我最近身体压力大吗？", zhHant: "我最近身體壓力大嗎？", en: "Is my physical stress high lately?"),
                 L10n.pick(zhHans: "下午总犯困怎么办？", zhHant: "下午總犯睏怎麼辦？", en: "Why do I crash every afternoon?"),
             ]
@@ -532,23 +532,15 @@ final class TodayViewModel {
         WorkoutRecovery.Context(workouts: activeWorkouts, snapshot: snapshot, memory: memory)
     }
 
+    /// 给安排挂上进度（规则见 `WeekPlan.withProgress`）：存盘的安排只有「排了什么」
     func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
-        plan.updatingProgress(
-            with: activeWorkouts,
-            marks: days.byDate(\.markedDone),
-            weathers: days.byDate(\.summary.weather),
-            moods: days.byDate(\.summary.mood),
-            conditions: days.byDate(\.summary.condition),
-            sport: SharedStore.effectiveSport(demo: isDemo),
-            today: Date()
-        )
+        plan.withProgress(days: days, workouts: activeWorkouts, today: Date())
     }
 
-    /// 今天从「健康」里读到的有效训练（用于排课时感知「今天已经练过了」）
+    /// 今天记到的主要那场正式训练（用于排课时感知「今天已经练过了」、晚间那句话带上训练名）
     var todayActualWorkout: PlanTemplate.TodayWorkout? {
         guard let day = snapshot?.summary.date, markToday != false,
-              let main = TrainingDone.mainWorkout(
-                on: day, workouts: activeWorkouts, plannedSport: planToday?.planned.resolvedSport)
+              let main = TrainingDone.mainWorkout(on: day, workouts: activeWorkouts)
         else { return nil }
         return PlanTemplate.TodayWorkout(
             sport: main.workout.sport,
@@ -557,16 +549,10 @@ final class TodayViewModel {
         )
     }
 
-    /// 「健康」里记到的今天的训练分钟数，没记到或不够算练完（见 TrainingDone.counts）是 nil。直接看这次读到的原始数据。
-    /// 「今天」按首页显示的那一天算（和手动标记记在同一天上）；按天气调整后的目标时长判定，避免降级后仍按原时长卡门槛。
+    /// 今天记到的正式训练分钟数，不够算练了是 nil（规则见 TrainingDone）。只看记录，不看自己标的
     var doneMinutesToday: Int? {
-        guard let day = snapshot?.summary.date else { return nil }
-        return TrainingDone.minutes(
-            on: day,
-            workouts: activeWorkouts,
-            planned: planToday?.adjustedMinutes,
-            plannedSport: planToday?.planned.resolvedSport
-        )
+        guard let minutes = todayRecord?.workoutMinutes, TrainingDone.counts(Double(minutes)) else { return nil }
+        return minutes
     }
 
     /// 今天的建议是不是一项运动（雷雨天、安排里的休息日不是）
@@ -579,8 +565,8 @@ final class TodayViewModel {
         PlanAdjuster.effectiveIntensity(plan: planToday, condition: snapshot?.summary.condition)
     }
 
-    /// 今天练完了：自己标过就听自己的，没标就看「健康」。晚上也算（只是首页换个地方显示，见 TodayView）
-    var isDoneToday: Bool { markToday ?? (doneMinutesToday != nil) }
+    /// 今天练了（`DayRecord.trained`）。晚上也算（只是首页换个地方显示，见 TodayView）
+    var isDoneToday: Bool { todayRecord?.trained ?? false }
 
     /// 能不能长按标记，规则见 TrainingDone.canMark。规则本身不看几点（训练页晚上照样能标）；
     /// 首页晚间模式的建议换成了今晚的事，那里另外不给长按（见 TodayView.markDoneAction）
@@ -590,7 +576,11 @@ final class TodayViewModel {
     }
 
     /// 小组件和手表上要不要给建议打勾：和首页同一个口径，休息日、雷雨天练了也不打勾
-    var showsDoneOutside: Bool { isDoneToday && suggestsTraining }
+    var showsDoneOutside: Bool {
+        TrainingDone.completed(
+            trained: isDoneToday, weather: snapshot?.summary.weather,
+            plannedIntensity: planToday?.planned.intensity, condition: snapshot?.summary.condition)
+    }
 
     /// 今天有没有较重的有效训练（时长 ≥45 分钟、高强度或努力分 ≥7）：用于晚间收尾文案
     var todayTrainedHard: Bool {
@@ -622,6 +612,7 @@ final class TodayViewModel {
     /// 和心情一样不改天气，今天的安排和那句话要重写。过去的日子保持当天记下的样子
     func setCondition(_ condition: Condition?) async {
         guard let date = snapshot?.summary.date else { return }
+        if condition == nil { dismissHealthPeriod() }
         let span = condition.map { ConditionSpan.starting($0, on: date) }
         SharedStore.saveCondition(span, demo: isDemo)
         conditionSpan = span
@@ -629,13 +620,26 @@ final class TodayViewModel {
             $0.summary.condition = condition
             $0.discardCopy()
         }
-        await reloadReusingRaw()
+        // 第一次说「生理期」时问一次能不能读「健康」里的经期记录；答应了就重读，之后由记录自动挂上、摘掉
+        if condition == .period, !isDemo, await HealthKitSource().requestCycleIfNeeded() {
+            await load()
+        } else {
+            await reloadReusingRaw()
+        }
+    }
+
+    /// 今天是「生理期」，用户说结束了（好了、都没有）：这次经期不再按「健康」记录算。选别的（如生病）不算说结束。
+    /// 自己说的那段也要记：不然清掉那段后，「健康」里的记录会马上把「生理期」又算回来
+    private func dismissHealthPeriod() {
+        guard !isDemo, snapshot?.summary.condition == .period, let today = snapshot?.summary.date else { return }
+        UserDefaults.standard.set(today, forKey: CycleRules.dismissedDayKey)
     }
 
     /// 「都没有」：近期状态和心情一起取消。只写一次、只刷新一次，
     /// 免得分两步时第一次刷新只带上一半改动，偶人按半截结果开口
     func clearConditionAndMood() async {
         guard let date = snapshot?.summary.date else { return }
+        dismissHealthPeriod()
         SharedStore.saveCondition(nil, demo: isDemo)
         conditionSpan = nil
         SharedStore.update(date, demo: isDemo) {
@@ -664,7 +668,9 @@ final class TodayViewModel {
     /// 最近这阵子的第二天起，每天第一次打开先问一句「好点没」；说的当天不问
     var needsRecoveryAsk: Bool {
         guard let today = snapshot?.summary.date, let span = conditionSpan,
-              snapshot?.summary.condition == span.kind, span.since < today
+              snapshot?.summary.condition == span.kind, span.since < today,
+              // 按「健康」记录算出的生理期不在存着的那段里：记录停了自己就没了，不用每天问
+              span.covers(today)
         else { return false }
         return recoveryAskedDay != today
     }
@@ -934,8 +940,9 @@ final class TodayViewModel {
 
     private func applyPlan(_ state: PlanState) {
         let now = Date()
-        plan = state.plan.flatMap { $0.isOver(today: now) ? nil : $0 }
-        lastFinishedPlan = plan == nil ? state.plan.flatMap { PlanService.lastFinished($0, now: now) } : nil
+        let stored = state.plan.map(planWithProgress)
+        plan = stored.flatMap { $0.isOver(today: now) ? nil : $0 }
+        lastFinishedPlan = plan == nil ? stored.flatMap { PlanService.lastFinished($0, now: now) } : nil
         conditionSpan = state.condition
         sport = state.sport
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
@@ -947,18 +954,14 @@ final class TodayViewModel {
         let calendar = Calendar.current
         let today = snapshot.summary.date
         let active = workouts.filter { !ignored.contains($0.stableID) }
-        var minutesByDay: [Date: Double] = [:]
-        for workout in active {
-            minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
-        }
-        let marksByDay = records.byDate(\.markedDone)
+        // 每天的分钟数和练没练都直接读每日记录（正式训练，规则见 TrainingDone），不再从原始训练另算一遍
+        let recordsByKey = Dictionary(records.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
         let days: [RecentTraining.Day] = (0 ..< 7).reversed().compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            // 用户主动标了「没练」（markedDone == false）时，与上方计划行保持一致，不画柱子、不计入活跃天数
-            let unmarked = marksByDay[date] == false
-            let mins = unmarked ? 0 : Int((minutesByDay[date] ?? 0).rounded())
-            let marked = marksByDay[date] == true
-            return RecentTraining.Day(date: date, minutes: mins, markedDone: marked)
+            let record = recordsByKey[DayKey(date, calendar: calendar)]
+            // 自己标了「没练」时不画柱子、不计入天数，和训练页的安排一致
+            let mins = record?.markedDone == false ? 0 : record?.workoutMinutes ?? 0
+            return RecentTraining.Day(date: date, minutes: mins, markedDone: record?.markedDone == true)
         }
 
         let startOfWindow = calendar.date(byAdding: .day, value: -6, to: today) ?? today

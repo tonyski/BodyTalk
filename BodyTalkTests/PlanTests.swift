@@ -1,6 +1,51 @@
 import Foundation
 import Testing
 
+/// 测试用：照 TodayPipeline 的做法，把训练记录、自己标的、天气和近期状态写成每日记录（进度只从每日记录算）
+func testDayRecords(
+    on dates: [Date], workouts: [WorkoutEntry] = [], marks: [Date: Bool] = [:], weathers: [Date: Weather] = [:],
+    conditions: [Date: Condition] = [:], calendar: Calendar
+) -> [DayRecord] {
+    Set(dates.map { calendar.startOfDay(for: $0) }).sorted().map { date in
+        var summary = DailySummary(
+            date: date, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+            sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: weathers[date])
+        summary.condition = conditions[date]
+        var record = DayRecord(summary: summary)
+        record.markedDone = marks[date]
+        if let workout = SummaryBuilder.dailyWorkoutSummary(from: workouts, on: date, calendar: calendar) {
+            record.workoutMinutes = workout.minutes
+            record.workoutSports = workout.sports.isEmpty ? nil : workout.sports
+            record.workoutLabel = workout.label
+        }
+        return record
+    }
+}
+
+extension WeekPlan {
+    /// 测试用：先写成每日记录，再从每日记录挂上进度
+    func progressed(
+        with workouts: [WorkoutEntry], marks: [Date: Bool] = [:], weathers: [Date: Weather] = [:],
+        conditions: [Date: Condition] = [:], today: Date, calendar: Calendar
+    ) -> WeekPlan {
+        let records = testDayRecords(
+            on: items.map(\.date) + [today], workouts: workouts, marks: marks, weathers: weathers,
+            conditions: conditions, calendar: calendar)
+        return withProgress(days: records, workouts: workouts, today: today, calendar: calendar)
+    }
+
+    /// 测试用：到今天为止完成了几天、该练几天
+    func progress(
+        with workouts: [WorkoutEntry] = [], marks: [Date: Bool] = [:], weathers: [Date: Weather] = [:],
+        conditions: [Date: Condition] = [:], today: Date, calendar: Calendar
+    ) -> (done: Int, due: Int) {
+        let records = testDayRecords(
+            on: items.map(\.date) + [today], workouts: workouts, marks: marks, weathers: weathers,
+            conditions: conditions, calendar: calendar)
+        return progress(days: records, today: today, calendar: calendar)
+    }
+}
+
 struct PlanTests {
     private let calendar = Calendar(identifier: .gregorian)
     private var today: Date { calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) }
@@ -23,8 +68,10 @@ struct PlanTests {
     // MARK: AI 计划预览
 
     @Test func midweekPreviewKeepsCycleAndCompletedWorkout() throws {
-        let past = PlanItem(date: day(-3), title: "Run", minutes: 40, intensity: .easy, markedDone: true)
-        let doneToday = PlanItem(date: today, title: "Row", minutes: 30, intensity: .easy, recordedMinutes: 30)
+        let past = PlanItem(date: day(-3), title: "Run", minutes: 40, intensity: .easy,
+                            progress: .init(trained: true, markedDone: true))
+        let doneToday = PlanItem(date: today, title: "Row", minutes: 30, intensity: .easy,
+                                 progress: .init(trained: true, recordedMinutes: 30))
         let next = PlanItem(date: day(1), title: "Intervals", minutes: 40, intensity: .hard)
         let rest = PlanItem(date: day(2), title: "Rest", minutes: nil, intensity: .rest)
         let original = WeekPlan(items: [past, doneToday, next, rest], createdAt: day(-3))
@@ -70,7 +117,8 @@ struct PlanTests {
 
     @Test func offlineAdjustmentUsesOnlyRemainingWorkoutCount() throws {
         let completed = [-3, -1].map {
-            PlanItem(date: day($0), title: "Run", minutes: 35, intensity: .easy, markedDone: true)
+            PlanItem(date: day($0), title: "Run", minutes: 35, intensity: .easy,
+                     progress: .init(trained: true, markedDone: true))
         }
         let original = WeekPlan(
             items: (-3 ... 3).map { offset in
@@ -153,7 +201,8 @@ struct PlanTests {
     }
 
     @Test func draftChecksHardDaysAgainstLockedHistory() {
-        let yesterday = PlanItem(date: day(-1), title: "Intervals", minutes: 40, intensity: .hard, markedDone: true)
+        let yesterday = PlanItem(date: day(-1), title: "Intervals", minutes: 40, intensity: .hard,
+                                 progress: .init(trained: true, markedDone: true))
         let todayItem = PlanItem(date: today, title: "Easy", minutes: 40, intensity: .easy)
         let original = WeekPlan(items: [yesterday, todayItem], createdAt: day(-1))
         let target = PlanDraft.Target(original: original, now: today, calendar: calendar)
@@ -253,10 +302,11 @@ struct PlanTests {
             // 记录里有明天的（时区或者手动补录）也不提前算
             WorkoutEntry(date: day(1).addingTimeInterval(3600), minutes: 30, intensity: 1),
         ]
-        let updated = plan.updatingProgress(with: workouts, today: today, calendar: calendar)
-        #expect(updated.items.map(\.doneMinutes) == [32, nil, nil, nil])
+        let updated = plan.progressed(with: workouts, today: today, calendar: calendar)
+        #expect(updated.items.map(\.isDone) == [true, false, false, false])
+        #expect(updated.items.map(\.recordedMinutes) == [32, nil, nil, nil])
         // 今天还没练不算没完成：到今天为止该练 2 天，练了 1 天
-        #expect(updated.progress(today: today, calendar: calendar) == (1, 2))
+        #expect(plan.progress(with: workouts, today: today, calendar: calendar) == (1, 2))
     }
 
     @Test func manuallyMarkedDaysCountAsDone() {
@@ -267,21 +317,21 @@ struct PlanTests {
         ], createdAt: today)
         // 没戴表练的：「健康」里没有记录，用户自己标了昨天和今天；明天提前标的不算
         let marks = [day(-1): true, day(0): true, day(1): true]
-        let updated = plan.updatingProgress(with: [], marks: marks, today: today, calendar: calendar)
+        let updated = plan.progressed(with: [], marks: marks, today: today, calendar: calendar)
         #expect(updated.items.map(\.isDone) == [true, true, false])
-        #expect(updated.items.map(\.doneMinutes) == [nil, nil, nil])
-        #expect(updated.progress(today: today, calendar: calendar) == (2, 2))
+        #expect(updated.items.map(\.recordedMinutes) == [nil, nil, nil])
+        #expect(plan.progress(marks: marks, today: today, calendar: calendar) == (2, 2))
         // 没标的日子跟着「健康」：取消标记后再算一遍，就回到没练
-        #expect(updated.updatingProgress(with: [], today: today, calendar: calendar).items.map(\.isDone) == [false, false, false])
+        #expect(updated.progressed(with: [], today: today, calendar: calendar).items.map(\.isDone) == [false, false, false])
     }
 
     @Test func ownMarkOverridesHealth() {
         let plan = WeekPlan(items: [PlanItem(date: day(0), title: "跑", minutes: 30, intensity: .easy)], createdAt: today)
         let run = [WorkoutEntry(date: day(0).addingTimeInterval(3600 * 7), minutes: 30, intensity: 1)]
         // 「健康」记到了：算练完
-        #expect(plan.updatingProgress(with: run, today: today, calendar: calendar).items[0].isDone)
+        #expect(plan.progressed(with: run, today: today, calendar: calendar).items[0].isDone)
         // 自己标了没练（比如那条其实是散步）：听自己的
-        #expect(!plan.updatingProgress(with: run, marks: [day(0): false], today: today, calendar: calendar).items[0].isDone)
+        #expect(!plan.progressed(with: run, marks: [day(0): false], today: today, calendar: calendar).items[0].isDone)
     }
 
     @Test func planIsOverAfterItsLastDay() {
@@ -325,7 +375,7 @@ struct PlanTests {
 
     @Test func replacingSingleDayUpdatesTypeAndKeepsDoneState() {
         var original = PlanItem(date: day(0), title: "休息", minutes: nil, intensity: .rest)
-        original.markedDone = true
+        original.progress = .init(trained: true, markedDone: true)
         let plan = WeekPlan(items: [original, PlanItem(date: day(1), title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running)], createdAt: today)
 
         let edited = plan.replacing(
@@ -435,17 +485,16 @@ struct PlanProgressTests {
     private func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
 
     @Test func daysTurnedIntoRestByStormAreNotCountedAsMissed() {
-        var trained = PlanItem(date: day(-2), title: "跑", minutes: 30, intensity: .easy)
-        trained.doneMinutes = 30
+        let run = [WorkoutEntry(date: day(-2).addingTimeInterval(3600 * 8), minutes: 30, intensity: 1)]
         let plan = WeekPlan(items: [
-            trained,
+            PlanItem(date: day(-2), title: "跑", minutes: 30, intensity: .easy),
             PlanItem(date: day(-1), title: "间歇跑", minutes: 40, intensity: .hard),  // 雷雨，没练是对的
             PlanItem(date: day(0), title: "跑", minutes: 30, intensity: .easy),
         ], createdAt: today)
-        #expect(plan.progress(today: today, calendar: calendar) == (1, 2))
-        #expect(plan.progress(today: today, weathers: [day(-1): .storm], calendar: calendar) == (1, 1))
+        #expect(plan.progress(with: run, today: today, calendar: calendar) == (1, 2))
+        #expect(plan.progress(with: run, weathers: [day(-1): .storm], today: today, calendar: calendar) == (1, 1))
         // 阵雨只是降强度，没练还是算
-        #expect(plan.progress(today: today, weathers: [day(-1): .showers], calendar: calendar) == (1, 2))
+        #expect(plan.progress(with: run, weathers: [day(-1): .showers], today: today, calendar: calendar) == (1, 2))
     }
 
     @Test func stormKeepsPlannedRestAsIs() {
@@ -562,8 +611,7 @@ struct PlanTemplateTests {
             daysPerWeek: 3, sports: [.running, .strength], today: today, todayWorkout: doneToday, calendar: calendar
         )
         #expect(plan.items.count == 7)
-        #expect(plan.items[0].isDone == true)
-        #expect(plan.items[0].doneMinutes == 42)
+        #expect(plan.items[0].minutes == 42)
         #expect(plan.items[0].title == "跑步")
         #expect(plan.items.filter { $0.intensity != .rest }.count == 3)
 
@@ -587,15 +635,17 @@ struct TrainingDoneTests {
     private let calendar = Calendar(identifier: .gregorian)
     private var today: Date { calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) }
 
-    @Test func sumsOnlyThatDaysWorkouts() {
+    @Test func formalWorkoutsOnlyCountThatDay() {
         let workouts = [
             WorkoutEntry(date: today.addingTimeInterval(3600 * 7), minutes: 20.4, intensity: 1),
             WorkoutEntry(date: today.addingTimeInterval(3600 * 19), minutes: 25, intensity: 1),
             // 昨天深夜的不算今天
             WorkoutEntry(date: today.addingTimeInterval(-60), minutes: 30, intensity: 1),
+            // 手表自动记的短散步不是正式训练
+            WorkoutEntry(date: today.addingTimeInterval(3600 * 12), minutes: 20, intensity: 0.6, isCasualActivity: true),
         ]
-        #expect(TrainingDone.minutes(on: today, workouts: workouts, calendar: calendar) == 45)
-        #expect(TrainingDone.minutes(on: today, workouts: [], calendar: calendar) == nil)
+        #expect(TrainingDone.formalWorkouts(on: today, in: workouts, calendar: calendar).count == 2)
+        #expect(TrainingDone.mainWorkout(on: today, workouts: workouts, calendar: calendar)?.totalMinutes == 45)
     }
 
     @Test func mainWorkoutNeedsFifteenMinutesAndPicksLongest() {
@@ -612,62 +662,84 @@ struct TrainingDoneTests {
         #expect(main?.totalMinutes == 40)
     }
 
-    @Test func shortWorkoutsDoNotCountAsDone() {
-        let walk = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 10, intensity: 0.5)]
-        // 计划跑 40 分钟，走了 10 分钟：不算；计划 20 分钟：够一半，算
-        #expect(TrainingDone.minutes(on: today, workouts: walk, planned: 40, calendar: calendar) == nil)
-        #expect(TrainingDone.minutes(on: today, workouts: walk, planned: 20, calendar: calendar) == 10)
-        // 没有计划时长：至少 15 分钟
-        #expect(TrainingDone.minutes(on: today, workouts: walk, calendar: calendar) == nil)
-        #expect(TrainingDone.counts(15, planned: nil))
-        // 本周安排的进度用同一条规则
-        let plan = WeekPlan(items: [PlanItem(date: today, title: "跑", minutes: 40, intensity: .moderate)], createdAt: today)
-        #expect(plan.updatingProgress(with: walk, today: today, calendar: calendar).items[0].isDone == false)
+    /// 全 App 一条规则：自己标的优先；没标就看正式训练合计满不满 15 分钟，和安排了多久无关
+    @Test func recentWeekTotalsOnlyCountTrainedDays() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let recent = RecentTraining(days: [
+            .init(date: now, minutes: 40),
+            .init(date: now.addingTimeInterval(-86_400), minutes: 10),
+            .init(date: now.addingTimeInterval(-172_800), minutes: 0, markedDone: true),
+        ], loadText: nil, loadIsHigh: false)
+        #expect(recent.activeDays == 2)
+        #expect(recent.totalMinutes == 40)
+        #expect(recent.maxMinutes == 40)
     }
 
-    @Test func casualWalkDoesNotCheckOffStrengthPlanButCountsForWalkingPlan() {
+    @Test func oneRuleForWhetherADayCountsAsTrained() {
+        #expect(!TrainingDone.counts(14))
+        #expect(TrainingDone.counts(15))
+        // 日常活动单次满 25 分钟才算正式训练
+        #expect(!TrainingDone.isFormal(casual: true, minutes: 24))
+        #expect(TrainingDone.isFormal(casual: true, minutes: 25))
+        #expect(TrainingDone.isFormal(casual: false, minutes: 5))
+        // 误触开的几分钟不算正式训练
+        #expect(!TrainingDone.isFormal(casual: false, minutes: 4))
+
+        var record = DayRecord(summary: DailySummary(
+            date: today, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+            sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: .sunny))
+        #expect(!record.trained)
+        record.workoutMinutes = 20
+        #expect(record.trained)
+        record.markedDone = false
+        #expect(!record.trained)
+        record.workoutMinutes = nil
+        record.markedDone = true
+        #expect(record.trained)
+
+        // 安排里跑 40 分钟、练了 20 分钟：和首页一样算练了，不再按计划时长的一半卡
+        let run = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 20, intensity: 1)]
+        let plan = WeekPlan(items: [PlanItem(date: today, title: "跑", minutes: 40, intensity: .moderate)], createdAt: today)
+        #expect(plan.progressed(with: run, today: today, calendar: calendar).items[0].isDone)
+        // 计划 20 分钟拉伸、练了 10 分钟：不满 15 分钟，不算
+        let stretch = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 10, intensity: 0.5)]
+        let short = WeekPlan(items: [PlanItem(date: today, title: "拉伸", minutes: 20, intensity: .easy)], createdAt: today)
+        #expect(!short.progressed(with: stretch, today: today, calendar: calendar).items[0].isDone)
+    }
+
+    @Test func shortCasualWalkNeverCountsWhateverThePlan() {
         let casualWalk = [
             WorkoutEntry(
                 date: today.addingTimeInterval(3600 * 8), minutes: 20, intensity: 0.7,
                 sport: .walking, activityName: "步行", isCasualActivity: true
             ),
         ]
-        // 20 分钟自动散步不该勾掉 30 分钟力量训练，但会保留 recordedMinutes
-        let strengthPlan = WeekPlan(
-            items: [PlanItem(date: today, title: "全身力量", minutes: 30, intensity: .moderate, sport: .strength)],
-            createdAt: today
-        )
-        let strengthUpdated = strengthPlan.updatingProgress(with: casualWalk, today: today, calendar: calendar)
-        #expect(strengthUpdated.items[0].isDone == false)
-        #expect(strengthUpdated.items[0].recordedMinutes == 20)
-
-        // 计划本身就是徒步快走时，20 分钟步行正常打勾
-        let walkPlan = WeekPlan(
-            items: [PlanItem(date: today, title: "快走有氧", minutes: 30, intensity: .moderate, sport: .walking)],
-            createdAt: today
-        )
-        let walkUpdated = walkPlan.updatingProgress(with: casualWalk, today: today, calendar: calendar)
-        #expect(walkUpdated.items[0].isDone == true)
-        #expect(walkUpdated.items[0].doneMinutes == 20)
+        for sport in [Profile.Sport.strength, .walking] {
+            let plan = WeekPlan(
+                items: [PlanItem(date: today, title: "练", minutes: 30, intensity: .moderate, sport: sport)],
+                createdAt: today
+            )
+            let updated = plan.progressed(with: casualWalk, today: today, calendar: calendar)
+            #expect(updated.items[0].isDone == false)
+            #expect(updated.items[0].recordedMinutes == nil)
+        }
+        // 走够 25 分钟就是正式训练
+        let longWalk = [WorkoutEntry(
+            date: today.addingTimeInterval(3600 * 8), minutes: 30, intensity: 0.7,
+            sport: .walking, activityName: "步行", isCasualActivity: true)]
+        let plan = WeekPlan(items: [PlanItem(date: today, title: "力量", minutes: 30, intensity: .moderate, sport: .strength)], createdAt: today)
+        let walked = plan.progressed(with: longWalk, today: today, calendar: calendar).items[0]
+        #expect(walked.isDone)
+        #expect(walked.recordedMinutes == 30)
     }
 
-    @Test func weatherDowngradeLowersDoneThresholdAndRestOrStormNeverAutoChecks() {
-        // 原定 60 分钟节奏骑，阵雨降级为 30 分钟轻松骑；练了 20 分钟（≥ 30/2）应算完成
-        let ride = [WorkoutEntry(date: today.addingTimeInterval(3600 * 9), minutes: 20, intensity: 1, sport: .cycling, activityName: "骑行")]
+    @Test func restOrStormNeverAutoChecks() {
         let plan = WeekPlan(items: [
             PlanItem(date: today, title: "节奏骑", minutes: 60, intensity: .moderate, sport: .cycling),
         ], createdAt: today)
-        let showersUpdated = plan.updatingProgress(
-            with: ride, weathers: [today: .showers], sport: .cycling, today: today, calendar: calendar
-        )
-        #expect(showersUpdated.items[0].isDone == true)
-        #expect(showersUpdated.items[0].doneMinutes == 20)
-
         // 雷雨天改成了休息：即使练了 40 分钟，也只记录 recordedMinutes，不自动打绿勾
         let stormRun = [WorkoutEntry(date: today.addingTimeInterval(3600 * 9), minutes: 40, intensity: 1.4, sport: .running, activityName: "跑步")]
-        let stormUpdated = plan.updatingProgress(
-            with: stormRun, weathers: [today: .storm], sport: .cycling, today: today, calendar: calendar
-        )
+        let stormUpdated = plan.progressed(with: stormRun, weathers: [today: .storm], today: today, calendar: calendar)
         #expect(stormUpdated.items[0].isDone == false)
         #expect(stormUpdated.items[0].recordedMinutes == 40)
         #expect(stormUpdated.items[0].actualLabel == "跑步")
@@ -676,7 +748,7 @@ struct TrainingDoneTests {
         let restPlan = WeekPlan(items: [
             PlanItem(date: today, title: "休息", minutes: nil, intensity: .rest),
         ], createdAt: today)
-        let restUpdated = restPlan.updatingProgress(with: stormRun, today: today, calendar: calendar)
+        let restUpdated = restPlan.progressed(with: stormRun, today: today, calendar: calendar)
         #expect(restUpdated.items[0].isDone == false)
         #expect(restUpdated.items[0].recordedMinutes == 40)
     }
@@ -686,7 +758,7 @@ struct TrainingDoneTests {
         let plan = WeekPlan(items: [
             PlanItem(date: today, title: "全身力量", minutes: 45, intensity: .moderate, sport: .strength),
         ], createdAt: today)
-        let updated = plan.updatingProgress(with: run, today: today, calendar: calendar)
+        let updated = plan.progressed(with: run, today: today, calendar: calendar)
         #expect(updated.items[0].isDone == true)
         #expect(updated.items[0].switchedSport == true)
         #expect(updated.items[0].actualSport == .running)
@@ -763,6 +835,8 @@ struct RecentConditionTests {
         #expect(result.action == "轻柔拉伸 20 分钟")
         #expect(result.reason == .condition(.sore))
         #expect(!PlanAdjuster.adjust(item(.moderate), weather: .sunny, condition: .sore, sport: .running).changed)
+        // 阵雨天也是拉伸：酸痛降得比阵雨多，不能因为下雨反而给轻松跑
+        #expect(PlanAdjuster.adjust(item(.hard), weather: .showers, condition: .sore, sport: .running).action == "轻柔拉伸 20 分钟")
     }
 
     @Test func periodAndLateNightsSoftenHardOnly() {
@@ -788,7 +862,19 @@ struct RecentConditionTests {
         #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .sunny, mood: nil, condition: .period, sport: .running).action == "轻松跑 30 分钟")
         #expect(PlanAdjuster.finalCopy(copy, plan: nil, weather: .cloudy, mood: nil, condition: .period, sport: .running) == copy)
         let storm = WeatherCopy(headline: "歇着。", action: "今天休息")
-        #expect(PlanAdjuster.finalCopy(storm, plan: nil, weather: .storm, mood: nil, condition: .sick, sport: .running) == storm)
+        #expect(PlanAdjuster.finalCopy(storm, plan: nil, weather: .storm, mood: nil, condition: .sick, sport: .running).action == "今天休息，早点睡")
+    }
+
+    /// 没安排时建议动作照样本地守天气，模型写成什么都不作数：雷雨休息、阵雨轻松，和有安排时一个规矩
+    @Test func finalCopyWithoutPlanFollowsTheWeather() {
+        let ai = WeatherCopy(headline: "随便说一句。", action: "上一节间歇跑")
+        #expect(PlanAdjuster.finalCopy(ai, plan: nil, weather: .storm, mood: nil, sport: .running).action == "今天休息，早点睡")
+        #expect(PlanAdjuster.finalCopy(ai, plan: nil, weather: .showers, mood: nil, sport: .running).action == "轻松跑 30 分钟")
+        #expect(PlanAdjuster.finalCopy(ai, plan: nil, weather: .showers, mood: nil, sport: .running).headline == "随便说一句。")
+        #expect(PlanAdjuster.finalCopy(ai, plan: nil, weather: .cloudy, mood: nil, sport: .running) == ai)
+        // 酸痛比阵雨降得多：和晴天一样换成拉伸
+        #expect(PlanAdjuster.finalCopy(ai, plan: nil, weather: .showers, mood: nil, condition: .sore, sport: .running)
+            .action == "轻柔拉伸 20 分钟")
     }
 
     @Test func sickRestDaysAreNotDueAndNotAutoDone() {
@@ -797,13 +883,15 @@ struct RecentConditionTests {
             item(.easy, minutes: 30, title: "轻松跑", on: day(0)),
         ], createdAt: today)
         let run = [WorkoutEntry(date: day(-1).addingTimeInterval(3600 * 8), minutes: 40, intensity: 1)]
-        let updated = plan.updatingProgress(
+        let updated = plan.progressed(
             with: run, weathers: [day(-1): .sunny, day(0): .sunny], conditions: [day(-1): .sick],
             today: today, calendar: calendar)
-        #expect(updated.items[0].doneMinutes == nil)
+        #expect(updated.items[0].isDone == false)
+        #expect(updated.items[0].trained)
         #expect(updated.items[0].recordedMinutes == 40)
-        #expect(updated.progress(today: today, conditions: [day(-1): .sick], calendar: calendar) == (0, 0))
-        #expect(updated.progress(today: today, calendar: calendar) == (0, 1))
+        // 生病改成休息的日子练了不算完成，也不算进「该练」；没生病时练了就算完成
+        #expect(plan.progress(with: run, conditions: [day(-1): .sick], today: today, calendar: calendar) == (0, 0))
+        #expect(plan.progress(with: run, today: today, calendar: calendar) == (1, 1))
     }
 
     @Test func templatePlanPreservesCustomSportsAndAvoidsHardWhenLimited() throws {
@@ -838,18 +926,90 @@ struct RecentConditionTests {
           {"text":"昨晚睡够了吗？","intent":"ask"}
         ]}
         """
+        // 排整周只在训练页：模型出了也滤掉
         let parsed = SuggestedQuestion.parse(structured, maxCount: 5)
-        #expect(parsed.count == 3)
-        #expect(parsed[0] == SuggestedQuestion(text: "帮我排这周的训练？", planIntent: .week))
-        #expect(parsed[1] == SuggestedQuestion(text: "把明天那练调轻点？", planIntent: .nextWorkout))
-        #expect(parsed[2] == SuggestedQuestion(text: "昨晚睡够了吗？", planIntent: nil))
+        #expect(parsed.count == 2)
+        #expect(parsed[0] == SuggestedQuestion(text: "把明天那练调轻点？", planIntent: .nextWorkout))
+        #expect(parsed[1] == SuggestedQuestion(text: "昨晚睡够了吗？", planIntent: nil))
 
-        // 兼容旧格式纯字符串数组：带问号的排课/调课问题仍能正确识别意图
-        let legacy = #"{"questions":["帮我排这周的训练？","把这周剩下的调轻点？","今晚几点睡最划算？"]}"#
+        // 兼容旧格式纯字符串数组：按句式认出排整周的问题，同样滤掉
+        let legacy = #"{"questions":["帮我排这周的训练？","把这周剩下的调轻点？","帮我调下一练？","今晚几点睡最划算？"]}"#
         let legacyParsed = SuggestedQuestion.parse(legacy, maxCount: 5)
-        #expect(legacyParsed.count == 3)
-        #expect(legacyParsed[0].planIntent == .week)
-        #expect(legacyParsed[1].planIntent == .week)
-        #expect(legacyParsed[2].planIntent == nil)
+        #expect(legacyParsed.map(\.text) == ["帮我调下一练？", "今晚几点睡最划算？"])
+        #expect(legacyParsed[0].planIntent == .nextWorkout)
+        #expect(legacyParsed[1].planIntent == nil)
+    }
+}
+
+/// 训练数据收敛：安排只存「排了什么」，进度从每日记录现算，「完成」只有一个口径
+struct PlanProgressSourceTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private var today: Date { calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) }
+
+    @Test func stormDayMarkedTrainedIsNotCheckedAnywhere() {
+        let plan = WeekPlan(items: [
+            PlanItem(date: today, title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running),
+        ], createdAt: today)
+        let item = plan.progressed(with: [], marks: [today: true], weathers: [today: .storm], today: today, calendar: calendar)
+            .items[0]
+        // 训练页：练了（能长按取消），但不打勾
+        #expect(item.trained)
+        #expect(!item.isDone)
+        // 首页、小组件和手表：同一个函数，同样不打勾
+        #expect(!TrainingDone.completed(trained: true, weather: .storm, plannedIntensity: .moderate, condition: nil))
+        #expect(!TrainingDone.completed(trained: true, weather: .sunny, plannedIntensity: .rest, condition: nil))
+        #expect(!TrainingDone.completed(trained: true, weather: .sunny, plannedIntensity: nil, condition: .sick))
+        #expect(TrainingDone.completed(trained: true, weather: .sunny, plannedIntensity: .easy, condition: .sick))
+        #expect(TrainingDone.completed(trained: true, weather: .showers, plannedIntensity: nil, condition: nil))
+        #expect(!TrainingDone.completed(trained: false, weather: .sunny, plannedIntensity: .moderate, condition: nil))
+    }
+
+    @Test func savedPlanHasNoProgressFields() throws {
+        let run = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 40, intensity: 1, sport: .running)]
+        let plan = WeekPlan(items: [
+            PlanItem(date: today, title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running),
+        ], createdAt: today).progressed(with: run, marks: [today: true], today: today, calendar: calendar)
+        #expect(plan.items[0].isDone)
+        let json = try #require(String(data: JSONEncoder().encode(plan), encoding: .utf8))
+        for key in ["doneMinutes", "recordedMinutes", "actualSport", "actualLabel", "recordedIsManual", "markedDone", "progress"] {
+            #expect(!json.contains(key))
+        }
+        let decoded = try JSONDecoder().decode(WeekPlan.self, from: Data(json.utf8))
+        #expect(decoded == plan.withoutProgress)
+        #expect(decoded.items[0].progress == nil)
+    }
+
+    @Test func oldPlanWithProgressFieldsStillDecodes() throws {
+        let old = """
+        {"createdAt": 0, "items": [{"date": 86400, "title": "节奏跑", "minutes": 40, "intensity": "moderate",
+          "sport": "running", "isDefaultSession": false, "doneMinutes": 40, "recordedMinutes": 42,
+          "actualSport": "running", "actualLabel": "户外跑步", "recordedIsManual": false, "markedDone": true}]}
+        """
+        let plan = try JSONDecoder().decode(WeekPlan.self, from: Data(old.utf8))
+        #expect(plan.items.count == 1)
+        #expect(plan.items[0].title == "节奏跑")
+        #expect(plan.items[0].sport == .running)
+        // 旧文件里的进度不再算数：要从每日记录现算
+        #expect(plan.items[0].progress == nil)
+        #expect(!plan.items[0].isDone)
+    }
+
+    @Test func shortFormalWorkoutIsShownButMisfireIsNot() {
+        let plan = WeekPlan(items: [
+            PlanItem(date: today, title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running),
+        ], createdAt: today)
+        // 5 分钟的正式训练：照实写记到几分钟，不够算练了
+        let short = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 5, intensity: 1, sport: .running,
+                                  activityName: "跑步")]
+        let item = plan.progressed(with: short, today: today, calendar: calendar).items[0]
+        #expect(item.recordedMinutes == 5)
+        #expect(item.recordedDetail != nil)
+        #expect(!item.isDone)
+        // 手表上误触开了 3 分钟：不算正式训练，什么都不写
+        let misfire = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 3, intensity: 1, sport: .running,
+                                    activityName: "跑步")]
+        let none = plan.progressed(with: misfire, today: today, calendar: calendar).items[0]
+        #expect(none.recordedMinutes == nil)
+        #expect(none.recordedDetail == nil)
     }
 }

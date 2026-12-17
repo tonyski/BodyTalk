@@ -236,6 +236,7 @@ struct ChatProvider: AIProvider {
             )
         }
 
+        if let race = await PlanService.raceWeekHint(now: target.today) { user += race }
         user += PlanService.draftScope(target)
         let validation = PlanValidation(target)
         let content = try await complete(
@@ -255,8 +256,10 @@ struct ChatProvider: AIProvider {
                 return !locked.contains(date)
             }
         }
-        let plan = try WeekPlan.parse(arguments: object, today: target.today, calendar: target.calendar,
-                                      original: target.isAdjustment ? target.original : nil)
+        let parsed = try WeekPlan.parse(arguments: object, today: target.today, calendar: target.calendar,
+                                        original: target.isAdjustment ? target.original : nil)
+        // 新排一周时按比赛计划压住跑量；调整只改得了几天，不动
+        let plan = target.isAdjustment ? parsed : await PlanService.applyingRace(to: parsed, byAI: true, now: target.today)
         let note = UserMemory.clean(object["note"] as? String ?? "")
         return try target.draft(from: plan, note: note)
     }
@@ -284,16 +287,14 @@ struct ChatProvider: AIProvider {
                         let usage = round > 0 ? "tool-followup" : isWorkoutReview ? "review" : "ask"
                         let result = try await stream(
                             messages, allowTools: round < 3, usage: usage, turnKey: turnKey,
-                            retryKey: round == 0 ? retryKey : nil
+                            retryKey: round == 0 ? retryKey : nil,
+                            // 后台一回应就已经算了这一问：拿到凭据马上记下，中途断网也能重问；答完整了再清
+                            onTurn: round == 0 ? { UnfinishedQuestion.shared.remember(question, key: $0) } : nil
                         ) {
                             if !$0.isEmpty { answered = true }
                             continuation.yield($0)
                         }
-                        if round == 0 {
-                            turnKey = result.turnKey
-                            // 后台已经算了这一问：先记下凭据，答完整了再清
-                            if let turnKey { UnfinishedQuestion.shared.remember(question, key: turnKey) }
-                        }
+                        if round == 0 { turnKey = result.turnKey }
                         let calls = result.calls
                         guard !calls.isEmpty else { break }
                         messages.append(Message(role: "assistant", content: "", tool_calls: calls))
@@ -530,7 +531,7 @@ struct ChatProvider: AIProvider {
     /// 流式读一轮回答：文字增量交给 `onText`，返回这一轮模型要求的工具调用（没有就是空数组）。
     private func stream(
         _ messages: [Message], allowTools: Bool, usage: String, turnKey: String?, retryKey: String? = nil,
-        onText: (String) -> Void
+        onTurn: ((String) -> Void)? = nil, onText: (String) -> Void
     ) async throws -> (calls: [ToolCall], turnKey: String?) {
         // 一周计划按天分行，要比日常回答长；后台的上限是 1000
         let data = try body(messages, jsonMode: false, maxTokens: 900, stream: true, tools: allowTools)
@@ -539,6 +540,7 @@ struct ChatProvider: AIProvider {
             let nextTurn = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-BodyTalk-Turn")
             return ((bytes, nextTurn), response)
         }
+        if let nextTurn { onTurn?(nextTurn) }
 
         var calls: [Int: ToolCall] = [:]
         let decoder = JSONDecoder()

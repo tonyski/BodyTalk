@@ -34,7 +34,7 @@ import Testing
         let manual = ManualWorkout(date: start, sport: .walking, minutes: 20, feel: .easy).asWorkoutEntry
         let workouts = SummaryBuilder.deduplicateWorkouts([manual, health])
         #expect(workouts == [health])
-        #expect(TrainingDone.minutes(on: start, workouts: workouts, planned: 20, plannedSport: .walking) == 20)
+        #expect(TrainingDone.mainWorkout(on: start, workouts: workouts)?.totalMinutes == 20)
     }
 
     @Test func distinctShortSessionsAreNotHiddenByWorkoutDeduplication() {
@@ -51,10 +51,9 @@ import Testing
         let entry = saved.asWorkoutEntry
         #expect(entry.minutes == 0.25)
         #expect(RecentTraining.RecordedWorkout(entry: entry).shortDurationSeconds == 15)
-        let summary = SummaryBuilder.dailyWorkoutSummary(from: [entry], on: start)
-        #expect(summary?.minutes == 0)
-        #expect(summary?.sports == [.mobility])
-        #expect(TrainingDone.minutes(on: start, workouts: [entry], planned: 20, plannedSport: .walking) == nil)
+        // 单次不满 5 分钟不算正式训练（`TrainingDone.formalMinMinutes`），不进当天的训练汇总，但历史里照样能看到。
+        #expect(SummaryBuilder.dailyWorkoutSummary(from: [entry], on: start) == nil)
+        #expect(TrainingDone.mainWorkout(on: start, workouts: [entry]) == nil)
     }
 
     @Test func actionIsUsableAcrossLanguagesButExpiresAtMidnight() throws {

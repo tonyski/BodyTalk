@@ -337,7 +337,7 @@ enum Prompts {
             复盘一次训练（4 到 6 句）：先调 get_workouts 看近 28 天，结合今天的天气、昨晚睡眠和平时同类训练，说这次练得怎么样；再说今晚怎么恢复、吃喝的大方向
             （碳水、蛋白、补水，不开食谱、不推荐补剂）；最后说下次怎么接。本周后面一两天有重课而这次偏累，提一句可以调轻。
 
-            排一周训练：若用户只是在普通对话里顺口问到一周怎么练，简要给一句节奏建议，并请用户点排课选项或去「训练」页生成可应用的本周安排，不要声称界面已经弹出预览按钮。
+            排一周训练：若用户只是在普通对话里顺口问到一周怎么练，简要给一句节奏建议，并请用户去「训练」页排这周，不要声称界面已经弹出预览按钮。
 
             用户不能打字，只能点选项：答完不要反问，不要说「告诉我……」。要补目标或伤病，就请用户去「训练」页右上角的「偏好」。
             纯文本，不用 markdown 符号（不用 #、*、- 开头），分行直接换行。
@@ -378,7 +378,7 @@ enum Prompts {
             回顧一次訓練（4 到 6 句）：先呼叫 get_workouts 看近 28 天，結合今天的天氣、昨晚睡眠和平時同類訓練，說這次練得怎麼樣；再說今晚怎麼恢復、飲食的大方向
             （碳水、蛋白、補水，不開食譜、不推薦保健品）；最後說下次怎麼接。本週後面一兩天有重課而這次偏累，提一句可以調輕。
 
-            排一週訓練：若使用者只是在一般對話裡順口問到一週怎麼練，簡要給一句節奏建議，並請使用者點排課選項或去「訓練」頁產生可套用的本週安排，不要聲稱介面已經彈出預覽按鈕。
+            排一週訓練：若使用者只是在一般對話裡順口問到一週怎麼練，簡要給一句節奏建議，並請使用者去「訓練」頁排這週，不要聲稱介面已經彈出預覽按鈕。
 
             使用者不能打字，只能點選項：答完不要反問，不要說「告訴我……」。要補目標或傷病，就請使用者去「訓練」頁右上角的「偏好」。
             純文字，不用 markdown 符號（不用 #、*、- 開頭），分行直接換行。全程使用繁體中文。
@@ -419,7 +419,7 @@ enum Prompts {
             Reviewing a workout (4–6 sentences): call get_workouts for 28 days, say how this session went against today's weather, last night's sleep, and their usual sessions; then tonight's recovery and simple food direction
             (carbs, protein, fluids — no recipes or supplements); then how to follow it up. If a hard session is coming in the next day or two and this one was tough, mention they can dial it down.
 
-            Weekly plan: if the user casually asks about a week's training inside normal chat, give a brief rhythm suggestion and point them to the plan option or the Training tab to generate an applicable schedule — don't claim preview or apply buttons are shown.
+            Weekly plan: if the user casually asks about a week's training inside normal chat, give a brief rhythm suggestion and point them to the Training tab to plan the week — don't claim preview or apply buttons are shown.
 
             The user can't type, only tap: never end with a question or "tell me…". If goals or injuries need updating, point them to "Preferences" at the top right of the Training tab.
             Plain text only — no markdown symbols (no #, *, or leading -). Use plain line breaks.
@@ -448,7 +448,7 @@ enum Prompts {
             现在用户不能打字，由你替用户想好接下来最可能想点的 \(count) 个问题，用户点哪个就问你哪个。
             请只输出一个 JSON 对象，不要输出其他内容：
             {"questions": [\(Array(repeating: #"{"text": "...", "intent": "ask"}"#, count: count).joined(separator: ", "))]}
-            - intent 只有三个取值：普通问答填 "ask"；排整周或调整整周安排填 "plan_week"；仅调整下一练填 "plan_next"。
+            - intent 只有两个取值：普通问答填 "ask"；仅调整下一练填 "plan_next"。排整周、调整整周安排在训练页做，不出这类问题。
             - text 用用户的口吻写，「我」指用户。每个不超过 14 个字，口语，以问号结尾。
             - 像用户心里冒出来的那句话，可以带点好奇或俏皮（「我的觉欠了多少？」「这周是不是练猛了？」「今晚几点睡最划算？」），但只问摘要和工具查得到的事，
               不要写成「分析一下我的……」这种查报告的问法。雷雨天和心情低落时问得朴素些。
@@ -459,10 +459,9 @@ enum Prompts {
               生活里的事（吃喝、睡觉、作息、久坐、情绪）三类都要有，最贴今天身体的那一类可以多出。
               如果背景里附了「今天已记录的训练」，至少出 1 个复盘本次训练或下次怎么跑的问题、1 个练后恢复或这顿怎么吃的问题。
             - 附了刚才的对话时：至少两个顺着偶人最后一段回答往下问，追问原因、细节或下一步怎么做，
-              剩下的可以换个方向；如果刚复盘完一次偏累的训练、且本周安排里后面还有高强度，可以出「把这周剩下的调轻点？」；
+              剩下的可以换个方向；
               不要重复用户问过的问题，也不要替用户编造目标、天数或伤病。
             - 用户消息里附了「换一批，不要再出这些」时，必须切换完全不同的主题维度，不要换个词重复问同一件事。
-            - 没有本周安排时可以出「帮我排这周的训练？」，有安排时可以出关于调整安排的。
             - 雷雨天或心情低落时，不出加练、挑战类的问题。
             - 不出诊断类的问题，不出和身体、生活状态无关的问题。
             """
@@ -473,7 +472,7 @@ enum Prompts {
             現在使用者不能打字，由你替使用者想好接下來最可能想點的 \(count) 個繁體中文問題，使用者點哪個就問你哪個。
             請只輸出一個 JSON 物件，不要輸出其他內容：
             {"questions": [\(Array(repeating: #"{"text": "...", "intent": "ask"}"#, count: count).joined(separator: ", "))]}
-            - intent 只有三個取值：一般問答填 "ask"；排整週或調整整週安排填 "plan_week"；僅調整下一練填 "plan_next"。
+            - intent 只有兩個取值：一般問答填 "ask"；僅調整下一練填 "plan_next"。排整週、調整整週安排在訓練頁做，不出這類問題。
             - text 用使用者的口吻寫，「我」指使用者。每個不超過 14 個字，口語，以問號結尾。
             - 像使用者心裡冒出來的那句話，可以帶點好奇或俏皮（「我的覺欠了多少？」「這週是不是練猛了？」「今晚幾點睡最划算？」），但只問摘要和工具查得到的事，
               不要寫成「分析一下我的……」這種查報告的問法。雷雨天和心情低落時問得樸素些。
@@ -484,10 +483,9 @@ enum Prompts {
               生活裡的事（飲食、睡覺、作息、久坐、情緒）三類都要有，最貼今天身體的那一類可以多出。
               如果背景裡附了「今天已記錄的訓練」，至少出 1 個回顧本次訓練或下次怎麼跑的問題、1 個練後恢復或這餐怎麼吃的問題。
             - 附了剛才的對話時：至少兩個順著偶人最後一段回答往下問，追問原因、細節或下一步怎麼做，
-              剩下的可以換個方向；如果剛回顧完一次偏累的訓練、且本週安排裡後面還有高強度，可以出「把這週剩下的調輕點？」；
+              剩下的可以換個方向；
               不要重複使用者問過的問題，也不要替使用者編造目標、天數或傷病。
             - 使用者訊息裡附了「換一批，不要再出這些」時，必須切換完全不同的主題維度，不要換個詞重複問同一件事。
-            - 沒有本週安排時可以出「幫我排這週的訓練？」，有安排時可以出關於調整安排的。
             - 雷雨天或心情低落時，不出加練、挑戰類的問題。
             - 不出診斷類的問題，不出和身體、生活狀態無關的問題。
             """
@@ -498,7 +496,7 @@ enum Prompts {
             The user cannot type — generate the \(count) questions they are most likely to tap next.
             Output ONLY a single JSON object, nothing else:
             {"questions": [\(Array(repeating: #"{"text": "...", "intent": "ask"}"#, count: count).joined(separator: ", "))]}
-            - intent must be one of: "ask" for normal questions, "plan_week" for building/adjusting this week's plan, "plan_next" for adjusting only the next workout.
+            - intent must be one of: "ask" for normal questions, "plan_next" for adjusting only the next workout. Building or adjusting the whole week happens on the Training page, so never suggest it.
             - Write text in the user's first-person voice ("I" = the user). Natural and concise, max 10 words (under 65 characters), ending with a question mark.
             - Make them sound like what pops into the user's head, curious or a little playful ("How much sleep do I owe?", "Did I overdo it this week?", "What's my best bedtime tonight?") — only about things the summary or tools can answer, and
               not report requests like "Analyze my…". Keep them plain on Storm days or Low mood.
@@ -507,7 +505,6 @@ enum Prompts {
             - On initial open (no conversation yet): cover training/rest today, metrics (sleep, recovery, body stress, load), and everyday life (food, bedtime, posture, mood). If today already has a logged workout, include at least 1 workout-review question and 1 recovery/meal question.
             - With recent conversation: at least 2 questions should follow up on Dollman's last answer; avoid repeating questions already asked or inventing goals/injuries.
             - If told to refresh and avoid previous prompts, switch to completely different angles.
-            - If no weekly plan exists yet, you may include "Build my training plan this week?"; if one exists, you may suggest tweaking it.
             - On Storm days or Low mood, never suggest harder workouts or challenges. Never suggest medical diagnosis questions.
             """
         }
@@ -532,6 +529,7 @@ enum Prompts {
             - 一周至少留一天完全休息，两个高强度日之间至少隔一天；一周总量最多比平时加一成。
             - 如果附了个人身体规律，排课时避开诱发规律，并在 note 里顺口点明。
             - 有 user_limits（伤病限制）时必须避开相关动作。
+            - 如果附了 race_week（用户在为一场比赛按计划练），这周按它排：跑步总分钟数接近但不超过 target_run_minutes，其中一次长距离跑 long_run_minutes 分钟；key_session 为 moderate 时排一节节奏跑，hard 时排一节间歇跑，easy 时全是轻松跑。比赛周把 race_day 那天排成比赛（title 写比赛项目），比赛前两天只轻松跑或休息。这时一周总量以 target_run_minutes 为准，数字不要改。
             - 如果附了用户的调整要求，在当前安排基础上顺着改。
             - note 说清楚排课或调整的核心依据，不提技术词，不复述 7 天清单。
             """
@@ -553,6 +551,7 @@ enum Prompts {
             - 一週至少留一天完全休息，兩個高強度日之間至少隔一天；一週總量最多比平時加一成。
             - 如果附了個人身體規律，排課時避開誘發規律，並在 note 裡順口點明。
             - 有 user_limits（傷病限制）時必須避開相關動作。
+            - 如果附了 race_week（使用者在為一場比賽按計畫練），這週按它排：跑步總分鐘數接近但不超過 target_run_minutes，其中一次長距離跑 long_run_minutes 分鐘；key_session 為 moderate 時排一節節奏跑，hard 時排一節間歇跑，easy 時全是輕鬆跑。比賽週把 race_day 那天排成比賽（title 寫比賽項目），比賽前兩天只輕鬆跑或休息。這時一週總量以 target_run_minutes 為準，數字不要改。
             - 如果附了使用者的調整要求，在目前安排基礎上順著改。
             - note 說清楚排課或調整的核心依據，不提技術詞，不複述 7 天清單。
             """
@@ -574,6 +573,7 @@ enum Prompts {
             - Include at least 1 full rest day per week and never place two hard days back to back; keep weekly volume within +10% of usual.
             - If personal body patterns are included, schedule around triggers and briefly mention it in note.
             - Respect user_limits (injuries/restrictions).
+            - If race_week is included (the user is training for a race), build this week from it: total running minutes close to but not above target_run_minutes, including one long run of long_run_minutes; key_session moderate means one tempo run, hard means one interval session, easy means all easy runs. In race week, put the race on race_day (title = the race) and keep the 2 days before it easy or rest. Here target_run_minutes sets the weekly volume; don't change the numbers.
             - If an adjustment request is provided, adapt from the current plan accordingly.
             - Keep note clear and jargon-free without listing all 7 days.
             """
@@ -810,6 +810,32 @@ enum Prompts {
         payload.user_goal = memory.goal
         payload.user_limits = memory.limits
         return try encode(payload)
+    }
+
+    /// 比赛计划里这一周的骨架（会员）：排这周安排时附上，模型按它排、不改数字
+    static func raceWeekJSON(goal: RaceGoal, week: GoalWeek, weekCount: Int) throws -> String {
+        struct RaceWeek: Encodable {
+            let race: String
+            let race_day: String
+            let week: Int
+            let of_weeks: Int
+            let phase: String
+            let target_run_minutes: Int
+            let long_run_minutes: Int?
+            let key_session: String
+            let is_race_week: Bool
+        }
+        return try encode(RaceWeek(
+            race: goal.race == .tenK ? "10k" : "half_marathon",
+            race_day: goal.raceDay.rawValue,
+            week: week.index + 1,
+            of_weeks: weekCount,
+            phase: week.isRecovery ? "recovery" : week.phase.rawValue,
+            target_run_minutes: week.targetMinutes,
+            long_run_minutes: week.longRunMinutes,
+            key_session: week.keySession.rawValue,
+            is_race_week: week.index == weekCount - 1
+        ))
     }
 
     static func weekJSON(for week: [DailySummary]) throws -> String {

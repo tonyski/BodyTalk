@@ -1,15 +1,16 @@
 import SwiftUI
 
 /// 安排这周：贴合内容高度的轻量半屏卡，只做两件事——选想练的类型 + 选一周几天。
-/// 支持透传用户在「训练偏好」里添加的自定义项目；首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
+/// 这里选的类型就是「常练的类型」（训练偏好里不再单独选一遍）：大类、具体项目（HIIT、跳绳、登山和自己加的）
+/// 和末尾「＋ 自定义」排成同一种 4 列格子，点「＋ 自定义」弹系统输入框（弹窗本身不变高、不跳）。首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
 struct PlanBuilderSheet: View {
     let hasExistingPlan: Bool
     let allowsAI: Bool
     let inferredSports: [Profile.Sport]
-    /// 用户在「训练偏好」里自己选过常练类型；没选过时预选的是按训练记录推断出的类型
+    /// 用户自己选过常练类型；没选过时预选的是按训练记录推断出的类型
     let hasProfile: Bool
     let initialSports: [Profile.Sport]
-    /// 用户在「训练偏好」里加过的自定义项目（如飞盘、攀岩），排课时保留并可点选
+    /// 上次选中的具体项目（如跳绳、飞盘），打开时选上
     var availableCustomSports: [String] = []
     let initialDays: Int
     /// 按近 4 周训练频率推断出的默认天数（仅用户还没自己选过天数时传入）
@@ -20,6 +21,11 @@ struct PlanBuilderSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedSports: Set<Profile.Sport>
     @State private var selectedCustomSports: [String]
+    /// 自己加过的具体项目：取消选中也留在这一排，想再选不用重新输入
+    @State private var addedCustomSports: [String]
+    /// 「＋ 自定义」弹出的输入框：用系统提示框，弹窗本身不变高、不跳动
+    @State private var addingCustom = false
+    @State private var customDraft = ""
     @State private var days: Int
     @State private var confirmingConsent = false
     @State private var taps = 0
@@ -47,6 +53,7 @@ struct PlanBuilderSheet: View {
         self.onConfirm = onConfirm
         _selectedSports = State(initialValue: Set(initialSports.filter { $0 != .mixed }))
         _selectedCustomSports = State(initialValue: availableCustomSports)
+        _addedCustomSports = State(initialValue: availableCustomSports.filter { !Profile.customPresets.contains($0) })
         let clampedDays = min(max(initialDays, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
         _days = State(initialValue: clampedDays)
     }
@@ -130,25 +137,41 @@ struct PlanBuilderSheet: View {
         return hint + L10n.pick(zhHans: " · 免费还剩 \(left) 次", zhHant: " · 免費還剩 \(left) 次", en: " · \(left) free left")
     }
 
-    /// 右边的小字只交代格子里看不出来的事：是谁替你选的、不选会怎样。选中了几项格子上看得见，不再报数
-    private var sportsHint: String {
+    /// 标题下面一句话，只交代格子里看不出来的事：不选会怎样，或是谁替你选的。
+    /// 以前两段右边各挂一句、底下再一句，三处灰字说的都是「按近 4 周」，看着乱；现在只在这里说一次
+    private var headerNote: String? {
         if totalSelectedCount == 0 {
             if inferredSports.isEmpty {
-                return L10n.pick(zhHans: "可多选，不选就综合排", zhHant: "可多選，不選就綜合排", en: "Multi-select · Mixed if empty")
+                return L10n.pick(zhHans: "可多选，不选就综合排", zhHant: "可多選，不選就綜合排", en: "Pick any · Mixed if none")
             }
             let list = L10n.list(inferredSports.map(\.title))
-            return L10n.pick(zhHans: "不选就按\(list)排", zhHant: "不選就按\(list)排", en: "Uses \(list) if empty")
+            return L10n.pick(zhHans: "不选就按\(list)排", zhHant: "不選就按\(list)排", en: "Uses \(list) if none picked")
         }
-        if !hasProfile, selectedCustomSports.isEmpty, !inferredSports.isEmpty, orderedSports == inferredSports {
-            return L10n.pick(zhHans: "按你最近练的选好了", zhHant: "按你最近練的選好了", en: "Picked from your recent workouts")
+        let sportsInferred = !hasProfile && selectedCustomSports.isEmpty && !inferredSports.isEmpty && orderedSports == inferredSports
+        let daysInferred = inferredDays != nil && days == inferredDays
+        if sportsInferred || daysInferred {
+            return L10n.pick(zhHans: "按你近 4 周的习惯先选好了", zhHant: "按你近 4 週的習慣先選好了", en: "Pre-filled from your last 4 weeks")
         }
-        return L10n.pick(zhHans: "可多选", zhHant: "可多選", en: "Multi-select")
+        return nil
     }
 
-    /// 天数是按习惯推出来的才说一句；自己改过就不出声，选择条上已经高亮了
-    private var daysHint: String? {
-        guard let inferredDays, days == inferredDays else { return nil }
-        return L10n.pick(zhHans: "按你近 4 周的习惯", zhHant: "按你近 4 週的習慣", en: "Based on your last 4 weeks")
+    /// 具体项目的名字是胶囊上的短词，英文放宽至 20 字符
+    private static var maxCustomChars: Int { L10n.isEnglish ? 20 : 6 }
+
+    /// 写的正好是某个大类（如「游泳」）就选上那个大类；和已有项目同名就选上那一个，不重复加
+    private func addCustomSport() {
+        let name = String((UserMemory.clean(customDraft) ?? "").prefix(Self.maxCustomChars))
+        if let sport = Profile.Sport.selectableCases.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
+            selectedSports.insert(sport)
+        } else if !name.isEmpty {
+            let canonical = Profile.canonicalCustom(name)
+            let existing = (Profile.customPresets + addedCustomSports).first { $0.caseInsensitiveCompare(canonical) == .orderedSame }
+            let option = existing ?? canonical
+            if existing == nil { addedCustomSports.append(option) }
+            if !selectedCustomSports.contains(option) { selectedCustomSports.append(option) }
+        }
+        taps += 1
+        customDraft = ""
     }
 
     var body: some View {
@@ -156,43 +179,50 @@ struct PlanBuilderSheet: View {
             title: hasExistingPlan
                 ? L10n.pick(zhHans: "重新安排这周", zhHant: "重新安排這週", en: "Rebuild This Week")
                 : L10n.pick(zhHans: "安排这周", zhHant: "安排這週", en: "Plan This Week"),
+            subtitle: headerNote,
             spacing: 22,
-            initialHeight: 460
+            initialHeight: 520
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"), hint: sportsHint)
-                // 8 个训练类型正好排成 4×2 对称网格，避免流式换行在最后一行落下单个孤立胶囊
-                SportTileGrid(
-                    sports: Profile.Sport.selectableCases,
-                    isSelected: { selectedSports.contains($0) }
-                ) { sport in
-                    taps += 1
-                    if selectedSports.contains(sport) {
-                        selectedSports.remove(sport)
-                    } else {
-                        selectedSports.insert(sport)
-                    }
-                }
-                if !availableCustomSports.isEmpty {
-                    ChipFlow(spacing: 8) {
-                        ForEach(availableCustomSports, id: \.self) { name in
-                            let selected = selectedCustomSports.contains(name)
-                            ChoiceChip(title: Profile.displayName(forCustom: name), icon: Profile.symbol(forCustom: name), selected: selected) {
-                                taps += 1
-                                if selected {
-                                    selectedCustomSports.removeAll { $0 == name }
-                                } else {
-                                    selectedCustomSports.append(name)
-                                }
+                SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"))
+                // 大类、具体项目（HIIT、跳绳、登山和自己加的）和「＋ 自定义」都是同一种格子，4 列排齐，不再一半方格一半胶囊
+                LazyVGrid(columns: SportTile.columns, spacing: 8) {
+                    ForEach(Profile.Sport.selectableCases) { sport in
+                        SportTile(icon: sport.symbol, title: sport.title, selected: selectedSports.contains(sport)) {
+                            taps += 1
+                            if selectedSports.contains(sport) {
+                                selectedSports.remove(sport)
+                            } else {
+                                selectedSports.insert(sport)
                             }
                         }
                     }
-                    .padding(.top, 2)
+                    ForEach(Profile.customPresets + addedCustomSports, id: \.self) { name in
+                        let selected = selectedCustomSports.contains(name)
+                        SportTile(icon: Profile.symbol(forCustom: name), title: Profile.displayName(forCustom: name), selected: selected) {
+                            taps += 1
+                            if selected {
+                                selectedCustomSports.removeAll { $0 == name }
+                            } else {
+                                selectedCustomSports.append(name)
+                            }
+                        }
+                    }
+                    // 末尾虚线「＋ 自定义」：弹一个系统输入框，写好就加一格并选上
+                    SportTile(
+                        icon: "plus",
+                        title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"),
+                        selected: false,
+                        dashed: true
+                    ) {
+                        customDraft = ""
+                        addingCustom = true
+                    }
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: L10n.pick(zhHans: "一周练几天", zhHant: "一週練幾天", en: "Days per week"), hint: daysHint)
+                SheetSectionHeader(title: L10n.pick(zhHans: "一周练几天", zhHant: "一週練幾天", en: "Days per week"))
                 SegmentedOptionBar(
                     options: Array(PlanTemplate.dayOptions),
                     selection: days,
@@ -260,6 +290,17 @@ struct PlanBuilderSheet: View {
             }
         }
         .sensoryFeedback(.selection, trigger: taps)
+        // 提示框的键盘升起时，底下的弹窗不跟着让位、不跳
+        .ignoresSafeArea(.keyboard)
+        // 不在输入时截断（拼音还没选字的字母也算进去），添加时再按字数截
+        .alert(L10n.pick(zhHans: "添加项目", zhHant: "新增項目", en: "Add an Activity"), isPresented: $addingCustom) {
+            TextField(L10n.pick(zhHans: "例如：飞盘、攀岩", zhHant: "例如：飛盤、攀岩", en: "e.g. Climbing, Rowing"), text: $customDraft)
+            Button(L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"), role: .cancel) { customDraft = "" }
+            Button(L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"), action: addCustomSport)
+        } message: {
+            Text(L10n.pick(zhHans: "最多 \(Self.maxCustomChars) 个字", zhHant: "最多 \(Self.maxCustomChars) 個字",
+                           en: "Up to \(Self.maxCustomChars) characters"))
+        }
         .task {
             if !TodayPipeline.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() }
             // 会员入口可能出现：先备好付费页上的年付折算价

@@ -69,17 +69,17 @@ enum WorkoutRecovery {
         )
     }
 
-    /// 选出适合放在训练页顶部直接复盘的「最近这一练」：
-    /// 只挑最近 48 小时内（今天或昨天）未被忽略的正式训练；过久的记录留给「近 7 天」明细，不强行占首页第一张卡。
+    /// 选出适合放在训练页顶部直接复盘的「刚练完的这一练」：
+    /// 只挑今天未被忽略的正式训练；昨天及更早的留给「近 7 天」明细，不在训练页顶部多挂一张卡。
     static func latestReviewable(
         in workouts: [RecentTraining.RecordedWorkout]?,
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> RecentTraining.RecordedWorkout? {
         guard let workouts, !workouts.isEmpty else { return nil }
-        let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) ?? now
+        let startOfToday = calendar.startOfDay(for: now)
         return workouts
-            .filter { !$0.isIgnored && $0.isFormal && $0.date >= startOfYesterday }
+            .filter { !$0.isIgnored && $0.isFormal && $0.date >= startOfToday }
             .sorted { $0.date > $1.date }
             .first
     }
@@ -154,8 +154,7 @@ enum WorkoutRecovery {
     static func showsNextStep(for workout: RecentTraining.RecordedWorkout, history: [WorkoutEntry]) -> Bool {
         let sport = workout.reviewSport.flatMap { $0 == .mixed ? nil : $0 }
         return !history.contains { other in
-            guard other.stableID != workout.id, other.date > workout.date,
-                  !other.isCasualActivity || other.minutes >= 25
+            guard other.stableID != workout.id, other.date > workout.date, other.isFormal
             else { return false }
             if let sport {
                 return other.sport == sport && other.customLabel == nil

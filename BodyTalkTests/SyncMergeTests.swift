@@ -286,7 +286,7 @@ struct SyncMergeTests {
             date: dec9SF.addingTimeInterval(8 * 3600), minutes: 45, intensity: 1.0,
             sport: .running, workoutID: "w-sf", activityName: "Running"
         )
-        let progressed = plan.updatingProgress(with: [sfWorkout], today: dec9SF, calendar: sf)
+        let progressed = plan.progressed(with: [sfWorkout], today: dec9SF, calendar: sf)
         #expect(progressed.item(on: dec9SF, calendar: sf)?.recordedMinutes == 45)
 
         // 2. 北京起的近期状态飞到旧金山，覆盖区间与结束日不偏移

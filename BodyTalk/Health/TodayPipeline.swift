@@ -92,8 +92,12 @@ enum TodayPipeline {
         let startOfToday = calendar.startOfDay(for: now)
         // 「最近这阵子」：过去的日子照当天记下的；今天按现在那一段算，到期或取消了今天就没有
         var conditions = stored.byDate(\.summary.condition)
-        let span = SharedStore.loadCondition(demo: isDemo)
-        conditions[startOfToday] = span.flatMap { $0.covers(startOfToday, calendar: calendar) ? $0.kind : nil }
+        // 没自己说的时候，「健康」里记着经期就算「生理期」：每次现算，不写进存着的那段
+        conditions[startOfToday] = CycleRules.condition(
+            on: startOfToday, span: SharedStore.loadCondition(demo: isDemo),
+            flowDays: isDemo ? [] : effectiveRaw.menstrualFlowDays,
+            dismissedDay: UserDefaults.standard.object(forKey: CycleRules.dismissedDayKey) as? Date,
+            calendar: calendar)
 
         let today = SummaryBuilder.build(
             from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday],
@@ -122,21 +126,6 @@ enum TodayPipeline {
         SharedStore.saveToday(today, demo: isDemo)
         SharedStore.saveInferredSports(SummaryBuilder.inferSports(from: effectiveRaw.workouts, now: now), demo: isDemo)
         SharedStore.saveEveningTrainer(SummaryBuilder.prefersEveningTraining(from: effectiveRaw.workouts, now: now), demo: isDemo)
-        // 本周安排：用训练记录标出哪几天练过，按当天天气调整后的建议时长算达标门槛
-        if let plan = SharedStore.loadPlan(demo: isDemo) {
-            let marks = days.byDate(\.markedDone)
-            let weathers = days.byDate(\.summary.weather)
-            let updated = plan.updatingProgress(
-                with: effectiveRaw.workouts,
-                marks: marks,
-                weathers: weathers,
-                moods: moods,
-                conditions: conditions,
-                sport: SharedStore.effectiveSport(demo: isDemo),
-                today: now
-            )
-            if updated != plan { SharedStore.savePlan(updated, demo: isDemo) }
-        }
         return .ready(today, days, raw)
     }
 

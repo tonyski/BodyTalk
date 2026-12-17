@@ -210,7 +210,10 @@ actor CloudSync: CKSyncEngineDelegate {
             localRecords = [:]
             saveLocalRecords()
             SharedStore.eraseSyncedData()
-            UserDefaults.standard.removeObject(forKey: TodayPipeline.fullBackfillDoneKey)
+            // 读过几封信、看过哪份回顾是上一个账号的：留着的话新账号的前几封信不亮红点，周日提醒也被当成读过撤掉
+            for key in [TodayPipeline.fullBackfillDoneKey, LetterReminder.seenCountKey, MonthReviewRules.seenKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             ledger.accountID = account
             saveLedger()
             await MainActor.run { NotificationCenter.default.post(name: Self.didApplyRemote, object: nil) }

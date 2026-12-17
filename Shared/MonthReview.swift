@@ -184,7 +184,7 @@ enum MonthReviewRules {
             }
             streak = record?.summary.weather == .sunny ? streak + 1 : 0
             stats.longestSunny = max(stats.longestSunny, streak)
-            if let record, BodyPatterns.isTrained(record) { stats.trainedDays += 1 }
+            if record?.trained == true { stats.trainedDays += 1 }
         }
         let previousRecords = records(of: previousMonth(first), in: days, calendar: calendar)
         let previous = previousRecords.compactMap { $0?.summary.weather }

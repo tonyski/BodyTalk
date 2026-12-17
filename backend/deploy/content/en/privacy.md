@@ -1,10 +1,10 @@
 # Dollman Privacy Policy
 
-Last updated: December 8, 2026
+Last updated: December 17, 2026
 
 ## What we read
 
-With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, step count, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity, and step count only for display and Sunday Letters; it does not affect Body Weather. The iPhone app does not write health data.
+With your permission on iOS, Dollman reads heart rate variability (HRV), resting heart rate, sleep, workouts, step count, and workout-related active energy and effort scores from Apple Health. It uses active energy and effort scores only to estimate workout intensity, and step count only for display and Sunday Letters; it does not affect Body Weather. The first time you choose "On my period" in Dollman, it asks once more for permission to read menstrual flow records from Apple Health (flow records only — not cycle predictions, pregnancy, or contraception). If you allow it, Dollman uses them on your iPhone to recognize your period and estimate the few days before it: during your period it marks "Period" automatically, and in the days before, HRV and resting heart rate shifting together count as one signal. The iPhone app does not write health data.
 
 On Apple Watch, sessions recorded with the plain timer stay in Dollman and sync to your paired iPhone when it connects. If you choose Track with Apple Health and grant permission, the watch can read your heart rate and distance during the workout and, when you choose to save, stores that workout in Apple Health through HealthKit. If you note how the workout felt when you finish, Dollman saves that on the watch and syncs it to your paired iPhone.
 
@@ -12,7 +12,7 @@ On Apple Watch, sessions recorded with the plain timer stay in Dollman and sync 
 
 Your iPhone calculates your daily Body Weather locally. Live heart rate and distance during a workout are used on Apple Watch for display. Raw health data is never uploaded to our servers or sent to a third party.
 
-Daily summaries, history, letters, and settings are saved on your phone. Any recent condition you select, including being on your period, is also saved on your phone. Dollman does not infer it from health data or read menstrual cycle records from Apple Health.
+Daily summaries, history, letters, and settings are saved on your phone. Recent conditions, including a period you select or one marked automatically from your cycle records, are also saved on your phone. The cycle records themselves are never stored, synced, or sent to anyone.
 
 ## iCloud backup
 
@@ -23,8 +23,8 @@ So your history can come back on a new iPhone or after reinstalling, Dollman syn
 Dollman sends the information below to DeepSeek, an online AI service, only after you explicitly agree. It uses DeepSeek to answer questions, plan workouts, and write daily notes, Sunday Letters, and the notes in monthly reviews.
 
 - Aggregated health summaries and patterns calculated on your phone, such as “3-day average HRV: 48 ms, baseline: 52 ms,” “6.5 hours of sleep last night, average bedtime: 23:40,” or a summary of sleep or workout patterns observed over the last 30 days.
-- How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition you selected (recovering from illness, muscle soreness, being on your period, or late nights). A selected condition is shared only during the time period you chose.
-- The usual activities, goals, injuries, and limitations you entered in Training Preferences, plus the number of training days you chose and your current weekly plan.
+- How you said you felt that day (energized, okay, or tired), whether you said you were feeling low, and any recent condition that is marked (recovering from illness, muscle soreness, being on your period, or late nights). A condition is shared only while it is marked; for a period, only the word "period" is sent — never your cycle records or dates.
+- The usual activities and number of training days you chose in Plan This Week, the goals, injuries, and limitations you entered in Training Preferences, and your current weekly plan.
 - Questions you select in Ask Dollman and earlier turns in the current conversation, so Dollman can answer in context and suggest follow-up questions.
 
 Dollman does not send individual health samples, names, email addresses, or locations.
