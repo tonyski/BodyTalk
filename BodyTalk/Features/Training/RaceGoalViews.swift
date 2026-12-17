@@ -293,9 +293,12 @@ private struct RacePlanList: View {
             // 不另起「这周」标题：格子名字就写着「这周跑」，顶栏小字说着还有几周、哪一段。
             // 跑量跟不上的提醒挂在这张卡下面：半屏一打开就看得到，不压在列表最底下
             if let focus = current ?? weeks.first {
+                // 数字和走势是同一件事：一行装下，中间不要列表自动加的分隔线
                 Section {
-                    MetricGrid(items: metrics(focus))
-                    RacePlanBars(weeks: weeks, actuals: actuals, currentIndex: current?.index)
+                    VStack(spacing: 6) {
+                        MetricGrid(items: metrics(focus))
+                        RacePlanBars(weeks: weeks, actuals: actuals, currentIndex: current?.index)
+                    }
                 } footer: {
                     if !GoalPlanner.isOnTrack(weeks, race: goal.race) {
                         Text(L10n.pick(zhHans: "照最近跑的量有点赶，先以跑完为目标，别追成绩。",
@@ -364,19 +367,10 @@ private struct RacePlanList: View {
         let actual = week.index < actuals.count ? actuals[week.index] : nil
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(L10n.pick(zhHans: "第 \(week.index + 1) 周", zhHant: "第 \(week.index + 1) 週", en: "Week \(week.index + 1)"))
-                        .font(.subheadline.weight(isCurrent ? .semibold : .regular))
-                    if let tag = tag(week) {
-                        Text(tag)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .overlay(Capsule().strokeBorder(Color(.separator), lineWidth: 0.5))
-                    }
-                }
-                Text(dates(week))
+                Text(L10n.pick(zhHans: "第 \(week.index + 1) 周", zhHant: "第 \(week.index + 1) 週", en: "Week \(week.index + 1)"))
+                    .font(.subheadline.weight(isCurrent ? .semibold : .regular))
+                // 「缓一缓」「比赛周」跟在日期后面，和训练记录里「不计入」一样写成小字，不另造一种小标
+                Text([dates(week), tag(week)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -417,7 +411,7 @@ private struct RacePlanList: View {
         }
     }
 
-    /// 行名旁的小标：回落的「缓一缓」、比赛周。这周靠整行浅底认，阶段名在分组标题上，都不再写
+    /// 日期后面带的一句：回落的「缓一缓」、比赛周。这周靠整行浅底认，阶段名在分组标题上，都不再写
     private func tag(_ week: GoalWeek) -> String? {
         if week.index == weeks.count - 1 || week.isRecovery { return RaceGoalText.phase(week, weekCount: weeks.count) }
         return nil
