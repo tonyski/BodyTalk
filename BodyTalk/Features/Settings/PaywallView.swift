@@ -2,9 +2,9 @@ import StoreKit
 import SwiftUI
 
 /// 偶人会员。非会员：整页晴天，眉题、标题、一句偶人读到的数据，偶人在白卡上沿轮流跑步、游泳、跳舞；
-/// 白卡里是免费 / 会员三列对比 → 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
+/// 白卡里是免费 / 会员三列对比（AI 排课、问问偶人，顺序固定）→「会员专属」一行一样 → 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
 struct PaywallView: View {
-    /// 从哪儿点进来：换标题，并把最相关的一行权益排最前
+    /// 从哪儿点进来：换标题
     enum Reason { case general, questions, plan, goal }
 
     var reason: Reason = .general
@@ -69,14 +69,14 @@ struct PaywallView: View {
 
     // MARK: - 非会员
 
-    private var orderedBenefits: [Benefit] {
-        switch reason {
-        case .questions: [.ask, .goal, .plan]
-        case .plan: [.plan, .goal, .ask]
-        // 从定比赛进来才把比赛计划排第一；从设置进来的多半没在备赛，先说天天用得上的排课和提问
-        case .goal: [.goal, .plan, .ask]
-        case .general: [.plan, .ask, .goal]
-        }
+    /// 对比表只比有次数的两样，顺序固定，不跟着从哪儿点进来变；会员独有的（比赛计划，以后还会加）放在表下面另列
+    private static let comparedBenefits: [Benefit] = [.plan, .ask]
+
+    /// 只有会员才有的功能：一行一样，图标、名字、一句话。以后加新的往这里加
+    private var memberExtras: [(icon: String, name: String, detail: String)] {
+        [("flag.checkered",
+          L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plan"),
+          L10n.pick(zhHans: "为 10 公里或半马倒推每一周", zhHant: "為 10 公里或半馬倒推每一週", en: "Week by week to a 10K or half"))]
     }
 
     private var headline: String {
@@ -171,6 +171,34 @@ struct PaywallView: View {
             L10n.pick(zhHans: "\($0.name)：免费\($0.free)，会员\($0.pro)", zhHant: "\($0.name)：免費\($0.free)，會員\($0.pro)",
                       en: "\($0.name): free \($0.free), Pro \($0.pro)")
         }.joined(separator: "；")))
+    }
+
+    /// 表下面「会员专属」：小标题和表头同一个样子，下面一行一样，图标用会员那颗星的暖橙
+    private func extras(rowHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            comparisonHeader(L10n.pick(zhHans: "会员专属", zhHant: "會員專屬", en: "Pro only"), emphasized: true)
+            ForEach(memberExtras, id: \.name) { item in
+                HStack(spacing: 10) {
+                    Image(systemName: item.icon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Self.warmAccent)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                    Text(item.name)
+                        .font(.body.weight(.medium))
+                    Spacer(minLength: 8)
+                    Text(item.detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(height: rowHeight)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .foregroundStyle(WhyStyle.text)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 
     /// 表头：会员那格带一颗和偶人气泡同款的小星星
@@ -480,7 +508,10 @@ struct PaywallView: View {
     /// 付费墙白卡：对比表 → 选方案、购买按钮、续订说明
     private func offerCard(compact: Bool) -> some View {
         VStack(spacing: 18) {
-            comparison(orderedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
+            VStack(spacing: compact ? 6 : 10) {
+                comparison(Self.comparedBenefits, rowHeight: compact ? 40 : Self.comparisonRow)
+                extras(rowHeight: compact ? 36 : 40)
+            }
             VStack(spacing: 12) { purchaseControls }
         }
     }
