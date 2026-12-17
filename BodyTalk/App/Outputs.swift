@@ -93,11 +93,10 @@ enum Outputs {
         let planToday = PlanService.today(for: snapshot.summary)
         let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: TodayPipeline.isDemo)
         let activeWorkouts = raw.workouts.filter { !ignored.contains($0.stableID) }
-        // 和首页同一个口径：练没练看 DayRecord.trained；休息日、雷雨天练了只如实记，不在建议上打勾
-        let suggestsTraining = TrainingDone.suggestsTraining(
-            weather: snapshot.summary.weather,
-            plannedIntensity: PlanAdjuster.effectiveIntensity(plan: planToday, condition: snapshot.summary.condition))
-        let isDone = (todayRecord?.trained ?? false) && suggestsTraining
+        // 和首页同一个口径（TrainingDone.completed）：休息日、雷雨天练了只如实记，不在建议上打勾
+        let isDone = TrainingDone.completed(
+            trained: todayRecord?.trained ?? false, weather: snapshot.summary.weather,
+            plannedIntensity: planToday?.planned.intensity, condition: snapshot.summary.condition)
         let eveningTrainer = SharedStore.loadEveningTrainer(demo: TodayPipeline.isDemo)
         let isEvening = SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
         let trainedHard = WorkoutRecovery.trainedHard(

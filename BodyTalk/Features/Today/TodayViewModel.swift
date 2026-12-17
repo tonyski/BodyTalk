@@ -532,14 +532,9 @@ final class TodayViewModel {
         WorkoutRecovery.Context(workouts: activeWorkouts, snapshot: snapshot, memory: memory)
     }
 
+    /// 给安排挂上进度（规则见 `WeekPlan.withProgress`）：存盘的安排只有「排了什么」
     func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
-        plan.updatingProgress(
-            with: activeWorkouts,
-            marks: days.byDate(\.markedDone),
-            weathers: days.byDate(\.summary.weather),
-            conditions: days.byDate(\.summary.condition),
-            today: Date()
-        )
+        plan.withProgress(days: days, workouts: activeWorkouts, today: Date())
     }
 
     /// 今天记到的主要那场正式训练（用于排课时感知「今天已经练过了」、晚间那句话带上训练名）
@@ -581,7 +576,11 @@ final class TodayViewModel {
     }
 
     /// 小组件和手表上要不要给建议打勾：和首页同一个口径，休息日、雷雨天练了也不打勾
-    var showsDoneOutside: Bool { isDoneToday && suggestsTraining }
+    var showsDoneOutside: Bool {
+        TrainingDone.completed(
+            trained: isDoneToday, weather: snapshot?.summary.weather,
+            plannedIntensity: planToday?.planned.intensity, condition: snapshot?.summary.condition)
+    }
 
     /// 今天有没有较重的有效训练（时长 ≥45 分钟、高强度或努力分 ≥7）：用于晚间收尾文案
     var todayTrainedHard: Bool {
@@ -941,8 +940,9 @@ final class TodayViewModel {
 
     private func applyPlan(_ state: PlanState) {
         let now = Date()
-        plan = state.plan.flatMap { $0.isOver(today: now) ? nil : $0 }
-        lastFinishedPlan = plan == nil ? state.plan.flatMap { PlanService.lastFinished($0, now: now) } : nil
+        let stored = state.plan.map(planWithProgress)
+        plan = stored.flatMap { $0.isOver(today: now) ? nil : $0 }
+        lastFinishedPlan = plan == nil ? stored.flatMap { PlanService.lastFinished($0, now: now) } : nil
         conditionSpan = state.condition
         sport = state.sport
         planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }

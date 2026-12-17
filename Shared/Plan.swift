@@ -131,20 +131,15 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
     var sport: Profile.Sport? = nil
     /// 默认课由项目与强度唯一确定。nil 表示旧数据没有记录课名的来源。
     var isDefaultSession: Bool? = nil
-    /// 这天「健康」里记到且达到完成门槛的训练分钟数；还没练、未达门槛或休息/雷雨日是 nil
-    var doneMinutes: Int? = nil
-    /// 这天「健康」里实际记录到的有效训练总分钟数（含未满门槛、休息日加练等），用于透明展示
-    var recordedMinutes: Int? = nil
-    /// 当天实际练得最久的那项运动类型
-    var actualSport: Profile.Sport? = nil
-    /// 当天实际练得最久的那项运动名称（如「跑步」「HIIT」「传统力量训练」）
-    var actualLabel: String? = nil
-    /// recordedMinutes 全是在偶人里手动记的：说「你记了」，不说「「健康」记到了」
-    var recordedIsManual: Bool? = nil
-    /// 用户自己标的练没练（见 DayRecord.markedDone）：true 练完、false 没练、nil 跟着「健康」
-    var markedDone: Bool? = nil
     /// 不带时区的日历日主键；旧安排没有时按 `date` 回退推导
     var dayKey: DayKey? = nil
+    /// 这天练得怎样：只在内存里，由 `WeekPlan.withProgress` 从每日记录现算，不落盘、不进 iCloud
+    var progress: Progress? = nil
+
+    /// 只存「排了什么」。旧 plan.json 里的 doneMinutes、recordedMinutes 等进度字段解码时忽略
+    enum CodingKeys: String, CodingKey {
+        case date, title, minutes, intensity, sport, isDefaultSession, dayKey
+    }
 
     var id: Date { date }
 
@@ -181,11 +176,33 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
         return Profile.Sport.infer(fromTitle: title) ?? sport
     }
 
-    /// 这天练了：自己标过就听自己的，没标就看「健康」里有没有达标（休息日不自动打绿勾）
+    /// 这天算完成：练了（`DayRecord.trained`）而且这天建议的是运动，规则见 `TrainingDone.completed`。
+    /// 休息日、雷雨天、生病改成休息的日子练了只如实写记到多少分钟，不打勾
     var isDone: Bool {
-        if let markedDone { return markedDone }
-        guard intensity != .rest else { return false }
-        return doneMinutes != nil
+        guard let progress else { return false }
+        return TrainingDone.completed(
+            trained: progress.trained, weather: progress.weather, plannedIntensity: intensity,
+            condition: progress.condition)
+    }
+
+    /// 这天练了没有（`DayRecord.trained`，自己标的优先）。长按切换看它，不看打不打勾
+    var trained: Bool { progress?.trained ?? false }
+    /// 用户自己标的练没练（见 DayRecord.markedDone）：true 练完、false 没练、nil 跟着「健康」
+    var markedDone: Bool? { progress?.markedDone }
+    /// 这天的正式训练分钟数（`DayRecord.workoutMinutes`），大于 0 才有
+    var recordedMinutes: Int? { progress?.recordedMinutes }
+    /// 当天实际练得最久的那项运动类型
+    var actualSport: Profile.Sport? { progress?.actualSport }
+    /// 当天实际练得最久的那项运动名称（如「跑步」「HIIT」「传统力量训练」）
+    var actualLabel: String? { progress?.actualLabel }
+    /// recordedMinutes 全是在偶人里手动记的：说「你记了」，不说「「健康」记到了」
+    var recordedIsManual: Bool? { progress?.recordedIsManual }
+
+    /// 被身体天气（雷雨）或生病改成了休息：没练是对的，不算进「该练」
+    var restsInstead: Bool {
+        guard intensity != .rest, let progress else { return false }
+        return (progress.weather.map(PlanAdjuster.restsOn) ?? false)
+            || PlanAdjuster.restsOn(progress.condition, intensity: intensity)
     }
 
     /// 实际练的项目和原计划明显不同（如原定力量训练，实际去跑了步）
@@ -209,6 +226,22 @@ struct PlanItem: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension PlanItem {
+    /// 一天的进度，全部从每日记录（`DayRecord`）现算；原始训练只补展示细节（练得最久那场的名字、是不是全是手动补记的）
+    struct Progress: Sendable, Equatable {
+        /// `DayRecord.trained`
+        var trained = false
+        /// `DayRecord.markedDone`
+        var markedDone: Bool? = nil
+        /// `DayRecord.workoutMinutes`，大于 0 才有
+        var recordedMinutes: Int? = nil
+        var actualSport: Profile.Sport? = nil
+        var actualLabel: String? = nil
+        var recordedIsManual: Bool? = nil
+        /// 这天的身体天气和近期状态：雷雨、生病改成休息的日子练了不打勾
+        var weather: Weather? = nil
+        var condition: Condition? = nil
+    }
+
     /// 这天记到的时长和项目：「45 分钟（跑步）」「45 min (Running)」。补标练完的提示和单日编辑里共用
     var recordedDetail: String? {
         guard let mins = recordedMinutes, mins > 0 else { return nil }
@@ -238,80 +271,59 @@ struct WeekPlan: Codable, Sendable, Equatable {
         return last.resolvedDayKey(in: calendar) < DayKey(today, calendar: calendar)
     }
 
-    /// 用训练记录标出哪几天练过，只看到今天为止的日子。练没练的规则和全 App 一样（见 `TrainingDone`），
-    /// 不看这天安排了多久。
-    /// - `marks`：用户自己标过的日子和标的练没练（见 DayRecord.markedDone）
-    /// - `weathers` / `conditions`：雷雨、生病改成休息的日子和原本的休息日一样，练了只记 `recordedMinutes`，不自动打勾
-    func updatingProgress(
-        with workouts: [WorkoutEntry],
-        marks: [Date: Bool] = [:],
-        weathers: [Date: Weather] = [:],
-        conditions: [Date: Condition] = [:],
-        today: Date,
-        calendar: Calendar = .current
+    /// 给每天挂上进度：练没练、记到多少分钟，全 App 只从这里算（首页、训练页、来信、问问偶人、小组件都读它）。
+    /// 数据以每日记录为准（`DayRecord.trained`、`workoutMinutes`、`workoutSports`、`workoutLabel`），
+    /// `workouts` 只补展示细节：练得最久那场的名字、是不是全是手动补记的。只挂到今天为止的日子
+    func withProgress(
+        days: [DayRecord], workouts: [WorkoutEntry] = [], today: Date, calendar: Calendar = .current
     ) -> WeekPlan {
         let endKey = DayKey(today, calendar: calendar)
-        let byDay = Dictionary(grouping: workouts.filter(\.isFormal)) { DayKey($0.date, calendar: calendar) }
-        let marksByKey = marks.keyedByDay(calendar)
-        let weathersByKey = weathers.keyedByDay(calendar)
-        let conditionsByKey = conditions.keyedByDay(calendar)
+        let records = Dictionary(days.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
+        let formalByDay = Dictionary(grouping: workouts.filter(\.isFormal)) { DayKey($0.date, calendar: calendar) }
         let items = items.map { item -> PlanItem in
             var item = item
-            let itemKey = item.resolvedDayKey(in: calendar)
-            guard itemKey <= endKey else {
-                item.doneMinutes = nil
-                item.recordedMinutes = nil
-                item.actualSport = nil
-                item.actualLabel = nil
-                item.recordedIsManual = nil
-                item.markedDone = nil
+            let key = item.resolvedDayKey(in: calendar)
+            guard key <= endKey else {
+                item.progress = nil
                 return item
             }
-
-            let formal = byDay[itemKey] ?? []
-            let minutes = formal.reduce(0) { $0 + $1.minutes }
-            if minutes >= 5 {
-                let main = formal.max { $0.minutes < $1.minutes }
-                item.recordedMinutes = Int(minutes.rounded())
-                item.actualSport = main?.sport
-                item.actualLabel = main?.displayName
-                item.recordedIsManual = formal.allSatisfy { ManualWorkout.isManualID($0.stableID) }
-            } else {
-                item.recordedMinutes = nil
-                item.actualSport = nil
-                item.actualLabel = nil
-                item.recordedIsManual = nil
-            }
-            let rests = item.intensity == .rest
-                || Self.restsInstead(item, weather: weathersByKey[itemKey], condition: conditionsByKey[itemKey])
-            item.doneMinutes = !rests && TrainingDone.counts(minutes) ? Int(minutes.rounded()) : nil
-            item.markedDone = marksByKey[itemKey]
+            let record = records[key]
+            let formal = formalByDay[key] ?? []
+            let main = formal.max { $0.minutes < $1.minutes }
+            let minutes = (record?.workoutMinutes).flatMap { $0 > 0 ? $0 : nil }
+            item.progress = PlanItem.Progress(
+                trained: record?.trained ?? false,
+                markedDone: record?.markedDone,
+                recordedMinutes: minutes,
+                actualSport: minutes == nil ? nil : record?.workoutSports?.first ?? main?.sport,
+                actualLabel: minutes == nil ? nil : main?.displayName ?? record?.workoutLabel,
+                recordedIsManual: minutes == nil || formal.isEmpty
+                    ? nil : formal.allSatisfy { ManualWorkout.isManualID($0.stableID) },
+                weather: record?.summary.weather,
+                condition: record?.summary.condition)
             return item
         }
         return WeekPlan(items: items, createdAt: createdAt)
     }
 
-    /// 这天的训练被身体天气（雷雨）或生病改成了休息
-    private static func restsInstead(_ item: PlanItem, weather: Weather?, condition: Condition?) -> Bool {
-        (weather.map(PlanAdjuster.restsOn) ?? false) || PlanAdjuster.restsOn(condition, intensity: item.intensity)
+    /// 只留「排了什么」，和存盘的样子一样：比较两份安排是不是同一份时用
+    var withoutProgress: WeekPlan {
+        WeekPlan(items: items.map { item in
+            var item = item
+            item.progress = nil
+            return item
+        }, createdAt: createdAt)
     }
 
     /// 到今天为止该练的天里练了几天。今天还没练不算没完成；
-    /// 被雷雨、生病改成休息的日子没练是对的，也不算进「该练」。
-    /// `weathers`、`conditions` 都必须传：漏传会把改成休息的日子算成没练
-    func progress(
-        today: Date, weathers: [Date: Weather], conditions: [Date: Condition],
-        calendar: Calendar = .current
-    ) -> (done: Int, due: Int) {
+    /// 被雷雨、生病改成休息的日子没练是对的，也不算进「该练」。进度现算（见 `withProgress`）
+    func progress(days: [DayRecord], today: Date, calendar: Calendar = .current) -> (done: Int, due: Int) {
         let dayKey = DayKey(today, calendar: calendar)
-        let weathersByKey = weathers.keyedByDay(calendar)
-        let conditionsByKey = conditions.keyedByDay(calendar)
-        let due = items.filter { item in
+        let due = withProgress(days: days, today: today, calendar: calendar).items.filter { item in
             guard item.intensity != .rest else { return false }
             let itemKey = item.resolvedDayKey(in: calendar)
             if item.isDone { return itemKey <= dayKey }
-            let rested = Self.restsInstead(item, weather: weathersByKey[itemKey], condition: conditionsByKey[itemKey])
-            return itemKey < dayKey && !rested
+            return itemKey < dayKey && !item.restsInstead
         }
         return (due.filter(\.isDone).count, due.count)
     }
@@ -328,16 +340,10 @@ struct WeekPlan: Codable, Sendable, Equatable {
         let a = items[idxA], b = items[idxB]
         next[idxA] = PlanItem(
             date: a.date, title: b.title, minutes: b.minutes, intensity: b.intensity, sport: b.sport,
-            isDefaultSession: b.isDefaultSession,
-            doneMinutes: a.doneMinutes, recordedMinutes: a.recordedMinutes, actualSport: a.actualSport,
-            actualLabel: a.actualLabel, recordedIsManual: a.recordedIsManual, markedDone: a.markedDone,
-            dayKey: a.resolvedDayKey(in: calendar))
+            isDefaultSession: b.isDefaultSession, dayKey: a.resolvedDayKey(in: calendar), progress: a.progress)
         next[idxB] = PlanItem(
             date: b.date, title: a.title, minutes: a.minutes, intensity: a.intensity, sport: a.sport,
-            isDefaultSession: a.isDefaultSession,
-            doneMinutes: b.doneMinutes, recordedMinutes: b.recordedMinutes, actualSport: b.actualSport,
-            actualLabel: b.actualLabel, recordedIsManual: b.recordedIsManual, markedDone: b.markedDone,
-            dayKey: b.resolvedDayKey(in: calendar))
+            isDefaultSession: a.isDefaultSession, dayKey: b.resolvedDayKey(in: calendar), progress: b.progress)
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
@@ -359,23 +365,23 @@ struct WeekPlan: Codable, Sendable, Equatable {
             intensity: draft.intensity,
             sport: resolvedSport,
             isDefaultSession: draft.isDefaultSession,
-            doneMinutes: isRest ? nil : current.doneMinutes,
-            recordedMinutes: current.recordedMinutes,
-            actualSport: current.actualSport,
-            actualLabel: current.actualLabel,
-            recordedIsManual: current.recordedIsManual,
-            markedDone: current.markedDone,
-            dayKey: current.resolvedDayKey(in: calendar)
+            dayKey: current.resolvedDayKey(in: calendar),
+            progress: current.progress
         )
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
-    /// 标记或取消某一天的「练完了」状态。
+    /// 标记或取消某一天的「练完了」状态（只改内存里的进度，存的是每日记录 `DayRecord.markedDone`）。
     func marking(_ date: Date, done: Bool, calendar: Calendar = .current) -> WeekPlan {
         let key = DayKey(date, calendar: calendar)
         let next = items.map { item -> PlanItem in
             var item = item
-            if item.resolvedDayKey(in: calendar) == key { item.markedDone = done }
+            if item.resolvedDayKey(in: calendar) == key {
+                var progress = item.progress ?? PlanItem.Progress()
+                progress.markedDone = done
+                progress.trained = done
+                item.progress = progress
+            }
             return item
         }
         return WeekPlan(items: next, createdAt: createdAt)
@@ -466,7 +472,7 @@ struct PlanDraft: Sendable, Equatable {
             self.trainingDays = trainingDays
             if let current {
                 let editable = current.items.filter {
-                    $0.date >= today && !$0.isDone && $0.recordedMinutes == nil && !protectedDates.contains($0.date)
+                    $0.date >= today && !$0.trained && $0.recordedMinutes == nil && !protectedDates.contains($0.date)
                 }
                 dates = nextWorkoutOnly
                     ? editable.first { $0.intensity != .rest }.map { [$0.date] } ?? []
@@ -550,7 +556,8 @@ struct PlanDraft: Sendable, Equatable {
     var changes: [PlanItem] { plan.items.filter { changedDates.contains($0.date) } }
 
     func canApply(to current: WeekPlan?, now: Date = Date()) -> Bool {
-        target.calendar.isDate(now, inSameDayAs: target.today) && current == target.original
+        target.calendar.isDate(now, inSameDayAs: target.today)
+            && current?.withoutProgress == target.original?.withoutProgress
     }
 }
 
@@ -730,10 +737,12 @@ enum TrainingDone {
     static let minMinutes = 15.0
     /// 手表自动记的散步、练后整理这类日常活动，单次满这么多分钟才算正式训练
     static let casualMinMinutes = 25.0
+    /// 单次不满这么多分钟的不算正式训练：手表上误触开了两分钟，不该在安排里写「实练 2 分钟」
+    static let formalMinMinutes = 5.0
 
-    /// 正式训练：不是日常活动，或日常活动单次满 25 分钟。走 10 分钟不该算成练了一次
+    /// 正式训练：单次满 5 分钟，日常活动（散步、练后整理）要单次满 25 分钟。走 10 分钟不该算成练了一次
     static func isFormal(casual: Bool, minutes: Double) -> Bool {
-        !casual || minutes >= casualMinMinutes
+        minutes >= (casual ? casualMinMinutes : formalMinMinutes)
     }
 
     /// 一天的正式训练分钟数够不够算练了
@@ -760,6 +769,19 @@ enum TrainingDone {
     /// 今天的建议是不是一项运动：雷雨天、安排里的休息日给的是「休息」
     static func suggestsTraining(weather: Weather?, plannedIntensity: PlanIntensity?) -> Bool {
         weather != .storm && plannedIntensity != .rest
+    }
+
+    /// 这天算「完成」（首页、训练页、小组件和手表打勾，来信和训练页数完成了几天，全用这一条）：
+    /// 练了（`DayRecord.trained`，自己标的优先），而且这天建议的是运动——不是休息日，也没被雷雨或生病改成休息。
+    /// 休息日、雷雨天练了（自己标了练过也一样）只如实写记到多少分钟，不打勾
+    static func completed(
+        trained: Bool, weather: Weather?, plannedIntensity: PlanIntensity?, condition: Condition?
+    ) -> Bool {
+        guard trained else { return false }
+        // 生病时没安排、或安排被改成休息，按休息算（同 PlanAdjuster.effectiveIntensity）
+        let sickRest = condition == .sick
+            && (plannedIntensity.map { PlanAdjuster.restsOn(condition, intensity: $0) } ?? true)
+        return suggestsTraining(weather: weather, plannedIntensity: sickRest ? .rest : plannedIntensity)
     }
 
     /// 能不能长按：练完了的随时能取消（「健康」记到的也能，比如把散步算成了训练）；
@@ -924,10 +946,6 @@ enum PlanTemplate {
                     intensity: todayWeather == .showers ? .easy : .moderate,
                     sport: actualSport,
                     isDefaultSession: false,
-                    doneMinutes: todayWorkout.minutes,
-                    recordedMinutes: todayWorkout.minutes,
-                    actualSport: actualSport,
-                    actualLabel: title,
                     dayKey: key
                 )
             }

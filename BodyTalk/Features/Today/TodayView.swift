@@ -577,7 +577,7 @@ struct TodayView: View {
                 // 建议不是运动时不给它打勾，也不另起一行写「今天练过了」：
                 // 晚间的「今晚……」由偶人那句晚安带上（见 LocalTemplates.tonightHeadline）；
                 // 雷雨天、休息日的「休息」首页不提，练没练记在训练页的时间轴上
-                let showsDone = model.isDoneToday && !model.isEvening && model.suggestsTraining
+                let showsDone = model.showsDoneOutside && !model.isEvening
                 // 一行放得下时建议居中，和偶人、气泡在同一条中线上，呼吸出现和消失时建议不左右挪；
                 // 放不下时建议和呼吸一组居中，排成一行不折行（见 ActionRowLayout）
                 ActionRowLayout(gap: Self.breatheGap) {

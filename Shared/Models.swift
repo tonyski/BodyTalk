@@ -590,7 +590,7 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     /// 当天的步数（今天是截至刷新时）。不放进 `summary`：步数一整天都在变，放进去会让当天那句话反复作废重写
     var steps: Int? = nil
     /// 当天的正式训练分钟数（已去重、已排除忽略项和短的日常活动，见 `TrainingDone.isFormal`）；
-    /// 0 表示有记录但不足 1 分钟，nil 表示没有记录。
+    /// nil 表示这天没有正式训练（单次不满 5 分钟的不算，见 `TrainingDone.isFormal`）。
     var workoutMinutes: Int? = nil
     /// 当天从「健康」聚合的主要训练类型（按时长降序）
     var workoutSports: [Profile.Sport]? = nil

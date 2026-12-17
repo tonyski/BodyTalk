@@ -287,8 +287,8 @@ enum SummaryBuilder {
         guard !dayWorkouts.isEmpty else { return nil }
         let duration = dayWorkouts.reduce(0) { $0 + $1.minutes }
         guard duration > 0 else { return nil }
-        // 0 表示有记录但合计不足一分钟；nil 表示没有训练记录。
-        let total = duration < 1 ? 0 : Int(duration.rounded())
+        // 正式训练单次至少 5 分钟（`TrainingDone.isFormal`），合计不会是 0；nil 表示没有正式训练。
+        let total = Int(duration.rounded())
         var minutesBySport: [Profile.Sport: Double] = [:]
         for w in dayWorkouts {
             guard let sport = w.sport, sport != .mixed else { continue }
