@@ -218,7 +218,7 @@ struct LetterPaperOverlay: View {
                                     HStack(spacing: 3) {
                                         Text("依据与参考")
                                         Image(systemName: "chevron.right")
-                                            .font(.system(size: 9, weight: .semibold))
+                                            .font(.caption2.weight(.bold))
                                     }
                                     .font(.caption2)
                                     .foregroundStyle(inkColor.opacity(0.36))

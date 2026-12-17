@@ -674,7 +674,7 @@ struct SportTileGrid: View {
         LazyVGrid(columns: columns, spacing: 8) {
             ForEach(sports) { sport in
                 let selected = isSelected(sport)
-                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous)
                 Button { onSelect(sport) } label: {
                     VStack(spacing: 6) {
                         Image(systemName: sport.symbol)
@@ -694,7 +694,7 @@ struct SportTileGrid: View {
                         if selected {
                             shape.fill(Color.accentColor)
                         } else {
-                            Color.clear.sheetSurface(in: shape)
+                            Color.clear.sheetCard(in: shape)
                         }
                     }
                     .contentShape(shape)
@@ -831,6 +831,12 @@ struct AskDollListSection: View {
 }
 
 extension View {
+    /// 弹窗里能点的选项和成块的内容：灰底弹窗上的白卡，不加描边（和设置页、单日详情、训练详情同一种做法）。
+    /// 圆角两档：一行高的选项、方块用 `SkyCard.stripRadius`，成块的内容卡用 `SkyCard.radius`
+    func sheetCard<S: Shape>(in shape: S) -> some View {
+        background(Color(.systemBackground), in: shape)
+    }
+
     /// 弹窗通用的浅底细描边容器：在浅/深色与半透明玻璃底上都保持清晰边界。
     func sheetSurface<S: InsettableShape>(
         in shape: S,
@@ -872,8 +878,8 @@ struct TwoLineCardButton: View {
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .opacity(0.5)
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.4)
             }
             .padding(.horizontal, SkyCard.paddingH)
             .padding(.vertical, SkyCard.paddingV)
@@ -991,8 +997,8 @@ struct RecentTrainingCard: View {
                 }
                 if onTap != nil {
                     Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .opacity(0.45)
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.4)
                 }
             }
 

@@ -122,7 +122,8 @@ struct DayPlanEditorSheet: View {
 
     var body: some View {
         FittedSheet(
-            title: "\(dayName(for: item.date)) · \(Fmt.date(item.date, "M/d"))",
+            // 和单日详情同一种「12月17日」写法；右边还有「标记练完」，最近三天省掉星期，小屏也是一行
+            title: RecordsFormat.dayLabel(item.date, today: Calendar.current.startOfDay(for: Date())),
             subtitle: noteText,
             closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
             spacing: 14,
@@ -187,7 +188,7 @@ struct DayPlanEditorSheet: View {
 
     private func optionCard(_ level: PlanIntensity) -> some View {
         let selected = level == .rest ? isRest : (!isRest && intensity == level)
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous)
         let tag: String? = isOriginal(level)
             ? L10n.pick(zhHans: "原计划", zhHant: "原計畫", en: "Planned")
             : (level == .rest && suggestsRest ? L10n.pick(zhHans: "建议", zhHant: "建議", en: "Suggested") : nil)
@@ -239,7 +240,9 @@ struct DayPlanEditorSheet: View {
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
             .foregroundStyle(selected ? Color.onAccent : .primary)
-            .background(selected ? Color.accentColor : Color(.systemBackground), in: shape)
+            .background {
+                if selected { shape.fill(Color.accentColor) } else { Color.clear.sheetCard(in: shape) }
+            }
             .contentShape(shape)
         }
         .buttonStyle(PressScaleButtonStyle())
@@ -395,7 +398,7 @@ struct DayPlanEditorSheet: View {
 
     private var primaryTitle: String {
         if let selectedSwap {
-            let day = "\(dayName(for: selectedSwap.date)) \(Fmt.date(selectedSwap.date, "M/d"))"
+            let day = swapDayName(for: selectedSwap.date, inSentence: true)
             return L10n.pick(zhHans: "和\(day)对调", zhHant: "和\(day)對調", en: "Swap with \(day)")
         }
         return L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")
@@ -421,7 +424,7 @@ struct DayPlanEditorSheet: View {
                             swapDate = target.date
                         } label: {
                             Label(
-                                "\(dayName(for: target.date)) \(Fmt.date(target.date, "M/d"))",
+                                swapDayName(for: target.date),
                                 systemImage: target.intensity == .rest ? "moon.zzz" : (target.resolvedSport ?? .mixed).symbol)
                             Text(target.displayTitle)
                         }
@@ -460,10 +463,14 @@ struct DayPlanEditorSheet: View {
         minutesByLevel[intensity] = value
     }
 
-    private func dayName(for date: Date) -> String {
-        Calendar.current.isDateInToday(date)
-            ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
-            : Fmt.date(date, "EEE")
+    /// 换天菜单和「和…对调」按钮里的日子：最近几天说「今天」「昨天」，其余和标题一样写「12月18日 周五」。
+    /// `inSentence`：放进英文句子中间时相对日期小写（Swap with today）
+    private func swapDayName(for date: Date, inSentence: Bool = false) -> String {
+        let calendar = Calendar.current
+        if let rel = RecordsFormat.relativeDay(date, today: calendar.startOfDay(for: Date()), calendar: calendar) {
+            return inSentence && L10n.isEnglish ? rel.lowercased() : rel
+        }
+        return Fmt.monthDayWeekday(date)
     }
 
     /// 换项目：三张卡按新项目重出；调过的时长跟着旧项目作废。选着休息时换项目，等于改成练这项

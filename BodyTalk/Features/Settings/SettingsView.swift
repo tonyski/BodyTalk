@@ -687,8 +687,8 @@ private struct SettingsAccessory: View {
 
     var body: some View {
         Image(systemName: kind == .chevron ? "chevron.right" : "arrow.up.right")
-            .font(.caption2.weight(.semibold))
-            .opacity(0.4)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.tertiary)
             .accessibilityHidden(true)
     }
 }

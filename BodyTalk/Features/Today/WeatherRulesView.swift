@@ -103,7 +103,8 @@ struct WeatherRulesView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 16)
+            // 和顶上标题同一条左边线（标题栏左右 20）
+            .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 32)
             // 这页是成段的中文说明，折行处稍微松一点，和「依据与参考」读起来一样

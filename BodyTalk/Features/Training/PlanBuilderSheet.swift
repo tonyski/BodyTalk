@@ -225,8 +225,8 @@ struct PlanBuilderSheet: View {
                         onConfirm(orderedSports, selectedCustomSports, days, false)
                     }
                 }
-                .padding(14)
-                .sheetSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(16)
+                .sheetCard(in: RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
                 .transition(.opacity)
             } else {
                 VStack(spacing: 10) {
@@ -349,7 +349,7 @@ struct PlanDraftSheet: View {
                 }
             }
             .padding(.horizontal, 16)
-            .sheetSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .sheetCard(in: RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
             PrimarySheetButton(title: L10n.pick(zhHans: "应用安排", zhHant: "套用安排", en: "Apply plan")) {
                 onApply()
                 dismiss()

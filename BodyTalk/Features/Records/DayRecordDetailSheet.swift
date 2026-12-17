@@ -38,7 +38,8 @@ enum RecordsFormat {
         return formatter.string(from: item.record.id, to: item.endDate)
     }
 
-    private static func dayLabel(_ date: Date, today: Date, calendar: Calendar = .current) -> String {
+    /// 紧凑的单日写法：最近三天「今天 · 12月17日」，其余「12月18日 周五」。标题旁还有按钮、放不下星期时用（关键日、单日编辑弹窗）
+    static func dayLabel(_ date: Date, today: Date, calendar: Calendar = .current) -> String {
         if let rel = relativeDay(date, today: today, calendar: calendar) {
             return "\(rel) · \(Fmt.monthDay(date))"
         }
@@ -59,7 +60,9 @@ enum RecordsFormat {
         includeTwoDaysAgo: Bool = true,
         calendar: Calendar = .current
     ) -> String? {
-        let days = calendar.dateComponents([.day], from: date, to: today).day ?? 99
+        // 两头都先归到当天零点：跨时区后存下的零点可能落在前一天 23 点，直接相减会把昨天算成今天
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: today)).day ?? 99
         return switch days {
         case 0: L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today")
         case 1: L10n.pick(zhHans: "昨天", zhHant: "昨天", en: "Yesterday")

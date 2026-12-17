@@ -1052,8 +1052,8 @@ struct PlanPage: View {
                     .opacity(0.45)
             } else if isEditable {
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .opacity(0.28)
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.4)
             }
         }
         .padding(.horizontal, 16)

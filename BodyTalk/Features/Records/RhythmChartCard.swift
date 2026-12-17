@@ -295,7 +295,7 @@ struct RhythmChartCard: View {
                             HStack(spacing: 2) {
                                 Text("详情")
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .bold))
+                                    .font(.caption2.weight(.bold))
                             }
                             .font(.caption.weight(.semibold))
                             .opacity(0.85)

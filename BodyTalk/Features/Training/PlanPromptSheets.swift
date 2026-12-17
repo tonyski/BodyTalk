@@ -40,14 +40,14 @@ struct AdjustChoiceSheet<Choice>: View {
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
                         .foregroundStyle(.primary.opacity(0.85))
                         .padding(.horizontal, 16)
                         .frame(minHeight: 54)
-                        .sheetSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .sheetCard(in: RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous))
                     }
                     .buttonStyle(PressScaleButtonStyle())
                 }
@@ -112,6 +112,6 @@ private struct PromptNote: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .sheetSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .sheetSurface(in: RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous))
     }
 }

@@ -365,8 +365,8 @@ struct RecordsPage: View {
                                     .multilineTextAlignment(.leading)
                                 Spacer(minLength: 4)
                                 Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .opacity(0.45)
+                                    .font(.caption.weight(.semibold))
+                                    .opacity(0.4)
                             }
                             .frame(minHeight: 34)
                             .contentShape(Rectangle())
@@ -456,8 +456,8 @@ struct RecordsPage: View {
                             }
                             Spacer(minLength: 4)
                             Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .opacity(0.32)
+                                .font(.caption.weight(.semibold))
+                                .opacity(0.4)
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
@@ -497,7 +497,7 @@ struct RecordsPage: View {
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .opacity(0.5)
+                    .opacity(0.4)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, SkyCard.paddingH)

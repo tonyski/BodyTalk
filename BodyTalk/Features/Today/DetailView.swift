@@ -47,7 +47,8 @@ struct DetailView: View {
 
                 footer
             }
-            .padding(.horizontal, 16)
+            // 和顶上标题同一条左边线（标题栏左右 20）
+            .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
@@ -437,7 +438,7 @@ struct FooterLink: View {
         HStack(spacing: 2) {
             Text(text)
             Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
+                .font(.caption2.weight(.bold))
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }

@@ -51,6 +51,10 @@ targets:
           - UIInterfaceOrientationPortrait
         # 只做浅色：系统开深色模式时 App 仍保持浅色
         UIUserInterfaceStyle: Light
+        # 状态栏固定白字：首页三页、引导页和月度回顾都铺在天空上，弹窗也不盖到状态栏。
+        # 不固定的话刚打开是黑字，开关一次弹窗后又变白字
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
         # 只用 HTTPS（系统加密），属于出口合规豁免；写上后上传 TestFlight 不再询问
         ITSAppUsesNonExemptEncryption: false
         LSApplicationQueriesSchemes:

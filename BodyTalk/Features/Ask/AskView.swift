@@ -492,7 +492,7 @@ struct AskView: View {
                 Text(title)
                     .font(.footnote.weight(.medium))
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption2.weight(.bold))
                     .opacity(0.65)
             }
             .foregroundStyle(color)

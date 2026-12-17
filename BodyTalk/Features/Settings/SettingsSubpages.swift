@@ -59,7 +59,7 @@ extension Color {
 extension View {
     /// 设置页的白卡：不加描边和阴影，靠底色差分出层次
     func settingsCard(cornerRadius: CGFloat = SkyCard.radius) -> some View {
-        background(.white, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        sheetCard(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     /// 设置页一律石墨黑字（App 只做浅色，不用再单独指定配色）
@@ -247,8 +247,8 @@ struct HealthDataView: View {
                 .font(.subheadline.weight(.semibold))
             Spacer(minLength: 8)
             Image(systemName: accessory)
-                .font(.caption2.weight(.semibold))
-                .opacity(0.4)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
