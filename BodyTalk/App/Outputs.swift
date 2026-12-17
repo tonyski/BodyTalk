@@ -30,7 +30,7 @@ enum Outputs {
             language: L10n.code,
             watchAction: rests || isDone || isEvening ? nil : watchAction(for: plan),
             watchRest: rests,
-            mentionsPrivate: snapshot.summary.condition != nil || snapshot.summary.mood == .low,
+            mentionsPrivate: snapshot.summary.shownCondition != nil || snapshot.summary.mood == .low,
             eveningAt: tonight == nil ? nil : eveningAt,
             eveningHeadline: tonight?.headline,
             eveningAction: tonight?.action,

@@ -436,7 +436,7 @@ struct TodayView: View {
         let asking = showsQuestion(snapshot)
         let scene = DollScene.metrics(
             weather: weather, size: dollSize, width: contentWidth,
-            hasSign: snapshot.summary.condition != nil)
+            hasSign: snapshot.summary.shownCondition != nil)
         let speech = asking ? nil : (voice.line ?? model.headline)
         let thinking = !asking && voice.line == nil && model.isAskingAI && !model.isEvening
         return VStack(spacing: Self.forecastSpacing) {
@@ -454,7 +454,7 @@ struct TodayView: View {
                 weather: weather, size: dollSize, width: contentWidth,
                 canSpeak: eggCanSpeak, canSwing: !isPaging, isActive: bubbleVisible,
                 celebrations: celebrations, speech: speech, thinking: thinking,
-                condition: snapshot.summary.condition,
+                condition: snapshot.summary.shownCondition,
                 signEnabled: askingRecovery || !asking,
                 hasLetter: model.hasUnreadLetter,
                 heartbeat: DollEasterEgg.Heartbeat(summary: snapshot.summary),
@@ -672,7 +672,7 @@ struct TodayView: View {
     /// 先问「好点没」（说过最近这阵子时），再问体感；答「累」再追问一句「怎么了」
     @ViewBuilder private func questionBubble(_ snapshot: TodaySnapshot) -> some View {
         Group {
-            if model.needsRecoveryAsk || askingRecovery, let condition = snapshot.summary.condition {
+            if model.needsRecoveryAsk || askingRecovery, let condition = snapshot.summary.shownCondition {
                 recoveryQuestion(condition)
             } else if askingWhy {
                 whyQuestion(snapshot)
@@ -715,7 +715,7 @@ struct TodayView: View {
             // 文案只问有没有不舒服、不点名具体哪项，点进去再看选项
             // 每天的默认一问不放这行，只留三个选项；答「累」会接着问「怎么了」，
             // 改体感时、或已经记着近期状态/心情低落时才露出来
-            let hasExtra = snapshot.summary.condition != nil || snapshot.summary.mood == .low
+            let hasExtra = snapshot.summary.shownCondition != nil || snapshot.summary.mood == .low
             if answered || hasExtra {
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -747,13 +747,13 @@ struct TodayView: View {
     /// 答完体感要不要接着问「怎么了？」：只有「累」才问；今天已有激活的近期状态（如刚答完「还没好」）时不重复问，
     /// 点右上角主动改体感时仍然问，方便调整或取消。首页气泡和没数据时的答题页共用这一条规则
     private func shouldAskWhy(after feeling: Feeling?, snapshot: TodaySnapshot) -> Bool {
-        feeling == .tired && (editingCheckIn || snapshot.summary.condition == nil)
+        feeling == .tired && (editingCheckIn || snapshot.summary.shownCondition == nil)
     }
 
     /// 「怎么了？」：点一个就算答完。再点已选的那个是取消（好了、心情好了）；点左上角返回重选体感
     private func whyQuestion(_ snapshot: TodaySnapshot) -> some View {
         let isLow = snapshot.summary.mood == .low
-        let current = snapshot.summary.condition
+        let current = snapshot.summary.shownCondition
         let done = { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { askingWhy = false } }
         let conditions: [Condition] = [.lateNights, .sore, .sick, .period]
         var options = conditions.map { kind in

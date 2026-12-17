@@ -54,32 +54,63 @@ struct CycleRulesTests {
         #expect(CycleRules.predictedStart(before: day(11, 20), flowDays: irregular, calendar: calendar) == nil)
     }
 
-    @Test func periodFromHealthYieldsToWhatTheUserSaid() {
+    @Test func periodLoggedFollowsRecordsUntilDismissed() {
         let flow = period(day(10, 27))
-        func condition(_ today: Date, span: ConditionSpan? = nil, flow: Set<Date> = flow, dismissed: Date? = nil) -> Condition? {
-            CycleRules.condition(on: today, span: span, flowDays: flow, dismissedDay: dismissed, calendar: calendar)
+        func logged(_ today: Date, flow: Set<Date> = flow, dismissed: Date? = nil) -> Bool {
+            CycleRules.periodLogged(on: today, flowDays: flow, dismissedDay: dismissed, calendar: calendar)
         }
-        #expect(condition(day(10, 29)) == .period)
+        #expect(logged(day(10, 29)))
         // 记录停了第二天还算，再往后就没了
-        #expect(condition(day(11, 1)) == .period)
-        #expect(condition(day(11, 2)) == nil)
-
-        // 自己说的那段盖住今天就用它
-        let sick = ConditionSpan.starting(.sick, on: day(10, 28), calendar: calendar)
-        #expect(condition(day(10, 29), span: sick) == .sick)
-        // 那段过期了，还在经期就回到「生理期」
-        let oldSick = ConditionSpan.starting(.sick, on: day(10, 20), calendar: calendar)
-        #expect(condition(day(10, 29), span: oldSick) == .period)
+        #expect(logged(day(11, 1)))
+        #expect(!logged(day(11, 2)))
 
         // 这次说过结束了：不再算
-        #expect(condition(day(10, 30), dismissed: day(10, 29)) == nil)
+        #expect(!logged(day(10, 30), dismissed: day(10, 29)))
         // 说完结束后往前补记了一天，也还是同一次
-        #expect(condition(day(10, 30), flow: flow.union([day(10, 26)]), dismissed: day(10, 29)) == nil)
+        #expect(!logged(day(10, 30), flow: flow.union([day(10, 26)]), dismissed: day(10, 29)))
         // 说过结束的那次之后隔了几天又出血：不是同一次，照常算
         let earlier = period(day(10, 20), length: 3)
-        #expect(condition(day(10, 29), flow: earlier.union(flow), dismissed: day(10, 21)) == .period)
+        #expect(logged(day(10, 29), flow: earlier.union(flow), dismissed: day(10, 21)))
         // 上个月说过结束，这个月照常算
-        #expect(condition(day(10, 29), dismissed: day(9, 30)) == .period)
+        #expect(logged(day(10, 29), dismissed: day(9, 30)))
+    }
+
+    private func summary(feeling: Feeling? = nil, condition: Condition? = nil, periodLogged: Bool? = nil) -> DailySummary {
+        DailySummary(
+            date: day(10, 29), hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+            sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: .sunny,
+            feeling: feeling, mood: nil, condition: condition, periodLogged: periodLogged)
+    }
+
+    /// 「健康」里记着经期：路牌挂「生理期」，但不算用户说的近期状态（不发给 AI），也不自己降强度；说了累才按生理期放轻
+    @Test func loggedPeriodShowsButOnlyEasesTrainingWhenTired() {
+        let logged = summary(periodLogged: true)
+        #expect(logged.shownCondition == .period)
+        #expect(logged.condition == nil)
+        #expect(logged.trainingCondition == nil)
+        #expect(summary(feeling: .ok, periodLogged: true).trainingCondition == nil)
+        #expect(summary(feeling: .tired, periodLogged: true).trainingCondition == .period)
+
+        // 自己说的照说的：路牌、安排都按它，「健康」里的经期不盖掉
+        let sick = summary(feeling: .tired, condition: .sick, periodLogged: true)
+        #expect(sick.shownCondition == .sick)
+        #expect(sick.trainingCondition == .sick)
+        // 自己说的「生理期」不用说累也放轻
+        #expect(summary(condition: .period).trainingCondition == .period)
+
+        // 经期开始或结束了，那句话要重写
+        #expect(!logged.hasSameCopyBasis(as: summary(), calendar: calendar))
+    }
+
+    /// 回算过去的日子时，按那天为止的出血记录和说「结束了」的那天重算
+    @Test func historyRecomputesLoggedPeriodPerDay() {
+        let now = day(10, 31).addingTimeInterval(12 * 3600)
+        var raw = RawHealthData()
+        raw.menstrualFlowDays = [day(10, 28), day(10, 29), day(10, 30)]
+        let history = SummaryBuilder.history(
+            from: raw, now: now, days: 4, calendar: calendar, periodDismissedDay: day(10, 30))
+        // 10/27 还没开始，10/28、10/29 在经期，10/30 当天说了结束
+        #expect(history.map(\.summary.periodLogged) == [nil, true, true, nil])
     }
 
     @Test func premenstrualMergesHRVAndRestingHRIntoOneSignal() {
