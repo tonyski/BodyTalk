@@ -679,45 +679,57 @@ struct SportTileGrid: View {
     let isSelected: (Profile.Sport) -> Bool
     let onSelect: (Profile.Sport) -> Void
 
-    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
-
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-    }
-
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
+        LazyVGrid(columns: SportTile.columns, spacing: 8) {
             ForEach(sports) { sport in
-                let selected = isSelected(sport)
-                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-                Button { onSelect(sport) } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: sport.symbol)
-                            .font(.body.weight(selected ? .semibold : .medium))
-                            .frame(height: tileIconHeight)
-                            .accessibilityHidden(true)
-                        Text(sport.title)
-                            .font(.footnote.weight(selected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.68)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 11)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(selected ? Color.onAccent : .primary)
-                    .background {
-                        if selected {
-                            shape.fill(Color.accentColor)
-                        } else {
-                            Color.clear.sheetSurface(in: shape)
-                        }
-                    }
-                    .contentShape(shape)
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                SportTile(icon: sport.symbol, title: sport.title, selected: isSelected(sport)) { onSelect(sport) }
             }
         }
+    }
+}
+
+/// 一格训练类型：图标在上、名字在下。虚线格是「＋ 自定义」这类添加入口
+struct SportTile: View {
+    let icon: String
+    let title: String
+    let selected: Bool
+    var dashed = false
+    let action: () -> Void
+
+    @ScaledMetric(relativeTo: .body) private var tileIconHeight: CGFloat = 22
+
+    static let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.body.weight(selected ? .semibold : .medium))
+                    .frame(height: tileIconHeight)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.footnote.weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(selected ? Color.onAccent : (dashed ? .secondary : .primary))
+            .background {
+                if selected {
+                    shape.fill(Color.accentColor)
+                } else if dashed {
+                    shape.strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                } else {
+                    Color.clear.sheetSurface(in: shape)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
