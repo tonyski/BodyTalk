@@ -105,9 +105,9 @@ final class ShotsUITests: XCTestCase {
             shot("f")
             if tap(button("自定义", "Custom"), "自定义") {
                 shot("f2")
-                // 收起自定义输入（输入框旁的取消）
+                // 收起自定义输入：改前是输入框下的「取消」，改后再点一次「× 自定义」
                 let cancel = button("取消", "Cancel")
-                if cancel.exists { cancel.tap() }
+                if cancel.exists, cancel.isHittable { cancel.tap() } else { button("自定义", "Custom").tap() }
                 sleep(1)
             }
             tap(buttonContaining("让偶人排这周", "Have Dollman Plan"), "让偶人排这周")
@@ -127,7 +127,7 @@ final class ShotsUITests: XCTestCase {
         if tap(button("训练偏好", "Preferences"), "训练偏好") {
             shot("j")
             // c 的另一条入口：偏好里点「备赛」
-            if tap(button("备赛", "Race prep"), "备赛") {
+            if tap(buttonStarting("备赛", "Race prep"), "备赛") {
                 shot("c2")
                 closeSheet()
             }

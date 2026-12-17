@@ -233,7 +233,8 @@ struct PlanBuilderSheet: View {
                         submitTitle: L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"),
                         onSubmit: addCustomSport,
                         onCancel: { withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false } },
-                        insets: 0
+                        insets: 0,
+                        inSheet: true
                     )
                     .padding(.top, 4)
                     .id(Self.customEntryID)

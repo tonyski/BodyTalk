@@ -259,8 +259,8 @@ struct RaceCountdownChip: View {
     }
 }
 
-/// 整份计划：一周一行，这周、跑多少、最长一次。过去的周写实际跑了多少；身体天气让哪周不加量也写上。
-/// 数字都是本地按规则算的（`GoalPlanner`），每周排课照这个来。
+/// 整份计划：按阶段分成几段（打基础、加强……），段里一周一行：跑多少、最长一次。过去的周写实际跑了多少；身体天气让哪周不加量也写上。
+/// 这周那一行铺一层浅底。数字都是本地按规则算的（`GoalPlanner`），每周排课照这个来。
 struct RacePlanSheet: View {
     let goal: RaceGoal
     let weeks: [GoalWeek]
@@ -273,31 +273,46 @@ struct RacePlanSheet: View {
 
     private var currentIndex: Int? { GoalPlanner.week(containing: today, in: weeks)?.index }
 
+    /// 连着同一阶段的几周放一段
+    private var phases: [[GoalWeek]] {
+        var groups: [[GoalWeek]] = []
+        for week in weeks {
+            if let last = groups.last?.last, last.phase == week.phase {
+                groups[groups.count - 1].append(week)
+            } else {
+                groups.append([week])
+            }
+        }
+        return groups
+    }
+
     var body: some View {
         FittedSheet(
             title: RaceGoalText.title(goal),
             subtitle: RaceGoalText.status(goal, weeks: weeks, today: today),
-            spacing: 14,
+            spacing: 18,
             initialHeight: 560
         ) {
-            Button {
+            SheetHeaderButton(title: L10n.pick(zhHans: "改", zhHant: "改", en: "Edit")) {
                 dismiss()
                 onEdit()
-            } label: {
-                Text(L10n.pick(zhHans: "改", zhHant: "改", en: "Edit"))
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
             }
         } content: {
-            VStack(spacing: 0) {
-                ForEach(weeks) { week in
-                    if week.index > 0 {
-                        Divider().padding(.leading, 16)
+            ForEach(phases, id: \.first!.index) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    SheetSectionHeader(title: group[0].phase.title, hint: range(group))
+                    VStack(spacing: 0) {
+                        ForEach(group) { week in
+                            if week.index != group[0].index {
+                                Divider().padding(.leading, 16)
+                            }
+                            row(week)
+                        }
                     }
-                    row(week)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .sheetSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
             }
-            .sheetSurface(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
             if !GoalPlanner.isOnTrack(weeks, race: goal.race) {
                 Text(L10n.pick(zhHans: "照最近跑的量有点赶，先以跑完为目标，别追成绩。",
@@ -310,16 +325,28 @@ struct RacePlanSheet: View {
         }
     }
 
+    /// 段标题右边：「第 1–5 周」，只有一周时「第 12 周」
+    private func range(_ group: [GoalWeek]) -> String {
+        let first = group[0].index + 1, last = group[group.count - 1].index + 1
+        if first == last {
+            return L10n.pick(zhHans: "第 \(first) 周", zhHant: "第 \(first) 週", en: "Week \(first)")
+        }
+        return L10n.pick(zhHans: "第 \(first)–\(last) 周", zhHant: "第 \(first)–\(last) 週", en: "Weeks \(first)–\(last)")
+    }
+
     private func row(_ week: GoalWeek) -> some View {
         let isCurrent = week.index == currentIndex
         let actual = week.index < actuals.count ? actuals[week.index] : nil
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.pick(zhHans: "第 \(week.index + 1) 周", zhHant: "第 \(week.index + 1) 週", en: "Week \(week.index + 1)"))
-                    .font(.subheadline.weight(isCurrent ? .bold : .medium))
-                Text(phaseLine(week))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline.weight(isCurrent ? .semibold : .regular))
+                // 阶段在段标题上；这里只标和这一段不一样的：回落的一周、比赛那周、这周
+                if let tag = tag(week, isCurrent: isCurrent) {
+                    Text(tag)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
@@ -334,19 +361,24 @@ struct RacePlanSheet: View {
                 }
             }
         }
+        .foregroundStyle(actual == nil || isCurrent ? .primary : .secondary)
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
-        .opacity(actual == nil || isCurrent ? 1 : 0.6)
-        .background(alignment: .leading) {
+        .background {
             if isCurrent {
-                Capsule().fill(Color.accentColor).frame(width: 3, height: 22).padding(.leading, 6)
+                Color.primary.opacity(0.06)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func phaseLine(_ week: GoalWeek) -> String {
-        RaceGoalText.phase(week, weekCount: weeks.count)
+    private func tag(_ week: GoalWeek, isCurrent: Bool) -> String? {
+        var parts: [String] = []
+        if isCurrent { parts.append(L10n.pick(zhHans: "这周", zhHant: "這週", en: "This week")) }
+        if week.index == weeks.count - 1 || week.isRecovery {
+            parts.append(RaceGoalText.phase(week, weekCount: weeks.count))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func amountLine(_ week: GoalWeek, actual: GoalWeekActual?) -> String {

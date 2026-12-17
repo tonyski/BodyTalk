@@ -82,7 +82,8 @@ struct PaywallView: View {
         switch reason {
         case .questions: L10n.pick(zhHans: "今天还想接着问？", zhHant: "今天還想接著問？", en: "Want to keep asking today?")
         case .plan: L10n.pick(zhHans: "让偶人帮你排好每一周", zhHant: "讓偶人幫你排好每一週", en: "Let Dollman plan your week")
-        case .goal: L10n.pick(zhHans: "让偶人陪你跑到比赛那天", zhHant: "讓偶人陪你跑到比賽那天", en: "Let Dollman get you to race day")
+        // 和别的标题一样一行放得下，不把偶人往下挤
+        case .goal: L10n.pick(zhHans: "陪你跑到比赛那天", zhHant: "陪你跑到比賽那天", en: "All the way to race day")
         case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }

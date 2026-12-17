@@ -181,11 +181,11 @@ struct TrainingView: View {
     }
 
     private var goalSection: some View {
+        // 定了比赛，「备赛」那枚直接写上是哪场：「备赛：10 公里 · 2月15日」，点它改；不另起一行脚注
         chipSection("训练目标", entry: .goal, presets: Self.goalPresets, added: $addedGoals,
-                    footer: race.map { race in
-                        let title = RaceGoalText.title(race)
-                        return L10n.pick(zhHans: "\(title)。点「备赛」修改。", zhHant: "\(title)。點「備賽」修改。",
-                                         en: "\(title). Tap Race prep to change it.")
+                    title: { option in
+                        guard option == Self.racePreset, let race else { return option }
+                        return L10n.pick(zhHans: "\(option)：", zhHant: "\(option)：", en: "\(option): ") + RaceGoalText.title(race)
                     },
                     isSelected: { goal == $0 }) { option in
             // 「备赛」点开就是定一场比赛，定好了才选上；定过比赛的，再点是改或者不跑了。
@@ -211,15 +211,15 @@ struct TrainingView: View {
         entry: Entry,
         presets: [String],
         added: Binding<[String]>,
-        footer: String? = nil,
+        title: @escaping (String) -> String = { $0 },
         isSelected: @escaping (String) -> Bool,
         toggle: @escaping (String) -> Void
     ) -> some View {
-        SettingsSection(header: header, footer: footer.map { LocalizedStringKey(stringLiteral: $0) }) {
+        SettingsSection(header: header) {
             ChipFlow(spacing: 8) {
                 ForEach(presets + added.wrappedValue, id: \.self) { option in
                     let selected = isSelected(option)
-                    OptionChip(title: option, selected: selected, onRemove: removable(option, from: added, selected: selected)) {
+                    OptionChip(title: title(option), selected: selected, onRemove: removable(option, from: added, selected: selected)) {
                         chipTaps += 1
                         toggle(option)
                     }
@@ -436,7 +436,8 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
 
 /// 卡片里就地展开的输入行：输入框 + 字数 + 取消/保存。
 /// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存。
-/// 训练偏好的卡片里四周留 14pt；「安排这周」里直接放在胶囊下面，不留
+/// 训练偏好的卡片里四周留 14pt；「安排这周」里用 `inSheet`：一行胶囊输入框 + 「添加」，
+/// 和弹窗里别的控件一个底色；收起靠上面那枚「× 自定义」，不再单放「取消」
 struct InlineEntryField: View {
     let placeholder: String
     @Binding var text: String
@@ -445,6 +446,7 @@ struct InlineEntryField: View {
     let onSubmit: () -> Void
     let onCancel: () -> Void
     var insets: CGFloat = 14
+    var inSheet = false
 
     @FocusState private var focused: Bool
 
@@ -453,6 +455,59 @@ struct InlineEntryField: View {
     private var canSubmit: Bool { !isOverLimit && !trimmedIsEmpty }
 
     var body: some View {
+        if inSheet {
+            sheetBody
+        } else {
+            cardBody
+        }
+    }
+
+    private var counter: some View {
+        Text("\(text.count)/\(limit)")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(isOverLimit ? Color.alert : Color.secondary)
+            .accessibilityLabel(L10n.pick(zhHans: "已输入 \(text.count) 个字，最多 \(limit) 个",
+                                          zhHant: "已輸入 \(text.count) 個字，最多 \(limit) 個",
+                                          en: "\(text.count) of \(limit) characters"))
+    }
+
+    private var submitButton: some View {
+        Button(action: onSubmit) {
+            Text(submitTitle)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.onAccent)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 34)
+                .background(Color.accentColor, in: Capsule())
+                .opacity(canSubmit ? 1 : 0.4)
+                // 点击区 44pt，排版仍按 34pt 算
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .padding(.vertical, -5)
+        .disabled(!canSubmit)
+    }
+
+    /// 弹窗里：和「哪天比赛」那种胶囊同一个底，「添加」收在胶囊右端
+    private var sheetBody: some View {
+        HStack(spacing: 8) {
+            TextField(placeholder, text: $text)
+                .font(.subheadline)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit { if canSubmit { onSubmit() } }
+            counter
+            submitButton
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 5)
+        .frame(minHeight: 44)
+        .sheetSurface(in: Capsule())
+        .task { focused = true }
+    }
+
+    private var cardBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 TextField(placeholder, text: $text)
@@ -483,21 +538,7 @@ struct InlineEntryField: View {
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .padding(.vertical, -5)
-                Button(action: onSubmit) {
-                    Text(submitTitle)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.onAccent)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 34)
-                        .background(Color.accentColor, in: Capsule())
-                        .opacity(canSubmit ? 1 : 0.4)
-                        // 点击区 44pt，排版仍按 34pt 算
-                        .padding(.vertical, 5)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .padding(.vertical, -5)
-                .disabled(!canSubmit)
+                submitButton
             }
         }
         .padding(insets)
