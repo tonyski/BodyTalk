@@ -70,6 +70,13 @@ struct CycleRulesTests {
         // 说过「结束了」的那次不再挂回去
         #expect(CycleRules.healthPeriodSpan(
             current: nil, flowDays: flow, today: day(10, 29), dismissedStart: day(10, 27), calendar: calendar) == nil)
+        // 说完结束后往前补记了一天，开始日变成 10/26，也还是同一次
+        #expect(CycleRules.healthPeriodSpan(
+            current: nil, flowDays: flow.union([day(10, 26)]), today: day(10, 29), dismissedStart: day(10, 27),
+            calendar: calendar) == nil)
+        // 上个月说过结束，这个月照常挂上
+        #expect(CycleRules.healthPeriodSpan(
+            current: nil, flowDays: flow, today: day(10, 29), dismissedStart: day(9, 29), calendar: calendar)?.kind == .period)
     }
 
     @Test func premenstrualMergesHRVAndRestingHRIntoOneSignal() {

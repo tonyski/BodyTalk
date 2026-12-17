@@ -107,9 +107,12 @@ enum CycleRules {
         calendar: Calendar = .current
     ) -> ConditionSpan? {
         let today = calendar.startOfDay(for: day)
-        guard let start = ongoingPeriodStart(on: today, flowDays: flowDays, calendar: calendar),
-              dismissedStart.map({ calendar.startOfDay(for: $0) }) != start
-        else { return current }
+        guard let start = ongoingPeriodStart(on: today, flowDays: flowDays, calendar: calendar) else { return current }
+        // 说「结束了」之后又在「健康」里往前补记了一天，这次的开始日会提前：落在这次经期里的都算同一次
+        if let dismissedStart, let earliest = calendar.date(byAdding: .day, value: -maxPeriodDays, to: start),
+           (earliest ... today).contains(calendar.startOfDay(for: dismissedStart)) {
+            return current
+        }
         if let current, current.kind != .period, current.covers(today, calendar: calendar) { return current }
         let startKey = DayKey(start, calendar: calendar)
         let untilKey = DayKey(today, calendar: calendar)
