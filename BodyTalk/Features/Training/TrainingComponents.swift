@@ -1193,7 +1193,8 @@ struct RecentWorkoutsSheet: View {
                 }
             }
 
-            // 跳到「健康」是次要出口：最底下一行小字，和训练详情的「依据与参考」一种写法，不占一整张卡
+            // 跳到「健康」是次要出口：最底下一行小字，不占一整张卡。
+            // 和训练详情底部的「删除」「不计入训练」一样用次要灰；黑字只留给「依据与参考」这类往下看依据的入口
             if !isDemo {
                 Section {
                     HStack {
@@ -1211,6 +1212,7 @@ struct RecentWorkoutsSheet: View {
                             .contentShape(Rectangle())
                         }
                         .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
                         .buttonStyle(.plain)
                     }
                     .frame(minHeight: 28)
