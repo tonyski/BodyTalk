@@ -10,6 +10,11 @@ enum PlanService {
         return plan
     }
 
+    /// 还没过完的安排，挂上进度（练没练从每日记录现算，见 `WeekPlan.withProgress`）
+    static func currentWithProgress(now: Date = Date()) -> WeekPlan? {
+        current(now: now)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
+    }
+
     static func planQuestion(hasPlan: Bool) -> String {
         hasPlan
             ? L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
@@ -26,7 +31,8 @@ enum PlanService {
         now: Date = Date(), trainingDays: Int? = nil, workoutDayChange: Int? = nil,
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
     ) -> PlanDraft.Target {
-        let original = SharedStore.loadPlan(demo: demo)
+        // 已经练过的日子不让改：进度从每日记录现算
+        let original = SharedStore.loadPlan(demo: demo)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
         let requestedDays = workoutDayChange.flatMap { change in
             original.map { $0.items.filter { $0.intensity != .rest }.count + change }
         }
@@ -37,14 +43,12 @@ enum PlanService {
                                 weather: weather)
     }
 
+    /// 今天已经记到正式训练或自己标了练完：今天的安排不再动。读每日记录，不另查「健康」
     private static func protectedDates(now: Date, demo: Bool) -> Set<Date> {
         let today = Calendar.current.startOfDay(for: now)
-        let logged = SharedStore.loadRecentTraining(demo: demo)?.workouts?.contains {
-            !$0.isIgnored && $0.isFormal && Calendar.current.isDate($0.date, inSameDayAs: today)
-        } ?? false
         let todayKey = DayKey(today)
-        let marked = SharedStore.loadDays(demo: demo).contains { $0.dayKey == todayKey && $0.markedDone == true }
-        return logged || marked ? [today] : []
+        guard let record = SharedStore.loadDays(demo: demo).last(where: { $0.dayKey == todayKey }) else { return [] }
+        return record.workoutMinutes != nil || record.markedDone == true ? [today] : []
     }
 
     @MainActor
@@ -178,7 +182,7 @@ enum PlanService {
             let end = L10n.isEnglish ? "." : "。"
             parts.append(prefix + memoryLines.joined(separator: sep) + end)
         }
-        if let plan = current(now: now) {
+        if let plan = currentWithProgress(now: now) {
             let days = plan.items.map { item -> String in
                 let dateStr = Fmt.shortMonthDayWeekday(item.date)
                 var text = L10n.isEnglish
@@ -201,30 +205,16 @@ enum PlanService {
         return "\n" + parts.joined(separator: "\n")
     }
 
-    /// 从本地缓存读今天已经记录的正式训练，避免对话前额外同步查询 HealthKit。
+    /// 今天已经记到的正式训练：读每日记录（合计分钟数和主要项目），不额外查「健康」
     private static func todayWorkoutsLine(now: Date, calendar: Calendar = .current) -> String? {
-        guard let workouts = SharedStore.loadRecentTraining(demo: demo)?.workouts else { return nil }
-        let today = workouts
-            .filter { !$0.isIgnored && $0.isFormal && calendar.isDate($0.date, inSameDayAs: now) }
-            .sorted { $0.date < $1.date }
-        guard !today.isEmpty else { return nil }
-        let items = today.map { w -> String in
-            let time = Fmt.date(w.date, "HH:mm")
-            var detail = [L10n.pick(
-                zhHans: "\(time) \(w.name) \(w.minutes) 分钟",
-                zhHant: "\(time) \(w.name) \(w.minutes) 分鐘",
-                en: "\(time) \(w.name) \(w.minutes) min"
-            )]
-            if let distance = w.distanceText { detail.append(distance) }
-            if let pace = w.paceText {
-                detail.append(L10n.pick(zhHans: "配速 \(pace)", zhHant: "配速 \(pace)", en: "pace \(pace)"))
-            }
-            detail.append(w.effortText)
-            return L10n.clauseJoin(detail)
-        }
+        let todayKey = DayKey(now, calendar: calendar)
+        guard let record = SharedStore.loadDays(demo: demo).last(where: { $0.dayKey(in: calendar) == todayKey }),
+              let minutes = record.workoutMinutes, minutes > 0
+        else { return nil }
+        let name = record.workoutSports?.first?.title ?? record.workoutLabel
+        let detail = L10n.pick(zhHans: "\(minutes) 分钟", zhHant: "\(minutes) 分鐘", en: "\(minutes) min")
+            + (name.map { L10n.isEnglish ? " (\($0))" : "（\($0)）" } ?? "")
         let prefix = L10n.pick(zhHans: "今天已记录的训练：", zhHant: "今天已記錄的訓練：", en: "Workouts logged today: ")
-        let sep = L10n.isEnglish ? "; " : "；"
-        let end = L10n.isEnglish ? "." : "。"
-        return prefix + items.joined(separator: sep) + end
+        return prefix + detail + (L10n.isEnglish ? "." : "。")
     }
 }
