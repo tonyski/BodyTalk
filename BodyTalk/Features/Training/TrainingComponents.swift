@@ -1167,7 +1167,8 @@ struct RecentWorkoutsSheet: View {
                                 WorkoutRowLabel(workout: workout, iconColumn: iconColumn)
                             }
                             .foregroundStyle(.primary)
-                            .swipeActions(edge: .trailing) {
+                            // 手动记的删了找不回来：不许一滑到底就删，要滑开再点「删除」（和系统邮件、备忘录一样，不再弹确认框）
+                            .swipeActions(edge: .trailing, allowsFullSwipe: !isManual) {
                                 if isManual {
                                     Button("删除", role: .destructive) {
                                         toggleCount += 1

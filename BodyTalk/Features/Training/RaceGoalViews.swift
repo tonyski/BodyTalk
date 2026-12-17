@@ -210,10 +210,9 @@ struct RaceGoalSheet: View {
             PaywallView(reason: .goal) { save(draft) }
         }
         // 一点就把几周的计划停掉：再问一句。系统自带的「取消」和「取消比赛」挨着容易看混，取消那一项写成「保留比赛」
-        .confirmationDialog(
+        .alert(
             L10n.pick(zhHans: "取消这场比赛？", zhHant: "取消這場比賽？", en: "Cancel this race?"),
-            isPresented: $confirmingCancel,
-            titleVisibility: .visible
+            isPresented: $confirmingCancel
         ) {
             Button(L10n.pick(zhHans: "取消比赛", zhHant: "取消比賽", en: "Cancel Race"), role: .destructive) {
                 save(nil)

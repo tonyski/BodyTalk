@@ -73,13 +73,13 @@ struct SettingsView: View {
         }
         .onSettingsPaper()
         .interactiveDismissDisabled(isDeleting)
-        .confirmationDialog("删除全部数据？无法撤销。", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .alert("删除全部数据？", isPresented: $confirmDelete) {
             Button("删除", role: .destructive) {
                 Task { await eraseAll() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。")
+            Text("无法撤销。会删掉这台 iPhone 上的记录、来信和设置，iCloud 里的备份，以及服务器上的设备记录。订阅和「健康」里的数据不受影响。")
         }
         // 本机已经清空，只是后台那条记录这次没删成：说清楚会自动补删，点「好」再关掉设置
         .alert("这台 iPhone 上的数据已删除", isPresented: $serverDeletionPending) {
