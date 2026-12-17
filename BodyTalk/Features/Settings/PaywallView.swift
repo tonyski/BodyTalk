@@ -2,7 +2,7 @@ import StoreKit
 import SwiftUI
 
 /// 偶人会员。非会员：整页晴天，眉题、标题、一句偶人读到的数据，偶人在白卡上沿轮流跑步、游泳、跳舞；
-/// 白卡里是免费 / 会员三列对比（AI 排课、问问偶人，顺序固定）→ 一句「会员还有：比赛计划」→ 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
+/// 白卡里是免费 / 会员三列对比（AI 排课、问问偶人，顺序固定）→ 一句「会员还有：全部个人规律、比赛计划」→ 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题
     enum Reason { case general, questions, plan, goal, patterns }
@@ -27,7 +27,7 @@ struct PaywallView: View {
     @State private var heroBeat = HeroBeat()
     private let membership = Membership.shared
 
-    /// 这次点进来要的东西到手了没有：比赛计划的骨架在本机算，StoreKit 一确认就能开始；
+    /// 这次点进来要的东西到手了没有：比赛计划的骨架和全部个人规律在本机算，StoreKit 一确认就能用；
     /// 提问、排课要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「再确认一次」
     private var isUnlockedForReason: Bool {
         reason == .goal || reason == .patterns ? membership.hasProFeatures : membership.isActivated
@@ -69,7 +69,7 @@ struct PaywallView: View {
 
     // MARK: - 非会员
 
-    /// 对比表只比有次数的两样，顺序固定，不跟着从哪儿点进来变；会员独有的（比赛计划，以后还会加）放在表下面另列
+    /// 对比表只比有次数的两样，顺序固定，不跟着从哪儿点进来变；会员独有的（全部个人规律、比赛计划，以后还会加）放在表下面另列
     private static let comparedBenefits: [Benefit] = [.plan, .ask]
 
     /// 只有会员才有的功能，不进对比表，表下面一句话列出来。以后加新的往这里加
@@ -173,7 +173,7 @@ struct PaywallView: View {
         }.joined(separator: "；")))
     }
 
-    /// 表下面一句「会员还有：比赛计划」：小星星和会员表头同一颗，字和表头一样小
+    /// 表下面一句「会员还有：全部个人规律、比赛计划」：小星星和会员表头同一颗，字和表头一样小
     private var extras: some View {
         HStack(spacing: 4) {
             Image(systemName: "sparkles").font(.caption2.weight(.bold)).foregroundStyle(Self.warmAccent)
