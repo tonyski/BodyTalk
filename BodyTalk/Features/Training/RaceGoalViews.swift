@@ -290,11 +290,18 @@ private struct RacePlanList: View {
 
     var body: some View {
         List {
-            // 不另起「这周」标题：格子名字就写着「这周跑」，顶栏小字说着还有几周、哪一段
+            // 不另起「这周」标题：格子名字就写着「这周跑」，顶栏小字说着还有几周、哪一段。
+            // 跑量跟不上的提醒挂在这张卡下面：半屏一打开就看得到，不压在列表最底下
             if let focus = current ?? weeks.first {
                 Section {
                     MetricGrid(items: metrics(focus))
                     RacePlanBars(weeks: weeks, actuals: actuals, currentIndex: current?.index)
+                } footer: {
+                    if !GoalPlanner.isOnTrack(weeks, race: goal.race) {
+                        Text(L10n.pick(zhHans: "照最近跑的量有点赶，先以跑完为目标，别追成绩。",
+                                       zhHant: "照最近跑的量有點趕，先以跑完為目標，別追成績。",
+                                       en: "It's tight for how much you've been running. Aim to finish, not for a time."))
+                    }
                 }
             }
 
@@ -306,12 +313,6 @@ private struct RacePlanList: View {
                     }
                 } header: {
                     groupHeader("\(group[0].phase.title) · \(range(group))")
-                } footer: {
-                    if group.last?.index == weeks.last?.index, !GoalPlanner.isOnTrack(weeks, race: goal.race) {
-                        Text(L10n.pick(zhHans: "照最近跑的量有点赶，先以跑完为目标，别追成绩。",
-                                       zhHant: "照最近跑的量有點趕，先以跑完為目標，別追成績。",
-                                       en: "It's tight for how much you've been running. Aim to finish, not for a time."))
-                    }
                 }
             }
         }
@@ -327,7 +328,8 @@ private struct RacePlanList: View {
 
     // MARK: 这周
 
-    /// 两格：跑多少、最长一次。第几周不另放一格：细柱和列表里高亮的就是这周。比赛那周没有「最长一次」（比赛就是那一次）
+    /// 三格：跑多少、最长一次、第几周。半屏时列表里高亮的那行常在折叠下面，「第 4 / 12 周」得在这里说。
+    /// 比赛那周没有「最长一次」（比赛就是那一次）；计划还没开始时第三格说一共几周
     private func metrics(_ week: GoalWeek) -> [MetricItem] {
         let minutes = L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min")
         var items = [MetricItem(
@@ -340,6 +342,17 @@ private struct RacePlanList: View {
         if let long = week.longRunMinutes {
             items.append(MetricItem(id: "long", name: L10n.pick(zhHans: "最长一次", zhHant: "最長一次", en: "Longest run"),
                                     value: "\(long)", unit: minutes))
+        }
+        if current != nil {
+            items.append(MetricItem(id: "week", name: L10n.pick(zhHans: "第几周", zhHant: "第幾週", en: "Week"),
+                                    value: "\(week.index + 1)", unit: "/ \(weeks.count)",
+                                    spoken: L10n.pick(zhHans: "第 \(week.index + 1) 周，共 \(weeks.count) 周",
+                                                      zhHant: "第 \(week.index + 1) 週，共 \(weeks.count) 週",
+                                                      en: "Week \(week.index + 1) of \(weeks.count)")))
+        } else {
+            items.append(MetricItem(id: "week", name: L10n.pick(zhHans: "一共", zhHant: "一共", en: "Plan length"),
+                                    value: "\(weeks.count)", unit: L10n.pick(zhHans: "周", zhHant: "週", en: "wk"),
+                                    spoken: RaceGoalText.weeks(weeks.count)))
         }
         return items
     }
@@ -385,6 +398,8 @@ private struct RacePlanList: View {
         .foregroundStyle(actual == nil || isCurrent ? .primary : .secondary)
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        // 这周靠浅底认，看不见浅底的读屏要念出来
+        .accessibilityValue(isCurrent ? L10n.pick(zhHans: "这周", zhHant: "這週", en: "This week") : "")
     }
 
     /// 和训练页「今天」那行一样：行里内缩一圈的圆角浅底，不铺满整行
