@@ -280,3 +280,92 @@ enum GoalPlanner {
         Int((minutes / 5).rounded()) * 5
     }
 }
+
+// MARK: - 把一周的骨架落到本周安排上
+
+extension GoalPlanner {
+    /// 长距离那天的课名
+    static func longRunTitle() -> String {
+        L10n.pick(zhHans: "长距离慢跑", zhHant: "長距離慢跑", en: "Long Run")
+    }
+
+    /// 比赛那天的课名：「半马比赛」
+    static func raceTitle(_ race: RaceGoal.Race) -> String {
+        L10n.pick(zhHans: "\(race.title)比赛", zhHant: "\(race.title)比賽", en: "\(race.title) Race")
+    }
+
+    /// 本地排的一周（`PlanTemplate`）按比赛计划这一周重排跑步：最后一次跑是长距离，中间一次是关键课，
+    /// 其余轻松跑分掉剩下的分钟。比赛周把比赛那天排上比赛、前两天只轻松跑。
+    /// 只动从 `today` 起、排了跑步的日子，别的项目和过去的日子不碰。
+    static func shaped(_ plan: WeekPlan, goal: RaceGoal, week: GoalWeek, today: DayKey) -> WeekPlan {
+        var items = plan.items
+        let open = items.indices.filter { items[$0].resolvedDayKey() >= today }
+        // 比赛那天在这份安排里：排成比赛，前两天的跑步降成轻松短跑
+        if let raceIndex = open.first(where: { items[$0].resolvedDayKey() == goal.raceDay }) {
+            items[raceIndex] = replaced(items[raceIndex], title: raceTitle(goal.race), minutes: nil, intensity: .hard,
+                                        isDefault: false)
+            for index in open where index != raceIndex {
+                let gap = items[index].resolvedDayKey().days(to: goal.raceDay)
+                if (1 ... 2).contains(gap), items[index].resolvedSport == .running {
+                    items[index] = defaultRun(items[index], intensity: .easy, minutes: 20)
+                }
+            }
+            return WeekPlan(items: items, createdAt: plan.createdAt)
+        }
+
+        let runs = open.filter { items[$0].intensity != .rest && items[$0].resolvedSport == .running }
+        guard !runs.isEmpty else { return plan }
+        var left = week.targetMinutes
+        var easyRuns = runs
+        if let long = week.longRunMinutes, let last = runs.last, runs.count >= 2 {
+            items[last] = replaced(items[last], title: longRunTitle(), minutes: long, intensity: .easy, isDefault: false)
+            left -= long
+            easyRuns.removeLast()
+        }
+        if week.keySession != .easy, easyRuns.count >= 2 {
+            let key = easyRuns[easyRuns.count / 2]
+            let minutes = Profile.Sport.running.defaultSession(for: week.keySession).minutes
+            items[key] = defaultRun(items[key], intensity: week.keySession, minutes: minutes)
+            left -= minutes
+            easyRuns.removeAll { $0 == key }
+        }
+        if !easyRuns.isEmpty {
+            let each = min(max(Int((Double(max(left, 0)) / Double(easyRuns.count) / 5).rounded()) * 5, 20), 60)
+            for index in easyRuns {
+                items[index] = defaultRun(items[index], intensity: .easy, minutes: each)
+            }
+        }
+        return WeekPlan(items: items, createdAt: plan.createdAt)
+    }
+
+    /// 偶人排的一周：跑步总分钟数超过这周的量就按比例往下压，比赛那天不动。量是本地定的，模型改不了
+    static func capped(_ plan: WeekPlan, week: GoalWeek, today: DayKey) -> WeekPlan {
+        let runs = plan.items.indices.filter {
+            plan.items[$0].resolvedDayKey() >= today && plan.items[$0].intensity != .rest
+                && plan.items[$0].resolvedSport == .running && plan.items[$0].minutes != nil
+        }
+        let total = runs.reduce(0) { $0 + (plan.items[$1].minutes ?? 0) }
+        guard total > week.targetMinutes, total > 0 else { return plan }
+        let ratio = Double(week.targetMinutes) / Double(total)
+        var items = plan.items
+        for index in runs {
+            let item = items[index]
+            let minutes = max(Int((Double(item.minutes ?? 0) * ratio / 5).rounded()) * 5, 15)
+            items[index] = replaced(item, title: item.title, minutes: minutes, intensity: item.intensity,
+                                    isDefault: item.isDefaultSession ?? false)
+        }
+        return WeekPlan(items: items, createdAt: plan.createdAt)
+    }
+
+    private static func defaultRun(_ item: PlanItem, intensity: PlanIntensity, minutes: Int) -> PlanItem {
+        replaced(item, title: Profile.Sport.running.defaultSession(for: intensity).title, minutes: minutes,
+                 intensity: intensity, isDefault: true)
+    }
+
+    private static func replaced(
+        _ item: PlanItem, title: String, minutes: Int?, intensity: PlanIntensity, isDefault: Bool
+    ) -> PlanItem {
+        PlanItem(date: item.date, title: title, minutes: minutes, intensity: intensity, sport: .running,
+                 isDefaultSession: isDefault, dayKey: item.dayKey, progress: item.progress)
+    }
+}

@@ -39,6 +39,8 @@ struct PlanPage: View {
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
     @State private var showingPaywall = false
+    /// 定了比赛（会员）：标题上方挂倒计时小胶囊，点开看整份计划
+    @State private var race: PlanService.Race?
 
     private struct Adjustment {
         let title: String
@@ -87,6 +89,9 @@ struct PlanPage: View {
         case adjust
         /// 过去的日子不开放编辑：「健康」记到了但不够算练完、或已经练完的，点按问一句要不要标或取消
         case pastMark(PlanItem)
+        /// 比赛计划，和从计划里点「改」进来的改比赛
+        case racePlan(PlanService.Race)
+        case raceEdit(RaceGoal)
 
         var id: String {
             switch self {
@@ -101,6 +106,8 @@ struct PlanPage: View {
             case .ask: "ask"
             case .adjust: "adjust"
             case let .pastMark(item): "past-\(item.date.timeIntervalSince1970)"
+            case .racePlan: "racePlan"
+            case .raceEdit: "raceEdit"
             }
         }
     }
@@ -370,6 +377,17 @@ struct PlanPage: View {
     @ViewBuilder
     private func sheetContent(_ activeSheet: PlanSheet, weathers: [Date: Weather], sport: Profile.Sport) -> some View {
         switch activeSheet {
+        case let .racePlan(race):
+            RacePlanSheet(goal: race.goal, weeks: race.weeks, actuals: race.actuals, today: race.today) {
+                nextSheet = .raceEdit(race.goal)
+            }
+        case let .raceEdit(goal):
+            RaceGoalSheet(current: goal, baseMinutes: goal.baseMinutes) { saved in
+                var latest = SharedStore.loadMemory()
+                latest.race = saved
+                SharedStore.saveMemory(latest)
+                reloadPreferences()
+            }
         case .adjust:
             AdjustChoiceSheet(options: adjustOptions, note: adjustNote) { chosenAdjustment = $0 }
         case let .pastMark(item):
@@ -521,6 +539,13 @@ struct PlanPage: View {
 
     private func headerText(weathers: [Date: Weather], lastFinished: WeekPlan?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let race {
+                RaceCountdownChip(goal: race.goal, weeks: race.weeks, today: race.today) {
+                    sheet = .racePlan(race)
+                }
+                .padding(.leading, -4)
+                .padding(.vertical, -6)
+            }
             HStack(alignment: .center, spacing: 8) {
                 // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
                 Text(plan != nil ? "这周的安排" : "这周还空着")
@@ -1289,6 +1314,8 @@ struct PlanPage: View {
     private func reloadPreferences() {
         profile = SharedStore.loadProfile()
         memory = SharedStore.loadMemory()
+        // 会员才挂倒计时；过期了比赛还记着，续上就回来
+        race = model.isDemo || Membership.shared.unlocksGoalPlan ? PlanService.race() : nil
     }
 
     /// 调整好的安排用半屏卡确认（不再在页面里插一张卡）。被清掉（换天、切演示、重新排、应用）时一并收起
@@ -1334,6 +1361,7 @@ struct PlanPage: View {
                 || latestMemory.limits != memoryBeforeEdit.limits)
         profile = latestProfile
         memory = latestMemory
+        if wasProfile { reloadPreferences() }
 
         // 预览卡点「取消」或下滑收起：这次的调整不用了
         if case .preview = dismissed { preview = nil }
@@ -1656,7 +1684,7 @@ struct PlanPage: View {
             avoidHard: hasLimits
         )
         saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
-        commitPlan(model.planWithProgress(made), discardTodayCopy: true)
+        commitPlan(model.planWithProgress(PlanService.applyingRace(to: made, byAI: false)), discardTodayCopy: true)
     }
 
     private func deletePlan() {

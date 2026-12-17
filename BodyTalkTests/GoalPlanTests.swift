@@ -114,4 +114,55 @@ struct GoalPlanTests {
                     created.adding(days: -30): 40, created: 30]
         #expect(GoalPlanner.baseMinutes(runMinutes: runs, today: created) == 30)
     }
+
+    // MARK: 落到本周安排上
+
+    private func runWeek(from start: DayKey, days: [PlanIntensity]) -> WeekPlan {
+        let calendar = Calendar.current
+        let items = days.enumerated().map { offset, intensity -> PlanItem in
+            let key = start.adding(days: offset)
+            return PlanItem(date: key.startOfDay(in: calendar), title: intensity == .rest ? "休息" : "跑步",
+                            minutes: intensity == .rest ? nil : 30, intensity: intensity,
+                            sport: intensity == .rest ? nil : .running, dayKey: key)
+        }
+        return WeekPlan(items: items, createdAt: start.startOfDay(in: calendar))
+    }
+
+    @Test func shapedPlanHasLongRunKeySessionAndFitsTarget() {
+        let g = goal()
+        let week = GoalPlanner.weeks(for: g)[5]
+        let plan = runWeek(from: week.start, days: [.easy, .rest, .moderate, .rest, .easy, .rest, .easy])
+        let shaped = GoalPlanner.shaped(plan, goal: g, week: week, today: week.start)
+        let runs = shaped.items.filter { $0.intensity != .rest }
+        #expect(runs.last?.minutes == week.longRunMinutes)
+        #expect(runs.contains { $0.intensity == week.keySession })
+        let total = runs.reduce(0) { $0 + ($1.minutes ?? 0) }
+        #expect(abs(total - week.targetMinutes) <= 15)
+        // 休息日不动
+        #expect(shaped.items.filter { $0.intensity == .rest }.count == 3)
+    }
+
+    @Test func raceWeekPutsTheRaceOnRaceDay() {
+        let g = goal()
+        let week = GoalPlanner.weeks(for: g).last!
+        let plan = runWeek(from: week.start, days: [.easy, .rest, .moderate, .rest, .easy, .easy, .rest])
+        let shaped = GoalPlanner.shaped(plan, goal: g, week: week, today: week.start)
+        let raceDay = shaped.items.first { $0.resolvedDayKey() == g.raceDay }
+        #expect(raceDay?.title == GoalPlanner.raceTitle(.tenK))
+        // 比赛前一天只轻松跑一小会
+        let dayBefore = shaped.items.first { $0.resolvedDayKey() == g.raceDay.adding(days: -1) }
+        #expect(dayBefore?.intensity == .easy && dayBefore?.minutes == 20)
+    }
+
+    @Test func aiPlanIsCappedToWeeklyTarget() {
+        let g = goal()
+        let week = GoalPlanner.weeks(for: g)[0]
+        let plan = runWeek(from: week.start, days: [.easy, .easy, .moderate, .easy, .easy, .easy, .rest])
+        let capped = GoalPlanner.capped(plan, week: week, today: week.start)
+        let total = capped.items.reduce(0) { $0 + ($1.minutes ?? 0) }
+        #expect(total <= week.targetMinutes + 10)
+        // 没超的不动
+        let small = runWeek(from: week.start, days: [.easy, .rest, .rest, .rest, .rest, .rest, .rest])
+        #expect(GoalPlanner.capped(small, week: week, today: week.start) == small)
+    }
 }
