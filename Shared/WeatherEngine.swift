@@ -55,12 +55,16 @@ struct WeatherInput: Sendable, Equatable {
     var baselineDays: Int
     /// 用户今天自己说的体感
     var feeling: Feeling? = nil
+    /// 按「健康」里的经期记录推算，今天在经前那几天（`CycleRules.isPremenstrual`）
+    var premenstrual = false
 }
 
 struct Assessment: Codable, Sendable, Equatable {
     /// nil = 还出不了天气（简化判定下用户还没说体感）
     let weather: Weather?
     let signals: [Signal]
+    /// 经前几天 HRV 和静息心率一起偏离，这回只算了一项。可选：旧快照没有
+    var cycleMerged: Bool? = nil
 
     var abnormalCount: Int { signals.filter(\.isAbnormal).count }
 }
@@ -80,7 +84,11 @@ enum WeatherEngine {
             return Assessment(weather: simplifiedWeather(input, signals), signals: signals)
         }
 
-        let abnormal = signals.filter(\.isAbnormal).count
+        // 经前几天激素让 HRV 偏低、静息心率偏高，两项常常一起动，不代表没恢复好：一起偏离时只算一项。
+        // 两项照样标着不在平时水平，「为什么」里说明为什么少算了一项
+        let off = Set(signals.filter(\.isAbnormal).map(\.kind))
+        let merged = input.premenstrual && off.contains(.hrv) && off.contains(.restingHR)
+        let abnormal = off.count - (merged ? 1 : 0)
         let weather: Weather
         switch abnormal {
         case 0:
@@ -94,7 +102,7 @@ enum WeatherEngine {
         case 2: weather = .showers
         default: weather = .storm
         }
-        return Assessment(weather: weather, signals: signals)
+        return Assessment(weather: weather, signals: signals, cycleMerged: merged ? true : nil)
     }
 
     /// 简化判定：没有足够的 HRV 基线时（没有穿戴设备，或者刚戴上不久），
