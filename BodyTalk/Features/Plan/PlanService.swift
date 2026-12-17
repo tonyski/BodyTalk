@@ -205,16 +205,31 @@ enum PlanService {
         return "\n" + parts.joined(separator: "\n")
     }
 
-    /// 今天已经记到的正式训练：读每日记录（合计分钟数和主要项目），不额外查「健康」
+    /// 今天已经记到的正式训练，逐条带时间、距离、配速和努力程度，给偶人回答用。
+    /// 读首页刷新时存下的近 7 天明细（问问偶人只在前台打开，那时刚刷新过），不另查「健康」
     private static func todayWorkoutsLine(now: Date, calendar: Calendar = .current) -> String? {
-        let todayKey = DayKey(now, calendar: calendar)
-        guard let record = SharedStore.loadDays(demo: demo).last(where: { $0.dayKey(in: calendar) == todayKey }),
-              let minutes = record.workoutMinutes, minutes > 0
-        else { return nil }
-        let name = record.workoutSports?.first?.title ?? record.workoutLabel
-        let detail = L10n.pick(zhHans: "\(minutes) 分钟", zhHant: "\(minutes) 分鐘", en: "\(minutes) min")
-            + (name.map { L10n.isEnglish ? " (\($0))" : "（\($0)）" } ?? "")
+        guard let workouts = SharedStore.loadRecentTraining(demo: demo)?.workouts else { return nil }
+        let today = workouts
+            .filter { !$0.isIgnored && $0.isFormal && calendar.isDate($0.date, inSameDayAs: now) }
+            .sorted { $0.date < $1.date }
+        guard !today.isEmpty else { return nil }
+        let items = today.map { w -> String in
+            let time = Fmt.date(w.date, "HH:mm")
+            var detail = [L10n.pick(
+                zhHans: "\(time) \(w.name) \(w.minutes) 分钟",
+                zhHant: "\(time) \(w.name) \(w.minutes) 分鐘",
+                en: "\(time) \(w.name) \(w.minutes) min"
+            )]
+            if let distance = w.distanceText { detail.append(distance) }
+            if let pace = w.paceText {
+                detail.append(L10n.pick(zhHans: "配速 \(pace)", zhHant: "配速 \(pace)", en: "pace \(pace)"))
+            }
+            detail.append(w.effortText)
+            return L10n.clauseJoin(detail)
+        }
         let prefix = L10n.pick(zhHans: "今天已记录的训练：", zhHant: "今天已記錄的訓練：", en: "Workouts logged today: ")
-        return prefix + detail + (L10n.isEnglish ? "." : "。")
+        let sep = L10n.isEnglish ? "; " : "；"
+        let end = L10n.isEnglish ? "." : "。"
+        return prefix + items.joined(separator: sep) + end
     }
 }
