@@ -67,7 +67,8 @@ enum SummaryBuilder {
             load28dAvg: load28dAvg,
             workouts28d: workoutCount(raw.workouts, lastDays: 28, today: today, calendar: calendar),
             baselineDays: hrvBaselineValues.count,
-            feeling: feeling
+            feeling: feeling,
+            premenstrual: CycleRules.isPremenstrual(on: today, flowDays: raw.menstrualFlowDays, calendar: calendar)
         )
         let assessment = WeatherEngine.assess(input, config: config)
 
@@ -133,6 +134,7 @@ enum SummaryBuilder {
             past.restingHRDaily = raw.restingHRDaily.filter { $0.key <= day }
             past.sleepNights = raw.sleepNights.filter { $0.key <= day }
             past.stepsDaily = raw.stepsDaily.filter { $0.key <= day }
+            past.menstrualFlowDays = raw.menstrualFlowDays.filter { $0 <= day }
             past.workouts = raw.workouts.filter { $0.date <= end }
             return build(from: past, now: end, calendar: calendar, config: config, feeling: feelings[day], mood: moods[day], condition: conditions[day])
         }

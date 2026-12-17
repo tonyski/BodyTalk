@@ -613,6 +613,7 @@ final class TodayViewModel {
     /// 和心情一样不改天气，今天的安排和那句话要重写。过去的日子保持当天记下的样子
     func setCondition(_ condition: Condition?) async {
         guard let date = snapshot?.summary.date else { return }
+        if condition == nil { dismissHealthPeriod() }
         let span = condition.map { ConditionSpan.starting($0, on: date) }
         SharedStore.saveCondition(span, demo: isDemo)
         conditionSpan = span
@@ -620,13 +621,26 @@ final class TodayViewModel {
             $0.summary.condition = condition
             $0.discardCopy()
         }
-        await reloadReusingRaw()
+        // 第一次说「生理期」时问一次能不能读「健康」里的经期记录；答应了就重读，之后由记录自动挂上、摘掉
+        if condition == .period, !isDemo, await HealthKitSource().requestCycleIfNeeded() {
+            await load()
+        } else {
+            await reloadReusingRaw()
+        }
+    }
+
+    /// 今天是「生理期」，用户说结束了（好了、都没有）：这次经期不再按「健康」记录算。选别的（如生病）不算说结束。
+    /// 自己说的那段也要记：不然清掉那段后，「健康」里的记录会马上把「生理期」又算回来
+    private func dismissHealthPeriod() {
+        guard !isDemo, snapshot?.summary.condition == .period, let today = snapshot?.summary.date else { return }
+        UserDefaults.standard.set(today, forKey: CycleRules.dismissedDayKey)
     }
 
     /// 「都没有」：近期状态和心情一起取消。只写一次、只刷新一次，
     /// 免得分两步时第一次刷新只带上一半改动，偶人按半截结果开口
     func clearConditionAndMood() async {
         guard let date = snapshot?.summary.date else { return }
+        dismissHealthPeriod()
         SharedStore.saveCondition(nil, demo: isDemo)
         conditionSpan = nil
         SharedStore.update(date, demo: isDemo) {
@@ -655,7 +669,9 @@ final class TodayViewModel {
     /// 最近这阵子的第二天起，每天第一次打开先问一句「好点没」；说的当天不问
     var needsRecoveryAsk: Bool {
         guard let today = snapshot?.summary.date, let span = conditionSpan,
-              snapshot?.summary.condition == span.kind, span.since < today
+              snapshot?.summary.condition == span.kind, span.since < today,
+              // 按「健康」记录算出的生理期不在存着的那段里：记录停了自己就没了，不用每天问
+              span.covers(today)
         else { return false }
         return recoveryAskedDay != today
     }

@@ -228,12 +228,12 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    /// 首页体感旁的两个字：说的是这几天在做什么，而不是贴病名
+    /// 首页体感旁的短说法（两三个字，英文 Period 本来就更宽）：说的是这几天在做什么，而不是贴病名
     var tag: String {
         switch self {
         case .sick: L10n.pick(zhHans: "养病", zhHant: "養病", en: "Sick")
         case .sore: L10n.pick(zhHans: "拉伸", zhHant: "伸展", en: "Sore")
-        case .period: L10n.pick(zhHans: "经期", zhHant: "經期", en: "Period")
+        case .period: L10n.pick(zhHans: "生理期", zhHant: "生理期", en: "Period")
         case .lateNights: L10n.pick(zhHans: "补觉", zhHant: "補覺", en: "Sleep")
         }
     }
@@ -316,7 +316,6 @@ struct ConditionSpan: Codable, Sendable, Equatable {
     /// 不带时区的起止日历日主键；旧记录没有时按 `since` / `until` 回退推导
     var sinceKey: DayKey? = nil
     var untilKey: DayKey? = nil
-
     static let extensionDays = 2
 
     func resolvedSinceKey(in calendar: Calendar = .current) -> DayKey {
@@ -498,6 +497,8 @@ struct RawHealthData: Sendable, Equatable {
     var workouts: [WorkoutEntry] = []
     /// 每天的步数。只用来显示和写信，不参与天气判定
     var stepsDaily: [Date: Double] = [:]
+    /// 「健康」里记过经期出血的日子（0 点）。只在用户答应读经期记录后才有；只用来认经期、推算经前几天
+    var menstrualFlowDays: Set<Date> = []
 
     var isEmpty: Bool {
         hrvDaily.isEmpty && restingHRDaily.isEmpty && sleepNights.isEmpty && workouts.isEmpty && stepsDaily.isEmpty
