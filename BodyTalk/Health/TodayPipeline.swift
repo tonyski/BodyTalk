@@ -92,18 +92,17 @@ enum TodayPipeline {
         let startOfToday = calendar.startOfDay(for: now)
         // 「最近这阵子」：过去的日子照当天记下的；今天按现在那一段算，到期或取消了今天就没有
         var conditions = stored.byDate(\.summary.condition)
-        // 没自己说的时候，「健康」里记着经期就算「生理期」：每次现算，不写进存着的那段
-        conditions[startOfToday] = CycleRules.condition(
-            on: startOfToday, span: SharedStore.loadCondition(demo: isDemo),
-            flowDays: isDemo ? [] : effectiveRaw.menstrualFlowDays,
-            dismissedDay: UserDefaults.standard.object(forKey: CycleRules.dismissedDayKey) as? Date,
-            calendar: calendar)
+        let span = SharedStore.loadCondition(demo: isDemo)
+        conditions[startOfToday] = span.flatMap { $0.covers(startOfToday, calendar: calendar) ? $0.kind : nil }
+        // 「健康」里记着经期由摘要构建从出血记录现算，这里只带上用户说「结束了」的那天
+        let periodDismissedDay = UserDefaults.standard.object(forKey: CycleRules.dismissedDayKey) as? Date
 
         let today = SummaryBuilder.build(
             from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday],
-            condition: conditions[startOfToday])
+            condition: conditions[startOfToday], periodDismissedDay: periodDismissedDay)
         let past = SummaryBuilder.history(
-            from: effectiveRaw, now: now, days: historyDays, feelings: feelings, moods: moods, conditions: conditions)
+            from: effectiveRaw, now: now, days: historyDays, feelings: feelings, moods: moods,
+            conditions: conditions, periodDismissedDay: periodDismissedDay)
         // 把回填窗口内的真实训练摘要与每日摘要在同一次加锁读写里落盘，减少重复序列化与 I/O
         let syncWindow = Set((0 ... historyDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: startOfToday) })
         var workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:]

@@ -1,7 +1,7 @@
 import Foundation
 
 /// 「健康」里的经期记录怎么用。只认用户自己（或经期 App）记下的出血日，不读预测、不读怀孕和避孕。
-/// 两件事：今天在不在经期（自动挂上「生理期」路牌）；是不是经前那几天（HRV 和静息心率常一起偏离，算一项）。
+/// 两件事：今天在不在经期（挂上「生理期」路牌，见 `periodLogged`）；是不是经前那几天（HRV 和静息心率常一起偏离，算一项）。
 /// 都是纯函数，不碰 HealthKit；`flowDays` 是记过出血的那些天的 0 点。
 enum CycleRules {
     /// 两段记录之间空着超过这么多天，就算新的一次经期（中间漏记一两天不算断）
@@ -94,21 +94,20 @@ enum CycleRules {
         return start
     }
 
-    /// 今天的「近期状态」：用户自己说的那段盖住今天就用它；没有时，「健康」里记着经期就是「生理期」。
-    /// 经期这一项每次读数据时现算，不写进存着的那段（那段会同步 iCloud，只放用户自己说的），
-    /// 所以记录停了第二天之后自己就没了，也不用每天问「结束了吗」。
-    /// 用户对这次经期说过「结束了」（`dismissedDay` 落在这次的开始日到今天之间）就不再算
-    static func condition(
+    /// 今天「健康」里记着经期（`DailySummary.periodLogged`）：今天或昨天有记录，且用户没对这次说过「结束了」。
+    /// 说过结束看 `dismissedDay` 落不落在这次的开始日到今天之间。
+    /// 和经前一样在 `SummaryBuilder.build` 里按出血记录现算（回填的日子也是），记录停了第二天之后自己就没了，不用每天问「结束了吗」；
+    /// 不写进用户自己说的近期状态（`condition`），所以不发给 AI、不自己降强度。
+    /// 算出来的结果跟着当天摘要存下，和摘要一起同步到用户自己的 iCloud；经期记录本身不存不传
+    static func periodLogged(
         on day: Date,
-        span: ConditionSpan?,
         flowDays: Set<Date>,
         dismissedDay: Date?,
         calendar: Calendar = .current
-    ) -> Condition? {
+    ) -> Bool {
         let today = calendar.startOfDay(for: day)
-        if let span, span.covers(today, calendar: calendar) { return span.kind }
-        guard let start = ongoingPeriodStart(on: today, flowDays: flowDays, calendar: calendar) else { return nil }
-        if let dismissedDay, (start ... today).contains(calendar.startOfDay(for: dismissedDay)) { return nil }
-        return .period
+        guard let start = ongoingPeriodStart(on: today, flowDays: flowDays, calendar: calendar) else { return false }
+        if let dismissedDay, (start ... today).contains(calendar.startOfDay(for: dismissedDay)) { return false }
+        return true
     }
 }

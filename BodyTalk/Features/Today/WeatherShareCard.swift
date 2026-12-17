@@ -11,7 +11,7 @@ struct WeatherShareButton: View {
               let weather = summary.weather else { return nil }
         // 偶人那句话可能带具体数值：去掉带数字的分句，全是数字就换成天气的说明。
         // 说到近期状态（养病、生理期……）或心情低落的日子，和锁屏推送一样不外露，直接用天气的说明
-        let isPrivate = summary.condition != nil || summary.mood == .low
+        let isPrivate = summary.shownCondition != nil || summary.mood == .low
         let line = (isPrivate ? nil : model.headline.flatMap(ShareLine.withoutNumbers)) ?? weather.advice
         return .init(date: summary.date, weather: weather, line: line)
     }

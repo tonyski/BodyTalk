@@ -128,8 +128,9 @@ struct PlanPage: View {
         model.days.byDate(\.summary.mood)
     }
 
+    /// 每天照哪个近期状态调安排（`DailySummary.trainingCondition`）
     private var conditionsByDate: [Date: Condition] {
-        model.days.byDate(\.summary.condition)
+        model.days.byDate(\.summary.trainingCondition)
     }
 
     var body: some View {

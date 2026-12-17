@@ -12,9 +12,11 @@ enum LocalTemplates {
         guard let weather = snapshot.summary.weather else { return nil }
         var headline = headline(
             for: weather, in: snapshot, plan: plan, highlights: highlights, restedYesterday: restedYesterday)
-        // 最近这阵子：先顺着用户说的那件事说，不夸、不催练
-        if let condition = snapshot.summary.condition {
-            headline = conditionHeadline(condition, weather: weather, plan: plan, moodLow: snapshot.summary.mood == .low)
+        // 最近这阵子：先顺着路牌上那件事说，不夸、不催练
+        if let condition = snapshot.summary.shownCondition {
+            headline = conditionHeadline(
+                condition, weather: weather, plan: plan, moodLow: snapshot.summary.mood == .low,
+                easesTraining: snapshot.summary.trainingCondition != nil)
         } else if snapshot.summary.mood == .low {
             // 心情低落：先接住心情，不夸、不催练
             if let plan, plan.changed, plan.reason == .mood {
@@ -45,9 +47,11 @@ enum LocalTemplates {
     }
 
     /// 说了「最近这阵子」时的那句话：不诊断、不追问，说清楚这几天怎么照顾自己。
-    /// 安排因此改了时顺口说原定的先放一放；心情也不好时多接一句
+    /// 安排因此改了时顺口说原定的先放一放；心情也不好时多接一句。
+    /// `easesTraining` 是 false：只是「健康」里记着经期、今天没说累，安排和建议都照常，话也不劝人放轻
     static func conditionHeadline(
-        _ condition: Condition, weather: Weather, plan: PlanAdjuster.Today?, moodLow: Bool
+        _ condition: Condition, weather: Weather, plan: PlanAdjuster.Today?, moodLow: Bool,
+        easesTraining: Bool
     ) -> String {
         let postponed = plan.flatMap { $0.changed && $0.reason == .condition(condition) ? $0.planned.displayTitle : nil }
         // 安排没因此改（比如生理期碰上中等强度的节奏跑）：下面的建议还是原定那项，话也照着它说，
@@ -95,7 +99,14 @@ enum LocalTemplates {
                 )
             }
         case .period:
-            if let p = kept {
+            if let p = kept, !easesTraining {
+                // 照常的可能是高强度：不说「不冲」，免得和摆着的间歇跑打架
+                L10n.pick(
+                    zhHans: "这几天在生理期，\(p)照常，不舒服就放慢。",
+                    zhHant: "這幾天在生理期，\(p)照常，不舒服就放慢。",
+                    en: "On your period — keep \(p) as planned and ease off if it feels wrong."
+                )
+            } else if let p = kept {
                 L10n.pick(
                     zhHans: "这几天在生理期，\(p)照常，不舒服就放慢，不跳不冲。",
                     zhHant: "這幾天在生理期，\(p)照常，不舒服就放慢，不跳不衝。",
@@ -106,6 +117,12 @@ enum LocalTemplates {
                     zhHans: "这几天在生理期，原定的\(p)先放轻，不跳不冲。",
                     zhHant: "這幾天在生理期，原定的\(p)先放輕，不跳不衝。",
                     en: "On your period — let's dial \(p) down and skip heavy jumping or sprints."
+                )
+            } else if weather.isFair, !easesTraining {
+                L10n.pick(
+                    zhHans: "这几天在生理期，状态好就照常练，不舒服就放慢。",
+                    zhHant: "這幾天在生理期，狀態好就照常練，不舒服就放慢。",
+                    en: "On your period — train as usual if you feel good, and ease off if you don't."
                 )
             } else if weather.isFair {
                 L10n.pick(

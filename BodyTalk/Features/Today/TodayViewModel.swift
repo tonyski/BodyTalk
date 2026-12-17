@@ -40,7 +40,7 @@ final class TodayViewModel {
         let summary = snapshot?.summary
         return PlanAdjuster.finalCopy(
             baseCopy, plan: planToday, weather: summary?.weather, mood: summary?.mood,
-            condition: summary?.condition, sport: sport)
+            condition: summary?.trainingCondition, sport: sport)
     }
     /// 主屏文字是不是 AI 写的（否则是本地模板）
     private var copyIsAI = false
@@ -264,7 +264,7 @@ final class TodayViewModel {
         let summary = snapshot.summary
         return PlanAdjuster.finalCopy(
             plain, plan: planToday, weather: summary.weather, mood: summary.mood,
-            condition: summary.condition, sport: sport).headline
+            condition: summary.trainingCondition, sport: sport).headline
     }
 
     /// 今晚收尾的那句话（不管现在是不是晚间）：晚间显示在主屏，白天备给小组件和手表到点自己换
@@ -628,10 +628,10 @@ final class TodayViewModel {
         }
     }
 
-    /// 今天是「生理期」，用户说结束了（好了、都没有）：这次经期不再按「健康」记录算。选别的（如生病）不算说结束。
-    /// 自己说的那段也要记：不然清掉那段后，「健康」里的记录会马上把「生理期」又算回来
+    /// 路牌上是「生理期」，用户说结束了（好了、都没有）：这次经期不再按「健康」记录算。选别的（如生病）不算说结束。
+    /// 自己说的那段也要记：不然清掉那段后，「健康」里的记录会马上把「生理期」又挂回来
     private func dismissHealthPeriod() {
-        guard !isDemo, snapshot?.summary.condition == .period, let today = snapshot?.summary.date else { return }
+        guard !isDemo, snapshot?.summary.shownCondition == .period, let today = snapshot?.summary.date else { return }
         UserDefaults.standard.set(today, forKey: CycleRules.dismissedDayKey)
     }
 

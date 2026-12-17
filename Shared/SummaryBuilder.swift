@@ -29,7 +29,8 @@ enum SummaryBuilder {
         config: WeatherConfig = .standard,
         feeling: Feeling? = nil,
         mood: Mood? = nil,
-        condition: Condition? = nil
+        condition: Condition? = nil,
+        periodDismissedDay: Date? = nil
     ) -> TodaySnapshot {
         let today = calendar.startOfDay(for: now)
         let window = config.baselineWindowDays
@@ -86,6 +87,8 @@ enum SummaryBuilder {
             feeling: feeling,
             mood: mood,
             condition: condition,
+            periodLogged: CycleRules.periodLogged(
+                on: today, flowDays: raw.menstrualFlowDays, dismissedDay: periodDismissedDay, calendar: calendar) ? true : nil,
             weatherRestingHR: restingHR,
             sleepBaseline: input.sleepBaseline,
             dayKey: DayKey(today, calendar: calendar)
@@ -120,7 +123,8 @@ enum SummaryBuilder {
         calendar: Calendar = .current, config: WeatherConfig = .standard,
         feelings: [Date: Feeling] = [:],
         moods: [Date: Mood] = [:],
-        conditions: [Date: Condition] = [:]
+        conditions: [Date: Condition] = [:],
+        periodDismissedDay: Date? = nil
     ) -> [TodaySnapshot] {
         let today = calendar.startOfDay(for: now)
         return (1 ... max(days, 1)).reversed().compactMap { offset in
@@ -136,7 +140,9 @@ enum SummaryBuilder {
             past.stepsDaily = raw.stepsDaily.filter { $0.key <= day }
             past.menstrualFlowDays = raw.menstrualFlowDays.filter { $0 <= day }
             past.workouts = raw.workouts.filter { $0.date <= end }
-            return build(from: past, now: end, calendar: calendar, config: config, feeling: feelings[day], mood: moods[day], condition: conditions[day])
+            return build(
+                from: past, now: end, calendar: calendar, config: config, feeling: feelings[day], mood: moods[day],
+                condition: conditions[day], periodDismissedDay: periodDismissedDay)
         }
     }
 

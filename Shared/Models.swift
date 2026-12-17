@@ -156,8 +156,12 @@ struct DailySummary: Codable, Sendable, Equatable {
     var feeling: Feeling? = nil
     /// 用户今天自己说的心情；没说是 nil。不参与天气判定，只影响偶人怎么说话
     var mood: Mood? = nil
-    /// 这天落在用户说的「最近这阵子」里（生病、酸痛……）；没说是 nil。和心情一样不改天气，只改建议和语气
+    /// 这天落在用户说的「最近这阵子」里（生病、酸痛……）；没说是 nil。和心情一样不改天气，只改建议和语气。
+    /// 只放用户自己说的：发给 AI、身体规律、来信都只认这一项
     var condition: Condition? = nil
+    /// 「健康」里记着这天在经期（`CycleRules.periodLogged`，用户对这次说过结束就不算）；不在是 nil。
+    /// 只在本机用：挂「生理期」路牌、偶人说话体贴一点；不自己降强度（说了累才降，见 `trainingCondition`），不发给 AI
+    var periodLogged: Bool? = nil
     /// 天气判定用的静息心率：昨天一整天的值（昨天没有才用今天的），同一天里不会中途变。
     /// `restingHR` 仍是这天自己的值（还没出来时是昨天的），记录页和规律照它画。旧记录没有这一项
     var weatherRestingHR: Double? = nil
@@ -179,12 +183,24 @@ struct DailySummary: Codable, Sendable, Equatable {
     /// 判定、「为什么」和那句话用的静息心率；旧记录判定时用的就是 `restingHR`
     var judgedRestingHR: Double? { weatherRestingHR ?? restingHR }
 
+    /// 路牌上挂的近期状态：自己说的优先；没说时「健康」里记着经期就是「生理期」
+    var shownCondition: Condition? {
+        condition ?? (periodLogged == true ? .period : nil)
+    }
+
+    /// 安排和建议照哪个近期状态调：自己说的照说的；只是「健康」里记着经期不算不舒服，
+    /// 今天说了「累」才按生理期把高强度放轻
+    var trainingCondition: Condition? {
+        condition ?? (periodLogged == true && feeling == .tired ? .period : nil)
+    }
+
     /// 那句话依据的东西一样：天气、用户自己说的、各项数据有没有到。
     /// 数值的小幅波动（手表一天进好几次 HRV）不算，同一天的话不该因此被反复重写
     /// 天气没变、但原因换了（比如 HRV 跌破了门槛、睡眠晚同步过来多了几小时）也要重写
     func hasSameCopyBasis(as other: DailySummary, config: WeatherConfig = .standard, calendar: Calendar = .current) -> Bool {
         resolvedDayKey(in: calendar) == other.resolvedDayKey(in: calendar) && weather == other.weather
             && feeling == other.feeling && mood == other.mood && condition == other.condition
+            && periodLogged == other.periodLogged
             && hrvOff(config) == other.hrvOff(config)
             && restingHROff(config) == other.restingHROff(config)
             && sleepHours.map { ($0 * 2).rounded() } == other.sleepHours.map { ($0 * 2).rounded() }

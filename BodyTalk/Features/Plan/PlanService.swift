@@ -184,7 +184,7 @@ enum PlanService {
     /// 已经读好了安排和主要运动时用这个，不再读盘（主屏每次加载读一次）
     static func today(for day: DailySummary, plan: WeekPlan?, sport: Profile.Sport) -> PlanAdjuster.Today? {
         guard let weather = day.weather, let item = plan?.item(on: day.date) else { return nil }
-        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, condition: day.condition, sport: sport)
+        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, condition: day.trainingCondition, sport: sport)
     }
 
     /// 后台刷新用（主屏在 TodayViewModel.copy 里套，规则同一个 PlanAdjuster.finalCopy）。
@@ -193,7 +193,7 @@ enum PlanService {
         let sport = SharedStore.effectiveSport(demo: demo)
         let plan = today(for: day, plan: current(now: day.date), sport: sport)
         return PlanAdjuster.finalCopy(
-            copy, plan: plan, weather: day.weather, mood: day.mood, condition: day.condition, sport: sport)
+            copy, plan: plan, weather: day.weather, mood: day.mood, condition: day.trainingCondition, sport: sport)
     }
 
     /// 写今天的一句话时附给模型的一行。
@@ -218,6 +218,13 @@ enum PlanService {
                 zhHans: "今天的安排：原定「\(planned)」，你说心情低落，换成「\(action)」",
                 zhHant: "今天的安排：原定「\(planned)」，你說心情低落，換成「\(action)」",
                 en: "Today's plan: originally \"\(planned)\", eased to \"\(action)\" due to low mood"
+            )
+        // 只是「健康」里记着经期、今天说了累才放轻的：给模型只说累，经期不发出去（只发用户自己说的近期状态）
+        case .condition where day.condition == nil:
+            L10n.pick(
+                zhHans: "今天的安排：原定「\(planned)」，你说今天累，换成「\(action)」",
+                zhHant: "今天的安排：原定「\(planned)」，你說今天累，換成「\(action)」",
+                en: "Today's plan: originally \"\(planned)\", eased to \"\(action)\" because you're feeling tired"
             )
         case let .condition(condition):
             L10n.pick(

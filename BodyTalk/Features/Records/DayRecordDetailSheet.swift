@@ -230,7 +230,7 @@ struct DayRecordDetailSheet: View {
         if record.summary.mood == .low {
             list.append(L10n.pick(zhHans: "心情低落", zhHant: "心情低落", en: "low mood"))
         }
-        if let condition = record.summary.condition {
+        if let condition = record.summary.shownCondition {
             list.append(condition.summaryText)
         }
         // 英文第一项首字母大写，读起来像一句话的开头
