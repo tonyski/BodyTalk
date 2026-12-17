@@ -316,6 +316,10 @@ struct ConditionSpan: Codable, Sendable, Equatable {
     /// 不带时区的起止日历日主键；旧记录没有时按 `since` / `until` 回退推导
     var sinceKey: DayKey? = nil
     var untilKey: DayKey? = nil
+    /// 按「健康」里的经期记录自动挂上的（`CycleRules.healthPeriodSpan`）：不每天问「结束了吗」，记录停了自己摘掉
+    var fromHealth: Bool? = nil
+
+    var isFromHealth: Bool { fromHealth == true }
 
     static let extensionDays = 2
 
@@ -498,6 +502,8 @@ struct RawHealthData: Sendable, Equatable {
     var workouts: [WorkoutEntry] = []
     /// 每天的步数。只用来显示和写信，不参与天气判定
     var stepsDaily: [Date: Double] = [:]
+    /// 「健康」里记过经期出血的日子（0 点）。只在用户答应读经期记录后才有；只用来认经期、推算经前几天
+    var menstrualFlowDays: Set<Date> = []
 
     var isEmpty: Bool {
         hrvDaily.isEmpty && restingHRDaily.isEmpty && sleepNights.isEmpty && workouts.isEmpty && stepsDaily.isEmpty
