@@ -197,7 +197,7 @@ struct RaceGoalSheet: View {
                 PrimarySheetButton(title: current == nil
                     ? L10n.pick(zhHans: "按这份计划开始", zhHant: "按這份計畫開始", en: "Start This Plan")
                     : L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")) {
-                    if TodayPipeline.isDemo || Membership.shared.unlocksGoalPlan {
+                    if TodayPipeline.isDemo || Membership.shared.hasProFeatures {
                         save(draft)
                     } else {
                         showingPaywall = true
@@ -214,7 +214,7 @@ struct RaceGoalSheet: View {
         }
         .sensoryFeedback(.selection, trigger: taps)
         // 可能要弹付费墙：先备好价格和试用
-        .task { if !Membership.shared.unlocksGoalPlan { await Membership.shared.loadPlans() } }
+        .task { if !Membership.shared.hasProFeatures { await Membership.shared.loadPlans() } }
         .sheet(isPresented: $showingPaywall) {
             PaywallView(reason: .goal) { save(draft) }
         }

@@ -46,7 +46,7 @@ enum PlanService {
     /// 排这周时附给模型的比赛计划这一周；没定比赛、计划还没开始，或不是会员时是 nil
     @MainActor
     static func raceWeekHint(now: Date = Date()) -> String? {
-        guard demo || Membership.shared.unlocksGoalPlan, let race = race(now: now), let week = race.week,
+        guard demo || Membership.shared.hasProFeatures, let race = race(now: now), let week = race.week,
               let json = try? Prompts.raceWeekJSON(goal: race.goal, week: week, weekCount: race.weeks.count)
         else { return nil }
         return L10n.pick(zhHans: "\n比赛计划这一周（race_week）：", zhHant: "\n比賽計畫這一週（race_week）：",
@@ -56,7 +56,7 @@ enum PlanService {
     /// 比赛计划把这份安排的量定死：本机排的照骨架重排跑步，偶人排的只往下压超出的分钟
     @MainActor
     static func applyingRace(to plan: WeekPlan, byAI: Bool, now: Date = Date()) -> WeekPlan {
-        guard demo || Membership.shared.unlocksGoalPlan, let race = race(now: now), let week = race.week else { return plan }
+        guard demo || Membership.shared.hasProFeatures, let race = race(now: now), let week = race.week else { return plan }
         return byAI
             ? GoalPlanner.capped(plan, week: week, today: race.today)
             : GoalPlanner.shaped(plan, goal: race.goal, week: week, today: race.today)

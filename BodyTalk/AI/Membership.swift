@@ -33,8 +33,8 @@ final class Membership {
         var plansReset: Date? { plansResetAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
     }
 
-    /// 本地算的会员权益（比赛计划的骨架）：StoreKit 或后台任一确认有效即解锁
-    var unlocksGoalPlan: Bool { isPro || isActivated }
+    /// 本机就能给的会员权益（比赛计划的骨架、全部个人规律）：StoreKit 或后台任一确认有效即解锁
+    var hasProFeatures: Bool { isPro || isActivated }
 
     /// 今日提问次数已用完（按最近一次从后台取的额度）；过了重置时间就当作已恢复，等后台确认
     var aiQuestionsUsedUp: Bool {

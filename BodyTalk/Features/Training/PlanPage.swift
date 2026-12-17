@@ -1301,7 +1301,7 @@ struct PlanPage: View {
         profile = SharedStore.loadProfile()
         memory = SharedStore.loadMemory()
         // 会员才挂倒计时；过期了比赛还记着，续上就回来
-        race = model.isDemo || Membership.shared.unlocksGoalPlan ? PlanService.race() : nil
+        race = model.isDemo || Membership.shared.hasProFeatures ? PlanService.race() : nil
     }
 
     /// 调整好的安排用半屏卡确认（不再在页面里插一张卡）。被清掉（换天、切演示、重新排、应用）时一并收起

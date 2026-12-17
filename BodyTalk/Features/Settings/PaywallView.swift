@@ -5,7 +5,7 @@ import SwiftUI
 /// 白卡里是免费 / 会员三列对比（AI 排课、问问偶人，顺序固定）→ 一句「会员还有：比赛计划」→ 年付 / 月付分段选 → 一个按钮 → 一句续订说明和条款。会员看到已生效。
 struct PaywallView: View {
     /// 从哪儿点进来：换标题
-    enum Reason { case general, questions, plan, goal }
+    enum Reason { case general, questions, plan, goal, patterns }
 
     var reason: Reason = .general
     var onUnlocked: (() -> Void)? = nil
@@ -30,7 +30,7 @@ struct PaywallView: View {
     /// 这次点进来要的东西到手了没有：比赛计划的骨架在本机算，StoreKit 一确认就能开始；
     /// 提问、排课要等后台开通完成，不然这里先关了，回调接着发的那一问还会被拦，后台没开通成时也看不到「再确认一次」
     private var isUnlockedForReason: Bool {
-        reason == .goal ? membership.unlocksGoalPlan : membership.isActivated
+        reason == .goal || reason == .patterns ? membership.hasProFeatures : membership.isActivated
     }
 
     private static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -74,7 +74,8 @@ struct PaywallView: View {
 
     /// 只有会员才有的功能，不进对比表，表下面一句话列出来。以后加新的往这里加
     private var memberExtras: [String] {
-        [L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plans")]
+        [L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plans"),
+         L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "All body patterns")]
     }
 
     private var headline: String {
@@ -83,6 +84,7 @@ struct PaywallView: View {
         case .plan: L10n.pick(zhHans: "让偶人帮你排好每一周", zhHant: "讓偶人幫你排好每一週", en: "Let Dollman plan your week")
         // 和别的标题一样一行放得下，不把偶人往下挤
         case .goal: L10n.pick(zhHans: "陪你跑到比赛那天", zhHant: "陪你跑到比賽那天", en: "All the way to race day")
+        case .patterns: L10n.pick(zhHans: "看看偶人发现的全部规律", zhHant: "看看偶人發現的全部規律", en: "See every pattern Dollman spots")
         case .general: L10n.pick(zhHans: "让偶人多陪你一点", zhHant: "讓偶人多陪你一點", en: "A little more Dollman")
         }
     }
@@ -656,9 +658,9 @@ struct PaywallView: View {
         Text(membership.isActivated
              ? L10n.pick(zhHans: "开启「偶人 AI」，就能排课和提问。", zhHant: "開啟「偶人 AI」，就能排課和提問。",
                          en: "Turn on Dollman AI to plan and ask.")
-             : L10n.pick(zhHans: "比赛计划已经解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
-                         zhHant: "比賽計畫已經解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
-                         en: "Race plans are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
+             : L10n.pick(zhHans: "比赛计划和全部个人规律已经解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
+                         zhHant: "比賽計畫和全部個人規律已經解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
+                         en: "Race plans and all body patterns are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
             .font(.subheadline).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         Text(AIConsent.disclosure)
