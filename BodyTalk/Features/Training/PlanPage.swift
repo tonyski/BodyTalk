@@ -373,7 +373,8 @@ struct PlanPage: View {
         case .adjust:
             AdjustChoiceSheet(options: adjustOptions, note: adjustNote) { chosenAdjustment = $0 }
         case let .pastMark(item):
-            PastMarkSheet(title: pastMarkTitle(item), message: pastMarkMessage(item), isDone: item.trained) {
+            PastMarkSheet(title: pastMarkTitle(item), message: pastMarkMessage(item), isDone: item.trained,
+                          showsDone: item.isDone) {
                 toggleMarked(item)
             }
         case .builder:
@@ -1085,7 +1086,11 @@ struct PlanPage: View {
         }
         .contextMenu {
             if markable {
-                if item.trained {
+                if item.trained, !item.isDone {
+                    // 练过但这天按休息算（雷雨、休息日、生病）：没打勾，不说「取消练完」
+                    Button(L10n.pick(zhHans: "改成没练", zhHant: "改成沒練", en: "Mark Not Trained"),
+                           systemImage: "arrow.uturn.backward") { toggleMarked(item) }
+                } else if item.trained {
                     Button("取消练完", systemImage: "arrow.uturn.backward") { toggleMarked(item) }
                 } else if needsLog {
                     Button(L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
@@ -1109,6 +1114,9 @@ struct PlanPage: View {
                              en: "Tap to change this day's workout or duration")
         }
         guard markable else { return "" }
+        if item.trained, !item.isDone {
+            return L10n.pick(zhHans: "点按改成没练", zhHant: "點按改成沒練", en: "Tap to mark not trained")
+        }
         if item.trained { return L10n.pick(zhHans: "点按取消练完", zhHant: "點按取消練完", en: "Tap to undo done") }
         if needsLog {
             return L10n.pick(zhHans: "点按记一次这天的训练", zhHant: "點按記一次這天的訓練", en: "Tap to log this day's workout")

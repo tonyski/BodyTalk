@@ -682,6 +682,8 @@ struct TrainingDoneTests {
         #expect(!TrainingDone.isFormal(casual: true, minutes: 24))
         #expect(TrainingDone.isFormal(casual: true, minutes: 25))
         #expect(TrainingDone.isFormal(casual: false, minutes: 5))
+        // 误触开的几分钟不算正式训练
+        #expect(!TrainingDone.isFormal(casual: false, minutes: 4))
 
         var record = DayRecord(summary: DailySummary(
             date: today, hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
@@ -993,14 +995,22 @@ struct PlanProgressSourceTests {
         #expect(!plan.items[0].isDone)
     }
 
-    @Test func threeMinutesIsStillShown() {
-        let short = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 3, intensity: 1, sport: .running,
-                                  activityName: "跑步")]
-        let item = WeekPlan(items: [
+    @Test func shortFormalWorkoutIsShownButMisfireIsNot() {
+        let plan = WeekPlan(items: [
             PlanItem(date: today, title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running),
-        ], createdAt: today).progressed(with: short, today: today, calendar: calendar).items[0]
-        #expect(item.recordedMinutes == 3)
+        ], createdAt: today)
+        // 5 分钟的正式训练：照实写记到几分钟，不够算练了
+        let short = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 5, intensity: 1, sport: .running,
+                                  activityName: "跑步")]
+        let item = plan.progressed(with: short, today: today, calendar: calendar).items[0]
+        #expect(item.recordedMinutes == 5)
         #expect(item.recordedDetail != nil)
         #expect(!item.isDone)
+        // 手表上误触开了 3 分钟：不算正式训练，什么都不写
+        let misfire = [WorkoutEntry(date: today.addingTimeInterval(3600 * 8), minutes: 3, intensity: 1, sport: .running,
+                                    activityName: "跑步")]
+        let none = plan.progressed(with: misfire, today: today, calendar: calendar).items[0]
+        #expect(none.recordedMinutes == nil)
+        #expect(none.recordedDetail == nil)
     }
 }

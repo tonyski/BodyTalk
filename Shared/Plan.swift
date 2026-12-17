@@ -737,10 +737,12 @@ enum TrainingDone {
     static let minMinutes = 15.0
     /// 手表自动记的散步、练后整理这类日常活动，单次满这么多分钟才算正式训练
     static let casualMinMinutes = 25.0
+    /// 单次不满这么多分钟的不算正式训练：手表上误触开了两分钟，不该在安排里写「实练 2 分钟」
+    static let formalMinMinutes = 5.0
 
-    /// 正式训练：不是日常活动，或日常活动单次满 25 分钟。走 10 分钟不该算成练了一次
+    /// 正式训练：单次满 5 分钟，日常活动（散步、练后整理）要单次满 25 分钟。走 10 分钟不该算成练了一次
     static func isFormal(casual: Bool, minutes: Double) -> Bool {
-        !casual || minutes >= casualMinMinutes
+        minutes >= (casual ? casualMinMinutes : formalMinMinutes)
     }
 
     /// 一天的正式训练分钟数够不够算练了
