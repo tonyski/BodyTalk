@@ -105,9 +105,16 @@ final class ShotsUITests: XCTestCase {
             shot("f")
             if tap(button("自定义", "Custom"), "自定义") {
                 shot("f2")
-                // 收起自定义输入：改前是输入框下的「取消」，改后再点一次「× 自定义」
-                let cancel = button("取消", "Cancel")
-                if cancel.exists, cancel.isHittable { cancel.tap() } else { button("自定义", "Custom").tap() }
+                // 改后是系统提示框：打「飞盘」截 f3，再取消
+                let field = app.alerts.textFields.firstMatch
+                if field.waitForExistence(timeout: 3) {
+                    field.typeText("飞盘")
+                    shot("f3")
+                    app.alerts.buttons[label("取消", "Cancel")].tap()
+                } else {
+                    let cancel = button("取消", "Cancel")
+                    if cancel.exists, cancel.isHittable { cancel.tap() }
+                }
                 sleep(1)
             }
             tap(buttonContaining("让偶人排这周", "Have Dollman Plan"), "让偶人排这周")

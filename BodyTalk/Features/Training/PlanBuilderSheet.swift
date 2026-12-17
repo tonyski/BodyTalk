@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 安排这周：贴合内容高度的轻量半屏卡，只做两件事——选想练的类型 + 选一周几天。
 /// 这里选的类型就是「常练的类型」（训练偏好里不再单独选一遍）：大类、具体项目（HIIT、跳绳、登山和自己加的）
-/// 和末尾「＋ 自定义」排成同一种 4 列格子，点「＋ 自定义」在格子下面展开一行输入。首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
+/// 和末尾「＋ 自定义」排成同一种 4 列格子，点「＋ 自定义」弹系统输入框（弹窗本身不变高、不跳）。首次使用联网排课时就地完成隐私同意，不再跳去对话页绕一圈。
 struct PlanBuilderSheet: View {
     let hasExistingPlan: Bool
     let allowsAI: Bool
@@ -23,6 +23,7 @@ struct PlanBuilderSheet: View {
     @State private var selectedCustomSports: [String]
     /// 自己加过的具体项目：取消选中也留在这一排，想再选不用重新输入
     @State private var addedCustomSports: [String]
+    /// 「＋ 自定义」弹出的输入框：用系统提示框，弹窗本身不变高、不跳动
     @State private var addingCustom = false
     @State private var customDraft = ""
     @State private var days: Int
@@ -154,8 +155,6 @@ struct PlanBuilderSheet: View {
         return nil
     }
 
-    private static let customEntryID = "builder.customEntry"
-
     /// 具体项目的名字是胶囊上的短词，英文放宽至 20 字符
     private static var maxCustomChars: Int { L10n.isEnglish ? 20 : 6 }
 
@@ -172,7 +171,7 @@ struct PlanBuilderSheet: View {
             if !selectedCustomSports.contains(option) { selectedCustomSports.append(option) }
         }
         taps += 1
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false }
+        customDraft = ""
     }
 
     var body: some View {
@@ -182,8 +181,7 @@ struct PlanBuilderSheet: View {
                 : L10n.pick(zhHans: "安排这周", zhHant: "安排這週", en: "Plan This Week"),
             subtitle: headerNote,
             spacing: 22,
-            initialHeight: 520,
-            editingID: addingCustom ? Self.customEntryID : nil
+            initialHeight: 520
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"))
@@ -210,31 +208,16 @@ struct PlanBuilderSheet: View {
                             }
                         }
                     }
-                    // 末尾虚线「＋ 自定义」：点开下面的输入行，开着时变成实底 ×，再点收起
+                    // 末尾虚线「＋ 自定义」：弹一个系统输入框，写好就加一格并选上
                     SportTile(
-                        icon: addingCustom ? "xmark" : "plus",
+                        icon: "plus",
                         title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"),
-                        selected: addingCustom,
-                        dashed: !addingCustom
+                        selected: false,
+                        dashed: true
                     ) {
                         customDraft = ""
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom.toggle() }
+                        addingCustom = true
                     }
-                }
-                if addingCustom {
-                    InlineEntryField(
-                        placeholder: L10n.pick(zhHans: "例如：飞盘、攀岩", zhHant: "例如：飛盤、攀岩", en: "e.g. Climbing, Rowing"),
-                        text: $customDraft,
-                        limit: Self.maxCustomChars,
-                        submitTitle: L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"),
-                        onSubmit: addCustomSport,
-                        onCancel: { withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false } },
-                        insets: 0,
-                        inSheet: true
-                    )
-                    .padding(.top, 4)
-                    .id(Self.customEntryID)
-                    .transition(.opacity)
                 }
             }
 
@@ -307,6 +290,17 @@ struct PlanBuilderSheet: View {
             }
         }
         .sensoryFeedback(.selection, trigger: taps)
+        // 提示框的键盘升起时，底下的弹窗不跟着让位、不跳
+        .ignoresSafeArea(.keyboard)
+        // 不在输入时截断（拼音还没选字的字母也算进去），添加时再按字数截
+        .alert(L10n.pick(zhHans: "添加项目", zhHant: "新增項目", en: "Add an Activity"), isPresented: $addingCustom) {
+            TextField(L10n.pick(zhHans: "例如：飞盘、攀岩", zhHant: "例如：飛盤、攀岩", en: "e.g. Climbing, Rowing"), text: $customDraft)
+            Button(L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"), role: .cancel) { customDraft = "" }
+            Button(L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"), action: addCustomSport)
+        } message: {
+            Text(L10n.pick(zhHans: "最多 \(Self.maxCustomChars) 个字", zhHant: "最多 \(Self.maxCustomChars) 個字",
+                           en: "Up to \(Self.maxCustomChars) characters"))
+        }
         .task {
             if !TodayPipeline.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() }
             // 会员入口可能出现：先备好付费页上的年付折算价

@@ -435,18 +435,14 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
 }
 
 /// 卡片里就地展开的输入行：输入框 + 字数 + 取消/保存。
-/// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存。
-/// 训练偏好的卡片里四周留 14pt；「安排这周」里用 `inSheet`：一行胶囊输入框 + 「添加」，
-/// 和弹窗里别的控件一个底色；收起靠上面那枚「× 自定义」，不再单放「取消」
-struct InlineEntryField: View {
+/// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存
+private struct InlineEntryField: View {
     let placeholder: String
     @Binding var text: String
     let limit: Int
     let submitTitle: String
     let onSubmit: () -> Void
     let onCancel: () -> Void
-    var insets: CGFloat = 14
-    var inSheet = false
 
     @FocusState private var focused: Bool
 
@@ -455,59 +451,6 @@ struct InlineEntryField: View {
     private var canSubmit: Bool { !isOverLimit && !trimmedIsEmpty }
 
     var body: some View {
-        if inSheet {
-            sheetBody
-        } else {
-            cardBody
-        }
-    }
-
-    private var counter: some View {
-        Text("\(text.count)/\(limit)")
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(isOverLimit ? Color.alert : Color.secondary)
-            .accessibilityLabel(L10n.pick(zhHans: "已输入 \(text.count) 个字，最多 \(limit) 个",
-                                          zhHant: "已輸入 \(text.count) 個字，最多 \(limit) 個",
-                                          en: "\(text.count) of \(limit) characters"))
-    }
-
-    private var submitButton: some View {
-        Button(action: onSubmit) {
-            Text(submitTitle)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.onAccent)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 34)
-                .background(Color.accentColor, in: Capsule())
-                .opacity(canSubmit ? 1 : 0.4)
-                // 点击区 44pt，排版仍按 34pt 算
-                .padding(.vertical, 5)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleButtonStyle())
-        .padding(.vertical, -5)
-        .disabled(!canSubmit)
-    }
-
-    /// 弹窗里：和「哪天比赛」那种胶囊同一个底，「添加」收在胶囊右端
-    private var sheetBody: some View {
-        HStack(spacing: 8) {
-            TextField(placeholder, text: $text)
-                .font(.subheadline)
-                .focused($focused)
-                .submitLabel(.done)
-                .onSubmit { if canSubmit { onSubmit() } }
-            counter
-            submitButton
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 5)
-        .frame(minHeight: 44)
-        .sheetSurface(in: Capsule())
-        .task { focused = true }
-    }
-
-    private var cardBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 TextField(placeholder, text: $text)
@@ -538,10 +481,24 @@ struct InlineEntryField: View {
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .padding(.vertical, -5)
-                submitButton
+                Button(action: onSubmit) {
+                    Text(submitTitle)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.onAccent)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 34)
+                        .background(Color.accentColor, in: Capsule())
+                        .opacity(canSubmit ? 1 : 0.4)
+                        // 点击区 44pt，排版仍按 34pt 算
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .padding(.vertical, -5)
+                .disabled(!canSubmit)
             }
         }
-        .padding(insets)
+        .padding(14)
         // 不在输入时截断：拼音输入法打字时还没选字的字母也算进 text，截了就打不出字。
         // 超了只把字数标红、先不让保存，选完字自然就回到限额以内
         .task { focused = true }
