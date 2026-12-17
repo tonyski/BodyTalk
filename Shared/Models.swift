@@ -316,11 +316,6 @@ struct ConditionSpan: Codable, Sendable, Equatable {
     /// 不带时区的起止日历日主键；旧记录没有时按 `since` / `until` 回退推导
     var sinceKey: DayKey? = nil
     var untilKey: DayKey? = nil
-    /// 按「健康」里的经期记录自动挂上的（`CycleRules.healthPeriodSpan`）：不每天问「结束了吗」，记录停了自己摘掉
-    var fromHealth: Bool? = nil
-
-    var isFromHealth: Bool { fromHealth == true }
-
     static let extensionDays = 2
 
     func resolvedSinceKey(in calendar: Calendar = .current) -> DayKey {

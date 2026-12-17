@@ -613,7 +613,7 @@ final class TodayViewModel {
     /// 和心情一样不改天气，今天的安排和那句话要重写。过去的日子保持当天记下的样子
     func setCondition(_ condition: Condition?) async {
         guard let date = snapshot?.summary.date else { return }
-        if condition != .period { dismissHealthPeriod() }
+        if condition == nil { dismissHealthPeriod() }
         let span = condition.map { ConditionSpan.starting($0, on: date) }
         SharedStore.saveCondition(span, demo: isDemo)
         conditionSpan = span
@@ -629,10 +629,16 @@ final class TodayViewModel {
         }
     }
 
-    /// 按「健康」记录自动挂上的「生理期」，用户说结束了（或换成别的、都没有）：这次经期不再自动挂回去
+    /// 今天的「生理期」是按「健康」记录算出来的，不是自己说的那段
+    private var isHealthPeriod: Bool {
+        guard let today = snapshot?.summary.date, snapshot?.summary.condition == .period else { return false }
+        return conditionSpan?.covers(today) != true
+    }
+
+    /// 按「健康」记录算出的「生理期」，用户说结束了（好了、都没有）：这次经期不再算。选别的（如生病）不算说结束
     private func dismissHealthPeriod() {
-        guard !isDemo, let span = conditionSpan, span.isFromHealth else { return }
-        UserDefaults.standard.set(span.since, forKey: CycleRules.dismissedStartKey)
+        guard !isDemo, isHealthPeriod, let today = snapshot?.summary.date else { return }
+        UserDefaults.standard.set(today, forKey: CycleRules.dismissedDayKey)
     }
 
     /// 「都没有」：近期状态和心情一起取消。只写一次、只刷新一次，
@@ -669,8 +675,8 @@ final class TodayViewModel {
     var needsRecoveryAsk: Bool {
         guard let today = snapshot?.summary.date, let span = conditionSpan,
               snapshot?.summary.condition == span.kind, span.since < today,
-              // 按「健康」记录挂上的：记录停了自己摘，不用每天问
-              !span.isFromHealth
+              // 按「健康」记录算出的生理期不在存着的那段里：记录停了自己就没了，不用每天问
+              span.covers(today)
         else { return false }
         return recoveryAskedDay != today
     }
@@ -681,7 +687,7 @@ final class TodayViewModel {
         recoveryAskedDay = today
         if better {
             await setCondition(nil)
-        } else if conditionEndsToday != nil, conditionSpan?.isFromHealth != true {
+        } else if conditionEndsToday != nil {
             extendCondition()
         }
     }

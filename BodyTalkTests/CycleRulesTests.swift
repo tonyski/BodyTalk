@@ -54,34 +54,32 @@ struct CycleRulesTests {
         #expect(CycleRules.predictedStart(before: day(11, 20), flowDays: irregular, calendar: calendar) == nil)
     }
 
-    @Test func healthSpanIsAddedAndKeepsMoreUrgentConditions() {
+    @Test func periodFromHealthYieldsToWhatTheUserSaid() {
         let flow = period(day(10, 27))
-        let span = CycleRules.healthPeriodSpan(
-            current: nil, flowDays: flow, today: day(10, 29), dismissedStart: nil, calendar: calendar)
-        #expect(span?.kind == .period)
-        #expect(span?.isFromHealth == true)
-        #expect(span?.covers(day(10, 27), calendar: calendar) == true)
-        #expect(span?.covers(day(10, 30), calendar: calendar) == false)
+        func condition(_ today: Date, span: ConditionSpan? = nil, flow: Set<Date> = flow, dismissed: Date? = nil) -> Condition? {
+            CycleRules.condition(on: today, span: span, flowDays: flow, dismissedDay: dismissed, calendar: calendar)
+        }
+        #expect(condition(day(10, 29)) == .period)
+        // 记录停了第二天还算，再往后就没了
+        #expect(condition(day(11, 1)) == .period)
+        #expect(condition(day(11, 2)) == nil)
 
+        // 自己说的那段盖住今天就用它
         let sick = ConditionSpan.starting(.sick, on: day(10, 28), calendar: calendar)
-        #expect(CycleRules.healthPeriodSpan(
-            current: sick, flowDays: flow, today: day(10, 29), dismissedStart: nil, calendar: calendar) == sick)
+        #expect(condition(day(10, 29), span: sick) == .sick)
+        // 那段过期了，还在经期就回到「生理期」
+        let oldSick = ConditionSpan.starting(.sick, on: day(10, 20), calendar: calendar)
+        #expect(condition(day(10, 29), span: oldSick) == .period)
 
-        // 说过「结束了」的那次不再挂回去
-        #expect(CycleRules.healthPeriodSpan(
-            current: nil, flowDays: flow, today: day(10, 29), dismissedStart: day(10, 27), calendar: calendar) == nil)
-        // 说完结束后往前补记了一天，开始日变成 10/26，也还是同一次
-        #expect(CycleRules.healthPeriodSpan(
-            current: nil, flowDays: flow.union([day(10, 26)]), today: day(10, 29), dismissedStart: day(10, 27),
-            calendar: calendar) == nil)
-        // 说过结束的那次之后隔了几天又出血：不是同一次，照常挂上
+        // 这次说过结束了：不再算
+        #expect(condition(day(10, 30), dismissed: day(10, 29)) == nil)
+        // 说完结束后往前补记了一天，也还是同一次
+        #expect(condition(day(10, 30), flow: flow.union([day(10, 26)]), dismissed: day(10, 29)) == nil)
+        // 说过结束的那次之后隔了几天又出血：不是同一次，照常算
         let earlier = period(day(10, 20), length: 3)
-        #expect(CycleRules.healthPeriodSpan(
-            current: nil, flowDays: earlier.union(flow), today: day(10, 29), dismissedStart: day(10, 20),
-            calendar: calendar)?.kind == .period)
-        // 上个月说过结束，这个月照常挂上
-        #expect(CycleRules.healthPeriodSpan(
-            current: nil, flowDays: flow, today: day(10, 29), dismissedStart: day(9, 29), calendar: calendar)?.kind == .period)
+        #expect(condition(day(10, 29), flow: earlier.union(flow), dismissed: day(10, 21)) == .period)
+        // 上个月说过结束，这个月照常算
+        #expect(condition(day(10, 29), dismissed: day(9, 30)) == .period)
     }
 
     @Test func premenstrualMergesHRVAndRestingHRIntoOneSignal() {

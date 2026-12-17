@@ -15,8 +15,8 @@ enum CycleRules {
     static let maxCycleSpread = 7
     /// 经前算几天
     static let premenstrualDays = 5
-    /// 用户对自动挂上的那次经期说了「结束了」：记下那次的开始日，不再挂回去
-    static let dismissedStartKey = "cycle.dismissedStart"
+    /// 用户对按记录算出的那次经期说了「结束了」：记下说的那天，这次经期里不再算
+    static let dismissedDayKey = "cycle.dismissedDay"
 
     /// 今天还在经期里（今天或昨天有记录，昨天记了今天还没记的也算）时，这次经期从哪天开始；不在经期返回 nil
     static func ongoingPeriodStart(on day: Date, flowDays: Set<Date>, calendar: Calendar = .current) -> Date? {
@@ -94,35 +94,21 @@ enum CycleRules {
         return start
     }
 
-    /// 「健康」里记着经期时自动挂上的那段「生理期」。返回要存下的那段；不用改时原样返回。
-    /// - 今天不在经期：不动（自动挂的那段会按到期日自己失效）
-    /// - 正标着别的（养病、酸痛、补觉）：不盖掉，那几样更要紧
-    /// - 用户对这次经期说过「结束了」（`dismissedStart`）：不再挂回去
-    /// 到期日就是今天：记录停了的第二天还算一天（可能只是还没记），再往后自己摘掉，不用每天问「结束了吗」
-    static func healthPeriodSpan(
-        current: ConditionSpan?,
+    /// 今天的「近期状态」：用户自己说的那段盖住今天就用它；没有时，「健康」里记着经期就是「生理期」。
+    /// 经期这一项每次读数据时现算，不写进存着的那段（那段会同步 iCloud，只放用户自己说的），
+    /// 所以记录停了第二天之后自己就没了，也不用每天问「结束了吗」。
+    /// 用户对这次经期说过「结束了」（`dismissedDay` 落在这次的开始日到今天之间）就不再算
+    static func condition(
+        on day: Date,
+        span: ConditionSpan?,
         flowDays: Set<Date>,
-        today day: Date,
-        dismissedStart: Date?,
+        dismissedDay: Date?,
         calendar: Calendar = .current
-    ) -> ConditionSpan? {
+    ) -> Condition? {
         let today = calendar.startOfDay(for: day)
-        guard let start = ongoingPeriodStart(on: today, flowDays: flowDays, calendar: calendar) else { return current }
-        // 说「结束了」之后又在「健康」里往前补记了一天，这次的开始日会提前：落在这次经期里的都算同一次
-        if let dismissedStart, (start ... today).contains(calendar.startOfDay(for: dismissedStart)) {
-            return current
-        }
-        if let current, current.kind != .period, current.covers(today, calendar: calendar) { return current }
-        let startKey = DayKey(start, calendar: calendar)
-        let untilKey = DayKey(today, calendar: calendar)
-        let span = ConditionSpan(
-            kind: .period,
-            since: startKey.startOfDay(in: calendar),
-            until: untilKey.startOfDay(in: calendar),
-            sinceKey: startKey,
-            untilKey: untilKey,
-            fromHealth: true
-        )
-        return span == current ? current : span
+        if let span, span.covers(today, calendar: calendar) { return span.kind }
+        guard let start = ongoingPeriodStart(on: today, flowDays: flowDays, calendar: calendar) else { return nil }
+        if let dismissedDay, (start ... today).contains(calendar.startOfDay(for: dismissedDay)) { return nil }
+        return .period
     }
 }

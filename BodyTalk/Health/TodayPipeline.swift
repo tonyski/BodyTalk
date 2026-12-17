@@ -92,19 +92,12 @@ enum TodayPipeline {
         let startOfToday = calendar.startOfDay(for: now)
         // 「最近这阵子」：过去的日子照当天记下的；今天按现在那一段算，到期或取消了今天就没有
         var conditions = stored.byDate(\.summary.condition)
-        var span = SharedStore.loadCondition(demo: isDemo)
-        // 「健康」里记着经期：不用说，自动挂上「生理期」；用户对这次说过「结束了」的不再挂回去
-        if !isDemo {
-            let synced = CycleRules.healthPeriodSpan(
-                current: span, flowDays: effectiveRaw.menstrualFlowDays, today: startOfToday,
-                dismissedStart: UserDefaults.standard.object(forKey: CycleRules.dismissedStartKey) as? Date,
-                calendar: calendar)
-            if synced != span {
-                SharedStore.saveCondition(synced)
-                span = synced
-            }
-        }
-        conditions[startOfToday] = span.flatMap { $0.covers(startOfToday, calendar: calendar) ? $0.kind : nil }
+        // 没自己说的时候，「健康」里记着经期就算「生理期」：每次现算，不写进存着的那段
+        conditions[startOfToday] = CycleRules.condition(
+            on: startOfToday, span: SharedStore.loadCondition(demo: isDemo),
+            flowDays: isDemo ? [] : effectiveRaw.menstrualFlowDays,
+            dismissedDay: UserDefaults.standard.object(forKey: CycleRules.dismissedDayKey) as? Date,
+            calendar: calendar)
 
         let today = SummaryBuilder.build(
             from: effectiveRaw, now: now, feeling: feelings[startOfToday], mood: moods[startOfToday],
