@@ -374,25 +374,6 @@ struct PlanDraftSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    /// 具体项目的名字是胶囊上的短词，英文放宽至 20 字符
-    private static var maxCustomChars: Int { L10n.isEnglish ? 20 : 6 }
-
-    /// 写的正好是某个大类（如「游泳」）就选上那个大类；和已有项目同名就选上那一个，不重复加
-    private func addCustomSport() {
-        let name = String((UserMemory.clean(customDraft) ?? "").prefix(Self.maxCustomChars))
-        if let sport = Profile.Sport.selectableCases.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
-            selectedSports.insert(sport)
-        } else if !name.isEmpty {
-            let canonical = Profile.canonicalCustom(name)
-            let existing = (Profile.customPresets + addedCustomSports).first { $0.caseInsensitiveCompare(canonical) == .orderedSame }
-            let option = existing ?? canonical
-            if existing == nil { addedCustomSports.append(option) }
-            if !selectedCustomSports.contains(option) { selectedCustomSports.append(option) }
-        }
-        taps += 1
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { addingCustom = false }
-    }
-
     var body: some View {
         FittedSheet(
             title: L10n.pick(zhHans: "安排预览", zhHant: "安排預覽", en: "Plan preview"),
