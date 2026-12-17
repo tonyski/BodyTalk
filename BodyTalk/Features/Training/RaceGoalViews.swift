@@ -245,7 +245,7 @@ struct RaceCountdownCard: View {
 }
 
 /// 整份计划。和「近 7 天训练记录」同一种列表弹层：标题、「改」和关闭钉在顶上，内容长了只滚列表，默认半屏、可拉满。
-/// 先回答「这周要跑多少」（三格数字，和训练简报一个读法），再用一排细柱看整份计划怎么加量、回落、减量；
+/// 先回答「这周要跑多少」（两格数字，和训练简报一个读法），再用一排细柱看整份计划怎么加量、回落、减量；
 /// 下面按阶段分组，一周一行。过去的周写实际跑了多少、下面小字是计划，这周和训练页的「今天」一样铺一块内缩的圆角浅底。
 /// 数字都是本地按规则算的（`GoalPlanner`），每周排课照这个来。
 struct RacePlanSheet: View {
@@ -290,12 +290,11 @@ private struct RacePlanList: View {
 
     var body: some View {
         List {
+            // 不另起「这周」标题：格子名字就写着「这周跑」，顶栏小字说着还有几周、哪一段
             if let focus = current ?? weeks.first {
                 Section {
                     MetricGrid(items: metrics(focus))
-                    RacePlanBars(weeks: weeks, actuals: actuals, currentIndex: current?.index, raceDay: goal.raceDay)
-                } header: {
-                    groupHeader(focusHeading(focus))
+                    RacePlanBars(weeks: weeks, actuals: actuals, currentIndex: current?.index)
                 }
             }
 
@@ -328,13 +327,7 @@ private struct RacePlanList: View {
 
     // MARK: 这周
 
-    /// 「这周」；阶段、回落已经写在顶栏那行小字里，不重复。计划还没开始时说哪天开始，下面的数字是第一周的
-    private func focusHeading(_ week: GoalWeek) -> String {
-        guard current != nil else { return RaceGoalText.status(goal, weeks: weeks, today: today) }
-        return L10n.pick(zhHans: "这周", zhHant: "這週", en: "This week")
-    }
-
-    /// 三格：跑多少、最长一次、第几周。比赛那周没有「最长一次」（比赛就是那一次）
+    /// 两格：跑多少、最长一次。第几周不另放一格：细柱和列表里高亮的就是这周。比赛那周没有「最长一次」（比赛就是那一次）
     private func metrics(_ week: GoalWeek) -> [MetricItem] {
         let minutes = L10n.pick(zhHans: "分钟", zhHant: "分鐘", en: "min")
         var items = [MetricItem(
@@ -348,11 +341,6 @@ private struct RacePlanList: View {
             items.append(MetricItem(id: "long", name: L10n.pick(zhHans: "最长一次", zhHant: "最長一次", en: "Longest run"),
                                     value: "\(long)", unit: minutes))
         }
-        items.append(MetricItem(id: "week", name: L10n.pick(zhHans: "第几周", zhHant: "第幾週", en: "Week"),
-                                value: "\(week.index + 1)", unit: "/ \(weeks.count)",
-                                spoken: L10n.pick(zhHans: "第 \(week.index + 1) 周，共 \(weeks.count) 周",
-                                                  zhHant: "第 \(week.index + 1) 週，共 \(weeks.count) 週",
-                                                  en: "Week \(week.index + 1) of \(weeks.count)")))
         return items
     }
 
@@ -414,9 +402,8 @@ private struct RacePlanList: View {
         }
     }
 
-    /// 行名旁的小标：这周、回落的「缓一缓」、比赛周。阶段名在分组标题上，这里不重复
+    /// 行名旁的小标：回落的「缓一缓」、比赛周。这周靠整行浅底认，阶段名在分组标题上，都不再写
     private func tag(_ week: GoalWeek) -> String? {
-        if week.index == current?.index { return L10n.pick(zhHans: "这周", zhHant: "這週", en: "This week") }
         if week.index == weeks.count - 1 || week.isRecovery { return RaceGoalText.phase(week, weekCount: weeks.count) }
         return nil
     }
@@ -464,13 +451,12 @@ private struct RacePlanList: View {
     }
 }
 
-/// 整份计划一周一根细柱，柱高是这周跑多少：过完的周画实际跑的，这周石墨实底，往后的浅灰；最右是比赛那天。
-/// 只为看出走势（先加量、每几周缓一缓、最后减量），具体数字在下面的列表里，读屏只念一句概括
+/// 整份计划一周一根细柱，柱高是这周跑多少：过完的周画实际跑的，这周石墨实底，往后的浅灰；最右那根是比赛周。
+/// 不带坐标，只为看出走势（先加量、每几周缓一缓、最后减量），具体数字在下面的列表里，读屏只念一句概括
 private struct RacePlanBars: View {
     let weeks: [GoalWeek]
     let actuals: [GoalWeekActual]
     let currentIndex: Int?
-    let raceDay: DayKey
 
     private let chartHeight: CGFloat = 56
 
@@ -480,29 +466,17 @@ private struct RacePlanBars: View {
 
     var body: some View {
         let peak = max(weeks.map(minutes).max() ?? 1, 1)
-        VStack(spacing: 6) {
-            HStack(alignment: .bottom, spacing: 4) {
-                ForEach(weeks) { week in
-                    let ratio = CGFloat(minutes(week)) / CGFloat(peak)
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(color(week))
-                        .frame(height: max(4, chartHeight * ratio))
-                        .frame(maxWidth: .infinity)
-                }
+        HStack(alignment: .bottom, spacing: 4) {
+            ForEach(weeks) { week in
+                let ratio = CGFloat(minutes(week)) / CGFloat(peak)
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(color(week))
+                    .frame(height: max(4, chartHeight * ratio))
+                    .frame(maxWidth: .infinity)
             }
-            .frame(height: chartHeight, alignment: .bottom)
-            HStack {
-                Text(L10n.pick(zhHans: "第 1 周", zhHant: "第 1 週", en: "Week 1"))
-                Spacer()
-                HStack(spacing: 3) {
-                    Image(systemName: "flag.checkered")
-                    Text(RaceGoalText.day(raceDay))
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 6)
+        .frame(height: chartHeight, alignment: .bottom)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.pick(zhHans: "计划走势：先加量，中间缓一缓，比赛前减量",
                                       zhHant: "計畫走勢：先加量，中間緩一緩，比賽前減量",
