@@ -138,13 +138,12 @@ enum SummaryBuilder {
         }
     }
 
-    /// 从近 28 天的训练记录推断常练类型（支持多选，最多 3 项）：
-    /// 排除短时日常散步/放松（<25 分钟）；某类至少 2 次且占已识别训练 ≥25% 即入选。
+    /// 从近 28 天的正式训练推断常练类型（支持多选，最多 3 项）：某类至少 2 次且占已识别训练 ≥25% 即入选。
     /// 解决「跑步 + 力量」双修用户单项不过半被退化成「综合」的问题。
     static func inferSports(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> [Profile.Sport] {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return [] }
-        let eligible = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 25) }
+        let eligible = workouts.filter { $0.date >= start && $0.isFormal }
         let recognized = eligible.compactMap(\.sport).filter { $0 != .mixed }
         guard !recognized.isEmpty else { return [] }
         let counts = Dictionary(grouping: recognized, by: { $0 }).mapValues(\.count)
@@ -162,11 +161,14 @@ enum SummaryBuilder {
     }
 
     /// 从近 28 天的训练记录推断平时每周练几天（夹在 1...6 天）；记录不足或时间跨度太短返回 nil。
+    /// 哪天算练了和全 App 一个规则（见 `TrainingDone`）
     static func inferDaysPerWeek(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Int? {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return nil }
-        let eligible = workouts.filter { $0.date >= start && !($0.isCasualActivity && $0.minutes < 20) }
-        let activeDays = Set(eligible.map { calendar.startOfDay(for: $0.date) })
+        let minutesByDay = workouts
+            .filter { $0.date >= start && $0.isFormal }
+            .reduce(into: [Date: Double]()) { $0[calendar.startOfDay(for: $1.date), default: 0] += $1.minutes }
+        let activeDays = Set(minutesByDay.filter { TrainingDone.counts($0.value) }.keys)
         guard activeDays.count >= 4, let earliest = activeDays.min() else { return nil }
         let spanDays = (calendar.dateComponents([.day], from: earliest, to: today).day ?? 0) + 1
         guard spanDays >= 8 else { return nil }
@@ -274,11 +276,12 @@ enum SummaryBuilder {
         return min(max(kcal / minutes / referenceKcalPerMin, 0.5), 2.5)
     }
 
-    /// 某天的训练摘要（总分钟数、按时长降序排列的主要类型，及无大类归属时的活动名），供历史记录轻缓存。
+    /// 某天的正式训练摘要（总分钟数、按时长降序排列的主要类型，及无大类归属时的活动名），存进 `DayRecord`。
+    /// 只算正式训练：这天算不算练了（`DayRecord.trained`）就看这里的分钟数
     static func dailyWorkoutSummary(
         from workouts: [WorkoutEntry], on day: Date, calendar: Calendar = .current
     ) -> (minutes: Int, sports: [Profile.Sport], label: String?)? {
-        let dayWorkouts = workouts.filter { calendar.isDate($0.date, inSameDayAs: day) }
+        let dayWorkouts = TrainingDone.formalWorkouts(on: day, in: workouts, calendar: calendar)
         guard !dayWorkouts.isEmpty else { return nil }
         let duration = dayWorkouts.reduce(0) { $0 + $1.minutes }
         guard duration > 0 else { return nil }

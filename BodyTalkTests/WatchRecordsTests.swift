@@ -34,7 +34,7 @@ import Testing
         let manual = ManualWorkout(date: start, sport: .walking, minutes: 20, feel: .easy).asWorkoutEntry
         let workouts = SummaryBuilder.deduplicateWorkouts([manual, health])
         #expect(workouts == [health])
-        #expect(TrainingDone.minutes(on: start, workouts: workouts, planned: 20, plannedSport: .walking) == 20)
+        #expect(TrainingDone.mainWorkout(on: start, workouts: workouts)?.totalMinutes == 20)
     }
 
     @Test func distinctShortSessionsAreNotHiddenByWorkoutDeduplication() {
@@ -54,7 +54,7 @@ import Testing
         let summary = SummaryBuilder.dailyWorkoutSummary(from: [entry], on: start)
         #expect(summary?.minutes == 0)
         #expect(summary?.sports == [.mobility])
-        #expect(TrainingDone.minutes(on: start, workouts: [entry], planned: 20, plannedSport: .walking) == nil)
+        #expect(TrainingDone.mainWorkout(on: start, workouts: [entry]) == nil)
     }
 
     @Test func actionIsUsableAcrossLanguagesButExpiresAtMidnight() throws {

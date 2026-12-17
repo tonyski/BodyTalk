@@ -133,7 +133,7 @@ struct RhythmChartCard: View {
                 slot: slot,
                 value: plotValue(metric, record),
                 isAlert: metric.isAlert(in: flags),
-                trained: BodyPatterns.isTrained(record)
+                trained: record.trained
             )
         }
 

@@ -153,7 +153,7 @@ enum HealthToolbox {
             let load = workouts.reduce(0) { $0 + $1.load }
             let bySport = Dictionary(grouping: workouts, by: { $0.displayName }).mapValues(\.count)
             let trainingDates = Set(workouts.map { calendar.startOfDay(for: $0.date) })
-            let formalWorkouts = workouts.filter { !($0.isCasualActivity && $0.minutes < 25) }
+            let formalWorkouts = workouts.filter(\.isFormal)
             let habitDates = Set((formalWorkouts.isEmpty ? workouts : formalWorkouts).map { calendar.startOfDay(for: $0.date) })
             let byWeekday = Dictionary(grouping: habitDates, by: { Fmt.date($0, "EEE") }).mapValues(\.count)
             let object: [String: Any] = [

@@ -529,7 +529,10 @@ final class AskViewModel {
         let demo = TodayPipeline.isDemo
         let nextWorkout = intent == .nextWorkout
         let daysPerWeek = SharedStore.loadMemory().daysPerWeek
-        let target = PlanService.draftTarget(trainingDays: nextWorkout ? nil : daysPerWeek,
+        // 平时练几天只管新排一周；已有安排时调的是这份，天数跟着它现在的样子走（和训练页「让偶人调」一样），
+        // 不然训练页刚少练一天，这里又被拉回原来的天数
+        let isNewWeek = !nextWorkout && PlanService.current() == nil
+        let target = PlanService.draftTarget(trainingDays: isNewWeek ? daysPerWeek : nil,
                                              nextWorkoutOnly: nextWorkout, usesWeatherLimits: true, demo: demo)
         if let reason = PlanService.draftBlockReason(target) {
             update(answerID) {

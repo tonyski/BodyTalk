@@ -438,6 +438,8 @@ struct WorkoutEntry: Sendable, Equatable {
     var isAppleWatch: Bool = false
     /// 日常低门槛活动（自动识别的散步、练后整理、冥想太极等）：防误勾正式训练与污染常练推断
     var isCasualActivity: Bool = false
+    /// 正式训练（规则见 `TrainingDone.isFormal`）
+    var isFormal: Bool { TrainingDone.isFormal(casual: isCasualActivity, minutes: minutes) }
     /// 本次训练总距离（米）；仅跑步、骑行、游泳、徒步等有距离的项目有值
     var distanceMeters: Double? = nil
     /// 本次训练活动消耗（千卡）
@@ -586,7 +588,8 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var awaitingHealthSummary: Bool? = nil
     /// 当天的步数（今天是截至刷新时）。不放进 `summary`：步数一整天都在变，放进去会让当天那句话反复作废重写
     var steps: Int? = nil
-    /// 当天的训练分钟数（已去重、已排除忽略项）；0 表示有记录但不足 1 分钟，nil 表示没有记录。
+    /// 当天的正式训练分钟数（已去重、已排除忽略项和短的日常活动，见 `TrainingDone.isFormal`）；
+    /// 0 表示有记录但不足 1 分钟，nil 表示没有记录。
     var workoutMinutes: Int? = nil
     /// 当天从「健康」聚合的主要训练类型（按时长降序）
     var workoutSports: [Profile.Sport]? = nil
@@ -595,6 +598,11 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
 
     var id: Date { summary.date }
     var dayKey: DayKey { summary.resolvedDayKey() }
+
+    /// 这天练了没有：全 App 唯一的口径，规则见 `TrainingDone`
+    var trained: Bool {
+        markedDone ?? TrainingDone.counts(Double(workoutMinutes ?? 0))
+    }
 
     func dayKey(in calendar: Calendar) -> DayKey {
         summary.resolvedDayKey(in: calendar)
@@ -967,7 +975,8 @@ struct RecentTraining: Codable, Sendable, Equatable {
         var markedDone: Bool = false
 
         var id: Date { date }
-        var didTrain: Bool { minutes > 0 || markedDone }
+        /// 和 `DayRecord.trained` 同一条规则：`minutes` 是正式训练分钟数，自己标了没练时记成 0
+        var didTrain: Bool { markedDone || TrainingDone.counts(Double(minutes)) }
     }
 
     /// 供「近 7 天训练记录」半屏明细与单次简报展示的单条记录（含已忽略项，方便用户恢复）
@@ -1032,9 +1041,9 @@ struct RecentTraining: Codable, Sendable, Equatable {
             Fmt.pace(minutes: Double(minutes), distanceMeters: distanceMeters, sport: sport, includeUnit: false)
         }
 
-        /// 正式训练：非日常短散步/练后整理，或时长达到 25 分钟
+        /// 正式训练（规则见 `TrainingDone.isFormal`）
         var isFormal: Bool {
-            isCasualActivity != true || minutes >= 25
+            TrainingDone.isFormal(casual: isCasualActivity == true, minutes: Double(minutes))
         }
 
         /// 手动补记时用户自己选的感觉（轻松/刚好/挺累）；努力分是按它估的，不能当真实数据展示
@@ -1081,7 +1090,8 @@ struct RecentTraining: Codable, Sendable, Equatable {
     var language: String? = nil
 
     var activeDays: Int { days.filter(\.didTrain).count }
-    var totalMinutes: Int { days.reduce(0) { $0 + $1.minutes } }
+    /// 只合计算作练了的日子（`didTrain`），和「练了 N 天」、次数同一个范围；不够数的那几分钟柱子照画
+    var totalMinutes: Int { days.filter(\.didTrain).reduce(0) { $0 + $1.minutes } }
     var maxMinutes: Int { days.map(\.minutes).max() ?? 0 }
 }
 

@@ -168,12 +168,6 @@ enum BodyPatterns {
             .sorted { $0.dayKey(in: calendar) < $1.dayKey(in: calendar) }
     }
 
-    static func isTrained(_ record: DayRecord) -> Bool {
-        guard record.markedDone != false else { return false }
-        // 和首页「练完了」一个口径：没有计划时长时至少 15 分钟，手表自动记的几分钟散步不算
-        return TrainingDone.counts(Double(record.workoutMinutes ?? 0), planned: nil) || record.markedDone == true
-    }
-
     // MARK: - 1. 阶段走向判断
 
     static func verdict(
@@ -214,7 +208,7 @@ enum BodyPatterns {
         let fairCount = weathers.filter(\.isFair).count
         let rainyCount = weathers.count - fairCount
         let fairRatio = Double(fairCount) / Double(max(weathers.count, 1))
-        let trainedCount = records.filter(isTrained).count
+        let trainedCount = records.filter(\.trained).count
         let hrvShift = halfShift(records.compactMap(\.summary.hrv3d))
         let rhrShift = halfShift(records.compactMap(\.summary.restingHR))
 
@@ -438,7 +432,7 @@ enum BodyPatterns {
 
     /// 规律 2：训练节奏与次日恢复的关系
     private static func trainingPattern(in records: [DayRecord], calendar: Calendar) -> Pattern? {
-        let trainedDays = records.filter(isTrained)
+        let trainedDays = records.filter(\.trained)
         guard trainedDays.count >= 4 else { return nil }
 
         let byDay = Dictionary(records.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
@@ -451,7 +445,7 @@ enum BodyPatterns {
         for record in records {
             let key = record.dayKey(in: calendar)
             let isConsecutive = previousKey?.adding(days: 1) == key
-            if isTrained(record) {
+            if record.trained {
                 runLength = isConsecutive ? runLength + 1 : 1
                 if runLength >= 3,
                    let nextDay = byDay[key.adding(days: 1)],

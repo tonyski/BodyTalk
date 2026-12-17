@@ -1086,7 +1086,7 @@ struct RecentWorkoutsSheet: View {
     /// 自己标了「没练」的日子天数、时长都不算（那天分钟数记为 0），次数、距离也跳过，一张卡里口径一致
     private var summary: [MetricItem] {
         guard let recent else { return [] }
-        let countedDays = Set(recent.days.filter { $0.minutes > 0 }.map { calendar.startOfDay(for: $0.date) })
+        let countedDays = Set(recent.days.filter(\.didTrain).map { calendar.startOfDay(for: $0.date) })
         let formal = workouts.filter {
             !$0.isIgnored && $0.isFormal && countedDays.contains(calendar.startOfDay(for: $0.date))
         }

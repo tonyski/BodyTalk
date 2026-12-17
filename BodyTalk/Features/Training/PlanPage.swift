@@ -611,7 +611,7 @@ struct PlanPage: View {
         if let planNote, !planNote.isEmpty { return planNote }
         guard let plan else {
             if let lastFinished {
-                let progress = lastFinished.progress(today: today, weathers: weathers)
+                let progress = lastFinished.progress(today: today, weathers: weathers, conditions: conditionsByDate)
                 // 只说上一周怎么样；「接着排」由右边的按钮说，不在句子里再问一遍
                 if progress.due > 0, progress.done >= progress.due {
                     return L10n.pick(zhHans: "上周排的都练完了，漂亮！",
@@ -661,7 +661,9 @@ struct PlanPage: View {
             // 今天照常练时不再写「今天：节奏跑 40 分钟」：紧挨着的列表第一行就是今天，同一句话不说两遍
             lines.append(L10n.pick(zhHans: "今天休息。", zhHant: "今天休息。", en: "Rest day today."))
         }
-        let done = plan.items.filter { $0.intensity != .rest && $0.isDone }.count
+        // 练了几天和全 App 一个口径（DayRecord.trained）：休息日、雷雨天练了也算练了一天
+        let planDays = Set(plan.items.map { $0.resolvedDayKey() })
+        let done = model.days.filter { planDays.contains($0.dayKey) && $0.trained }.count
         let left = plan.items.filter { item in
             guard item.intensity != .rest, !item.isDone, item.date >= today else { return false }
             if item.date == today, let w = weathers[today], PlanAdjuster.restsOn(w) { return false }

@@ -521,13 +521,15 @@ struct RecordsPage: View {
     @ViewBuilder private func letterCard(today: Date, progressDays: Int?) -> some View {
         if model.letters.isEmpty {
             let needed = LetterService.minDaysForLetter
-            let recorded = LetterService.upcomingWeekEnd(now: today)
-                .map { LetterService.recordedDays(endingOn: $0, in: model.days) } ?? 0
+            let sunday = LetterService.upcomingWeekEnd(now: today)
+            let recorded = sunday
+                .map { LetterService.recordedDays(endingOn: $0, in: model.days, since: model.firstDay) } ?? 0
             let showsCount = progressDays != recorded
-            // 今天是周日、今天才开始用：这周没有信（见 FirstDay.allowsLetter），如实说下周
-            let startsNextWeek = !model.isDemo && Calendar.current.component(.weekday, from: today) == 1
-                && !FirstDay.allowsLetter(
-                    weekEnd: Calendar.current.startOfDay(for: today), firstDay: model.firstDay ?? today)
+            // 剩下的日子天天记也凑不够（周六、周日才开始用的都是这样）：这周没有信，如实说下周
+            let daysLeft = sunday.map {
+                Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: today), to: $0).day ?? 0
+            } ?? 0
+            let startsNextWeek = recorded + daysLeft < needed
             HStack(spacing: 12) {
                 Image(systemName: "envelope")
                     .font(.footnote.weight(.semibold))

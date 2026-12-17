@@ -25,13 +25,17 @@ enum LetterService {
     }
 
     /// 一周里至少有 3 天出了天气才值得写；数据还在积累的时候不寄一封没内容的信
-    static func hasEnoughDays(endingOn weekEnd: Date, in days: [DayRecord], calendar: Calendar = .current) -> Bool {
-        recordedDays(endingOn: weekEnd, in: days, calendar: calendar) >= minDaysForLetter
+    static func hasEnoughDays(
+        endingOn weekEnd: Date, in days: [DayRecord], since firstDay: Date?, calendar: Calendar = .current
+    ) -> Bool {
+        recordedDays(endingOn: weekEnd, in: days, since: firstDay, calendar: calendar) >= minDaysForLetter
     }
 
-    /// 以 `weekEnd` 结尾的这一周里出了天气的天数：够不够写信、记录页来信卡上的「已记 N 天」都按它数
-    static func recordedDays(endingOn weekEnd: Date, in days: [DayRecord], calendar: Calendar = .current) -> Int {
-        recordedDays(week(endingOn: weekEnd, from: days, calendar: calendar))
+    /// 以 `weekEnd` 结尾的这一周里出了天气的天数：够不够写信、周日提醒、记录页来信卡上的「已记 N 天」都按它数
+    static func recordedDays(
+        endingOn weekEnd: Date, in days: [DayRecord], since firstDay: Date?, calendar: Calendar = .current
+    ) -> Int {
+        recordedDays(week(endingOn: weekEnd, from: days, since: firstDay, calendar: calendar))
     }
 
     private static func recordedDays(_ week: [DayRecord?]) -> Int {
@@ -39,10 +43,16 @@ enum LetterService {
     }
 
     /// 以 `weekEnd` 结尾的 7 天，从周一到周日；没有记录的天是 nil。
-    static func week(endingOn weekEnd: Date, from days: [DayRecord], calendar: Calendar = .current) -> [DayRecord?] {
+    /// 开始用（`firstDay`，见 `FirstDay.resolve`）之前回填的日子也当 nil：信里写的是偶人陪过的日子，
+    /// 周三装上的人第一封信不该说「这周我陪你过了 7 天」。演示数据传 nil，整周都算
+    static func week(
+        endingOn weekEnd: Date, from days: [DayRecord], since firstDay: Date?, calendar: Calendar = .current
+    ) -> [DayRecord?] {
         let endKey = DayKey(weekEnd, calendar: calendar)
+        let firstKey = firstDay.map { DayKey($0, calendar: calendar) }
         return (0 ..< 7).reversed().map { offset in
             let key = endKey.adding(days: -offset)
+            if let firstKey, key < firstKey { return nil }
             return days.first { $0.dayKey(in: calendar) == key }
         }
     }
@@ -61,15 +71,14 @@ enum LetterService {
         guard let weekEnd else { return nil }
         let weekEndKey = DayKey(weekEnd, calendar: calendar)
         guard force || !letters.contains(where: { $0.resolvedWeekEndKey(in: calendar) == weekEndKey }) else { return nil }
-        // 开始用的那天要早于这个周日才写信：首次回填会带回近 30 天，周一刚装上、或者周日当天才装上
-        // 就收到「这周我陪你过了 7 天」是假话。周日装的人下周日收第一封。演示数据不受限
+        // 信只数开始用那天之后的日子（见 `week`）：首次回填会带回近 30 天，那些日子偶人没陪过。演示数据不受限
+        let firstDay = force || demo ? nil : FirstDay.resolve(
+            saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date, letters: letters)
         if !force, !demo {
-            let firstDay = FirstDay.resolve(
-                saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date, letters: letters)
             guard FirstDay.allowsLetter(weekEnd: weekEnd, firstDay: firstDay) else { return nil }
         }
 
-        let week = week(endingOn: weekEnd, from: days)
+        let week = week(endingOn: weekEnd, from: days, since: firstDay)
         guard recordedDays(week) >= minDaysForLetter else { return nil }
         let summaries = week.compactMap { $0?.summary }
 

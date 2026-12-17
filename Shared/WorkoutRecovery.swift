@@ -154,8 +154,7 @@ enum WorkoutRecovery {
     static func showsNextStep(for workout: RecentTraining.RecordedWorkout, history: [WorkoutEntry]) -> Bool {
         let sport = workout.reviewSport.flatMap { $0 == .mixed ? nil : $0 }
         return !history.contains { other in
-            guard other.stableID != workout.id, other.date > workout.date,
-                  !other.isCasualActivity || other.minutes >= 25
+            guard other.stableID != workout.id, other.date > workout.date, other.isFormal
             else { return false }
             if let sport {
                 return other.sport == sport && other.customLabel == nil

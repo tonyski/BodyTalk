@@ -82,8 +82,16 @@ enum PlanService {
             return L10n.pick(zhHans: "这份安排没有可调整的日期了。", zhHant: "這份安排沒有可調整的日期了。", en: "There are no remaining days to adjust.")
         }
         if !target.canMeetTrainingDays {
+            // 选少了：过去的和今天已经练过的训练日改不了，天数不能比它们还少
+            let locked = target.lockedTrainingDays
+            if let days = target.trainingDays, days < locked {
+                return L10n.pick(
+                    zhHans: "已经过去或练过的训练日有 \(locked) 天改不了，这周至少 \(locked) 天。",
+                    zhHant: "已經過去或練過的訓練日有 \(locked) 天改不了，這週至少 \(locked) 天。",
+                    en: "\(locked) workout \(locked == 1 ? "day is" : "days are") already past or done, so this week needs at least \(locked).")
+            }
             return L10n.pick(zhHans: "剩下的日子排不下这么多天训练了，少选一天试试。", zhHant: "剩下的日子排不下這麼多天訓練了，少選一天試試。",
-                             en: "The remaining days can't fit that workout count.")
+                             en: "The remaining days can't fit that many workouts. Try one fewer.")
         }
         return nil
     }

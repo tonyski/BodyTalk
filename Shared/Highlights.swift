@@ -116,23 +116,19 @@ enum Highlights {
     static let trainingEvidenceDays = 14
 
     /// 最后一天的前一天是不是歇着的：偶人说「昨天歇了一天，今天……」时用。
-    /// 只认看得见的事实：自己标了没练；或「健康」里那天没有够数的训练，而且近两周里记到过训练
-    /// （从来不记训练的人，没记到不等于没练，不说）。自己标了练完、或「健康」里有够数的训练，都不算歇着。
+    /// 只认看得见的事实：自己标了没练；或那天没练（`DayRecord.trained`），而且近两周里练过
+    /// （从来不记训练的人，没记到不等于没练，不说）。
     static func restedYesterday(_ days: [DayRecord], calendar: Calendar = .current) -> Bool {
         guard let last = days.last else { return false }
         let lastKey = last.dayKey(in: calendar)
         let yesterdayKey = lastKey.adding(days: -1)
         guard let yesterday = days.last(where: { $0.dayKey(in: calendar) == yesterdayKey }) else { return false }
-        func trained(_ day: DayRecord) -> Bool? {
-            if let marked = day.markedDone { return marked }
-            return day.workoutMinutes.map { TrainingDone.counts(Double($0), planned: nil) }
-        }
-        if let marked = yesterday.markedDone { return !marked }
-        if trained(yesterday) == true { return false }
+        if yesterday.markedDone == false { return true }
+        if yesterday.trained { return false }
         let sinceKey = lastKey.adding(days: -trainingEvidenceDays)
         return days.contains {
             let key = $0.dayKey(in: calendar)
-            return key >= sinceKey && key < lastKey && trained($0) == true
+            return key >= sinceKey && key < lastKey && $0.trained
         }
     }
 

@@ -93,25 +93,18 @@ enum Outputs {
         let planToday = PlanService.today(for: snapshot.summary)
         let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: TodayPipeline.isDemo)
         let activeWorkouts = raw.workouts.filter { !ignored.contains($0.stableID) }
-        let recorded = TrainingDone.minutes(
-            on: snapshot.summary.date,
-            workouts: activeWorkouts,
-            planned: planToday?.adjustedMinutes,
-            plannedSport: planToday?.planned.resolvedSport
-        ) != nil
-        // 和首页同一个口径：休息日、雷雨天练了只如实记，不在建议上打勾
+        // 和首页同一个口径：练没练看 DayRecord.trained；休息日、雷雨天练了只如实记，不在建议上打勾
         let suggestsTraining = TrainingDone.suggestsTraining(
             weather: snapshot.summary.weather,
             plannedIntensity: PlanAdjuster.effectiveIntensity(plan: planToday, condition: snapshot.summary.condition))
-        let isDone = (todayRecord?.markedDone ?? recorded) && suggestsTraining
+        let isDone = (todayRecord?.trained ?? false) && suggestsTraining
         let eveningTrainer = SharedStore.loadEveningTrainer(demo: TodayPipeline.isDemo)
         let isEvening = SummaryBuilder.isEvening(eveningTrainer: eveningTrainer)
         let trainedHard = WorkoutRecovery.trainedHard(
             on: snapshot.summary.date, markedDone: todayRecord?.markedDone, in: activeWorkouts)
 
         let highlights = Highlights.moments(days)
-        let dominantWorkoutName = TrainingDone.mainWorkout(
-            on: snapshot.summary.date, workouts: activeWorkouts, plannedSport: planToday?.planned.resolvedSport)?
+        let dominantWorkoutName = TrainingDone.mainWorkout(on: snapshot.summary.date, workouts: activeWorkouts)?
             .workout.displayName
 
         // 今晚的话白天也备好：小组件、手表到点自己换，不用等 App 被打开
@@ -294,17 +287,6 @@ enum MorningNotifier {
         }
     }
 
-    /// 今天是周日时，20:00 那条来信提醒还要不要响：今天才开始用的这周没有信，不响；
-    /// 这周的信已经写好并读过的，也不再响一次
-    private static func remindsLetterToday(sunday: Date, calendar: Calendar) -> Bool {
-        let letters = SharedStore.loadLetters(demo: false)
-        let firstDay = FirstDay.resolve(
-            saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date, letters: letters, calendar: calendar)
-        guard FirstDay.allowsLetter(weekEnd: sunday, firstDay: firstDay) else { return false }
-        return !LetterReminder.hasReadLetter(
-            endingOn: sunday, letters: letters,
-            seenCount: UserDefaults.standard.integer(forKey: LetterReminder.seenCountKey), calendar: calendar)
-    }
 
     /// 打开过最新的月度回顾：通知中心里那条收起
     static func removeDeliveredMonthReview() {
@@ -440,6 +422,10 @@ enum MorningNotifier {
             lastSeen: UserDefaults.standard.object(forKey: seenKey) as? Date, now: now, calendar: calendar)
         let isDemo = TodayPipeline.isDemo
         let days = SharedStore.loadDays(demo: isDemo)  // 体感按钮和来信提醒共用，读一次
+        // 来信提醒用：信箱和开始用那天（信只数这天之后的日子，和写信同一个口径）。演示数据不受限
+        let letters = isDemo ? [] : SharedStore.loadLetters(demo: false)
+        let letterFirstDay = isDemo ? nil : FirstDay.resolve(
+            saved: UserDefaults.standard.object(forKey: FirstDay.key) as? Date, letters: letters, calendar: calendar)
         let todayKey = DayKey(now, calendar: calendar)
         // 今天已经说过体感（比如在手表上）就不再带按钮；以后几天还不知道，先都带上
         let feltToday = days.contains { $0.dayKey(in: calendar) == todayKey && $0.summary.feeling != nil }
@@ -501,17 +487,19 @@ enum MorningNotifier {
                 trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)))
         }
 
-        // 这个周日 20:00 的来信提醒。只有这周已经攒够能写信的天数才排：
-        // 信是点开 App 时才写的，天数不够就不会有信，那就不该响。
+        // 这个周日 20:00 的来信提醒。和写信同一套条件才排（见 LetterService.generateIfDue）：
+        // 信是点开 App 时才写的，写不出信就不该响。
         // 18:00 以后已经打开 App 读过这封信的，也不再响一次。
         if letterEnabled, let sunday = LetterService.upcomingWeekEnd(now: now),
            let fireDate = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: sunday), fireDate > now,
-           LetterService.hasEnoughDays(endingOn: sunday, in: days),
-           // 只有周日当天才可能不排（信 18:00 才写；当天才装上的人这周没有信）：平时不用去读信箱
-           isDemo || !calendar.isDate(now, inSameDayAs: sunday) || Self.remindsLetterToday(sunday: sunday, calendar: calendar) {
+           LetterService.hasEnoughDays(endingOn: sunday, in: days, since: letterFirstDay),
+           isDemo || FirstDay.allowsLetter(weekEnd: sunday, firstDay: letterFirstDay),
+           !LetterReminder.hasReadLetter(
+               endingOn: sunday, letters: letters,
+               seenCount: UserDefaults.standard.integer(forKey: LetterReminder.seenCountKey), calendar: calendar) {
             let letter = UNMutableNotificationContent()
             letter.title = L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letter")
-            letter.body = letterTeaser(for: LetterService.week(endingOn: sunday, from: days).compactMap { $0?.summary.weather })
+            letter.body = letterTeaser(for: LetterService.week(endingOn: sunday, from: days, since: letterFirstDay).compactMap { $0?.summary.weather })
             letter.sound = .default
             letter.userInfo = ["route": "week"]
             requests.append(UNNotificationRequest(

@@ -46,9 +46,8 @@ enum FirstDay {
         return [saved, earliestLetter].compactMap { $0 }.min()
     }
 
-    /// 以 `weekEnd`（周日）结尾的那一周写不写信：开始用的那天要早于这个周日。
-    /// 周日当天才装上的人（哪怕过了 18 点）这周不写，下周日才收到第一封：
-    /// 这一周的记录全是回填的，偶人一天也没陪过
+    /// 以 `weekEnd`（周日）结尾的那一周写不写信：还没开始用（一次天气都没出过）不写。
+    /// 开始用之后，够不够写由那一周开始用之后记了几天决定（见 `LetterService.week`），周日才装上的人自然凑不够
     static func allowsLetter(weekEnd: Date, firstDay: Date?) -> Bool {
         guard let firstDay else { return false }
         return weekEnd > firstDay

@@ -537,18 +537,15 @@ final class TodayViewModel {
             with: activeWorkouts,
             marks: days.byDate(\.markedDone),
             weathers: days.byDate(\.summary.weather),
-            moods: days.byDate(\.summary.mood),
             conditions: days.byDate(\.summary.condition),
-            sport: SharedStore.effectiveSport(demo: isDemo),
             today: Date()
         )
     }
 
-    /// 今天从「健康」里读到的有效训练（用于排课时感知「今天已经练过了」）
+    /// 今天记到的主要那场正式训练（用于排课时感知「今天已经练过了」、晚间那句话带上训练名）
     var todayActualWorkout: PlanTemplate.TodayWorkout? {
         guard let day = snapshot?.summary.date, markToday != false,
-              let main = TrainingDone.mainWorkout(
-                on: day, workouts: activeWorkouts, plannedSport: planToday?.planned.resolvedSport)
+              let main = TrainingDone.mainWorkout(on: day, workouts: activeWorkouts)
         else { return nil }
         return PlanTemplate.TodayWorkout(
             sport: main.workout.sport,
@@ -557,16 +554,10 @@ final class TodayViewModel {
         )
     }
 
-    /// 「健康」里记到的今天的训练分钟数，没记到或不够算练完（见 TrainingDone.counts）是 nil。直接看这次读到的原始数据。
-    /// 「今天」按首页显示的那一天算（和手动标记记在同一天上）；按天气调整后的目标时长判定，避免降级后仍按原时长卡门槛。
+    /// 今天记到的正式训练分钟数，不够算练了是 nil（规则见 TrainingDone）。只看记录，不看自己标的
     var doneMinutesToday: Int? {
-        guard let day = snapshot?.summary.date else { return nil }
-        return TrainingDone.minutes(
-            on: day,
-            workouts: activeWorkouts,
-            planned: planToday?.adjustedMinutes,
-            plannedSport: planToday?.planned.resolvedSport
-        )
+        guard let minutes = todayRecord?.workoutMinutes, TrainingDone.counts(Double(minutes)) else { return nil }
+        return minutes
     }
 
     /// 今天的建议是不是一项运动（雷雨天、安排里的休息日不是）
@@ -579,8 +570,8 @@ final class TodayViewModel {
         PlanAdjuster.effectiveIntensity(plan: planToday, condition: snapshot?.summary.condition)
     }
 
-    /// 今天练完了：自己标过就听自己的，没标就看「健康」。晚上也算（只是首页换个地方显示，见 TodayView）
-    var isDoneToday: Bool { markToday ?? (doneMinutesToday != nil) }
+    /// 今天练了（`DayRecord.trained`）。晚上也算（只是首页换个地方显示，见 TodayView）
+    var isDoneToday: Bool { todayRecord?.trained ?? false }
 
     /// 能不能长按标记，规则见 TrainingDone.canMark。规则本身不看几点（训练页晚上照样能标）；
     /// 首页晚间模式的建议换成了今晚的事，那里另外不给长按（见 TodayView.markDoneAction）
@@ -947,18 +938,14 @@ final class TodayViewModel {
         let calendar = Calendar.current
         let today = snapshot.summary.date
         let active = workouts.filter { !ignored.contains($0.stableID) }
-        var minutesByDay: [Date: Double] = [:]
-        for workout in active {
-            minutesByDay[calendar.startOfDay(for: workout.date), default: 0] += workout.minutes
-        }
-        let marksByDay = records.byDate(\.markedDone)
+        // 每天的分钟数和练没练都直接读每日记录（正式训练，规则见 TrainingDone），不再从原始训练另算一遍
+        let recordsByKey = Dictionary(records.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
         let days: [RecentTraining.Day] = (0 ..< 7).reversed().compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            // 用户主动标了「没练」（markedDone == false）时，与上方计划行保持一致，不画柱子、不计入活跃天数
-            let unmarked = marksByDay[date] == false
-            let mins = unmarked ? 0 : Int((minutesByDay[date] ?? 0).rounded())
-            let marked = marksByDay[date] == true
-            return RecentTraining.Day(date: date, minutes: mins, markedDone: marked)
+            let record = recordsByKey[DayKey(date, calendar: calendar)]
+            // 自己标了「没练」时不画柱子、不计入天数，和训练页的安排一致
+            let mins = record?.markedDone == false ? 0 : record?.workoutMinutes ?? 0
+            return RecentTraining.Day(date: date, minutes: mins, markedDone: record?.markedDone == true)
         }
 
         let startOfWindow = calendar.date(byAdding: .day, value: -6, to: today) ?? today

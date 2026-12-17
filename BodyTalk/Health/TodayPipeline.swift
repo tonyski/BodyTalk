@@ -122,17 +122,13 @@ enum TodayPipeline {
         SharedStore.saveToday(today, demo: isDemo)
         SharedStore.saveInferredSports(SummaryBuilder.inferSports(from: effectiveRaw.workouts, now: now), demo: isDemo)
         SharedStore.saveEveningTrainer(SummaryBuilder.prefersEveningTraining(from: effectiveRaw.workouts, now: now), demo: isDemo)
-        // 本周安排：用训练记录标出哪几天练过，按当天天气调整后的建议时长算达标门槛
+        // 本周安排：用训练记录标出哪几天练过（规则见 TrainingDone）
         if let plan = SharedStore.loadPlan(demo: isDemo) {
-            let marks = days.byDate(\.markedDone)
-            let weathers = days.byDate(\.summary.weather)
             let updated = plan.updatingProgress(
                 with: effectiveRaw.workouts,
-                marks: marks,
-                weathers: weathers,
-                moods: moods,
+                marks: days.byDate(\.markedDone),
+                weathers: days.byDate(\.summary.weather),
                 conditions: conditions,
-                sport: SharedStore.effectiveSport(demo: isDemo),
                 today: now
             )
             if updated != plan { SharedStore.savePlan(updated, demo: isDemo) }
