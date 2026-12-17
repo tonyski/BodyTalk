@@ -15,6 +15,10 @@ struct PlanBuilderSheet: View {
     let initialDays: Int
     /// 按近 4 周训练频率推断出的默认天数（仅用户还没自己选过天数时传入）
     var inferredDays: Int? = nil
+    /// 比赛计划在这几天里定死了几次跑步：标题下说一句，天数至少选这么多
+    var raceRuns = 0
+    /// 改不了的训练日（比赛定死的跑步、过去和今天已经练过的）：天数从这里起选
+    var minimumDays = 0
     let onConfirm: (_ sports: [Profile.Sport], _ customSports: [String], _ days: Int, _ useAI: Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -40,6 +44,8 @@ struct PlanBuilderSheet: View {
         availableCustomSports: [String] = [],
         initialDays: Int,
         inferredDays: Int? = nil,
+        raceRuns: Int = 0,
+        minimumDays: Int = 0,
         onConfirm: @escaping (_ sports: [Profile.Sport], _ customSports: [String], _ days: Int, _ useAI: Bool) -> Void
     ) {
         self.hasExistingPlan = hasExistingPlan
@@ -50,11 +56,14 @@ struct PlanBuilderSheet: View {
         self.availableCustomSports = availableCustomSports
         self.initialDays = initialDays
         self.inferredDays = inferredDays
+        self.raceRuns = raceRuns
+        self.minimumDays = minimumDays
         self.onConfirm = onConfirm
         _selectedSports = State(initialValue: Set(initialSports.filter { $0 != .mixed }))
         _selectedCustomSports = State(initialValue: availableCustomSports)
         _addedCustomSports = State(initialValue: availableCustomSports.filter { !Profile.customPresets.contains($0) })
-        let clampedDays = min(max(initialDays, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
+        let lowest = min(max(minimumDays, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
+        let clampedDays = min(max(initialDays, lowest), PlanTemplate.dayOptions.upperBound)
         _days = State(initialValue: clampedDays)
     }
 
@@ -140,6 +149,12 @@ struct PlanBuilderSheet: View {
     /// 标题下面一句话，只交代格子里看不出来的事：不选会怎样，或是谁替你选的。
     /// 以前两段右边各挂一句、底下再一句，三处灰字说的都是「按近 4 周」，看着乱；现在只在这里说一次
     private var headerNote: String? {
+        // 备赛时跑步那几天不归这里选：先说清楚，选的类型排在别的日子
+        if raceRuns > 0 {
+            return L10n.pick(zhHans: "备赛中：\(raceRuns) 次跑步按比赛计划排，这里选别的日子练什么",
+                             zhHant: "備賽中：\(raceRuns) 次跑步按比賽計畫排，這裡選別的日子練什麼",
+                             en: "Race plan sets \(raceRuns) runs; pick what to do on other days")
+        }
         if totalSelectedCount == 0 {
             if inferredSports.isEmpty {
                 return L10n.pick(zhHans: "可多选，不选就综合排", zhHant: "可多選，不選就綜合排", en: "Pick any · Mixed if none")
@@ -224,7 +239,8 @@ struct PlanBuilderSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 SheetSectionHeader(title: L10n.pick(zhHans: "一周练几天", zhHant: "一週練幾天", en: "Days per week"))
                 SegmentedOptionBar(
-                    options: Array(PlanTemplate.dayOptions),
+                    options: Array(min(max(minimumDays, PlanTemplate.dayOptions.lowerBound), PlanTemplate.dayOptions.upperBound)
+                        ... PlanTemplate.dayOptions.upperBound),
                     selection: days,
                     roundedDigits: true,
                     label: { "\($0)" },

@@ -733,29 +733,6 @@
         }
       }
     },
-    "偏好" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prefs"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偏好"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偏好"
-          }
-        }
-      }
-    },
     "偏离" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4414,25 +4391,25 @@
         }
       }
     },
-    "这周还空着" : {
+    "这周，等你开练" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Week's Wide Open"
+            "value" : "Your Week Awaits"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这周还空着"
+            "value" : "这周，等你开练"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這週還空著"
+            "value" : "這週，等你開練"
           }
         }
       }

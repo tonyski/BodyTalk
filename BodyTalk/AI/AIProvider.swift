@@ -226,9 +226,11 @@ struct DemoAskProvider: AIProvider {
         try await Task.sleep(for: .milliseconds(450))
         let weather = SharedStore.loadToday(demo: true)?.summary.weather
         let limits = SharedStore.loadMemory().limits != nil
+        // 显示在训练页标题下面，一行说完：太长会折出孤零零的「调整。」，还和旁边的「调整」按钮撞词。
+        // 是演示由左上角的「演示」说，这里不再说；标题已经是「这周的安排」，也不再说「这周」
         let note = adjustment != nil
-            ? L10n.pick(zhHans: "演示模式已按你的要求把这周调顺了。", zhHant: "示範模式已按你的要求把這週調順了。", en: "Demo mode updated this week's plan for you.")
-            : L10n.pick(zhHans: "演示模式已按节奏排好这周，每天都会随天气自动调整。", zhHant: "示範模式已按節奏排好這週，每天都會隨天氣自動調整。", en: "Demo mode built this week's plan — each day adapts to your weather.")
+            ? L10n.pick(zhHans: "按你说的，这周调好了。", zhHant: "按你說的，這週調好了。", en: "Done. Updated the way you asked.")
+            : L10n.pick(zhHans: "排好了！每天跟着身体天气走。", zhHant: "排好了！每天跟著身體天氣走。", en: "All set! Each day follows your body weather.")
         // 「强度降一点」：本地模板只管天数和天气，不会降强度，照模板排会原样退回来。演示里照着要求把训练日降一档
         // 只在真的是调整时照原安排降：原安排已经过完（新排一周）时 original 仍在，但不能拿它来降
         if let adjustment, target.isAdjustment, let original = target.original, Self.asksLighter(adjustment) {

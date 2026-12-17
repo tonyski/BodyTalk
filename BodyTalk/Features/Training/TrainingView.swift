@@ -13,7 +13,7 @@ struct TrainingView: View {
 
         var placeholder: String {
             switch self {
-            case .goal: L10n.pick(zhHans: "例如：备赛半马、跑进 50 分", zhHant: "例如：備賽半馬、跑進 50 分", en: "e.g. Half marathon, sub-50 10K")
+            case .goal: L10n.pick(zhHans: "例如：跑进 50 分、引体向上 10 个", zhHant: "例如：跑進 50 分、引體向上 10 下", en: "e.g. Sub-50 10K, 10 pull-ups")
             case .limits: L10n.pick(zhHans: "例如：右膝半月板旧伤", zhHant: "例如：右膝半月板舊傷", en: "e.g. Right knee meniscus injury")
             }
         }
@@ -26,7 +26,6 @@ struct TrainingView: View {
         ("减脂", "減脂", "Fat loss"),
         ("增肌", "增肌", "Build muscle"),
         ("提升耐力", "提升耐力", "Endurance"),
-        ("备赛", "備賽", "Race prep"),
     ]
 
     private static let limitPresetTriples: [(zhHans: String, zhHant: String, en: String)] = [
@@ -36,18 +35,6 @@ struct TrainingView: View {
         ("肩肘不适", "肩肘不適", "Shoulder/elbow"),
         ("不做跳跃", "不做跳躍", "No jumping"),
     ]
-
-    /// 「备赛」那一格
-    private static var racePreset: String {
-        let triple = goalPresetTriples[4]
-        return L10n.pick(zhHans: triple.zhHans, zhHant: triple.zhHant, en: triple.en)
-    }
-
-    /// 近 4 周平均每周跑几分钟：定比赛时当起点
-    private static func recentRunMinutes() -> Int {
-        let days = SharedStore.loadDays(demo: TodayPipeline.isDemo)
-        return GoalPlanner.baseMinutes(runMinutes: GoalPlanner.runMinutes(in: days), today: DayKey(Date()))
-    }
 
     private static var goalPresets: [String] {
         goalPresetTriples.map { L10n.pick(zhHans: $0.zhHans, zhHant: $0.zhHant, en: $0.en) }
@@ -79,11 +66,6 @@ struct TrainingView: View {
     @State private var selectedLimits: Set<String>
     @State private var addedLimits: [String]
     @State private var chipTaps = 0
-    /// 定下的比赛：在「备赛」那格点开定
-    @State private var race: RaceGoal?
-    @State private var showingRaceSheet = false
-    /// 定着比赛时换成别的目标：先问一句，确认了才不跟这场比赛
-    @State private var pendingGoal: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 保留用户上次排课时记住的天数，避免在这里保存偏好时被抹掉
@@ -99,7 +81,6 @@ struct TrainingView: View {
 
         self.rememberedDays = memory.daysPerWeek
         _goal = State(initialValue: goal)
-        _race = State(initialValue: PlanService.race()?.goal)
         _addedGoals = State(initialValue: goal.isEmpty || Self.goalPresets.contains(goal) ? [] : [goal])
         _selectedLimits = State(initialValue: parsedLimits.presets.union(parsedLimits.custom))
         _addedLimits = State(initialValue: parsedLimits.custom)
@@ -110,7 +91,8 @@ struct TrainingView: View {
             goal: UserMemory.clean(String(goal.prefix(Self.maxChars))),
             daysPerWeek: rememberedDays,
             limits: Self.composeLimits(selected: selectedLimits, added: addedLimits),
-            race: race
+            // 比赛在训练页「⋯」里定，这里不碰：存偏好时带上最新的
+            race: SharedStore.loadMemory().race
         )
     }
 
@@ -146,42 +128,7 @@ struct TrainingView: View {
         .sensoryFeedback(.selection, trigger: chipTaps)
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: adding)
         .onChange(of: goal) { saveMemory() }
-        .sheet(isPresented: $showingRaceSheet) {
-            RaceGoalSheet(current: race, baseMinutes: Self.recentRunMinutes()) { saved in
-                race = saved
-                goal = saved == nil ? "" : Self.racePreset
-                saveMemory(discardCopy: true)
-            }
-        }
         .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
-        .confirmationDialog(
-            pendingGoal.map { L10n.pick(zhHans: "改成「\($0)」？", zhHant: "改成「\($0)」？", en: "Switch to \"\($0)\"?") } ?? "",
-            isPresented: Binding(get: { pendingGoal != nil }, set: { if !$0 { pendingGoal = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingGoal
-        ) { option in
-            Button(L10n.pick(zhHans: "改目标，不跑这场了", zhHant: "改目標，不跑這場了", en: "Switch and Drop Race"), role: .destructive) {
-                race = nil
-                goal = option
-                saveMemory(discardCopy: true)
-            }
-        } message: { _ in
-            if let race {
-                Text(L10n.pick(
-                    zhHans: "「\(RaceGoalText.title(race))」的比赛计划和训练页的倒计时会一起去掉。",
-                    zhHant: "「\(RaceGoalText.title(race))」的比賽計畫和訓練頁的倒數會一起拿掉。",
-                    en: "The plan and countdown for \(RaceGoalText.title(race)) will be removed."))
-            }
-        }
-    }
-
-    /// 选一个目标。目标只能选一个，定着比赛时换成别的就是不跑这场了：先确认，不悄悄留着一场没人看的比赛
-    private func selectGoal(_ option: String) {
-        if race != nil, option != Self.racePreset {
-            pendingGoal = option
-        } else {
-            goal = option
-        }
     }
 
     // MARK: - 三组点选
@@ -210,26 +157,11 @@ struct TrainingView: View {
         .animation(.snappy(duration: 0.2), value: hasAnyChoice)
     }
 
+    /// 目标单选：再点一下取消。备一场比赛在训练页「⋯」里，不在这里
     private var goalSection: some View {
-        // 定了比赛，「备赛」那枚直接写上是哪场：「备赛：10 公里 · 2月15日」，点它改；不另起一行脚注
         chipSection("训练目标", entry: .goal, presets: Self.goalPresets, added: $addedGoals,
-                    title: { option in
-                        guard option == Self.racePreset, let race else { return option }
-                        return L10n.pick(zhHans: "\(option)：", zhHant: "\(option)：", en: "\(option): ") + RaceGoalText.title(race)
-                    },
-                    // 定着比赛时选中的就是「备赛」：以比赛为准，不看目标那一栏写的字
-                    isSelected: { race != nil ? $0 == Self.racePreset : goal == $0 }) { option in
-            // 「备赛」点开就是定一场比赛，定好了才选上；定过比赛的，再点是改或者不跑了。
-            // 以前只选了「备赛」、没定比赛的，照常点一下取消
-            if option == Self.racePreset, race != nil || goal != option {
-                showingRaceSheet = true
-                return
-            }
-            if goal == option, race == nil {
-                goal = ""
-            } else {
-                selectGoal(option)
-            }
+                    isSelected: { goal == $0 }) { option in
+            goal = goal == option ? "" : option
         }
     }
 
@@ -246,7 +178,6 @@ struct TrainingView: View {
         entry: Entry,
         presets: [String],
         added: Binding<[String]>,
-        title: @escaping (String) -> String = { $0 },
         isSelected: @escaping (String) -> Bool,
         toggle: @escaping (String) -> Void
     ) -> some View {
@@ -254,7 +185,7 @@ struct TrainingView: View {
             ChipFlow(spacing: 8) {
                 ForEach(presets + added.wrappedValue, id: \.self) { option in
                     let selected = isSelected(option)
-                    OptionChip(title: title(option), selected: selected, onRemove: removable(option, from: added, selected: selected)) {
+                    OptionChip(title: option, selected: selected, onRemove: removable(option, from: added, selected: selected)) {
                         chipTaps += 1
                         toggle(option)
                     }
@@ -314,7 +245,7 @@ struct TrainingView: View {
                 if !Self.goalPresets.contains(option), !addedGoals.contains(option) {
                     addedGoals.append(option)
                 }
-                selectGoal(option)
+                goal = option
             }
         case .limits:
             // 一次写了好几条（用顿号、逗号隔开）就拆成几枚

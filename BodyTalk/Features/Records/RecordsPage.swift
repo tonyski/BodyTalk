@@ -14,6 +14,8 @@ struct RecordsPage: View {
     @Binding var isSheetPresented: Bool
     /// HomePager 打开周日来信前递增，单向收起本页弹窗
     var dismissSheetRequest = 0
+    /// 「来信」卡：信和月度回顾都在 HomePager 的来信列表里
+    var onOpenLetters: () -> Void = {}
 
     /// 记满几天才出节奏图：一两根柱子看不出节奏
     private static let minChartDays = 3
@@ -80,7 +82,7 @@ struct RecordsPage: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !allDays.isEmpty {
                         verdictHeader(verdict: verdict)
-                        // 刚寄到、还没打开的月度回顾放在最上面；打开过或过了那个月挪到最下面，随时能回看
+                        // 刚寄到、还没打开的月度回顾放在最上面；看过以后收进底下的「来信」，和历史来信一起翻
                         if let review = model.monthReviews.first, model.hasUnreadMonthReview {
                             monthReviewCard(review)
                         }
@@ -103,11 +105,12 @@ struct RecordsPage: View {
                         }
                         // 规律卡还在走进度条、且报的天数和这周记的一样时，来信卡不再重复报数；
                         // 规律卡数的是窗口里的天数，跨周时和「这周」对不上，来信卡照常说
-                        letterCard(
-                            today: today,
-                            progressDays: patterns.isEmpty && slice.count < Self.patternTargetDays ? slice.count : nil)
-                        if let review = model.monthReviews.first, !model.hasUnreadMonthReview {
-                            monthReviewCard(review)
+                        if showsLettersEntry {
+                            lettersCard
+                        } else {
+                            letterCard(
+                                today: today,
+                                progressDays: patterns.isEmpty && slice.count < Self.patternTargetDays ? slice.count : nil)
                         }
                     } else {
                         emptyHeader
@@ -439,9 +442,9 @@ struct RecordsPage: View {
     // MARK: - 月度回顾
 
     /// 月度回顾的入口：只有标题，没打开过时带一个小橙点
+    /// 刚寄到、还没打开的月度回顾，一直带红点；看过以后收进「来信」，这张卡就不再出现
     private func monthReviewCard(_ review: MonthReview) -> some View {
-        let unread = review.month == model.monthReviews.first?.month && model.hasUnreadMonthReview
-        return Button { sheet = .monthReview(review) } label: {
+        Button { sheet = .monthReview(review) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "calendar")
                     .font(.footnote.weight(.semibold))
@@ -451,9 +454,7 @@ struct RecordsPage: View {
                 HStack(spacing: 6) {
                     Text(review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "")
                         .font(.subheadline.weight(.semibold))
-                    if unread {
-                        Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
-                    }
+                    Circle().fill(Color.alert).frame(width: 6.5, height: 6.5)
                 }
                 // 不放整月的天气小点：记录页上面的节奏图已经有一排天气点，点开回顾再看月历
                 Spacer(minLength: 8)
@@ -471,14 +472,44 @@ struct RecordsPage: View {
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(Text(L10n.clauseJoin([
             review.firstDay.map { MonthReviewRules.title(for: $0) } ?? "",
-            unread ? L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread") : nil,
-        ].compactMap { $0 })))
+            L10n.pick(zhHans: "未读", zhHant: "未讀", en: "Unread"),
+        ])))
     }
 
     // MARK: - 周日来信
 
-    /// 还没收到过信时，顶栏没有「来信」，新用户不知道有这回事：说这周记了几天、记满几天周日会收到。
-    /// 收到第一封以后交给顶栏「来信」（有新信带红点）和首页偶人旁的信封，这里不再重复放入口
+    /// 有信或月度回顾可翻时才放「来信」卡；之前这个位置是「记满几天周日会收到」的进度卡
+    private var showsLettersEntry: Bool { model.hasLetters || !model.monthReviews.isEmpty }
+
+    /// 「来信」：历史来信和看过的月度回顾都在这一个列表里。和月度回顾卡同一种一行卡，不报几封：
+    /// 点开的列表里分了周日来信和月度回顾两组。不带红点：新的周日来信由今天页偶人旁的信封提醒
+    private var lettersCard: some View {
+        Button(action: onOpenLetters) {
+            HStack(spacing: 12) {
+                Image(systemName: "envelope")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .background(.white.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
+                Text(L10n.pick(zhHans: "偶人写给你的信", zhHant: "偶人寫給你的信", en: "Letters from Dollman"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.4)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, SkyCard.paddingH)
+            .padding(.vertical, SkyCard.paddingV)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+    }
+
+    /// 还没收到过信时，新用户不知道有这回事：说这周记了几天、记满几天周日会收到。
+    /// 收到第一封以后这里换成「来信」卡（见 `lettersCard`）
     /// `progressDays`：规律卡正在用进度条报「已记 N 天」时的 N；和这周记的天数一样就不重复说
     @ViewBuilder private func letterCard(today: Date, progressDays: Int?) -> some View {
         if model.letters.isEmpty {

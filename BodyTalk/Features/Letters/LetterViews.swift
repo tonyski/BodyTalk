@@ -569,7 +569,8 @@ struct LettersArchiveSheet: View {
             }
         }
         .readingList()
-        .sheetHeader(monthReviews.isEmpty ? Text("周日来信") : Text("来信"))
+        // 和记录页那张入口卡同名：点什么，打开的就叫什么
+        .sheetHeader(Text(L10n.pick(zhHans: "偶人写给你的信", zhHant: "偶人寫給你的信", en: "Letters from Dollman")))
         .presentationDetents([.medium, .large])
         .readingSheetBackground()
     }

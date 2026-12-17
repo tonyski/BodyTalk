@@ -841,6 +841,30 @@ test("排课回包缺日期或训练天数错误时返还体验；有效草案�
   assert.ok(upstreamCalls.every(({ body }) => body.plan_validation === undefined));
 });
 
+test("新排一周带着比赛定死的跑步：漏排能改的日子照样返还体验", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const dates = ["2026-12-03", "2026-12-04"];
+  const fixed = { date: "2026-12-05", title: "Easy Run", intensity: "easy", minutes: 35, sport: "running" };
+  const rest = (date: string) => ({ date, title: "Rest", intensity: "rest" });
+  const validation = { editableDates: dates, originalDays: [fixed], trainingDays: 2 };
+  const run = { date: dates[0], title: "Strength", intensity: "easy", minutes: 30, sport: "strength" };
+  // 只排了一天：新排一周就是没排满
+  upstream.content = JSON.stringify({ days: [run] });
+  const plan_validation = { ...validation, adjustment: false };
+  assert.equal((await post("/chat", { ...chatBody, stream: false, plan_validation }, headers)).status, 502);
+  // 改已有的一周：只回改了的那天是对的
+  const adjusting = { ...validation, adjustment: true };
+  assert.equal((await post("/chat", { ...chatBody, stream: false, plan_validation: adjusting }, headers)).status, 200);
+  // 两天都排了：照常通过
+  upstream.content = JSON.stringify({ days: [run, rest(dates[1]!)] });
+  assert.equal((await post("/chat", { ...chatBody, stream: false, plan_validation }, headers)).status, 200);
+  // adjustment 不是布尔值：当成没带校验信息的请求拒掉
+  const bad = { ...validation, adjustment: "no" };
+  assert.notEqual((await post("/chat", { ...chatBody, stream: false, plan_validation: bad }, headers)).status, 200);
+});
+
 test("排课草案违反雷雨或阵雨的强度限制时返还体验", async () => {
   const { post, signIn, upstream } = setup();
   const { auth } = await signIn();
