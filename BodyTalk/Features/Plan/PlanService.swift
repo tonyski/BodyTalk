@@ -27,9 +27,20 @@ enum PlanService {
 
     static func race(now: Date = Date()) -> Race? {
         let today = DayKey(now)
-        guard let goal = SharedStore.loadMemory().race, goal.raceDay >= today else { return nil }
+        guard let goal = debugRace(today: today) ?? SharedStore.loadMemory().race, goal.raceDay >= today else { return nil }
         let actuals = GoalPlanner.actuals(for: goal, today: today, days: SharedStore.loadDays(demo: demo))
         return Race(goal: goal, weeks: GoalPlanner.weeks(for: goal, actuals: actuals), actuals: actuals, today: today)
+    }
+
+    /// 调试：演示模式下 `-debug.race tenK|half` 直接挂一场 9 周后的比赛、已经练了 3 周，不用先去偏好里定
+    private static func debugRace(today: DayKey) -> RaceGoal? {
+        #if DEBUG
+        guard demo, let raw = UserDefaults.standard.string(forKey: "debug.race"), let race = RaceGoal.Race(rawValue: raw)
+        else { return nil }
+        return RaceGoal(race: race, raceDay: today.adding(days: 7 * 9 - 3), baseMinutes: 110, createdOn: today.adding(days: -21))
+        #else
+        return nil
+        #endif
     }
 
     /// 排这周时附给模型的比赛计划这一周；没定比赛、计划还没开始，或不是会员时是 nil
