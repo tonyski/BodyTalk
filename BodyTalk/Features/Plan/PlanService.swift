@@ -10,6 +10,11 @@ enum PlanService {
         return plan
     }
 
+    /// 还没过完的安排，挂上进度（练没练从每日记录现算，见 `WeekPlan.withProgress`）
+    static func currentWithProgress(now: Date = Date()) -> WeekPlan? {
+        current(now: now)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
+    }
+
     static func planQuestion(hasPlan: Bool) -> String {
         hasPlan
             ? L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
@@ -26,7 +31,8 @@ enum PlanService {
         now: Date = Date(), trainingDays: Int? = nil, workoutDayChange: Int? = nil,
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
     ) -> PlanDraft.Target {
-        let original = SharedStore.loadPlan(demo: demo)
+        // 已经练过的日子不让改：进度从每日记录现算
+        let original = SharedStore.loadPlan(demo: demo)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
         let requestedDays = workoutDayChange.flatMap { change in
             original.map { $0.items.filter { $0.intensity != .rest }.count + change }
         }
@@ -37,14 +43,12 @@ enum PlanService {
                                 weather: weather)
     }
 
+    /// 今天已经记到正式训练或自己标了练完：今天的安排不再动。读每日记录，不另查「健康」
     private static func protectedDates(now: Date, demo: Bool) -> Set<Date> {
         let today = Calendar.current.startOfDay(for: now)
-        let logged = SharedStore.loadRecentTraining(demo: demo)?.workouts?.contains {
-            !$0.isIgnored && $0.isFormal && Calendar.current.isDate($0.date, inSameDayAs: today)
-        } ?? false
         let todayKey = DayKey(today)
-        let marked = SharedStore.loadDays(demo: demo).contains { $0.dayKey == todayKey && $0.markedDone == true }
-        return logged || marked ? [today] : []
+        guard let record = SharedStore.loadDays(demo: demo).last(where: { $0.dayKey == todayKey }) else { return [] }
+        return record.workoutMinutes != nil || record.markedDone == true ? [today] : []
     }
 
     @MainActor
@@ -178,7 +182,7 @@ enum PlanService {
             let end = L10n.isEnglish ? "." : "。"
             parts.append(prefix + memoryLines.joined(separator: sep) + end)
         }
-        if let plan = current(now: now) {
+        if let plan = currentWithProgress(now: now) {
             let days = plan.items.map { item -> String in
                 let dateStr = Fmt.shortMonthDayWeekday(item.date)
                 var text = L10n.isEnglish
@@ -201,7 +205,8 @@ enum PlanService {
         return "\n" + parts.joined(separator: "\n")
     }
 
-    /// 从本地缓存读今天已经记录的正式训练，避免对话前额外同步查询 HealthKit。
+    /// 今天已经记到的正式训练，逐条带时间、距离、配速和努力程度，给偶人回答用。
+    /// 读首页刷新时存下的近 7 天明细（问问偶人只在前台打开，那时刚刷新过），不另查「健康」
     private static func todayWorkoutsLine(now: Date, calendar: Calendar = .current) -> String? {
         guard let workouts = SharedStore.loadRecentTraining(demo: demo)?.workouts else { return nil }
         let today = workouts

@@ -65,7 +65,7 @@ struct DayPlanEditorSheet: View {
         _isRest = State(initialValue: rest)
         _sport = State(initialValue: sport)
         _intensity = State(initialValue: rest ? .moderate : item.intensity)
-        _isDone = State(initialValue: item.isDone)
+        _isDone = State(initialValue: item.trained)
     }
 
     // MARK: - 派生
@@ -95,9 +95,9 @@ struct DayPlanEditorSheet: View {
     private var minutes: Int { minutes(for: intensity) }
 
     /// 顶栏「标记练完」：能标的日子一直在，选中休息时变灰（休息不算练），不让顶栏跳来跳去
-    private var showsMarkButton: Bool { canMark && (item.intensity != .rest || item.isDone) }
+    private var showsMarkButton: Bool { canMark && (item.intensity != .rest || item.trained) }
     /// 选着休息、或者已经挑了要对调的日子时不能标：一次点击只做一件事
-    private var canMarkNow: Bool { showsMarkButton && (!isRest || item.isDone) && swapDate == nil }
+    private var canMarkNow: Bool { showsMarkButton && (!isRest || item.trained) && swapDate == nil }
 
     private var selectedSwap: PlanItem? {
         swapDate.flatMap { date in swapTargets.first { $0.date == date } }

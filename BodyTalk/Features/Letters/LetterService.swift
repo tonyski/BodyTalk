@@ -83,9 +83,6 @@ enum LetterService {
         let summaries = week.compactMap { $0?.summary }
 
         let previousText = letters.first(where: { $0.resolvedWeekEndKey(in: calendar) < weekEndKey })?.text
-        let weathers = Dictionary(summaries.compactMap { s in s.weather.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
-        let conditions = Dictionary(
-            summaries.compactMap { s in s.condition.map { (s.date, $0) } }, uniquingKeysWith: { $1 })
         let weekStartKey = weekEndKey.adding(days: -6)
         // 只在计划确实覆盖了这一周时才带入完成进度，避免拿几周前的过期计划充当「本周安排」
         // 计划从哪天排起都有可能横跨两周：只数落在这一周里的那几天
@@ -95,7 +92,7 @@ enum LetterService {
                 return key >= weekStartKey && key <= weekEndKey
             }
             guard !inWeek.isEmpty else { return nil }
-            return WeekPlan(items: inWeek, createdAt: plan.createdAt).progress(today: weekEnd, weathers: weathers, conditions: conditions)
+            return WeekPlan(items: inWeek, createdAt: plan.createdAt).progress(days: days, today: weekEnd)
         }
         var text = LetterTemplate.letter(for: summaries, previousLetter: previousText, planProgress: planProgress)
         var isAI = false

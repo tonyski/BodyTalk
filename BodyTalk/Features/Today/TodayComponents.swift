@@ -596,6 +596,8 @@ struct ActionPill: View {
     /// 「长按标记练完」主动提示过一次（或用户已经自己长按标过）：之后只在轻点时提示。
     /// 长按是全 App 标记练完的统一手势（训练页某一天也是长按），首页这一次提示就是唯一的教学
     @AppStorage("hint.markDone.shown") private var markHintShown = false
+    /// 练过但今天建议的不是运动（雷雨、休息）：没打勾，撤销就说「改成没练」，不说「取消练完」
+    private var undoesTrainedOnly: Bool { isDone && !showsDone }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Ripple {
@@ -668,7 +670,13 @@ struct ActionPill: View {
                     .frame(height: 0)
                     .overlay(alignment: .bottom) {
                         if showHoldHint {
-                            Text(isDone ? "长按取消练完" : "长按标记练完")
+                            Group {
+                                if undoesTrainedOnly {
+                                    Text(verbatim: L10n.pick(zhHans: "长按改成没练", zhHant: "長按改成沒練", en: "Hold to mark not trained"))
+                                } else {
+                                    Text(isDone ? "长按取消练完" : "长按标记练完")
+                                }
+                            }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .fixedSize()
@@ -741,15 +749,21 @@ struct ActionPill: View {
             .sensoryFeedback(.impact(weight: .light), trigger: unmarks)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(interactive ? .isButton : [])
-            .accessibilityValue(isDone ? LocalizedStringKey("已练完") : LocalizedStringKey(""))
+            .accessibilityValue(showsDone ? LocalizedStringKey("已练完") : LocalizedStringKey(""))
             .accessibilityHint(onToggleDone == nil
-                ? LocalizedStringKey("")
-                : (isDone ? LocalizedStringKey("点按取消「练完了」") : LocalizedStringKey("点按标记今天练完了")))
+                ? Text(verbatim: "")
+                : undoesTrainedOnly
+                ? Text(verbatim: L10n.pick(zhHans: "点按改成没练", zhHant: "點按改成沒練", en: "Tap to mark not trained"))
+                : Text(isDone ? LocalizedStringKey("点按取消「练完了」") : LocalizedStringKey("点按标记今天练完了")))
             // 读屏的默认双击与操作菜单都走 toggle()，避免双击只触发视觉提示 TapGesture
             .optionalAccessibilityAction(onToggleDone == nil ? nil : { toggle() })
             .accessibilityActions {
                 if onToggleDone != nil {
-                    Button(isDone ? "取消练完" : "标记练完") { toggle() }
+                    if undoesTrainedOnly {
+                        Button(L10n.pick(zhHans: "改成没练", zhHant: "改成沒練", en: "Mark Not Trained")) { toggle() }
+                    } else {
+                        Button(isDone ? "取消练完" : "标记练完") { toggle() }
+                    }
                 }
             }
     }

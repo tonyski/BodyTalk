@@ -60,7 +60,10 @@ struct AdjustChoiceSheet<Choice>: View {
 struct PastMarkSheet: View {
     let title: String
     let message: String?
+    /// 这天算练了（自己标的优先）：按钮是撤销
     let isDone: Bool
+    /// 这天打了勾。练了但按休息算的日子（雷雨、休息日、生病）没打勾，撤销就说「改成没练」
+    var showsDone = true
     let onConfirm: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -69,6 +72,13 @@ struct PastMarkSheet: View {
         FittedSheet(title: title, spacing: 14, initialHeight: 220) {
             if let message {
                 PromptNote(text: message, icon: "heart.text.square")
+            } else if isDone, !showsDone {
+                PromptNote(
+                    text: L10n.pick(zhHans: "这天按休息算，练过的如实记着、不打勾。改成没练后「健康」里的记录不受影响。",
+                                    zhHant: "這天按休息算，練過的如實記著、不打勾。改成沒練後「健康」裡的記錄不受影響。",
+                                    en: "This was a rest day, so the workout is logged without a check. Marking it not trained won't change Apple Health."),
+                    icon: "moon.zzz"
+                )
             } else if isDone {
                 PromptNote(
                     text: L10n.pick(zhHans: "这天标过练完了。取消后「健康」里的记录不受影响。",
@@ -79,7 +89,9 @@ struct PastMarkSheet: View {
             }
             if isDone {
                 // 撤销不是这张卡的主推操作：用浅色胶囊，不用石墨实底
-                SecondarySheetButton(title: L10n.pick(zhHans: "取消练完", zhHant: "取消練完", en: "Undo Done")) {
+                SecondarySheetButton(title: showsDone
+                    ? L10n.pick(zhHans: "取消练完", zhHant: "取消練完", en: "Undo Done")
+                    : L10n.pick(zhHans: "改成没练", zhHant: "改成沒練", en: "Mark Not Trained")) {
                     onConfirm()
                     dismiss()
                 }
