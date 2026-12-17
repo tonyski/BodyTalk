@@ -308,16 +308,18 @@ struct PlanPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(weathers: weathers)
-                // 比赛卡和刚练完的这一练放在最上面
+                    // 「⋯」的下拉面板要盖在下面的卡片上
+                    .zIndex(showingMoreMenu ? 1 : 0)
+                // 刚练完最想看的就是这一练，放在最上面；没有安排时页头是一块标题加按钮，
+                // 和下面的卡片多隔开一点，比卡片之间的间距松
                 topCards
+                    .padding(.top, plan == nil ? 10 : 0)
                 if isGeneratingPlan {
                     generatingPlanCard
                         .transition(.opacity)
                 }
                 if let plan {
                     scheduleCard(plan, weathers: weathers, moods: moods, conditions: conditions, sport: sport)
-                        // 「⋯」的下拉面板要盖在下面的卡片上
-                        .zIndex(showingMoreMenu ? 1 : 0)
                 } else if !isGeneratingPlan, preview == nil {
                     emptyWeekCard(weathers: weathers)
                 }
@@ -498,14 +500,19 @@ struct PlanPage: View {
 
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
-        // 和记录页一样：只有标题和一句话，紧挨着。「调整」「⋯」「开启这一周」都挪到下面这周那张卡的顶上
-        return headerText(weathers: weathers, lastFinished: lastFinished)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // 只让文字往里缩 4pt，和记录页一样
-            .padding(.leading, 4)
+        // 还没安排时：左边标题和那句话，右边「开启这一周」按钮，和整块文字上下居中。
+        // 有安排时「调整 | ⋯」叠在标题那一行右边，不占高度：标题和那句话之间和记录页一样紧
+        return HStack(alignment: .center, spacing: 16) {
+            headerText(weathers: weathers, lastFinished: lastFinished)
+            if plan == nil, !isGeneratingPlan, preview == nil {
+                startTile(continuing: lastFinished != nil)
+            }
+        }
+        // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
+        .padding(.leading, 4)
     }
 
-    /// 「开启这一周」：在这周那张卡的顶行，和有安排时的「调整 | ⋯」同一个位置，白底标出这是这一屏要点的那个。
+    /// 「开启这一周」：和有安排时的「调整 | ⋯」同在标题右边，白底标出这是这一屏要点的那个。
     /// 不带图标：✦ 在 App 里是「偶人 AI / 会员」的记号，放这儿像要付费
     private func startTile(continuing: Bool) -> some View {
         Button { sheet = .builder } label: {
@@ -533,6 +540,12 @@ struct PlanPage: View {
                 .font(.system(.title2, design: .rounded).weight(.bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .trailing) {
+                    if plan != nil { headerControls }
+                }
+                // 面板挂在这一行上，要盖住下面那句话
+                .zIndex(1)
 
             Text(dollText(weathers: weathers, lastFinished: lastFinished))
                 .font(.subheadline)
@@ -851,48 +864,25 @@ struct PlanPage: View {
     /// 让人一眼知道排完这里会是什么样，训练页也不会大半屏只剩天空。点哪都是去「安排这周」
     private func emptyWeekCard(weathers: [Date: Weather]) -> some View {
         let dates = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
-        return VStack(spacing: 0) {
-            weekCardHeader(dates: dates) { startTile(continuing: model.lastFinishedPlan != nil) }
-            Button { sheet = .builder } label: {
-                VStack(spacing: 0) {
-                    ForEach(Array(dates.enumerated()), id: \.offset) { index, date in
-                        if index > 0 {
-                            Rectangle()
-                                .fill(.white.opacity(0.08))
-                                .frame(height: 0.5)
-                                .padding(.horizontal, 14)
-                        }
-                        emptyRow(date: date, weather: index == 0 ? weathers[date] : nil)
+        return Button { sheet = .builder } label: {
+            VStack(spacing: 0) {
+                ForEach(Array(dates.enumerated()), id: \.offset) { index, date in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(.white.opacity(0.08))
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 14)
                     }
+                    emptyRow(date: date, weather: index == 0 ? weathers[date] : nil)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(PressScaleButtonStyle())
-            // 和卡片顶上的「开启这一周」是同一件事：读屏只读按钮，不再念一遍
-            .accessibilityHidden(true)
+            .padding(.vertical, 4)
+            .glassCard()
+            .contentShape(RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
         }
-        .padding(.bottom, 4)
-        .glassCard()
-    }
-
-    /// 这周那张卡的顶行：左边这几天的日期，右边这周的操作（有安排时「调整 | ⋯」，空着时「开启这一周」）
-    private func weekCardHeader<Action: View>(dates: [Date], @ViewBuilder action: () -> Action) -> some View {
-        HStack(spacing: 8) {
-            if let first = dates.first, let last = dates.last {
-                Text("\(Fmt.date(first, "M/d")) – \(Fmt.date(last, "M/d"))")
-                    .font(.footnote.weight(.semibold))
-                    .monospacedDigit()
-                    .opacity(0.7)
-            }
-            Spacer(minLength: 8)
-            action()
-        }
-        .foregroundStyle(.white)
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
-        .zIndex(1)
+        .buttonStyle(PressScaleButtonStyle())
+        // 和页头的「开启这一周」按钮是同一件事：读屏只读按钮，不再念一遍
+        .accessibilityHidden(true)
     }
 
     private func emptyRow(date: Date, weather: Weather?) -> some View {
@@ -953,7 +943,6 @@ struct PlanPage: View {
         sport: Profile.Sport
     ) -> some View {
         VStack(spacing: 0) {
-            weekCardHeader(dates: plan.items.map(\.date)) { headerControls }
             ForEach(Array(plan.items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 {
                     Rectangle()
