@@ -79,6 +79,48 @@ struct HealthKitSource: HealthDataSource {
         return true
     }
 
+    // MARK: - 经期记录
+
+    /// 经期记录不放进 `readTypes`：引导页不问，只在用户第一次跟偶人说「生理期」时问一次。
+    /// 只读出血记录，不读预测、怀孕、避孕
+    static var cycleType: HKCategoryType { HKCategoryType(.menstrualFlow) }
+
+    /// 问过经期记录的授权（不管点了什么）。没问过就不读，省一次查询
+    private static let cyclePromptedKey = "health.authorizationPrompted.cycle"
+
+    static var hasPromptedCycle: Bool { UserDefaults.standard.bool(forKey: cyclePromptedKey) }
+
+    /// 补弹了授权框返回 true（调用方据此重读数据）。没给过「健康」权限的、问过的，都不弹
+    func requestCycleIfNeeded() async -> Bool {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: Self.promptedKey), !defaults.bool(forKey: Self.cyclePromptedKey) else { return false }
+        defaults.set(true, forKey: Self.cyclePromptedKey)
+        let types: Set<HKObjectType> = [Self.cycleType]
+        guard let status = try? await store.statusForAuthorizationRequest(toShare: [], read: types),
+              status == .shouldRequest
+        else { return false }
+        try? await store.requestAuthorization(toShare: [], read: types)
+        return true
+    }
+
+    /// 近 `days` 天记过出血的日子。推算经前要 3 次经期，往回看 120 天
+    static let cycleLookbackDays = 120
+
+    private func menstrualFlowDays(to end: Date) async throws -> Set<Date> {
+        guard Self.hasPromptedCycle,
+              let start = calendar.date(byAdding: .day, value: -Self.cycleLookbackDays, to: calendar.startOfDay(for: end))
+        else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.categorySample(type: Self.cycleType, predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\.startDate)]
+        )
+        let samples = try await descriptor.result(for: store)
+        // 「无」是用户特意记下的没来，不算
+        let none = HKCategoryValueVaginalBleeding.none.rawValue
+        return Set(samples.filter { $0.value != none }.map { calendar.startOfDay(for: $0.startDate) })
+    }
+
     func fetch(now: Date, lookbackDays: Int = 42) async throws -> RawHealthData {
         let today = calendar.startOfDay(for: now)
         // 日常回填 7 天用 42 天窗口；首次建档回填 30 天时扩到 60 天，确保第 -29 天也有完整 30 天基线
@@ -94,6 +136,7 @@ struct HealthKitSource: HealthDataSource {
         async let sleep = sleepNights(from: start, to: now)
         async let workouts = workouts(from: start, to: now)
         async let steps = dailySums(.stepCount, unit: .count(), from: start, to: now)
+        async let flow = menstrualFlowDays(to: now)
 
         // 单项失败（比如该类型没数据或没授权）不影响其他项。
         // 只有「手机锁着、健康数据加密读不了」例外：这时每项都是空的，不是真没数据，整次读取作废，
@@ -113,13 +156,16 @@ struct HealthKitSource: HealthDataSource {
         do { workoutList = try await workouts } catch { workoutList = settle(error, empty: []) }
         let stepsDaily: [Date: Double]
         do { stepsDaily = try await steps } catch { stepsDaily = settle(error, empty: [:]) }
+        let flowDays: Set<Date>
+        do { flowDays = try await flow } catch { flowDays = settle(error, empty: []) }
         if let locked { throw locked }
         return RawHealthData(
             hrvDaily: hrvDaily,
             restingHRDaily: restingHRDaily,
             sleepNights: sleepNights,
             workouts: workoutList,
-            stepsDaily: stepsDaily
+            stepsDaily: stepsDaily,
+            menstrualFlowDays: flowDays
         )
     }
 
