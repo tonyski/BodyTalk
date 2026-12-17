@@ -203,13 +203,9 @@ struct DemoAskProvider: AIProvider {
 
     func suggestQuestions(history: [ChatMessage], avoid: [String]) async throws -> [SuggestedQuestion] {
         try await Task.sleep(for: .milliseconds(260))
-        let hasPlan = PlanService.current() != nil
-        let planOption = SuggestedQuestion(
-            text: PlanService.planQuestion(hasPlan: hasPlan),
-            planIntent: .week
-        )
+        // 排整周只在训练页，这里不出排课的问题
         let pool: [SuggestedQuestion] = [
-            planOption,
+            SuggestedQuestion(text: L10n.pick(zhHans: "今天练到多猛合适？", zhHant: "今天練到多猛合適？", en: "How hard should I go today?")),
             SuggestedQuestion(text: L10n.pick(zhHans: "我最近身体压力大吗？", zhHant: "我最近身體壓力大嗎？", en: "Is my physical stress high lately?")),
             SuggestedQuestion(text: L10n.pick(zhHans: "我的静息心率正常吗？", zhHant: "我的靜息心率正常嗎？", en: "Is my resting heart rate normal?")),
             SuggestedQuestion(text: L10n.pick(zhHans: "今天练完吃什么恢复快？", zhHant: "今天練完吃什麼恢復快？", en: "What should I eat after training?")),

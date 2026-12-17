@@ -46,7 +46,6 @@ struct PlanPage: View {
         let title: String
         let icon: String
         let instruction: String
-        var workoutDayChange: Int? = nil
     }
 
     /// 「想怎么调」里的选择：让偶人按某种调法改，回到「安排这周」重新选类型和天数，或者 AI 排课用完时去开通会员
@@ -79,7 +78,7 @@ struct PlanPage: View {
         case builder, profile, recentWorkouts
         /// 自带一份草稿：点「应用」后 preview 先清空、弹窗才收起，收起动画里不能变成空白
         case preview(PlanDraft, PlanRequest)
-        case quickLog(returnToRecentWorkouts: Bool)
+        case quickLog
         /// 长按或点按安排里的某天：记的就是那天，运动和时长按那天的安排带好
         case logDay(PlanItem)
         case workoutDetail(RecentTraining.RecordedWorkout)
@@ -360,7 +359,7 @@ struct PlanPage: View {
     private var moreMenu: some View {
         VStack(spacing: 0) {
             SkyMenuRow(title: L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
-                       icon: "plus.circle") { closeMoreMenu { sheet = .quickLog(returnToRecentWorkouts: false) } }
+                       icon: "plus.circle") { closeMoreMenu { sheet = .quickLog } }
             SkyMenuDivider()
             SkyMenuRow(title: L10n.pick(zhHans: "清空这周安排", zhHant: "清空這週安排", en: "Clear This Week"),
                        icon: "trash", isDestructive: true) { closeMoreMenu { confirmDelete = true } }
@@ -423,11 +422,7 @@ struct PlanPage: View {
                 isDemo: model.isDemo,
                 onAskReview: askAboutWorkout,
                 onToggleIgnore: setWorkoutIgnored,
-                onDeleteManual: deleteManualWorkout,
-                onQuickLog: {
-                    nextSheet = .quickLog(returnToRecentWorkouts: true)
-                    sheet = nil
-                }
+                onDeleteManual: deleteManualWorkout
             )
         case .quickLog:
             quickLogSheet(
@@ -583,23 +578,12 @@ struct PlanPage: View {
             // 面板挂在这一行上，要盖住下面那句话
             .zIndex(1)
 
-            Text(headerLine(weathers: weathers, lastFinished: lastFinished))
+            Text(dollText(weathers: weathers, lastFinished: lastFinished))
                 .font(.subheadline)
                 .lineSpacing(3)
+                .foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
-                // 句末的「让偶人重排剩下几天」是句子里的链接，点了在这里接住，不跳出 App
-                .environment(\.openURL, OpenURLAction { url in
-                    guard url == Self.reworkURL else { return .systemAction }
-                    // 免费的调整一共只有几次、用了不退：不在句子里一点就花掉一次，
-                    // 先开「想怎么调？」，那里写着还剩几次；会员和演示照旧直接重排
-                    if adjustNote != nil {
-                        openAdjust()
-                    } else {
-                        requestAdjustment(Self.adjustments[0])
-                    }
-                    return .handled
-                })
 
         }
     }
@@ -741,7 +725,7 @@ struct PlanPage: View {
         return L10n.sentenceJoin(lines)
     }
 
-    // MARK: - 顶部轻卡：最近这一练（今天或昨天练过才出现）
+    // MARK: - 顶部轻卡：刚练完的这一练（今天练过才出现）
 
     /// 补记入口只给读不到训练且今天还没手动标完的人：
     /// 无表用户在首页长按打勾后，不再在训练页顶部催着再记一遍（仍可从右上角菜单补记）。
@@ -807,7 +791,7 @@ struct PlanPage: View {
             }
         } else if needsQuickLogPrompt {
             QuickLogPromptCard {
-                sheet = .quickLog(returnToRecentWorkouts: false)
+                sheet = .quickLog
             }
         }
     }
@@ -1129,9 +1113,7 @@ struct PlanPage: View {
                     Button("标记练完", systemImage: "checkmark.circle") { toggleMarked(item) }
                 }
             }
-            if isEditable {
-                Button("编辑这天", systemImage: "pencil") { sheet = .dayEditor(item) }
-            }
+            // 长按只管练没练；编辑这天就是点按，不在菜单里再放一遍。标不了的日子（未来）菜单是空的，不会弹出
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint(rowHint(item, isEditable: isEditable, markable: markable, needsLog: needsLog))
@@ -1386,10 +1368,6 @@ struct PlanPage: View {
             sheet = next
             return
         }
-        if case .quickLog(returnToRecentWorkouts: true) = dismissed {
-            sheet = .recentWorkouts
-            return
-        }
 
         if plan != nil, preferenceChanged {
             preferencesChanged = true
@@ -1403,42 +1381,21 @@ struct PlanPage: View {
     private func saveBuilderSelection(sports: [Profile.Sport], customSports: [String], days: Int) {
         let demo = model.isDemo
         let normalized = Profile.normalized(sports)
-        // 「这周想练什么」只在用户还没设过常练类型时顺手记下；已设过的长期偏好（含自定义项目）不被单周选择悄悄覆写
-        if SharedStore.loadProfile() == nil, normalized != builderInitialSports {
-            let previous = SharedStore.effectiveSports(demo: demo)
+        // 「安排这周」里选的就是常练的类型（训练偏好里不再单独选）：每次排都记下。
+        // 没选过、又原样用了按记录推断的那几样：不存，下回照样按最近练的推断
+        let current = SharedStore.loadProfile()
+        let unchanged = current.map { Profile.normalized($0.sports) == normalized && $0.custom == Profile.cleaned(customSports) }
+            ?? (normalized == builderInitialSports && customSports.isEmpty)
+        if !unchanged {
+            let previous = SharedStore.effectiveSportsDescription(demo: demo)
             SharedStore.saveProfile(normalized.isEmpty && customSports.isEmpty ? nil : Profile(sports: normalized, custom: customSports))
-            if SharedStore.effectiveSports(demo: demo) != previous {
+            if SharedStore.effectiveSportsDescription(demo: demo) != previous {
                 SharedStore.discardCopy(on: today, demo: demo)
             }
         }
         SharedStore.saveMemory(SharedStore.loadMemory().merging(goal: nil, daysPerWeek: days, limits: nil))
         reloadPreferences()
         preferencesChanged = false
-    }
-
-    private static let reworkURL = URL(string: "bodytalk-action://rework-week")!
-
-    /// 顶部那句话；今天被改了时句末接一个「让偶人重排剩下几天」，不单独占一行
-    private func headerLine(weathers: [Date: Weather], lastFinished: WeekPlan?) -> AttributedString {
-        var line = AttributedString(dollText(weathers: weathers, lastFinished: lastFinished))
-        line.foregroundColor = .white.opacity(0.85)
-        guard showsReworkLink else { return line }
-        var link = AttributedString(L10n.pick(zhHans: "让偶人重排剩下几天 ›", zhHant: "讓偶人重排剩下幾天 ›",
-                                              en: "Have Dollman rework the rest ›"))
-        link.link = Self.reworkURL
-        link.foregroundColor = .white
-        link.font = .subheadline.weight(.semibold)
-        return line + AttributedString(" ") + link
-    }
-
-    /// 今天被身体天气改了、这周后面还有要练的日子：顶部那句话末尾接一个「让偶人重排剩下几天」。
-    /// 调整次数已用完就不挂，免得每个坏天气都在推会员（「调整」里照常能点到说明）
-    private var showsReworkLink: Bool {
-        guard allowsAI, let plan, model.planToday?.changed == true,
-              plan.item(on: today)?.isDone != true,
-              !isGeneratingPlan, preview == nil, !adjustQuotaUsedUp
-        else { return false }
-        return plan.items.contains { $0.date > today && $0.intensity != .rest && !$0.isDone }
     }
 
     private func requestAdjustment(_ adjustment: Adjustment) {
@@ -1506,7 +1463,7 @@ struct PlanPage: View {
         let scenarioRevision = model.demoScenarioRevision
         let target = PlanService.draftTarget(
             trainingDays: request.adjustment == nil ? request.days : nil,
-            workoutDayChange: request.adjustment?.workoutDayChange, usesWeatherLimits: true, demo: model.isDemo
+            usesWeatherLimits: true, demo: model.isDemo
         )
         if let reason = PlanService.draftBlockReason(target) {
             cancelPlanGeneration()
@@ -1698,6 +1655,8 @@ struct PlanPage: View {
         commitPlan(nil, discardTodayCopy: true)
     }
 
+    /// 「想怎么调」里让偶人调的只有两种：按今天的状态重排、整体轻一点。
+    /// 多练、少练一天就是改天数，交给「重新选类型和天数」，那里也能让偶人排
     private static var adjustments: [Adjustment] {
         [
             Adjustment(
@@ -1706,19 +1665,9 @@ struct PlanPage: View {
                 instruction: L10n.pick(zhHans: "按我今天的状态，重排这周剩下的日子", zhHant: "按我今天的狀態，重排這週剩下的日子", en: "Rebuild the rest of this week based on how my body feels today")
             ),
             Adjustment(
-                title: L10n.pick(zhHans: "少练一天", zhHant: "少練一天", en: "One fewer workout day"),
-                icon: "minus.circle",
-                instruction: L10n.pick(zhHans: "这周少练一天，其余训练适当调整", zhHant: "這週少練一天，其餘訓練適當調整", en: "Drop one workout day this week and rebalance the remaining sessions"), workoutDayChange: -1
-            ),
-            Adjustment(
-                title: L10n.pick(zhHans: "多练一天", zhHant: "多練一天", en: "Add one workout day"),
-                icon: "plus.circle",
-                instruction: L10n.pick(zhHans: "这周多加一天训练，注意隔开高强度日", zhHant: "這週多加一天訓練，注意隔開高強度日", en: "Add one extra workout day this week while keeping hard days separated"), workoutDayChange: 1
-            ),
-            Adjustment(
-                title: L10n.pick(zhHans: "强度降一点", zhHant: "強度降一點", en: "Ease down the intensity"),
+                title: L10n.pick(zhHans: "这周轻一点", zhHant: "這週輕一點", en: "Lighter week"),
                 icon: "arrow.down.circle",
-                instruction: L10n.pick(zhHans: "把这周整体强度降轻一些", zhHant: "把這週整體強度降輕一些", en: "Lower the overall intensity across this week's workouts")
+                instruction: L10n.pick(zhHans: "把这周整体强度降轻一些，还是太满就少练一天", zhHant: "把這週整體強度降輕一些，還是太滿就少練一天", en: "Lower the overall intensity this week, and drop a workout day if it's still too much")
             ),
         ]
     }

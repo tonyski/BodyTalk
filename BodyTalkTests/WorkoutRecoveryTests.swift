@@ -366,7 +366,7 @@ struct WorkoutRecoveryTests {
         #expect(WorkoutMetrics.isHard(minutes: 20, intensity: 0.7, effort: 7))
     }
 
-    @Test func latestReviewablePicksWithinTwoDaysAndSkipsIgnoredAndCasual() {
+    @Test func latestReviewablePicksTodayOnlyAndSkipsIgnoredAndCasual() {
         let now = date(dayOffset: 0, hour: 15)
         let oldRun = RecentTraining.RecordedWorkout(
             id: "old", date: date(dayOffset: -3, hour: 8), minutes: 45,
@@ -386,7 +386,13 @@ struct WorkoutRecoveryTests {
         )
 
         #expect(WorkoutRecovery.latestReviewable(in: [oldRun, casualWalk, ignoredToday], now: now, calendar: calendar) == nil)
-        #expect(WorkoutRecovery.latestReviewable(in: [oldRun, casualWalk, ignoredToday, yesterdayStrength], now: now, calendar: calendar)?.id == "yst")
+        // 昨天的不挂在训练页顶部，留给「近 7 天」
+        #expect(WorkoutRecovery.latestReviewable(in: [oldRun, casualWalk, ignoredToday, yesterdayStrength], now: now, calendar: calendar) == nil)
+        let todayRun = RecentTraining.RecordedWorkout(
+            id: "run", date: date(dayOffset: 0, hour: 7), minutes: 30,
+            sport: .running, name: "跑步", intensityLabel: "中等"
+        )
+        #expect(WorkoutRecovery.latestReviewable(in: [yesterdayStrength, todayRun, casualWalk], now: now, calendar: calendar)?.id == "run")
     }
 
     @Test func finishedTodayHandlesMidnightCrossing() {

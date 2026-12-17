@@ -20,11 +20,8 @@ struct AskView: View {
     @State private var model: AskViewModel
     @State private var gate = Gate.current
     @State private var position = ScrollPosition(edge: .top)
-    @State private var editingTraining = false
     @State private var showingBreathe = false
     @State private var showingPaywall = false
-    @State private var memoryBeforeEdit = UserMemory()
-    @State private var profileBeforeEdit: Profile?
     @State private var optionTaps = 0
     /// 避免从「依据与参考」等子页返回时重复发送带入的 initialQuestion
     @State private var initialQuestionSent = false
@@ -107,9 +104,6 @@ struct AskView: View {
             if gate != .open { gateCard }
         }
         // 对话当天保留，放心允许自然下拉关闭
-        .sheet(isPresented: $editingTraining, onDismiss: trainingEdited) {
-            TrainingView()
-        }
         .sheet(isPresented: $showingBreathe) {
             BreatheView(context: breatheContext)
         }
@@ -250,7 +244,6 @@ struct AskView: View {
     @ViewBuilder private var followUpActions: some View {
         if let last = model.turns.last, last.savedPlan {
             viewPlanButton
-            trainingLink
         } else if shouldOfferBreathe {
             breatheLink
         }
@@ -453,20 +446,6 @@ struct AskView: View {
         .padding(.leading, 38)
     }
 
-    /// 存好一周安排后：收轻为一行次级入口，避免再堆一张大描边卡和「查看这周安排」抢主焦点
-    private var trainingLink: some View {
-        followUpLink(
-            icon: "slider.horizontal.3",
-            title: "调整训练类型、目标或伤病",
-            color: .secondary,
-            topPadding: -6
-        ) {
-            memoryBeforeEdit = SharedStore.loadMemory()
-            profileBeforeEdit = SharedStore.loadProfile()
-            editingTraining = true
-        }
-    }
-
     /// 聊到高压、情绪或失眠时：递出已有的 1 分钟呼吸练习，零弹窗打扰
     private var breatheLink: some View {
         followUpLink(
@@ -563,12 +542,7 @@ struct AskView: View {
 
     /// 提交用户点选的选项：优先使用结构化 `planIntent`。免费额度用完时也照常发，由 model 直接按撞上额度处理
     private func submitOption(_ option: SuggestedQuestion) {
-        let intent = option.planIntent ?? (option.text == planAfterEdit ? .week : nil)
-        model.submit(option.text, planIntent: intent, displayText: option.displayText)
-    }
-
-    private var planAfterEdit: String {
-        L10n.pick(zhHans: "按刚改的偏好重排这周", zhHant: "按剛改的偏好重排這週", en: "Rebuild this week with my updated preferences")
+        model.submit(option.text, planIntent: option.planIntent, displayText: option.displayText)
     }
 
     private func start() {
@@ -614,15 +588,6 @@ struct AskView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-    }
-
-    /// 改了训练类型、目标或伤病：「按刚改的重排」放到选项最前面
-    private func trainingEdited() {
-        let changed = SharedStore.loadMemory() != memoryBeforeEdit || SharedStore.loadProfile() != profileBeforeEdit
-        guard changed, !model.isAnswering else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            model.pin(planAfterEdit, planIntent: .week)
-        }
     }
 
     /// 这一条回复正在流式生成中：只可能是最后一条

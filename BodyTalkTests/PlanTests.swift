@@ -926,19 +926,18 @@ struct RecentConditionTests {
           {"text":"昨晚睡够了吗？","intent":"ask"}
         ]}
         """
+        // 排整周只在训练页：模型出了也滤掉
         let parsed = SuggestedQuestion.parse(structured, maxCount: 5)
-        #expect(parsed.count == 3)
-        #expect(parsed[0] == SuggestedQuestion(text: "帮我排这周的训练？", planIntent: .week))
-        #expect(parsed[1] == SuggestedQuestion(text: "把明天那练调轻点？", planIntent: .nextWorkout))
-        #expect(parsed[2] == SuggestedQuestion(text: "昨晚睡够了吗？", planIntent: nil))
+        #expect(parsed.count == 2)
+        #expect(parsed[0] == SuggestedQuestion(text: "把明天那练调轻点？", planIntent: .nextWorkout))
+        #expect(parsed[1] == SuggestedQuestion(text: "昨晚睡够了吗？", planIntent: nil))
 
-        // 兼容旧格式纯字符串数组：带问号的排课/调课问题仍能正确识别意图
-        let legacy = #"{"questions":["帮我排这周的训练？","把这周剩下的调轻点？","今晚几点睡最划算？"]}"#
+        // 兼容旧格式纯字符串数组：按句式认出排整周的问题，同样滤掉
+        let legacy = #"{"questions":["帮我排这周的训练？","把这周剩下的调轻点？","帮我调下一练？","今晚几点睡最划算？"]}"#
         let legacyParsed = SuggestedQuestion.parse(legacy, maxCount: 5)
-        #expect(legacyParsed.count == 3)
-        #expect(legacyParsed[0].planIntent == .week)
-        #expect(legacyParsed[1].planIntent == .week)
-        #expect(legacyParsed[2].planIntent == nil)
+        #expect(legacyParsed.map(\.text) == ["帮我调下一练？", "今晚几点睡最划算？"])
+        #expect(legacyParsed[0].planIntent == .nextWorkout)
+        #expect(legacyParsed[1].planIntent == nil)
     }
 }
 

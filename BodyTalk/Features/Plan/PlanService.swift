@@ -62,12 +62,6 @@ enum PlanService {
             : GoalPlanner.shaped(plan, goal: race.goal, week: week, today: race.today)
     }
 
-    static func planQuestion(hasPlan: Bool) -> String {
-        hasPlan
-            ? L10n.pick(zhHans: "帮我调一下这周的安排", zhHant: "幫我調一下這週的安排", en: "Adjust my plan this week")
-            : L10n.pick(zhHans: "帮我排这周的训练", zhHant: "幫我排這週的訓練", en: "Plan my training this week")
-    }
-
     /// 调整完和原安排一模一样（偶人或本机都觉得不用改）：照实说不用动，不说成「没调成」
     static var unchangedNote: String {
         L10n.pick(zhHans: "原来的安排正合适，不用动。", zhHant: "原來的安排正合適，不用動。",
@@ -75,17 +69,14 @@ enum PlanService {
     }
 
     static func draftTarget(
-        now: Date = Date(), trainingDays: Int? = nil, workoutDayChange: Int? = nil,
+        now: Date = Date(), trainingDays: Int? = nil,
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
     ) -> PlanDraft.Target {
         // 已经练过的日子不让改：进度从每日记录现算
         let original = SharedStore.loadPlan(demo: demo)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
-        let requestedDays = workoutDayChange.flatMap { change in
-            original.map { $0.items.filter { $0.intensity != .rest }.count + change }
-        }
         let summary = usesWeatherLimits ? SharedStore.loadToday(demo: demo)?.summary : nil
         let weather = summary.flatMap { Calendar.current.isDate($0.date, inSameDayAs: now) ? $0.weather : nil }
-        return PlanDraft.Target(original: original, now: now, trainingDays: requestedDays ?? trainingDays,
+        return PlanDraft.Target(original: original, now: now, trainingDays: trainingDays,
                                 nextWorkoutOnly: nextWorkoutOnly, protectedDates: protectedDates(now: now, demo: demo),
                                 weather: weather)
     }
