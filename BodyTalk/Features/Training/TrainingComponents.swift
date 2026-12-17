@@ -127,6 +127,8 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     var spacing: CGFloat = 20
     /// 顶栏关闭钮左边的一个小操作（可选）
     let accessory: Accessory
+    /// 卡片里展开了输入行时给它的 id：键盘会盖住半屏卡的下半截，这时卡片拉到全屏、把输入行滚到看得见的地方
+    var editingID: String? = nil
     @ViewBuilder let content: () -> Content
 
     @State private var sheetHeight: CGFloat
@@ -139,9 +141,11 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
+        editingID: String? = nil,
         @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
+        self.editingID = editingID
         self.title = title
         self.subtitle = subtitle
         self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
@@ -152,15 +156,25 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: spacing) {
-                SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
-                VStack(alignment: .leading, spacing: spacing, content: content)
-                    .padding(.horizontal, 20)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: spacing) {
+                    SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
+                    VStack(alignment: .leading, spacing: spacing, content: content)
+                        .padding(.horizontal, 20)
+                }
+                .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if height > 0 { sheetHeight = ceil(height) + 2 }
+                }
             }
-            .padding(.bottom, 12)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if height > 0 { sheetHeight = ceil(height) + 2 }
+            // 等卡片拉高、键盘升到位，再把输入行滚到中间
+            .onChange(of: editingID) { _, id in
+                guard let id else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                }
             }
         }
         .scrollIndicators(.hidden)
@@ -168,7 +182,7 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         // 内容从顶上排，铺进底部安全区也不会被盖住；量出安全区多高，iOS 26 给弹窗高度扣掉
         .ignoresSafeArea(.container, edges: .bottom)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
-        .presentationDetents([.height(fittedHeight)])
+        .presentationDetents(editingID == nil ? [.height(fittedHeight)] : [.large])
         .presentationDragIndicator(.visible)
         .presentationBackground {
             Rectangle()
@@ -194,11 +208,12 @@ extension FittedSheet where Accessory == EmptyView {
         closeLabel: String? = nil,
         spacing: CGFloat = 20,
         initialHeight: CGFloat = 420,
+        editingID: String? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
             title: title, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
-            initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
+            initialHeight: initialHeight, editingID: editingID, accessory: { EmptyView() }, content: content)
     }
 }
 

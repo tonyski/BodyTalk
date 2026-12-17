@@ -157,6 +157,8 @@ struct PlanBuilderSheet: View {
         return L10n.pick(zhHans: "按你近 4 周的习惯", zhHant: "按你近 4 週的習慣", en: "Based on your last 4 weeks")
     }
 
+    private static let customEntryID = "builder.customEntry"
+
     /// 具体项目的名字是胶囊上的短词，英文放宽至 20 字符
     private static var maxCustomChars: Int { L10n.isEnglish ? 20 : 6 }
 
@@ -182,7 +184,8 @@ struct PlanBuilderSheet: View {
                 ? L10n.pick(zhHans: "重新安排这周", zhHant: "重新安排這週", en: "Rebuild This Week")
                 : L10n.pick(zhHans: "安排这周", zhHant: "安排這週", en: "Plan This Week"),
             spacing: 22,
-            initialHeight: 460
+            initialHeight: 460,
+            editingID: addingCustom ? Self.customEntryID : nil
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"), hint: sportsHint)
@@ -233,6 +236,7 @@ struct PlanBuilderSheet: View {
                         insets: 0
                     )
                     .padding(.top, 4)
+                    .id(Self.customEntryID)
                     .transition(.opacity)
                 }
             }
