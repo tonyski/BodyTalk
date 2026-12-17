@@ -73,8 +73,9 @@ struct PaywallView: View {
         switch reason {
         case .questions: [.ask, .goal, .plan]
         case .plan: [.plan, .goal, .ask]
-        // 主推比赛计划：会员卖的是「陪你跑到比赛那天」，不是次数
-        case .goal, .general: [.goal, .plan, .ask]
+        // 从定比赛进来才把比赛计划排第一；从设置进来的多半没在备赛，先说天天用得上的排课和提问
+        case .goal: [.goal, .plan, .ask]
+        case .general: [.plan, .ask, .goal]
         }
     }
 
