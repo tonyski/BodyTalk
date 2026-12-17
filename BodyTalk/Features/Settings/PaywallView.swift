@@ -74,8 +74,8 @@ struct PaywallView: View {
 
     /// 只有会员才有的功能，不进对比表，表下面一句话列出来。以后加新的往这里加
     private var memberExtras: [String] {
-        [L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "All body patterns"),
-         L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plans")]
+        [L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "all body patterns"),
+         L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "race plans")]
     }
 
     private var headline: String {
@@ -674,9 +674,9 @@ struct PaywallView: View {
         Text(membership.isActivated
              ? L10n.pick(zhHans: "开启「偶人 AI」，就能排课和提问。", zhHant: "開啟「偶人 AI」，就能排課和提問。",
                          en: "Turn on Dollman AI to plan and ask.")
-             : L10n.pick(zhHans: "比赛计划和全部个人规律已经解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
-                         zhHant: "比賽計畫和全部個人規律已經解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
-                         en: "Race plans and all body patterns are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
+             : L10n.pick(zhHans: "全部个人规律和比赛计划已经解锁。再开启「偶人 AI」，就能让偶人排课、想问就问。",
+                         zhHant: "全部個人規律和比賽計畫已經解鎖。再開啟「偶人 AI」，就能讓偶人排課、想問就問。",
+                         en: "All body patterns and race plans are unlocked. Turn on Dollman AI to have Dollman plan your week and to ask anytime."))
             .font(.subheadline).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         Text(AIConsent.disclosure)

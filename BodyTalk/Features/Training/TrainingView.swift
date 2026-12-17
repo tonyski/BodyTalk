@@ -82,6 +82,8 @@ struct TrainingView: View {
     /// 定下的比赛：在「备赛」那格点开定
     @State private var race: RaceGoal?
     @State private var showingRaceSheet = false
+    /// 定着比赛时换成别的目标：先问一句，确认了才不跟这场比赛
+    @State private var pendingGoal: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 保留用户上次排课时记住的天数，避免在这里保存偏好时被抹掉
@@ -152,6 +154,34 @@ struct TrainingView: View {
             }
         }
         .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
+        .confirmationDialog(
+            pendingGoal.map { L10n.pick(zhHans: "改成「\($0)」？", zhHant: "改成「\($0)」？", en: "Switch to \"\($0)\"?") } ?? "",
+            isPresented: Binding(get: { pendingGoal != nil }, set: { if !$0 { pendingGoal = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingGoal
+        ) { option in
+            Button(L10n.pick(zhHans: "改目标，不跑这场了", zhHant: "改目標，不跑這場了", en: "Switch and Drop Race"), role: .destructive) {
+                race = nil
+                goal = option
+                saveMemory(discardCopy: true)
+            }
+        } message: { _ in
+            if let race {
+                Text(L10n.pick(
+                    zhHans: "「\(RaceGoalText.title(race))」的比赛计划和训练页的倒计时会一起去掉。",
+                    zhHant: "「\(RaceGoalText.title(race))」的比賽計畫和訓練頁的倒數會一起拿掉。",
+                    en: "The plan and countdown for \(RaceGoalText.title(race)) will be removed."))
+            }
+        }
+    }
+
+    /// 选一个目标。目标只能选一个，定着比赛时换成别的就是不跑这场了：先确认，不悄悄留着一场没人看的比赛
+    private func selectGoal(_ option: String) {
+        if race != nil, option != Self.racePreset {
+            pendingGoal = option
+        } else {
+            goal = option
+        }
     }
 
     // MARK: - 三组点选
@@ -187,14 +217,19 @@ struct TrainingView: View {
                         guard option == Self.racePreset, let race else { return option }
                         return L10n.pick(zhHans: "\(option)：", zhHant: "\(option)：", en: "\(option): ") + RaceGoalText.title(race)
                     },
-                    isSelected: { goal == $0 }) { option in
+                    // 定着比赛时选中的就是「备赛」：以比赛为准，不看目标那一栏写的字
+                    isSelected: { race != nil ? $0 == Self.racePreset : goal == $0 }) { option in
             // 「备赛」点开就是定一场比赛，定好了才选上；定过比赛的，再点是改或者不跑了。
             // 以前只选了「备赛」、没定比赛的，照常点一下取消
             if option == Self.racePreset, race != nil || goal != option {
                 showingRaceSheet = true
                 return
             }
-            goal = goal == option ? "" : option
+            if goal == option, race == nil {
+                goal = ""
+            } else {
+                selectGoal(option)
+            }
         }
     }
 
@@ -279,7 +314,7 @@ struct TrainingView: View {
                 if !Self.goalPresets.contains(option), !addedGoals.contains(option) {
                     addedGoals.append(option)
                 }
-                goal = option
+                selectGoal(option)
             }
         case .limits:
             // 一次写了好几条（用顿号、逗号隔开）就拆成几枚
@@ -400,7 +435,7 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
                     if selected {
                         shape.fill(Color.accentColor)
                     } else if dashed {
-                        shape.strokeBorder(.black.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        shape.strokeBorder(Color(.separator), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     } else {
                         shape.fill(Color.settingsPaper)
                     }
