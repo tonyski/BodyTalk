@@ -629,15 +629,10 @@ final class TodayViewModel {
         }
     }
 
-    /// 今天的「生理期」是按「健康」记录算出来的，不是自己说的那段
-    private var isHealthPeriod: Bool {
-        guard let today = snapshot?.summary.date, snapshot?.summary.condition == .period else { return false }
-        return conditionSpan?.covers(today) != true
-    }
-
-    /// 按「健康」记录算出的「生理期」，用户说结束了（好了、都没有）：这次经期不再算。选别的（如生病）不算说结束
+    /// 今天是「生理期」，用户说结束了（好了、都没有）：这次经期不再按「健康」记录算。选别的（如生病）不算说结束。
+    /// 自己说的那段也要记：不然清掉那段后，「健康」里的记录会马上把「生理期」又算回来
     private func dismissHealthPeriod() {
-        guard !isDemo, isHealthPeriod, let today = snapshot?.summary.date else { return }
+        guard !isDemo, snapshot?.summary.condition == .period, let today = snapshot?.summary.date else { return }
         UserDefaults.standard.set(today, forKey: CycleRules.dismissedDayKey)
     }
 
