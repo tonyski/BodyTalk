@@ -74,6 +74,11 @@ struct CycleRulesTests {
         #expect(CycleRules.healthPeriodSpan(
             current: nil, flowDays: flow.union([day(10, 26)]), today: day(10, 29), dismissedStart: day(10, 27),
             calendar: calendar) == nil)
+        // 说过结束的那次之后隔了几天又出血：不是同一次，照常挂上
+        let earlier = period(day(10, 20), length: 3)
+        #expect(CycleRules.healthPeriodSpan(
+            current: nil, flowDays: earlier.union(flow), today: day(10, 29), dismissedStart: day(10, 20),
+            calendar: calendar)?.kind == .period)
         // 上个月说过结束，这个月照常挂上
         #expect(CycleRules.healthPeriodSpan(
             current: nil, flowDays: flow, today: day(10, 29), dismissedStart: day(9, 29), calendar: calendar)?.kind == .period)
