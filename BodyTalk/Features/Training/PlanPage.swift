@@ -535,7 +535,6 @@ struct PlanPage: View {
 
     private func headerText(weathers: [Date: Weather], lastFinished: WeekPlan?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-
             HStack(alignment: .center, spacing: 8) {
                 // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
                 Text(plan != nil ? "这周的安排" : "这周还空着")
@@ -544,26 +543,7 @@ struct PlanPage: View {
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 if plan != nil {
-                    adjustButton
-                    Button {
-                        withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 36, height: 36)
-                            .skyChip(in: Circle())
-                            // 面板展开时再压深一点，看得出是它打开的
-                            .background(.black.opacity(showingMoreMenu ? 0.08 : 0), in: Circle())
-                            // 圆贴右缘，和下面卡片、顶栏胶囊的右边对齐；热区仍是 44pt，往左多出来的 4pt 用负间距抵掉
-                            .frame(width: 44, height: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("更多")
-                    .padding(.leading, -4)
-                    .skyDropdown(isPresented: $showingMoreMenu, alignment: .topTrailing, offsetY: 46) {
-                        moreMenu
-                    }
+                    headerControls
                 }
             }
             // 面板挂在这一行上，要盖住下面那句话
@@ -581,35 +561,64 @@ struct PlanPage: View {
 
     /// 有安排时唯一的「改这周」入口：让偶人调、或重新选类型和天数都从这里进。
     /// 和「⋯」同一种深色半透明底；刚改过训练偏好时右上角挂一个小橙点
-    private var adjustButton: some View {
-        Button(action: openAdjust) {
-            HStack(spacing: 4) {
-                Image(systemName: "wand.and.stars")
-                    .font(.caption.weight(.semibold))
-                Text(L10n.pick(zhHans: "调整", zhHant: "調整", en: "Adjust"))
-                    .font(.footnote.weight(.semibold))
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .skyChip(in: Capsule())
-            .overlay(alignment: .topTrailing) {
-                if preferencesChanged {
-                    Circle()
-                        .fill(Color.alert)
-                        .frame(width: 7, height: 7)
-                        .offset(x: 1, y: 1)
+    /// 「调整」和「⋯」合成一颗胶囊，中间一道细线隔开：标题右边只有一个控件，不再一方一圆两样东西并排
+    private var headerControls: some View {
+        HStack(spacing: 0) {
+            Button(action: openAdjust) {
+                HStack(spacing: 4) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.caption.weight(.semibold))
+                    Text(L10n.pick(zhHans: "调整", zhHant: "調整", en: "Adjust"))
+                        .font(.footnote.weight(.semibold))
                 }
+                .lineLimit(1)
+                .padding(.leading, 13)
+                .padding(.trailing, 10)
+                .frame(height: 36)
+                .overlay(alignment: .topTrailing) {
+                    if preferencesChanged {
+                        Circle()
+                            .fill(Color.alert)
+                            .frame(width: 7, height: 7)
+                            .offset(x: -2, y: 5)
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .buttonStyle(PressScaleButtonStyle())
+            .disabled(isGeneratingPlan)
+            .opacity(isGeneratingPlan ? 0.5 : 1)
+            .accessibilityLabel(L10n.pick(zhHans: "调整这周安排", zhHant: "調整這週安排", en: "Adjust this week"))
+            .accessibilityValue(preferencesChanged
+                ? L10n.pick(zhHans: "训练偏好已更新", zhHant: "訓練偏好已更新", en: "Preferences updated") : "")
+
+            Rectangle()
+                .fill(.white.opacity(0.22))
+                .frame(width: 1, height: 16)
+                .accessibilityHidden(true)
+
+            Button {
+                withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.footnote.weight(.bold))
+                    .frame(width: 38, height: 36)
+                    // 面板展开时这半边压深一点，看得出是它打开的
+                    .background(.black.opacity(showingMoreMenu ? 0.1 : 0))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            .accessibilityLabel("更多")
         }
-        .buttonStyle(PressScaleButtonStyle())
-        .disabled(isGeneratingPlan)
-        .opacity(isGeneratingPlan ? 0.5 : 1)
-        .accessibilityLabel(L10n.pick(zhHans: "调整这周安排", zhHant: "調整這週安排", en: "Adjust this week"))
-        .accessibilityValue(preferencesChanged
-            ? L10n.pick(zhHans: "训练偏好已更新", zhHant: "訓練偏好已更新", en: "Preferences updated") : "")
+        .frame(height: 36)
+        .clipShape(Capsule())
+        .skyChip(in: Capsule())
+        .frame(minHeight: 44)
+        .skyDropdown(isPresented: $showingMoreMenu, alignment: .topTrailing, offsetY: 46) {
+            moreMenu
+        }
     }
 
     private func dollText(weathers: [Date: Weather], lastFinished: WeekPlan? = nil) -> String {
