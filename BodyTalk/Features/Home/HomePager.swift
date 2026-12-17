@@ -516,8 +516,9 @@ struct TimeTabs: View {
                                 Circle()
                                     .fill(.white)
                                     .frame(width: 5, height: 5)
-                                    // 英文「Records」撑满页签，点再往外就挨着「Today」了：不往外挪，往上提到字顶上面，不压「s」
-                                    .offset(x: L10n.isEnglish ? 1 : 3, y: L10n.isEnglish ? -4 : 1)
+                                    // 中英文一个规则：圆心和字顶齐平，贴着词尾。英文「Records」撑满页签，再往外就挨着「Today」；
+                                    // 也别往上提，离字远了像天上飘的光点。点的底边比小写字母顶高，不压「s」
+                                    .offset(x: 3, y: 1)
                                     .opacity(1 - closeness)
                             }
                         }
