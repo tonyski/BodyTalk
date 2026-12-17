@@ -74,8 +74,8 @@ struct PaywallView: View {
 
     /// 只有会员才有的功能，不进对比表，表下面一句话列出来。以后加新的往这里加
     private var memberExtras: [String] {
-        [L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plans"),
-         L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "All body patterns")]
+        [L10n.pick(zhHans: "全部个人规律", zhHant: "全部個人規律", en: "All body patterns"),
+         L10n.pick(zhHans: "比赛计划", zhHant: "比賽計畫", en: "Race plans")]
     }
 
     private var headline: String {
