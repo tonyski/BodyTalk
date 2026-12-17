@@ -233,7 +233,7 @@ enum Condition: String, Codable, Sendable, CaseIterable, Identifiable {
         switch self {
         case .sick: L10n.pick(zhHans: "养病", zhHant: "養病", en: "Sick")
         case .sore: L10n.pick(zhHans: "拉伸", zhHant: "伸展", en: "Sore")
-        case .period: L10n.pick(zhHans: "经期", zhHant: "經期", en: "Period")
+        case .period: L10n.pick(zhHans: "生理期", zhHant: "生理期", en: "Period")
         case .lateNights: L10n.pick(zhHans: "补觉", zhHant: "補覺", en: "Sleep")
         }
     }
