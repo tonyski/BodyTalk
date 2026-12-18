@@ -18,7 +18,7 @@ struct LocalizationTests {
         let d = makeDate(2026, 11, 17, hour: 8)
         for lang in AppLanguage.allCases {
             AppLanguage.withOverride(lang) {
-                #expect(Fmt.isoDate(d, timeZone: calendar.timeZone) == "2026-11-17")
+                #expect(DayKey(d, calendar: calendar).rawValue == "2026-11-17")
             }
         }
         AppLanguage.withOverride(.zhHans) {

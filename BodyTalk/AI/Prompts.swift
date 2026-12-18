@@ -777,7 +777,7 @@ enum Prompts {
 
     private static func payload(for day: DailySummary) -> Payload {
         Payload(
-            date: Fmt.isoDate(day.date),
+            date: day.resolvedDayKey().rawValue,
             weather: day.weather?.rawValue,
             weather_cn: day.weather?.name,
             hrv_3d_avg_ms: round1(day.hrv3d),

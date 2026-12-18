@@ -125,7 +125,7 @@ enum PlanService {
     /// `minutesCap`：这周最多几分钟（`PlanDraft.Target.minutesCap`），nil 不限
     static func draftScope(_ target: PlanDraft.Target, minutesCap: Int? = nil) -> String {
         func dateList(_ dates: [Date]) -> String {
-            dates.map { Fmt.isoDate($0, timeZone: target.calendar.timeZone) }.joined(separator: ", ")
+            dates.map { DayKey($0, calendar: target.calendar).rawValue }.joined(separator: ", ")
         }
         let coach = target.isAdjustment
             ? "Keep every date outside this list unchanged. Return only the dates you want to change."

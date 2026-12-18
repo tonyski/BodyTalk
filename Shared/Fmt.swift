@@ -17,11 +17,6 @@ enum Fmt {
         return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%.1f", rounded)
     }
 
-    /// 给机器、缓存 Key、JSON 协议用的固定 ISO 日期（`yyyy-MM-dd`），永远使用公历与 `en_US_POSIX`。
-    static func isoDate(_ date: Date, timeZone: TimeZone = .current) -> String {
-        formatted(date, format: "yyyy-MM-dd", localeID: "en_US_POSIX", timeZone: timeZone)
-    }
-
     /// 按公历与当前 App 语言格式化日期。`format` 例如 `"M/d EEE"`、`"EEEE"`、`"HH:mm"`。
     /// `timeZone` 默认跟系统走；传入的日历带自己时区时（如测试固定东八区）要一并传进来，否则几点几分会对不上。
     static func date(_ date: Date, _ format: String, timeZone: TimeZone = .current) -> String {

@@ -18,8 +18,6 @@ final class Membership {
         let plansRemaining: Int
         let freeQuestionsLimit: Int?
         let freePlansLimit: Int?
-        /// 让偶人调整已有安排还剩几次：和排课共用次数，后台给的和 `plansRemaining` 是同一个数
-        let adjustsRemaining: Int?
         let resetAt: Double
         /// AI 排课次数的重置时间：会员每天重置，免费一次性体验不重置（nil）
         let plansResetAt: Double?
@@ -40,17 +38,12 @@ final class Membership {
         return Date(timeIntervalSince1970: usage.resetAt / 1000) > Date()
     }
 
-    /// AI 排课次数已用完（按最近一次从后台取的额度）；免费一次性体验无重置时间，会员过了重置时间视作恢复
+    /// AI 排课和调整次数已用完（两样共用一份次数，后台 `adjustsRemaining` 就是 `plansRemaining`）；
+    /// 免费一次性体验无重置时间，会员过了重置时间视作恢复
     var aiPlansUsedUp: Bool {
         guard let usage, usage.plansRemaining <= 0 else { return false }
         guard let reset = usage.plansReset else { return !isActivated }
         return reset > Date()
-    }
-
-    /// 让偶人调整已有安排的次数已用完：免费用户和排课共用一次性的那几次，会员共用每天的次数
-    var aiAdjustsUsedUp: Bool {
-        guard !isActivated, let usage, let remaining = usage.adjustsRemaining else { return aiPlansUsedUp }
-        return remaining <= 0
     }
 
     /// 免费用户还能让偶人排、调几次；会员、额度没取到、用完了是 nil（不提）

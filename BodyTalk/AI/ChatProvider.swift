@@ -350,7 +350,7 @@ struct ChatProvider: AIProvider {
 
     /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
     static func calendarLine(days: [DayRecord], now: Date = Date()) -> String {
-        let iso = Fmt.isoDate(now)
+        let iso = DayKey(now).rawValue
         let weekday = Fmt.date(now, "EEEE")
         var line = L10n.pick(
             zhHans: "今天是 \(iso) \(weekday)。",
@@ -411,7 +411,7 @@ struct ChatProvider: AIProvider {
         let weeklyMinutesCap: Int?
 
         init(_ target: PlanDraft.Target, minutesCap: Int?) {
-            func dateKey(_ date: Date) -> String { Fmt.isoDate(date, timeZone: target.calendar.timeZone) }
+            func dateKey(_ date: Date) -> String { DayKey(date, calendar: target.calendar).rawValue }
             editableDates = target.dates.map(dateKey)
             // 比赛计划定死的跑步也当成「原有的、改不了的」交给后台，训练天数一起数
             let fixed = Dictionary(target.fixed.map { ($0.date, $0) }, uniquingKeysWith: { $1 })

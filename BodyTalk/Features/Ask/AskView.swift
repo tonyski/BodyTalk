@@ -128,7 +128,7 @@ struct AskView: View {
             dollJumps += 1
         }
         .sheetHeader(Text("问问偶人")) {
-            if !model.turns.isEmpty, !model.isAnswering {
+            if !model.turns.isEmpty, !model.isAnswering, model.canStartNewConversation {
                 SheetHeaderButton(title: String(localized: "新对话")) {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                         model.resetConversation()

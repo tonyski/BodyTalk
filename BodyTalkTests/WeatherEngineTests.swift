@@ -518,8 +518,22 @@ struct SummaryBuilderTests {
             w(-6, .walking, mins: 10, casual: true),
         ]
         #expect(SummaryBuilder.inferSports(from: hybrid, now: now, calendar: calendar) == [.running, .strength])
-        // 19 天跨度内有 8 个有效训练日 ≈ 每周 3 天
-        #expect(SummaryBuilder.inferDaysPerWeek(from: hybrid, now: now, calendar: calendar) == 3)
+        // 一周练几天读账本：19 天跨度内有 8 个练了的日子 ≈ 每周 3 天
+        func ledger(_ offsets: [Int], marked: [Int: Bool] = [:]) -> [DayRecord] {
+            offsets.map { offset in
+                var record = DayRecord(summary: DailySummary(
+                    date: day(offset, from: today), hrv3d: nil, hrvBaseline: nil, restingHR: nil, restingHRBaseline: nil,
+                    sleepHours: nil, deepSleepRatio: nil, load7d: nil, load28dAvg: nil, weather: nil))
+                record.workoutMinutes = 40
+                record.markedDone = marked[offset]
+                return record
+            }
+        }
+        let trainedOffsets = [-1, -3, -5, -7, -10, -12, -15, -18]
+        #expect(SummaryBuilder.inferDaysPerWeek(from: ledger(trainedOffsets), now: now, calendar: calendar) == 3)
+        // 自己标了没练的那几天不算：只剩 3 天，不够推断
+        let undone = Dictionary(uniqueKeysWithValues: [-1, -3, -5, -7, -10].map { ($0, false) })
+        #expect(SummaryBuilder.inferDaysPerWeek(from: ledger(trainedOffsets, marked: undone), now: now, calendar: calendar) == nil)
 
         // 真正每次走 40 分钟的快走用户，能识别出徒步快走
         let walkers = [

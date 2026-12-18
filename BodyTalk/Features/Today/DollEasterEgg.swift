@@ -411,20 +411,15 @@ enum DollEasterEgg {
 
     private static let toldKey = "doll.toldToday"
 
-    private static func dayKey(_ date: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        return "\(c.year!)-\(c.month!)-\(c.day!)"
-    }
-
     static func toldToday(_ date: Date = .now, defaults: UserDefaults = .standard) -> Set<String> {
         let stored = defaults.dictionary(forKey: toldKey) as? [String: [String]] ?? [:]
-        return Set(stored[dayKey(date)] ?? [])
+        return Set(stored[DayKey(date).rawValue] ?? [])
     }
 
     static func markTold(_ line: String, _ date: Date = .now, defaults: UserDefaults = .standard) {
         var lines = toldToday(date, defaults: defaults)
         lines.insert(line)
-        defaults.set([dayKey(date): Array(lines)], forKey: toldKey)
+        defaults.set([DayKey(date).rawValue: Array(lines)], forKey: toldKey)
     }
 
     // MARK: - 彩蛋台词

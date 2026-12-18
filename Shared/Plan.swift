@@ -403,17 +403,11 @@ struct WeekPlan: Codable, Sendable, Equatable {
         let start = calendar.startOfDay(for: today)
         guard let end = calendar.date(byAdding: .day, value: 6, to: start) else { throw ParseError.empty }
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-
         var byDate: [Date: PlanItem] = [:]
         for day in days {
             let raw = day["date"] as? String ?? ""
-            guard let parsed = formatter.date(from: raw) else { throw ParseError.badDate(raw) }
-            let date = calendar.startOfDay(for: parsed)
+            guard let key = DayKey(rawValue: raw) else { throw ParseError.badDate(raw) }
+            let date = key.startOfDay(in: calendar)
             guard date >= start, date <= end else { throw ParseError.outOfRange(raw) }
             let rawIntensity = day["intensity"] as? String ?? ""
             guard let intensity = PlanIntensity(rawValue: rawIntensity) else { throw ParseError.badIntensity(rawIntensity) }
@@ -838,6 +832,11 @@ enum TrainingDone {
     /// 一天的正式训练分钟数够不够算练了
     static func counts(_ minutes: Double) -> Bool {
         minutes >= minMinutes
+    }
+
+    /// 这天算不算练了：自己标的优先，没标就看正式训练合计够不够。全 App 只有这一条
+    static func trained(markedDone: Bool?, minutes: Double) -> Bool {
+        markedDone ?? counts(minutes)
     }
 
     /// 这一天的正式训练

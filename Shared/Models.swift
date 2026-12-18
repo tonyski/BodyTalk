@@ -621,7 +621,7 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
 
     /// 这天练了没有：全 App 唯一的口径，规则见 `TrainingDone`
     var trained: Bool {
-        markedDone ?? TrainingDone.counts(Double(workoutMinutes ?? 0))
+        TrainingDone.trained(markedDone: markedDone, minutes: Double(workoutMinutes ?? 0))
     }
 
     func dayKey(in calendar: Calendar) -> DayKey {
@@ -995,8 +995,8 @@ struct RecentTraining: Codable, Sendable, Equatable {
         var markedDone: Bool = false
 
         var id: Date { date }
-        /// 和 `DayRecord.trained` 同一条规则：`minutes` 是正式训练分钟数，自己标了没练时记成 0
-        var didTrain: Bool { markedDone || TrainingDone.counts(Double(minutes)) }
+        /// 和 `DayRecord.trained` 同一条规则：`minutes` 是正式训练分钟数，自己标了没练时记成 0（所以没标和标了没练都按分钟数算）
+        var didTrain: Bool { TrainingDone.trained(markedDone: markedDone ? true : nil, minutes: Double(minutes)) }
     }
 
     /// 供「近 7 天训练记录」半屏明细与单次简报展示的单条记录（含已忽略项，方便用户恢复）
