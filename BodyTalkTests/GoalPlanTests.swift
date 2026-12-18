@@ -26,10 +26,19 @@ struct GoalPlanTests {
         #expect(GoalPlanner.readiness(race: .tenK, raceDay: created.adding(days: -1), today: created) == .past)
     }
 
-    @Test func farRaceStartsSixteenWeeksBefore() {
+    /// 比赛更远的先照常练：半马到 16 周、10 公里到 10 周时才开始
+    @Test func farRaceStartsAtMaxWeeksBefore() {
         let far = created.adding(days: 200)
         #expect(GoalPlanner.readiness(race: .half, raceDay: far, today: created)
             == .tooEarly(startsOn: far.adding(days: -7 * 16 + 1)))
+        #expect(GoalPlanner.readiness(race: .tenK, raceDay: far, today: created)
+            == .tooEarly(startsOn: far.adding(days: -7 * 10 + 1)))
+        // 12 周后的 10 公里：半马照排 12 周，10 公里只排最后 10 周
+        let twelve = created.adding(days: 7 * 12 - 1)
+        #expect(GoalPlanner.readiness(race: .tenK, raceDay: twelve, today: created)
+            == .tooEarly(startsOn: twelve.adding(days: -7 * 10 + 1)))
+        #expect(GoalPlanner.weekCount(for: goal(.tenK, raceDay: twelve)) == 10)
+        #expect(GoalPlanner.weekCount(for: goal(.half, raceDay: twelve)) == 12)
     }
 
     // MARK: 一条主线：最长一次
@@ -113,6 +122,17 @@ struct GoalPlanTests {
     // MARK: 落到本周安排上
 
     private let calendar = Calendar.current
+
+    /// 还没排这周时，首页按这天比赛计划里的那次跑说：跑的日子给出那一项，不跑的日子是 nil
+    @Test func itemOnDayFollowsPlannedSessions() {
+        let result = plan(goal())
+        let build = result.weeks[5]
+        let key = result.item(on: build.end.adding(days: -4), calendar: calendar)
+        #expect(key?.intensity == .moderate && key?.sport == .running && key?.isRace == nil)
+        #expect(result.item(on: build.end, calendar: calendar)?.minutes == build.longRunMinutes)
+        #expect(result.item(on: build.end.adding(days: -1), calendar: calendar) == nil)
+        #expect(result.item(on: raceDay, calendar: calendar)?.isRace == true)
+    }
 
     private func fixedRuns(from start: DayKey) -> [PlanItem] {
         [1, 3, 6].map { offset in

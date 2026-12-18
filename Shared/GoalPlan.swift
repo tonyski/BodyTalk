@@ -26,6 +26,9 @@ struct RaceGoal: Codable, Sendable, Equatable {
 
         /// 至少要留几周：再短就只能当一次训练跑，不排计划
         var minWeeks: Int { self == .tenK ? 6 : 8 }
+        /// 最多排几周：比赛更远的，先照常练，到这么多周时再开始。
+        /// 10 公里的长距离从 30 加到 60 只要三步，排得再长前面也只是原地不动、白锁着跑步的日子
+        var maxWeeks: Int { self == .tenK ? 10 : 16 }
         /// 最后几周减量（含比赛那周）
         var taperWeeks: Int { self == .tenK ? 1 : 2 }
         /// 最长一次要练到多久，才能比较轻松地跑完
@@ -149,6 +152,11 @@ struct GoalPlan: Sendable, Equatable {
         return Double(peak) >= Double(goal.race.longRunTarget) * GoalPlanner.onTrackRatio
     }
 
+    /// 这天排的那次跑，落成安排里的一项；这天不跑是 nil
+    func item(on day: DayKey, calendar: Calendar = .current) -> PlanItem? {
+        weeks.lazy.flatMap(\.sessions).first { $0.day == day }?.item(for: goal.race, calendar: calendar)
+    }
+
     /// 从这天到那天（含）排了的跑
     func sessions(from start: DayKey, through end: DayKey) -> [GoalSession] {
         weeks.flatMap(\.sessions).filter { start <= $0.day && $0.day <= end }
@@ -191,8 +199,6 @@ extension GoalPlanner {
 /// 每周的长距离 = 倒推曲线和「近两周实际跑得最久那次 + 10 分钟」里小的那个，
 /// 所以雷雨、养病、没跟上都不用另写规则：没练上去，下周就不往上加
 enum GoalPlanner {
-    /// 最多排几周：比赛更远的，先照常练，到 16 周时再开始
-    static let maxWeeks = 16
     /// 长距离每周最多加多少分钟
     static let step = 10
     /// 长距离最少多久
@@ -221,7 +227,7 @@ enum GoalPlanner {
         let weeks = weeksLeft(to: raceDay, from: today)
         if weeks <= 0 { return .past }
         if weeks < race.minWeeks { return .tooSoon(weeks: weeks) }
-        if weeks > maxWeeks { return .tooEarly(startsOn: raceDay.adding(days: -7 * maxWeeks + 1)) }
+        if weeks > race.maxWeeks { return .tooEarly(startsOn: raceDay.adding(days: -7 * race.maxWeeks + 1)) }
         return .ready(weeks: weeks)
     }
 
@@ -234,9 +240,9 @@ enum GoalPlanner {
         return result
     }
 
-    /// 计划一共几周：定比赛那天到比赛那天，最多 16 周
+    /// 计划一共几周：定比赛那天到比赛那天，最多 `maxWeeks` 周（10 公里 10 周、半马 16 周）
     static func weekCount(for goal: RaceGoal) -> Int {
-        min(max(weeksLeft(to: goal.raceDay, from: goal.createdOn), 1), maxWeeks)
+        min(max(weeksLeft(to: goal.raceDay, from: goal.createdOn), 1), goal.race.maxWeeks)
     }
 
     /// 每一段各几周：最后减量，剩下的前一半打基础、后一半加强

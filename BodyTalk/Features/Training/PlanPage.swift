@@ -90,7 +90,7 @@ struct PlanPage: View {
         case adjust
         /// 过去的日子不开放编辑：「健康」记到了但不够算练完、或已经练完的，点按问一句要不要标或取消
         case pastMark(PlanItem)
-        /// 比赛计划；「⋯」里定一场或改比赛；比完以后的回顾
+        /// 比赛计划（顶栏「编辑」）；「⋯」里定一场；比完以后的回顾
         case racePlan(GoalPlan)
         case raceGoal(RaceGoal?)
         case raceFinished(GoalPlan)
@@ -377,16 +377,16 @@ struct PlanPage: View {
     /// 先收起面板再做事，弹窗不会和面板的收起动画打架
     private var moreMenu: some View {
         VStack(spacing: 0) {
-            // 常用的在上：记训练随时会用，比赛几个月才定一次。比赛计划只从这里定和改；比完的那场不算，点了是再备一场
+            // 常用的在上：记训练随时会用，比赛几个月才定一次。比赛只从这里定；定了以后管比赛点比赛卡
+            // （计划弹窗顶栏有「编辑」），这里不再放第二个入口。比完的那场不算，这里照样是再备一场
             SkyMenuRow(title: L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
                        icon: "plus.circle") { closeMoreMenu { sheet = .quickLog } }
             SkyMenuDivider()
-            let upcoming = race.flatMap { $0.isFinished ? nil : $0.goal }
-            SkyMenuRow(title: upcoming == nil
-                           ? L10n.pick(zhHans: "备一场比赛", zhHant: "備一場比賽", en: "Train for a Race")
-                           : L10n.pick(zhHans: "改比赛", zhHant: "改比賽", en: "Edit Race"),
-                       icon: "flag.checkered") { closeMoreMenu { sheet = .raceGoal(upcoming) } }
-            SkyMenuDivider()
+            if race?.isFinished != false {
+                SkyMenuRow(title: L10n.pick(zhHans: "备一场比赛", zhHant: "備一場比賽", en: "Train for a Race"),
+                           icon: "flag.checkered") { closeMoreMenu { sheet = .raceGoal(nil) } }
+                SkyMenuDivider()
+            }
             // 目标、伤病这些长期偏好：改得少，收在这里；右上角留给和今天页一样的设置
             SkyMenuRow(title: L10n.pick(zhHans: "训练偏好", zhHant: "訓練偏好", en: "Training Preferences"),
                        icon: "slider.horizontal.3") { closeMoreMenu { openProfile() } }
@@ -416,7 +416,7 @@ struct PlanPage: View {
     private func sheetContent(_ activeSheet: PlanSheet, weathers: [Date: Weather], sport: Profile.Sport) -> some View {
         switch activeSheet {
         case let .racePlan(race):
-            RacePlanSheet(plan: race)
+            RacePlanSheet(plan: race) { nextSheet = .raceGoal(race.goal) }
         case let .raceGoal(goal):
             RaceGoalSheet(current: goal, onSave: saveRace)
         case let .raceFinished(race):
@@ -1406,9 +1406,21 @@ struct PlanPage: View {
     private func saveRace(_ saved: RaceGoal?) {
         let changed = saved != race?.goal
         let hasRaceDayAhead = plan?.items.contains { $0.isRace == true && $0.date >= today } == true
+        let todayKey = DayKey(today)
+        let runToday = PlanService.activeRace()?.item(on: todayKey)
         PlanService.saveRace(saved)
         reloadPreferences()
-        guard changed, plan != nil, !isGeneratingPlan, saved != nil || hasRaceDayAhead else { return }
+        guard changed else { return }
+        // 这周还没排：首页照比赛计划说（`PlanService.today` 兜底），定、改、取消后让首页跟着换；
+        // 今天要跑的那次变了，今天那句话也重写，和改安排时一样
+        guard plan != nil else {
+            if PlanService.activeRace()?.item(on: todayKey) != runToday {
+                SharedStore.discardCopy(on: today, demo: model.isDemo)
+            }
+            Task { await model.load() }
+            return
+        }
+        guard !isGeneratingPlan, saved != nil || hasRaceDayAhead else { return }
         let request = PlanRequest(sports: builderInitialSports, customSports: profile?.custom ?? [],
                                   days: memory.daysPerWeek ?? model.inferredDaysPerWeek ?? 3)
         makeTemplatePlan(request, note: saved == nil
