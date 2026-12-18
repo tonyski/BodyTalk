@@ -66,7 +66,7 @@ struct BreatheView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(phase == .ready || phase == .done ? .white.opacity(0.95) : .black.opacity(0.24), in: Capsule())
+                        .background(phase == .ready || phase == .done ? .white.opacity(0.95) : .black.opacity(SkyCard.chipFill), in: Capsule())
                         .foregroundStyle(phase == .ready || phase == .done ? Color.ink : .white)
                 }
                 .buttonStyle(PressScaleButtonStyle())

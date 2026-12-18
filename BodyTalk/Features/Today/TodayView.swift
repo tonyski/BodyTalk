@@ -497,7 +497,7 @@ struct TodayView: View {
                     // 日期原来在顶栏左边，顶栏中间放了三页的导航后挪到这里
                     Text(Fmt.monthDayFullWeekday(snapshot.summary.date))
                         .font(.footnote.weight(.medium))
-                        .opacity(0.85)
+                        .opacity(SkyText.subtitle)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Text(weather.name)
@@ -506,7 +506,7 @@ struct TodayView: View {
                         .minimumScaleFactor(0.75)
                     Text(subtitle(weather))
                         .font(.subheadline.weight(.medium))
-                        .opacity(0.85)
+                        .opacity(SkyText.subtitle)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -605,7 +605,7 @@ struct TodayView: View {
                 Text(stormNote(streak: model.stormStreak, isSimplified: snapshot.isSimplified))
                     .font(.footnote.weight(.medium))
                     .multilineTextAlignment(.center)
-                    .opacity(0.9)
+                    .opacity(SkyText.subtitle)
             }
 
             // 什么都读不到（没授权或没有设备）就不摆一张空卡片。
@@ -634,7 +634,7 @@ struct TodayView: View {
                             .font(.caption2.weight(.bold))
                     }
                     .font(.caption.weight(.semibold))
-                    .opacity(0.75)
+                    .opacity(SkyText.secondary)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -731,7 +731,7 @@ struct TodayView: View {
                             .font(.caption2.weight(.semibold))
                     }
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.white.opacity(SkyText.secondary))
                     .frame(maxWidth: .infinity, minHeight: 32)
                     .contentShape(Rectangle())
                 }
@@ -842,7 +842,7 @@ struct TodayView: View {
             .font(.footnote.weight(.medium))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .opacity(0.85)
+            .opacity(SkyText.subtitle)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())

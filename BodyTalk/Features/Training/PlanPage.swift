@@ -579,7 +579,7 @@ struct PlanPage: View {
                 Text(Fmt.keepingShortClauses(dollText(weathers: weathers, lastFinished: lastFinished)))
                     .font(.subheadline)
                     .lineSpacing(3)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .opacity(SkyText.subtitle)
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
             }
@@ -773,7 +773,7 @@ struct PlanPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(generatingLabel)
                     .font(.subheadline.weight(.medium))
-                    .opacity(0.9)
+                    .opacity(SkyText.subtitle)
                     .fixedSize(horizontal: false, vertical: true)
                 if offersLocalFallback, let request = generatingRequest {
                     Button(L10n.pick(zhHans: "不等了，直接排", zhHant: "不等了，直接排", en: "Skip the Wait")) {
@@ -995,7 +995,7 @@ struct PlanPage: View {
                         .font(.headline)
                     Text(copy.detail)
                         .font(.subheadline)
-                        .opacity(0.8)
+                        .opacity(SkyText.subtitle)
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1075,7 +1075,7 @@ struct PlanPage: View {
                     en: "\(training.count) planned · \(minutes) min"
                 ))
                 .font(.footnote.weight(.medium))
-                .opacity(0.8)
+                .opacity(SkyText.subtitle)
                 .lineLimit(1)
                 // 跨月那周日期写得长，窄一点的屏放不下时缩一点，不截成省略号
                 .minimumScaleFactor(0.8)
@@ -1147,7 +1147,7 @@ struct PlanPage: View {
                 .font(.subheadline.weight(isToday ? .semibold : .regular))
                 .lineLimit(1)
                 .frame(width: dateColumnWidth, alignment: .leading)
-                .opacity(isPast ? 0.55 : 1)
+                .opacity(isPast ? SkyText.muted : 1)
                 .accessibilityLabel(L10n.pick(
                     zhHans: "\(weekday)，\(Fmt.date(item.date, "M/d"))",
                     zhHant: "\(weekday)，\(Fmt.date(item.date, "M/d"))",
@@ -1172,19 +1172,19 @@ struct PlanPage: View {
                             .layoutPriority(1)
                         Text(meta(item))
                             .font(.footnote)
-                            .opacity(0.7)
+                            .opacity(SkyText.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     if let adjustedLine {
                         Text(adjustedLine)
                             .font(.caption.weight(.medium))
-                            .opacity(0.85)
+                            .opacity(SkyText.subtitle)
                             .lineLimit(2)
                     } else if let actualNote {
                         Text(actualNote)
                             .font(.caption)
-                            .opacity(0.7)
+                            .opacity(SkyText.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -1200,11 +1200,11 @@ struct PlanPage: View {
                         Text("休息")
                             .font(.subheadline)
                     }
-                    .opacity(isPast ? 0.35 : 0.48)
+                    .opacity(SkyText.muted)
                     if let actualNote {
                         Text(actualNote)
                             .font(.caption)
-                            .opacity(0.7)
+                            .opacity(SkyText.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -1217,7 +1217,7 @@ struct PlanPage: View {
             } else if isPast, item.intensity != .rest, adjusted == nil {
                 Text("没练")
                     .font(.caption)
-                    .opacity(0.45)
+                    .opacity(SkyText.muted)
             } else if isEditable {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -1398,7 +1398,7 @@ struct PlanPage: View {
                 HStack(spacing: 8) {
                     Text("还没读到训练记录")
                         .font(.footnote.weight(.medium))
-                        .opacity(0.85)
+                        .opacity(SkyText.subtitle)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
@@ -1408,7 +1408,7 @@ struct PlanPage: View {
                             .font(.caption2.weight(.bold))
                     }
                     .font(.footnote.weight(.semibold))
-                    .opacity(0.85)
+                    .opacity(SkyText.subtitle)
                     .lineLimit(1)
                 }
                 .padding(.leading, 16)

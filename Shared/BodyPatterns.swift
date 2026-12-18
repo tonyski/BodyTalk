@@ -676,7 +676,8 @@ enum BodyPatterns {
         }
 
         // 两者都很稳时给一条正向定心丸。顶部判成偏消耗时不给：前后半段均值摊得动的只有长期变化，
-        // 最近几天刚掉下来时这里还会说「没有明显透支」，和顶上的「这几天有点偏消耗」说反
+        // 最近几天刚掉下来时这里还会说「整体平稳」，和顶上的「这几天有点偏消耗」说反。
+        // 文案只说均值和波动，不说「一直」「没有透支」：只有今天一天下雨时这条照常出，不能和当天偏低的数据打架
         let drained = drainedState(records)
         if hrvs.count >= 12, rhrs.count >= 12, !drained.overall, !drained.recent,
            let hrvMean = Baseline.mean(hrvs), let rhrMean = Baseline.mean(rhrs) {
@@ -687,14 +688,14 @@ enum BodyPatterns {
                 topic: .baselineSteady,
                 icon: "waveform.path.ecg",
                 title: L10n.pick(
-                    zhHans: "心率和 HRV 一直很稳",
-                    zhHant: "心率和 HRV 一直很穩",
-                    en: "Heart rate and HRV have stayed steady"
+                    zhHans: "心率和 HRV 整体平稳",
+                    zhHant: "心率和 HRV 整體平穩",
+                    en: "Heart rate and HRV are steady overall"
                 ),
                 detail: L10n.pick(
-                    zhHans: "这段时间 HRV 稳在 \(h) ms 左右，静息心率约 \(r) bpm，没有明显透支迹象。",
-                    zhHant: "這段時間 HRV 穩在 \(h) ms 左右，靜息心率約 \(r) bpm，沒有明顯透支跡象。",
-                    en: "HRV stayed around \(h) ms and resting HR around \(r) bpm, with no signs of overreaching."
+                    zhHans: "这段时间 HRV 平均 \(h) ms 左右，静息心率约 \(r) bpm，波动不大。",
+                    zhHant: "這段時間 HRV 平均 \(h) ms 左右，靜息心率約 \(r) bpm，波動不大。",
+                    en: "HRV averaged around \(h) ms and resting HR around \(r) bpm, with little variation."
                 ),
                 isCaution: false
             )
@@ -1051,7 +1052,7 @@ enum BodyPatterns {
     }
 
     /// 顶部标题判「偏消耗」的两种情况：整段雨天多（overall），或最近 3~5 天刚集中出现阵雨、雷雨（recent，
-    /// 免得前 27 天稳、近 3 天刚连续雷雨却判成「底子很稳」）。「心率和 HRV 一直很稳」那条规律也看它，两处说法一致
+    /// 免得前 27 天稳、近 3 天刚连续雷雨却判成「底子很稳」）。「心率和 HRV 整体平稳」那条规律也看它，两处说法一致
     private static func drainedState(_ records: [DayRecord]) -> (overall: Bool, recent: Bool) {
         let weathers = records.compactMap(\.summary.weather)
         let fairCount = weathers.filter(\.isFair).count
