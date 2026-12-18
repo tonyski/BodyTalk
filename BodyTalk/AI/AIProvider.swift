@@ -212,6 +212,10 @@ struct DemoAskProvider: AIProvider {
             SuggestedQuestion(text: L10n.pick(zhHans: "这周练得多不多？", zhHant: "這週練得多不多？", en: "Have I trained too much this week?")),
             SuggestedQuestion(text: L10n.pick(zhHans: "今晚几点睡最划算？", zhHant: "今晚幾點睡最划算？", en: "What's my best bedtime tonight?")),
             SuggestedQuestion(text: L10n.pick(zhHans: "下午总犯困怎么办？", zhHant: "下午總犯睏怎麼辦？", en: "Why do I crash in the afternoon?")),
+            // 凑够两批：开场 5 个，换一批还能换出完整的 5 个
+            SuggestedQuestion(text: L10n.pick(zhHans: "我需要休息一天吗？", zhHant: "我需要休息一天嗎？", en: "Do I need a rest day?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "喝咖啡影响睡眠吗？", zhHant: "喝咖啡影響睡眠嗎？", en: "Does coffee affect my sleep?")),
+            SuggestedQuestion(text: L10n.pick(zhHans: "最近恢复得怎么样？", zhHant: "最近恢復得怎麼樣？", en: "How's my recovery lately?")),
         ]
         let asked = Set(history.filter { $0.role == .user }.map(\.content))
         let filtered = pool.filter { !asked.contains($0.text) && !avoid.contains($0.text) }

@@ -177,15 +177,14 @@ struct AskView: View {
             Group {
                 // 免费每天一问：还能问几次、今天问过了没有，放在选题之前最显眼的这一行，
                 // 不留在选项底下最淡的那行（见 actionRow）
-                if let left = questionsLeftNote, pendingQuestion == nil, gate == .open,
-                   !(model.isSuggesting && !model.isRefreshing) {
+                if let left = questionsLeftNote, pendingQuestion == nil, gate == .open, !model.isSuggesting {
                     Text(left)
                 } else {
                     Text(pendingQuestion != nil
                          ? "同意下面的说明后，会立刻发出这个问题"
                          : gate != .open
                              ? "开启后，按你今天的身体出几个问题"
-                             : model.isSuggesting && !model.isRefreshing
+                             : model.isSuggesting
                                  ? "正在按你今天的身体想几个问题…"
                                  : "按你今天的身体想了几个问题")
                 }
@@ -204,7 +203,7 @@ struct AskView: View {
                         .opacity(0.45)
                         .accessibilityHidden(true)
                 } else {
-                    ForEach(model.options, id: \.text) { option in
+                    ForEach(shownOptions, id: \.text) { option in
                         Button {
                             optionTaps += 1
                             submitOption(option)
@@ -213,9 +212,9 @@ struct AskView: View {
                         }
                         .buttonStyle(PressScaleButtonStyle())
                     }
-                    // 还在出：出好后留着的先能点，剩下的位置用骨架占满 5 行，出好时高度不变
-                    ForEach(0 ..< placeholderCount(total: 5), id: \.self) { _ in
-                        optionLabel("这里是一个推荐的问题", fullWidth: true)
+                    // 还在出（含换一批）：整组换成 5 行骨架，出好后一起换上
+                    ForEach(0 ..< placeholderCount(total: 5), id: \.self) { index in
+                        optionLabel(["这里是一个推荐的问题", "这是一个稍长一点的推荐问题", "这是问题"][index % 3], fullWidth: true)
                             .redacted(reason: .placeholder)
                     }
                     .accessibilityHidden(true)
@@ -260,11 +259,9 @@ struct AskView: View {
         if model.offersWorkoutPlan {
             workoutPlanAction
         }
-        let loading = model.isSuggesting && !model.isRefreshing
-        // 用 isSuggesting 而不是 loading：选项为空时点「换一批」，转着的箭头也要留在原处
         if model.isSuggesting || !shownOptions.isEmpty || model.note != nil {
             VStack(alignment: .trailing, spacing: 8) {
-                if loading {
+                if model.isSuggesting {
                     Text("想想你还会问什么…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -296,9 +293,12 @@ struct AskView: View {
         }
     }
 
+    /// 页面上能点的选项。正在出（含换一批）时一个都不放，整组用骨架占位：
+    /// 一组问题一起出现，不会出现一半能点、一半还在转。
     /// 有了上面的排课入口，「接着问」里就不再放排课类问题（如「帮我排这周的训练」）：同一屏只留一个排课入口
     private var shownOptions: [SuggestedQuestion] {
-        model.offersWorkoutPlan ? model.options.filter { $0.planIntent == nil } : model.options
+        guard !model.isSuggesting else { return [] }
+        return model.offersWorkoutPlan ? model.options.filter { $0.planIntent == nil } : model.options
     }
 
     @ViewBuilder private var workoutPlanAction: some View {
@@ -372,10 +372,9 @@ struct AskView: View {
                          en: "You've asked today. Let's talk tomorrow")
     }
 
-    /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
+    /// 还在出选项时放几行骨架：开场 5 行，接着问 3 行
     private func placeholderCount(total: Int) -> Int {
-        guard model.isSuggesting, !model.isRefreshing else { return 0 }
-        return max(0, total - shownOptions.count)
+        model.isSuggesting ? total : 0
     }
 
     /// 选项下面：提示和「换一批」。淡的文字按钮，不和选项抢眼。
@@ -403,9 +402,9 @@ struct AskView: View {
                     Label {
                         Text("换一批")
                     } icon: {
-                        // 换的时候箭头一直转：点了就知道在换
+                        // 出选项时箭头一直转，和上面的骨架一起说「在换」
                         Image(systemName: "arrow.clockwise")
-                            .symbolEffect(.rotate, options: .repeat(.continuous), isActive: model.isRefreshing)
+                            .symbolEffect(.rotate, options: .repeat(.continuous), isActive: model.isSuggesting)
                     }
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
