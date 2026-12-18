@@ -326,11 +326,14 @@ enum BodyPatterns {
             result.append(sleep)
         }
         // 有够多次高强度时说恢复天数（分了轻重，更准）；没有时退回只看练没练的那条。
-        // 恢复慢（要 2 天以上）就只说它：排课间隔按这个数，复盘也要用它。连练收尾的重课不算进恢复天数（`RecoveryRules`），
-        // 所以这个数不是连练拖出来的。恢复得快是好消息，但不能盖掉「连练容易掉状态」这类提醒：那是另一回事，提醒优先
+        // 连练收尾的重课不算进恢复天数（`RecoveryRules`），所以这个数不是连练拖出来的。
+        // 提醒优先：恢复天数本身不算提醒时（恢复快、或 2 天），让给「连练容易掉状态」这类提醒，那是另一回事；
+        // 只有「练完第二天常缓不过来」和慢恢复说的是同一件事，这时说更准的恢复天数。排课间隔不看这里，照样按恢复天数
         let recovery = recoveryPattern(in: records, calendar: calendar)
-        let trained = recovery?.topic == .recoverySlow ? nil : trainingPattern(in: records, calendar: calendar)
-        if let training = trained?.isCaution == true ? trained : recovery ?? trained {
+        let trained = trainingPattern(in: records, calendar: calendar)
+        let sameStory = recovery?.topic == .recoverySlow && trained?.topic == .trainingSlowRecovery
+        let cautionWins = trained?.isCaution == true && recovery?.isCaution != true && !sameStory
+        if let training = cautionWins ? trained : recovery ?? trained {
             result.append(training)
         }
         if let baseline = baselinePattern(in: records) {
