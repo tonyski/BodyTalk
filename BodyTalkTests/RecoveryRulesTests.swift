@@ -133,6 +133,21 @@ struct RecoveryRulesTests {
         #expect(pattern?.topic == .trainingStreak)
     }
 
+    @Test func slowRecoveryDoesNotHideStreakCaution() {
+        // 每 4 天一轮：连练 3 天、最后一天练得重，第二天阵雨，第三天回晴。恢复算出来 2 天（不算提醒），
+        // 但真正的原因是连练：「连练容易掉状态」的提醒要留着
+        let records = (0 ... 27).reversed().map { offset -> DayRecord in
+            let phase = offset % 4
+            var record = day(offset, phase == 0 ? .showers : (phase == 3 ? .cloudy : .sunny), hard: phase == 1)
+            record.workoutMinutes = phase == 0 ? nil : 40
+            if phase != 0, phase != 1 { record.hardSession = false }
+            return record
+        }
+        #expect(RecoveryRules.estimate(in: records, calendar: calendar)?.days == 2)
+        let pattern = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .training }
+        #expect(pattern?.topic == .trainingStreak)
+    }
+
     @Test func dailyWorkoutSummaryFlagsHardSession() {
         let morning = calendar.date(byAdding: .hour, value: 8, to: today)!
         let easy = WorkoutEntry(date: morning, minutes: 30, intensity: 0.8)
