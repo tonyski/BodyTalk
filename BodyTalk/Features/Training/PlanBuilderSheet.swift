@@ -141,7 +141,7 @@ struct PlanBuilderSheet: View {
             zhHant: "用 AI 結合近 4 週訓練來排",
             en: "AI plans from your last 4 weeks"
         )
-        // 只剩最后 1 次才提醒（和「想怎么调」共用这 3 次）
+        // 只剩最后 1 次才提醒（和「这周怎么调」共用这 3 次）
         guard Membership.shared.freePlansLeft == 1 else { return hint }
         return hint + L10n.pick(zhHans: " · 免费还剩 1 次", zhHant: " · 免費還剩 1 次", en: " · 1 free left")
     }

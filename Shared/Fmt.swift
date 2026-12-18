@@ -27,6 +27,26 @@ enum Fmt {
         formatterCache.string(from: date, format: format, localeID: L10n.locale.identifier, timeZone: timeZone)
     }
 
+    /// 中文换行只在标点后面断：短分句（「还剩 2 天。」）里加不换行的连接符，不会断成「还 / 剩 2 天」。
+    /// 长分句照常断，免得一句比一行还宽时挤不下；英文按空格断，原样返回
+    static func keepingShortClauses(_ text: String, maxLength: Int = 10, english: Bool = L10n.isEnglish) -> String {
+        guard !english else { return text }
+        var result = ""
+        var clause = ""
+        func flush() {
+            result += clause.count <= maxLength
+                ? clause.replacingOccurrences(of: " ", with: "\u{00A0}").map(String.init).joined(separator: "\u{2060}")
+                : clause
+            clause = ""
+        }
+        for character in text {
+            clause.append(character)
+            if "，。！？；、".contains(character) { flush() }
+        }
+        flush()
+        return result
+    }
+
     /// 面向用户的「月日」：交由 ICU 按当前语言模板生成（中「11月17日」/ 英「Nov 17」）
     static func monthDay(_ date: Date, timeZone: TimeZone = .current) -> String {
         localized(date, template: "MMMd", timeZone: timeZone)

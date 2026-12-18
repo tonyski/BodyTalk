@@ -105,7 +105,8 @@ struct WorkoutDetailView: View {
                                 Button("恢复计入") {
                                     onToggleIgnore(workout.id, false)
                                 }
-                                .font(.callout.weight(.semibold))
+                                // 黑色和左边的灰字分开、看得出能点；字重用中等，不比卡里其他字重太多
+                                .font(.callout.weight(.medium))
                                 .buttonStyle(.borderless)
                                 .foregroundStyle(.primary)
                                 .fixedSize()
@@ -356,7 +357,8 @@ struct WorkoutDetailView: View {
     }
 
     private func compareBlock(_ rows: [CompareRow], count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // 标签和正文的间距和「建议」一样；几条刻度条之间另用网格自己的行距
+        VStack(alignment: .leading, spacing: 6) {
             Text(L10n.pick(
                 zhHans: "和平时比 · 近 4 周 \(count) 次\(workout.name)",
                 zhHant: "和平時比 · 近 4 週 \(count) 次\(workout.name)",
@@ -439,10 +441,12 @@ struct WorkoutDetailView: View {
                 .foregroundStyle(.secondary)
             }
             if !workout.isIgnored {
+                // 和旁边「删除」同一种灰：都是底部的次要操作，不和上面的内容抢；
+                // 颜色只给文字，不给按钮，免得带进弹出的「依据与参考」页
                 SourcesButton(focus: [.activity, .load, .recovery]) {
                     FooterLink(text: L10n.pick(zhHans: "依据与参考", zhHant: "依據與參考", en: "Sources"))
+                        .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.primary)
             }
         }
         .font(.footnote.weight(.medium))

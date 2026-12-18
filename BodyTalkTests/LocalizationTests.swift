@@ -278,4 +278,23 @@ struct LocalizationTests {
         #expect(oneChart == "HRV chart, 1 day")
         #expect(sevenChart == "HRV chart, 7 days")
     }
+
+    /// 训练页页头那句：短分句连成一块不拆开，长分句照常断，英文原样
+    @Test func keepingShortClausesOnlyGluesShortChineseClauses() {
+        let joiner = "\u{2060}"
+        let glued = Fmt.keepingShortClauses("已经拿下 1 天，还剩 2 天。", english: false)
+        // 去掉连接符、空格换回普通空格后还是原句，读屏和复制都不变
+        #expect(glued.replacingOccurrences(of: joiner, with: "").replacingOccurrences(of: "\u{00A0}", with: " ")
+            == "已经拿下 1 天，还剩 2 天。")
+        // 两个短分句各自连成一块，分句之间（逗号后面）仍能换行
+        #expect(glued.contains("还\(joiner)剩"))
+        #expect(glued.contains("，还"))
+
+        let long = "今天阵雨，间歇跑 40 分钟换成了轻松跑 30 分钟。"
+        let kept = Fmt.keepingShortClauses(long, english: false)
+        #expect(kept.hasSuffix("间歇跑 40 分钟换成了轻松跑 30 分钟。"))
+
+        let english = "1 down, 2 to go."
+        #expect(Fmt.keepingShortClauses(english, english: true) == english)
+    }
 }
