@@ -292,16 +292,16 @@ enum BodyPatterns {
         } else if let hrvShift, hrvShift >= 3 {
             let delta = Fmt.int(hrvShift)
             sentences.append(L10n.pick(
-                zhHans: "后半段 HRV 平均抬高了 \(delta) ms。",
-                zhHant: "後半段 HRV 平均抬高了 \(delta) ms。",
-                en: "Average HRV rose by \(delta) ms in the second half."
+                zhHans: "最近的 HRV 比前一阵高了 \(delta) ms。",
+                zhHant: "最近的 HRV 比前一陣高了 \(delta) ms。",
+                en: "Lately your HRV is \(delta) ms higher than before."
             ))
         } else if let rhrShift, rhrShift <= -2 {
             let delta = Fmt.int(-rhrShift)
             sentences.append(L10n.pick(
-                zhHans: "静息心率比前半段降了 \(delta) bpm。",
-                zhHant: "靜息心率比前半段降了 \(delta) bpm。",
-                en: "Resting heart rate dropped by \(delta) bpm compared to the first half."
+                zhHans: "最近静息心率比前一阵低了 \(delta) bpm。",
+                zhHant: "最近靜息心率比前一陣低了 \(delta) bpm。",
+                en: "Lately your resting heart rate is \(delta) bpm lower than before."
             ))
         }
         return Verdict(title: title, summary: L10n.sentenceJoin(sentences))
@@ -551,14 +551,14 @@ enum BodyPatterns {
                 // 全中时不说「15 次里有 15 次」这种绕口的话
                 detail: nextDayFair == nextDayTotal
                     ? L10n.pick(
-                        zhHans: "练完的 \(nextDayTotal) 次，第二天都还是晴或多云，恢复和负荷很合拍。",
-                        zhHant: "練完的 \(nextDayTotal) 次，隔天都還是晴或多雲，恢復和負荷很合拍。",
-                        en: "After all \(nextDayTotal) sessions, the next day stayed fair — load and recovery are well matched."
+                        zhHans: "练完的 \(nextDayTotal) 次，第二天都还是晴或多云。",
+                        zhHant: "練完的 \(nextDayTotal) 次，隔天都還是晴或多雲。",
+                        en: "After all \(nextDayTotal) sessions, the next day stayed fair."
                     )
                     : L10n.pick(
-                        zhHans: "练完的 \(nextDayTotal) 次里，有 \(nextDayFair) 次第二天依然保持晴或多云，恢复和负荷很合拍。",
-                        zhHant: "練完的 \(nextDayTotal) 次裡，有 \(nextDayFair) 次隔天依然保持晴或多雲，恢復和負荷很合拍。",
-                        en: "After \(nextDayTotal) sessions, you stayed fair on \(nextDayFair) next mornings — load and recovery are well matched."
+                        zhHans: "练完的 \(nextDayTotal) 次里，有 \(nextDayFair) 次第二天还是晴或多云。",
+                        zhHant: "練完的 \(nextDayTotal) 次裡，有 \(nextDayFair) 次隔天還是晴或多雲。",
+                        en: "After \(nextDayTotal) sessions, \(nextDayFair) next days stayed fair."
                     ),
                 isCaution: false
             )
@@ -602,9 +602,9 @@ enum BodyPatterns {
                         en: "HRV is trending upward"
                     ),
                     detail: L10n.pick(
-                        zhHans: "后半段均值比前半段高了 \(delta) ms，身体的恢复底子正在变好。",
-                        zhHant: "後半段均值比前半段高了 \(delta) ms，身體的恢復底子正在變好。",
-                        en: "Second-half average is \(delta) ms higher than the first half — your recovery base is getting stronger."
+                        zhHans: "最近比前一阵高了 \(delta) ms，恢复底子在变好。",
+                        zhHant: "最近比前一陣高了 \(delta) ms，恢復底子在變好。",
+                        en: "It's \(delta) ms higher than before — your recovery base is getting stronger."
                     ),
                     isCaution: false
                 )
@@ -616,14 +616,14 @@ enum BodyPatterns {
                     topic: .hrvDropping,
                     icon: "waveform.path.ecg",
                     title: L10n.pick(
-                        zhHans: "HRV 比前半段低了一截",
-                        zhHant: "HRV 比前半段低了一截",
-                        en: "HRV dipped below the first half"
+                        zhHans: "HRV 最近低了一截",
+                        zhHant: "HRV 最近低了一截",
+                        en: "HRV has dipped lately"
                     ),
                     detail: L10n.pick(
-                        zhHans: "后半段均值下降了 \(delta) ms，最近累积的疲劳还没完全散开。",
-                        zhHant: "後半段均值下降了 \(delta) ms，最近累積的疲勞還沒完全散開。",
-                        en: "Second-half average is down by \(delta) ms, suggesting recent fatigue hasn't fully cleared."
+                        zhHans: "比前一阵低了 \(delta) ms，最近攒下的累还没散开。",
+                        zhHant: "比前一陣低了 \(delta) ms，最近攢下的累還沒散開。",
+                        en: "It's \(delta) ms lower than before — recent fatigue hasn't fully cleared."
                     ),
                     isCaution: true
                 )
@@ -643,9 +643,9 @@ enum BodyPatterns {
                         en: "Resting heart rate is trending lower"
                     ),
                     detail: L10n.pick(
-                        zhHans: "后半段均值比前半段低了 \(delta) bpm，心肺恢复状态不错。",
-                        zhHant: "後半段均值比前半段低了 \(delta) bpm，心肺恢復狀態不錯。",
-                        en: "Second-half average dropped by \(delta) bpm, a good sign for cardiovascular recovery."
+                        zhHans: "最近比前一阵低了 \(delta) bpm，心脏更省力了。",
+                        zhHant: "最近比前一陣低了 \(delta) bpm，心臟更省力了。",
+                        en: "It's \(delta) bpm lower than before — your heart is working more easily."
                     ),
                     isCaution: false
                 )
@@ -662,9 +662,9 @@ enum BodyPatterns {
                         en: "Resting heart rate has been running high"
                     ),
                     detail: L10n.pick(
-                        zhHans: "后半段均值比前半段高了 \(delta) bpm，身体在承受额外压力。",
-                        zhHant: "後半段均值比前半段高了 \(delta) bpm，身體在承受額外壓力。",
-                        en: "Second-half average is up by \(delta) bpm — your body is carrying extra strain."
+                        zhHans: "比前一阵高了 \(delta) bpm，身体在扛事，多留点休息。",
+                        zhHant: "比前一陣高了 \(delta) bpm，身體在扛事，多留點休息。",
+                        en: "It's \(delta) bpm higher than before — your body is dealing with something. Leave room to rest."
                     ),
                     isCaution: true
                 )

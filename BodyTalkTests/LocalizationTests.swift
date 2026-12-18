@@ -215,7 +215,7 @@ struct LocalizationTests {
     @Test func dollVoiceAndEasterEggLocalizeToEnglishAndTraditionalChinese() {
         AppLanguage.withOverride(.en) {
             let msg = DollVoice.result(of: .mood(.low), before: .sunny, after: .sunny, isSimplified: false, actionChanged: true)
-            #expect(msg?.contains("Mood doesn't change the weather") == true)
+            #expect(msg?.contains("swapped today to something light") == true)
             let t = DollVoice.readingTime("Short English sentence here.")
             #expect(t == 3.5)
             let anniv = DollEasterEgg.anniversary(since: makeDate(2026, 11, 1), today: makeDate(2026, 11, 7), calendar: calendar)

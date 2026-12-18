@@ -412,7 +412,7 @@ final class AskViewModel {
         saveSession()
         loadOptions()
         if applying && !saved {
-            note = L10n.pick(zhHans: "安排刚变过，请重新排一次。", zhHant: "安排剛變過，請重新排一次。", en: "Your plan just changed. Please plan again.")
+            note = L10n.pick(zhHans: "安排刚变过，再排一次吧。", zhHant: "安排剛變過，再排一次吧。", en: "Your plan just changed. Try again.")
         }
     }
 
