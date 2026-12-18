@@ -1,3 +1,4 @@
+import Synchronization
 import SwiftUI
 import WidgetKit
 
@@ -705,27 +706,14 @@ enum Outfit: Equatable, Sendable {
         }
         #endif
         let day = Calendar.current.startOfDay(for: date)
-        return cache.value(for: day) { on(day) }
-    }
-
-    /// 动着的偶人每帧都重画：农历一天只算一次
-    private static let cache = DayCache()
-
-    private final class DayCache: @unchecked Sendable {
-        private let lock = NSLock()
-        private var day: Date?
-        private var outfit: Outfit?
-
-        func value(for day: Date, compute: () -> Outfit?) -> Outfit? {
-            lock.withLock {
-                if self.day != day {
-                    self.day = day
-                    outfit = compute()
-                }
-                return outfit
-            }
+        return cache.withLock { cached in
+            if cached.day != day { cached = (day, on(day)) }
+            return cached.outfit
         }
     }
+
+    /// 动着的偶人每帧都重画：农历一天只算一次。现在只在视图里取，但它是全局的静态缓存，编译器要求线程安全，所以放在锁里
+    private static let cache = Mutex<(day: Date?, outfit: Outfit?)>((nil, nil))
 
     /// 读屏念的装扮
     var accessibilityDescription: String {
@@ -806,7 +794,7 @@ struct SpeechBubble: Shape {
 }
 
 /// 会动的偶人：手臂角度、视线和围巾偏角可以做动画（每帧按插值重画）。只在 AnimatedDoll 里用
-private struct MovingDoll: View, @preconcurrency Animatable {
+private struct MovingDoll: View, Animatable {
     let pose: DollView.Pose
     let size: CGFloat
     let expression: DollView.Expression
@@ -818,7 +806,7 @@ private struct MovingDoll: View, @preconcurrency Animatable {
     var hatLift: Double
     var hatWobble: Double
 
-    var animatableData: AnimatablePair<
+    nonisolated var animatableData: AnimatablePair<
         AnimatablePair<AnimatablePair<Double, Double>, Double>,
         AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>>
     > {

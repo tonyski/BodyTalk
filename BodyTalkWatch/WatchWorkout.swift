@@ -1,5 +1,5 @@
 import Foundation
-@preconcurrency import HealthKit
+import HealthKit
 import Observation
 import WatchKit
 

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// 给人看、给模型看的数字和日期格式，全 App 共用一套。
 enum Fmt {
@@ -18,13 +19,13 @@ enum Fmt {
 
     /// 给机器、缓存 Key、JSON 协议用的固定 ISO 日期（`yyyy-MM-dd`），永远使用公历与 `en_US_POSIX`。
     static func isoDate(_ date: Date, timeZone: TimeZone = .current) -> String {
-        formatterCache.string(from: date, format: "yyyy-MM-dd", localeID: "en_US_POSIX", timeZone: timeZone)
+        formatted(date, format: "yyyy-MM-dd", localeID: "en_US_POSIX", timeZone: timeZone)
     }
 
     /// 按公历与当前 App 语言格式化日期。`format` 例如 `"M/d EEE"`、`"EEEE"`、`"HH:mm"`。
     /// `timeZone` 默认跟系统走；传入的日历带自己时区时（如测试固定东八区）要一并传进来，否则几点几分会对不上。
     static func date(_ date: Date, _ format: String, timeZone: TimeZone = .current) -> String {
-        formatterCache.string(from: date, format: format, localeID: L10n.locale.identifier, timeZone: timeZone)
+        formatted(date, format: format, localeID: L10n.locale.identifier, timeZone: timeZone)
     }
 
     /// 中文换行只在标点后面断：短分句（「还剩 2 天。」）里加不换行的连接符，不会断成「还 / 剩 2 天」。
@@ -75,8 +76,8 @@ enum Fmt {
 
     /// 按 ICU 本地化日期模板格式化（无需为每种语言手写 `dateFormat` 顺序与标点）。
     static func localized(_ date: Date, template: String, timeZone: TimeZone = .current) -> String {
-        formatterCache.string(
-            from: date,
+        formatted(
+            date,
             format: template,
             isTemplate: true,
             localeID: L10n.locale.identifier,
@@ -84,41 +85,36 @@ enum Fmt {
         )
     }
 
-    private static let formatterCache = DateFormatterCache()
+    private struct FormatterKey: Hashable {
+        let format: String
+        let isTemplate: Bool
+        let localeID: String
+        let timeZone: TimeZone
+    }
 
-    /// 线程安全的 DateFormatter 缓存：避免在列表滚动与翻页重绘里反复初始化 ICU 格式器。
-    private final class DateFormatterCache: @unchecked Sendable {
-        private struct Key: Hashable {
-            let format: String
-            let isTemplate: Bool
-            let localeID: String
-            let timeZone: TimeZone
-        }
+    /// DateFormatter 缓存：避免在列表滚动与翻页重绘里反复初始化 ICU 格式器。各线程都会格式化日期，所以放在锁里
+    private static let formatters = Mutex<[FormatterKey: DateFormatter]>([:])
 
-        private let lock = NSLock()
-        private var cache: [Key: DateFormatter] = [:]
-
-        func string(
-            from date: Date, format: String, isTemplate: Bool = false, localeID: String, timeZone: TimeZone
-        ) -> String {
-            let key = Key(format: format, isTemplate: isTemplate, localeID: localeID, timeZone: timeZone)
-            return lock.withLock {
-                if let cached = cache[key] {
-                    return cached.string(from: date)
-                }
-                if cache.count >= 96 { cache.removeAll(keepingCapacity: true) }
-                let formatter = DateFormatter()
-                formatter.calendar = Calendar(identifier: .gregorian)
-                formatter.timeZone = timeZone
-                formatter.locale = Locale(identifier: localeID)
-                if isTemplate {
-                    formatter.setLocalizedDateFormatFromTemplate(format)
-                } else {
-                    formatter.dateFormat = format
-                }
-                cache[key] = formatter
-                return formatter.string(from: date)
+    private static func formatted(
+        _ date: Date, format: String, isTemplate: Bool = false, localeID: String, timeZone: TimeZone
+    ) -> String {
+        let key = FormatterKey(format: format, isTemplate: isTemplate, localeID: localeID, timeZone: timeZone)
+        return formatters.withLock { cache in
+            if let cached = cache[key] {
+                return cached.string(from: date)
             }
+            if cache.count >= 96 { cache.removeAll(keepingCapacity: true) }
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = timeZone
+            formatter.locale = Locale(identifier: localeID)
+            if isTemplate {
+                formatter.setLocalizedDateFormatFromTemplate(format)
+            } else {
+                formatter.dateFormat = format
+            }
+            cache[key] = formatter
+            return formatter.string(from: date)
         }
     }
 

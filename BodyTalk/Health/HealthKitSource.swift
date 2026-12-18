@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import Synchronization
 import UIKit
 
 protocol HealthDataSource: Sendable {
@@ -451,40 +452,36 @@ private actor RefreshGate {
 }
 
 /// 存当前那批后台监听。注册可能来自启动、授权和退出演示，加锁保证不会两批同时留着
-private final class ObserverRegistry: @unchecked Sendable {
+private final class ObserverRegistry: Sendable {
     struct Batch {
         let store: HKHealthStore
         let queries: [HKObserverQuery]
     }
 
-    private let lock = NSLock()
-    private var current: Batch?
+    private let current = Mutex<Batch?>(nil)
 
     func take() -> Batch? {
-        lock.withLock {
-            defer { current = nil }
-            return current
+        current.withLock { batch in
+            defer { batch = nil }
+            return batch
         }
     }
 
-    func put(_ batch: Batch) {
-        lock.withLock { current = batch }
+    func put(_ batch: sending Batch) {
+        current.withLock { $0 = batch }
     }
 }
 
 /// 每个监听的第一次回调是注册时系统自动给的那一次
-private final class FirstCallback: @unchecked Sendable {
-    private let lock = NSLock()
-    private var pending = true
+private final class FirstCallback: Sendable {
+    private let pending = Atomic(true)
 
     func take() -> Bool {
-        lock.withLock {
-            defer { pending = false }
-            return pending
-        }
+        pending.exchange(false, ordering: .relaxed)
     }
 }
 
+/// HealthKit 给的 completion 没标 Sendable，但系统允许在任何线程调；包一层才能带进 Task
 private struct CompletionBox: @unchecked Sendable {
     private let handler: () -> Void
 
