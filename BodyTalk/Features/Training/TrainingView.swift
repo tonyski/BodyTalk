@@ -126,7 +126,7 @@ struct TrainingView: View {
         .onSettingsPaper()
         .sensoryFeedback(.selection, trigger: chipTaps)
         .onChange(of: goal) { saveMemory() }
-        .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
+        .onChange(of: selectedLimits) { saveMemory() }
     }
 
     // MARK: - 三组点选
@@ -246,12 +246,9 @@ struct TrainingView: View {
 
     // MARK: - 存储
 
-    private func saveMemory(discardCopy: Bool = false) {
+    /// 只存偏好；伤病变了要重写今天那句话，由训练页在面板收起时交给主模型
+    private func saveMemory() {
         SharedStore.saveMemory(currentMemory)
-        if discardCopy {
-            let today = Calendar.current.startOfDay(for: Date())
-            SharedStore.discardCopy(on: today, demo: TodayPipeline.isDemo)
-        }
     }
 
     // MARK: - 伤病多选解析与拼接（兼容旧版自由文本）

@@ -185,7 +185,6 @@ struct RecordsPage: View {
                     weather: model.snapshot?.summary.weather,
                     mood: model.snapshot?.summary.mood,
                     isEvening: model.isEvening,
-                    planProgress: model.planWithProgress,
                     onViewPlan: {
                         Task { await model.load() }
                         sheet = nil

@@ -13,9 +13,6 @@ import Observation
 actor CloudSync: CKSyncEngineDelegate {
     static let shared = CloudSync()
 
-    /// 合并了云端数据、本地文件变了：首页等重读一遍
-    static let didApplyRemote = Notification.Name("CloudSync.didApplyRemote")
-
     static let containerID = "iCloud.com.bodytalk.app"
     private static let zoneID = CKRecordZone.ID(zoneName: "BodyTalk")
     private static let recordType = "Blob"
@@ -216,7 +213,7 @@ actor CloudSync: CKSyncEngineDelegate {
             }
             ledger.accountID = account
             saveLedger()
-            await MainActor.run { NotificationCenter.default.post(name: Self.didApplyRemote, object: nil) }
+            await MainActor.run { NotificationCenter.default.post(name: Outputs.dataDidChange, object: nil) }
             restart()
             return
         }
@@ -421,7 +418,7 @@ actor CloudSync: CKSyncEngineDelegate {
         saveLedger()
         scheduleUpload()
         if changed {
-            await MainActor.run { NotificationCenter.default.post(name: Self.didApplyRemote, object: nil) }
+            await MainActor.run { NotificationCenter.default.post(name: Outputs.dataDidChange, object: nil) }
         }
     }
 

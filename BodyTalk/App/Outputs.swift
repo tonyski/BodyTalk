@@ -69,14 +69,15 @@ enum Outputs {
         return WatchAction(sport: sport, minutes: plan.adjustedMinutes)
     }
 
-    /// 「健康」里来了新数据、App 正开在前面：首页重读一遍（顺带更新小组件和推送）
-    static let healthDidChange = Notification.Name("BodyTalk.healthDidChange")
+    /// 本地数据在 App 外面变了：「健康」来了新数据、手表回传了记录、推送上答了体感、iCloud 合并了云端。
+    /// App 正开在前面时首页重读一遍（顺带更新小组件和推送）
+    static let dataDidChange = Notification.Name("BodyTalk.dataDidChange")
 
     /// 「健康」的后台监听回调：App 开在前面时交给首页重读，界面跟着更新，也只算一遍；不在前面时在后台重算
     @MainActor
     static func healthChanged() async {
         if UIApplication.shared.applicationState == .active {
-            NotificationCenter.default.post(name: healthDidChange, object: nil)
+            NotificationCenter.default.post(name: dataDidChange, object: nil)
         } else {
             await refreshInBackground()
         }
@@ -158,8 +159,6 @@ enum MorningNotifier {
     static let openWeekNotification = Notification.Name("BodyTalk.openWeek")
     /// 在推送上点了「累」：打开 App 后照首页的样子记下，接着问「怎么了？」
     static let answerTiredNotification = Notification.Name("BodyTalk.answerTired")
-    /// 在推送上点了「精神」「一般」、App 正开着：首页重读一遍
-    static let didRecordFeeling = Notification.Name("BodyTalk.didRecordFeeling")
 
     private static let enabledKey = "notify.enabled"
     private static let hourKey = "notify.hour"
@@ -226,7 +225,7 @@ enum MorningNotifier {
     static func recordFeeling(_ feeling: Feeling, now: Date = Date()) async {
         SharedStore.recordFeeling(feeling, at: now)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: morningIDs)
-        NotificationCenter.default.post(name: didRecordFeeling, object: nil)
+        NotificationCenter.default.post(name: Outputs.dataDidChange, object: nil)
         guard !TodayPipeline.isDemo, UIApplication.shared.applicationState != .active else { return }
         await Outputs.refreshInBackground()
     }

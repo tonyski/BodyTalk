@@ -114,10 +114,6 @@ enum BodyPatterns {
             if tired { list.append(.feeling) }
             return list
         }
-
-        var causeLabels: [String] {
-            causes.map(\.label)
-        }
     }
 
     static func flags(

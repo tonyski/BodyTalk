@@ -29,22 +29,8 @@ struct BodyTalkApp: App {
         WindowGroup {
             // 三页左右滑：记录（过去）· 今天 · 训练（未来）；设置、对话、详情从今天这一页进入
             HomePager(model: today)
-                .onReceive(NotificationCenter.default.publisher(for: WatchSync.didImportRecord)) { _ in
-                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
-                    Task { await today.load() }
-                }
-                // 开着 App 时在推送上答了体感：和手表同步来的一样，重读一遍
-                .onReceive(NotificationCenter.default.publisher(for: MorningNotifier.didRecordFeeling)) { _ in
-                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
-                    Task { await today.load() }
-                }
-                // 开着 App 时手表把新的睡眠、训练同步进了「健康」：重读一遍，首页跟着更新
-                .onReceive(NotificationCenter.default.publisher(for: Outputs.healthDidChange)) { _ in
-                    guard scenePhase == .active, !TodayPipeline.isDemo else { return }
-                    Task { await today.load() }
-                }
-                // iCloud 拉到了别的设备（或重装前）的数据并写回了本地：重读一遍
-                .onReceive(NotificationCenter.default.publisher(for: CloudSync.didApplyRemote)) { _ in
+                // 开着 App 时数据在外面变了（「健康」、手表、推送上答体感、iCloud）：重读一遍，首页跟着更新
+                .onReceive(NotificationCenter.default.publisher(for: Outputs.dataDidChange)) { _ in
                     guard scenePhase == .active, !TodayPipeline.isDemo else { return }
                     Task { await today.load() }
                 }

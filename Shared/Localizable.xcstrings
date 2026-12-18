@@ -108,29 +108,6 @@
     "%@ km" : {
 
 },
-    "%@ 分钟" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ min"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 分钟"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 分鐘"
-          }
-        }
-      }
-    },
     "%@/%@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2132,29 +2109,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已經有裝置？去「健康」裡檢查權限"
-          }
-        }
-      }
-    },
-    "已经连着 %@ 天雷雨了。身体不舒服的话，去看看医生。" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Storm days in a row. If you’re feeling unwell, please see a doctor."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已经连着 %@ 天雷雨了。身体不舒服的话，去看看医生。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已經連著 %@ 天雷雨了。身體不舒服的話，去看看醫生。"
           }
         }
       }

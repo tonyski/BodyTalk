@@ -385,22 +385,6 @@ struct WeekPlan: Codable, Sendable, Equatable {
         return WeekPlan(items: next, createdAt: createdAt)
     }
 
-    /// 标记或取消某一天的「练完了」状态（只改内存里的进度，存的是每日记录 `DayRecord.markedDone`）。
-    func marking(_ date: Date, done: Bool, calendar: Calendar = .current) -> WeekPlan {
-        let key = DayKey(date, calendar: calendar)
-        let next = items.map { item -> PlanItem in
-            var item = item
-            if item.resolvedDayKey(in: calendar) == key {
-                var progress = item.progress ?? PlanItem.Progress()
-                progress.markedDone = done
-                progress.trained = done
-                item.progress = progress
-            }
-            return item
-        }
-        return WeekPlan(items: next, createdAt: createdAt)
-    }
-
     // MARK: 解析模型给的安排
 
     enum ParseError: Error, Equatable {

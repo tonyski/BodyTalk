@@ -400,18 +400,6 @@ struct PlanTests {
         #expect(turnedToRest.items[1].sport == nil)
     }
 
-    @Test func markingSingleDayUpdatesDoneState() {
-        let plan = WeekPlan(items: [
-            PlanItem(date: day(0), title: "节奏跑", minutes: 40, intensity: .moderate, sport: .running),
-            PlanItem(date: day(1), title: "全身力量", minutes: 45, intensity: .moderate, sport: .strength),
-        ], createdAt: today)
-        let marked = plan.marking(day(0), done: true, calendar: calendar)
-        #expect(marked.items[0].isDone == true)
-        #expect(marked.items[1].isDone == false)
-        let unmarked = marked.marking(day(0), done: false, calendar: calendar)
-        #expect(unmarked.items[0].isDone == false)
-    }
-
     @Test func profileCustomSportsMapToCategoriesAndKeepNames() throws {
         let profile = Profile(sports: [.running], custom: [" 跳绳 ", "登山", "跳绳", ""])
         #expect(profile.custom == ["跳绳", "登山"])

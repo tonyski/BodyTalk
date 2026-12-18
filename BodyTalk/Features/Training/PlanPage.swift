@@ -8,7 +8,7 @@ struct PlanPage: View {
     /// HomePager 打开周日来信前递增，单向收起本页弹窗并清掉排队中的 nextSheet
     var dismissSheetRequest = 0
 
-    @State private var plan: WeekPlan?
+    private var plan: WeekPlan? { model.plan }
     @State private var memory = UserMemory()
     @State private var profile: Profile?
     @State private var sheet: PlanSheet?
@@ -186,11 +186,7 @@ struct PlanPage: View {
     /// 跟着数据、翻页、弹窗状态同步本页的状态（从 body 拆出来，修饰链太长编译器推不动类型）
     private func stateSync(_ content: some View) -> some View {
         content
-            .onAppear {
-                plan = model.plan
-                reloadPreferences()
-            }
-            .onChange(of: model.plan) { _, latest in plan = latest }
+            .onAppear { reloadPreferences() }
             .onChange(of: model.updatedAt) { reloadPreferences() }
             .onChange(of: model.demoScenarioRevision) {
                 cancelPlanGeneration()
@@ -535,8 +531,7 @@ struct PlanPage: View {
                 reviewedWorkoutID: review.workoutID,
                 weather: model.snapshot?.summary.weather,
                 mood: model.snapshot?.summary.mood,
-                isEvening: model.isEvening,
-                planProgress: model.planWithProgress
+                isEvening: model.isEvening
             )
         }
     }
@@ -883,7 +878,7 @@ struct PlanPage: View {
         ) {
             guard let current = plan else { return }
             planNote = nil
-            commitPlan(current.swapping(today, with: move.date), discardTodayCopy: true)
+            commitPlan(current.swapping(today, with: move.date), rewritesToday: true)
         }
     }
 
@@ -1471,10 +1466,7 @@ struct PlanPage: View {
         // 这周还没排：首页照比赛计划说（`PlanService.today` 兜底），定、改、取消后让首页跟着换；
         // 今天要跑的那次变了，今天那句话也重写，和改安排时一样
         guard plan != nil else {
-            if PlanService.activeRace()?.item(on: todayKey) != runToday {
-                SharedStore.discardCopy(on: today, demo: model.isDemo)
-            }
-            Task { await model.load() }
+            model.afterLocalChange(rewritesToday: PlanService.activeRace()?.item(on: todayKey) != runToday)
             return
         }
         guard !isGeneratingPlan, saved != nil || hasRaceDayAhead else { return }
@@ -1533,6 +1525,12 @@ struct PlanPage: View {
         profile = latestProfile
         memory = latestMemory
         if wasProfile { reloadPreferences() }
+        // 偏好改了：放在下面两个提前返回之前，收起时正好有预览排着队也不漏
+        if preferenceChanged {
+            if plan != nil { preferencesChanged = true }
+            // 伤病变了，今天那句话要重写
+            model.afterLocalChange(rewritesToday: latestMemory.limits != memoryBeforeEdit.limits)
+        }
 
         // 预览卡点「取消」或下滑收起：这次的调整不用了
         if case .preview = dismissed { preview = nil }
@@ -1554,17 +1552,12 @@ struct PlanPage: View {
             return
         }
 
-        if plan != nil, preferenceChanged {
-            preferencesChanged = true
-        }
         // builder / dayEditor / recentWorkouts 在保存或切换时已各自触发刷新，取消或只读浏览不再重复查 HealthKit
-        if wasAsk || preferenceChanged {
-            Task { await model.load() }
-        }
+        if wasAsk { Task { await model.load() } }
     }
 
+    /// 调用方紧接着都会存安排、作废今天那句话，这里只记下选择
     private func saveBuilderSelection(sports: [Profile.Sport], customSports: [String], days: Int) {
-        let demo = model.isDemo
         let normalized = Profile.normalized(sports)
         // 「安排这周」里选的就是常练的类型（训练偏好里不再单独选）：每次排都记下。
         // 没选过、又原样用了按记录推断的那几样：不存，下回照样按最近练的推断
@@ -1572,11 +1565,7 @@ struct PlanPage: View {
         let unchanged = current.map { Profile.normalized($0.sports) == normalized && $0.custom == Profile.cleaned(customSports) }
             ?? (normalized == builderInitialSports && customSports.isEmpty)
         if !unchanged {
-            let previous = SharedStore.effectiveSportsDescription(demo: demo)
             SharedStore.saveProfile(normalized.isEmpty && customSports.isEmpty ? nil : Profile(sports: normalized, custom: customSports))
-            if SharedStore.effectiveSportsDescription(demo: demo) != previous {
-                SharedStore.discardCopy(on: today, demo: demo)
-            }
         }
         SharedStore.saveMemory(SharedStore.loadMemory().merging(goal: nil, daysPerWeek: days, limits: nil))
         reloadPreferences()
@@ -1700,17 +1689,15 @@ struct PlanPage: View {
 
     private func applyDraft(_ draft: PlanDraft, request: PlanRequest) {
         preview = nil
-        guard let applied = PlanService.apply(draft, demo: model.isDemo, progress: model.planWithProgress) else {
+        guard model.saveDraft(draft) else {
             planNote = L10n.pick(zhHans: "安排有更新，请重新排一次。", zhHant: "安排有更新，請重新排一次。", en: "Your plan changed. Please plan again.")
             return
         }
         if request.adjustment == nil {
             saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
         }
-        plan = applied
         planNote = draft.note
         preferencesChanged = false
-        Task { await model.load() }
     }
 
     private func canMark(_ item: PlanItem, weathers: [Date: Weather]) -> Bool {
@@ -1731,51 +1718,38 @@ struct PlanPage: View {
         markable && !item.trained && item.recordedMinutes == nil && item.resolvedSport != .mobility
     }
 
-    /// 统一落盘、更新动画并通知主模型刷新，避免每个修改操作重复同一套收尾逻辑
-    private func commitPlan(_ next: WeekPlan?, discardTodayCopy: Bool, animated: Bool = true) {
-        let demo = model.isDemo
-        SharedStore.savePlan(next, demo: demo)
-        if discardTodayCopy {
-            SharedStore.discardCopy(on: today, demo: demo)
+    /// 存安排交给主模型（落盘、作废那句话、重算都在那里），这里只管动画
+    private func commitPlan(_ next: WeekPlan?, rewritesToday: Bool, done: (date: Date, value: Bool)? = nil) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            model.savePlan(next, rewritesToday: rewritesToday, done: done)
         }
-        if animated, !reduceMotion {
-            withAnimation(.easeInOut(duration: 0.2)) { plan = next }
-        } else {
-            plan = next
-        }
-        Task { await model.load() }
     }
 
     private func updateDay(_ date: Date, with draft: PlanItem.Draft, toggleDone: Bool = false) {
         guard let current = plan else { return }
         planNote = nil
-        let updated = applyingDoneToggle(current.replacing(date, with: draft), on: date, from: current, toggle: toggleDone)
-        commitPlan(updated, discardTodayCopy: date == today)
+        commitPlan(current.replacing(date, with: draft), rewritesToday: date == today,
+                   done: doneToggle(on: date, in: current, toggle: toggleDone))
     }
 
     private func updateAndSwap(_ source: Date, with target: Date, draft: PlanItem.Draft, toggleDone: Bool = false) {
         guard let current = plan else { return }
         planNote = nil
-        let swapped = current.replacing(source, with: draft).swapping(source, with: target)
-        let updated = applyingDoneToggle(swapped, on: source, from: current, toggle: toggleDone)
-        commitPlan(updated, discardTodayCopy: source == today || target == today)
+        commitPlan(current.replacing(source, with: draft).swapping(source, with: target),
+                   rewritesToday: source == today || target == today,
+                   done: doneToggle(on: source, in: current, toggle: toggleDone))
     }
 
-    /// 编辑卡里切过「练完」：练没练记在当天（DayRecord），安排里同步标上
-    private func applyingDoneToggle(_ plan: WeekPlan, on date: Date, from original: WeekPlan, toggle: Bool) -> WeekPlan {
-        guard toggle, let existing = original.item(on: date) else { return plan }
-        let done = !existing.trained
-        SharedStore.update(date, demo: model.isDemo) { $0.markedDone = done }
-        return plan.marking(date, done: done)
+    /// 编辑卡里切过「练完」：那天的练没练反过来
+    private func doneToggle(on date: Date, in plan: WeekPlan, toggle: Bool) -> (date: Date, value: Bool)? {
+        guard toggle, let item = plan.item(on: date) else { return nil }
+        return (date, !item.trained)
     }
 
     private func toggleMarked(_ item: PlanItem) {
         let done = !item.trained
-        markDoneUsed = true
         if done { markSuccessCount += 1 } else { markUnmarkCount += 1 }
-        SharedStore.update(item.date, demo: model.isDemo) { $0.markedDone = done }
-        guard let current = plan else { return }
-        commitPlan(current.marking(item.date, done: done), discardTodayCopy: false, animated: false)
+        model.setDone(done, on: item.date)
     }
 
     private func makeTemplatePlan(_ request: PlanRequest, note: String? = nil) {
@@ -1809,7 +1783,7 @@ struct PlanPage: View {
                     preview = (draft, request)
                 } else {
                     saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
-                    commitPlan(model.planWithProgress(draft.plan), discardTodayCopy: true)
+                    commitPlan(draft.plan, rewritesToday: true)
                 }
             } catch PlanDraft.ValidationError.stormNeedsRest {
                 planNote = L10n.pick(zhHans: "今天雷雨，先休息。可以少排一天训练。",
@@ -1836,14 +1810,14 @@ struct PlanPage: View {
             avoidHard: hasLimits
         )
         saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
-        commitPlan(model.planWithProgress(made), discardTodayCopy: true)
+        commitPlan(made, rewritesToday: true)
     }
 
     private func deletePlan() {
         cancelPlanGeneration()
         clearPendingResult()
         preferencesChanged = false
-        commitPlan(nil, discardTodayCopy: true)
+        commitPlan(nil, rewritesToday: true)
     }
 
     /// 「这周怎么调」里让偶人调的只有两种：按今天的状态重排、整体轻一点。
