@@ -10,7 +10,6 @@ struct DayPlanEditorSheet: View {
     private static let minuteRange = 10...120
 
     let item: PlanItem
-    let adjustedNote: String?
     /// 这天按天气、身体状况被改成了休息：「休息」那张卡标「建议」
     let suggestsRest: Bool
     let canMark: Bool
@@ -39,7 +38,6 @@ struct DayPlanEditorSheet: View {
 
     init(
         item: PlanItem,
-        adjustedNote: String?,
         suggestsRest: Bool,
         canMark: Bool,
         swapTargets: [PlanItem],
@@ -48,7 +46,6 @@ struct DayPlanEditorSheet: View {
         onSwapWith: @escaping (_ targetDate: Date, _ draft: PlanItem.Draft, _ markedDoneChanged: Bool) -> Void
     ) {
         self.item = item
-        self.adjustedNote = adjustedNote
         self.suggestsRest = suggestsRest
         self.canMark = canMark
         self.swapTargets = swapTargets
@@ -103,28 +100,12 @@ struct DayPlanEditorSheet: View {
         swapDate.flatMap { date in swapTargets.first { $0.date == date } }
     }
 
-    /// 标题下一行：这天已经发生的事（按状态调过、记到了训练）
-    private var noteText: String? {
-        var parts: [String] = []
-        if let adjustedNote {
-            parts.append(L10n.pick(zhHans: "已按状态调整：\(adjustedNote)", zhHant: "已按狀態調整：\(adjustedNote)",
-                                   en: "Adjusted: \(adjustedNote)"))
-        }
-        if let detail = item.recordedDetail {
-            parts.append(item.recordedIsManual == true
-                ? L10n.pick(zhHans: "记了 \(detail)", zhHant: "記了 \(detail)", en: "Logged \(detail)")
-                : L10n.pick(zhHans: "「健康」记到 \(detail)", zhHant: "「健康」記到 \(detail)", en: "Health logged \(detail)"))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: L10n.isEnglish ? " · " : "；")
-    }
-
     // MARK: - 界面
 
     var body: some View {
         FittedSheet(
             // 和单日详情同一种「12月17日」写法；右边还有「标记练完」，最近三天省掉星期，小屏也是一行
             title: RecordsFormat.dayLabel(item.date, today: Calendar.current.startOfDay(for: Date())),
-            subtitle: noteText,
             closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
             spacing: 14,
             initialHeight: 440
@@ -153,18 +134,21 @@ struct DayPlanEditorSheet: View {
             onSave(draft, true)
             dismiss()
         } label: {
-            // 和顶栏其他小胶囊同高同底；练完了换成绿色实底
-            Label(isDone ? "已练完" : "标记练完",
-                  systemImage: isDone ? "checkmark.circle.fill" : "checkmark.circle")
+            // 和顶栏其他小胶囊（「编辑」）同高同底；练完了只把对勾换成实心绿，和周卡那一行的绿勾一样，
+            // 不整颗刷绿：它是次要操作（再点是取消），不抢底下「保存」的主次
+            Label {
+                Text(LocalizedStringKey(isDone ? "已练完" : "标记练完"))
+            } icon: {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "checkmark.circle")
+                    .foregroundStyle(isDone ? Color.done : .primary)
+            }
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .frame(minHeight: 30)
-                .foregroundStyle(isDone ? Color.onAccent : .primary)
-                .background {
-                    if isDone { Capsule().fill(Color.done) } else { Color.clear.sheetSurface(in: Capsule()) }
-                }
+                .foregroundStyle(.primary)
+                .background { Color.clear.sheetSurface(in: Capsule()) }
                 .frame(minHeight: 44)
                 .contentShape(Capsule())
         }

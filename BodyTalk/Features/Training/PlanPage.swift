@@ -478,7 +478,7 @@ struct PlanPage: View {
             )
         case let .logDay(item):
             let isToday = item.date == today
-            // 今天按天气、状态调过的：标题下写调整后的说法，默认时长也用调整后的分钟数，两边对得上。
+            // 今天按天气、状态调过的：「练了什么」右边写调整后的说法，默认时长也用调整后的分钟数，两边对得上。
             // 改成休息的（没有调整后的时长）照原安排说
             let adjustedToday = isToday
                 ? model.planToday.flatMap { $0.planned.date == item.date && $0.adjustedMinutes != nil ? $0 : nil }
@@ -504,9 +504,6 @@ struct PlanPage: View {
         case let .dayEditor(item):
             DayPlanEditorSheet(
                 item: item,
-                adjustedNote: change(
-                    for: item, weather: weathers[item.date], mood: moodsByDate[item.date],
-                    condition: conditionsByDate[item.date], sport: sport),
                 suggestsRest: suggestsRest(
                     for: item, weather: weathers[item.date], mood: moodsByDate[item.date],
                     condition: conditionsByDate[item.date], sport: sport),
@@ -815,10 +812,27 @@ struct PlanPage: View {
         }
     }
 
-    /// 标题下面的两张轻卡：定了比赛的倒计时，今天刚练完的这一练（或补记入口）。都没有时不占位
-    /// 直接摊进页面的竖排里，不再包一层：都没有时不占位，标题到下面那张卡还是一份间距
+    /// 标题下面的轻卡：定了比赛的倒计时，今天刚练完的这一练（或补记入口）。
+    /// 两条都有时合成一张卡两行，细线和周卡一样，读起来是「比赛进度 + 今天这一次」；
+    /// 只有一条就是单卡，都没有时不占位，标题到下面那张卡还是一份间距
     @ViewBuilder
     private var topCards: some View {
+        if race != nil, todayCard != nil {
+            VStack(spacing: 0) {
+                raceCard
+                cardRowDivider
+                latestWorkoutSection
+            }
+            .environment(\.twoLineCardInGroup, true)
+            .glassCard()
+        } else {
+            raceCard
+            latestWorkoutSection
+        }
+    }
+
+    @ViewBuilder
+    private var raceCard: some View {
         if let race {
             RaceCountdownCard(plan: race, isPaused: raceIsPaused) {
                 // 会员到期也打开计划，开通入口在计划里
@@ -829,7 +843,14 @@ struct PlanPage: View {
                 }
             }
         }
-        latestWorkoutSection
+    }
+
+    /// 卡里一行行之间的细线：周卡和顶上合成的那张共用
+    private var cardRowDivider: some View {
+        Rectangle()
+            .fill(.white.opacity(0.08))
+            .frame(height: 0.5)
+            .padding(.horizontal, 14)
     }
 
     /// 今天的高强度被身体天气或身体状态改掉了：这周后面挑一天挪过去（规则在 `PlanAdjuster.moveTarget`）
@@ -876,16 +897,30 @@ struct PlanPage: View {
         latestReviewableWorkout == nil && needsQuickLogPrompt
     }
 
+    /// 今天那一条挂哪张卡：有没有、挂哪张只在这里定，合不合成一张卡也看它
+    private enum TodayCard {
+        case review(RecentTraining.RecordedWorkout)
+        case quickLog
+    }
+
+    private var todayCard: TodayCard? {
+        if let latest = latestReviewableWorkout { return .review(latest) }
+        return showsQuickLogCard ? .quickLog : nil
+    }
+
     @ViewBuilder
     private var latestWorkoutSection: some View {
-        if let latest = latestReviewableWorkout {
+        switch todayCard {
+        case let .review(latest):
             LatestWorkoutReviewCard(workout: latest) {
                 sheet = .workoutDetail(latest)
             }
-        } else if showsQuickLogCard {
+        case .quickLog:
             QuickLogPromptCard {
                 sheet = .quickLog
             }
+        case nil:
+            EmptyView()
         }
     }
 
@@ -1007,17 +1042,9 @@ struct PlanPage: View {
     ) -> some View {
         VStack(spacing: 0) {
             weekHeader(plan)
-            Rectangle()
-                .fill(.white.opacity(0.08))
-                .frame(height: 0.5)
-                .padding(.horizontal, 14)
+            cardRowDivider
             ForEach(Array(plan.items.enumerated()), id: \.element.id) { index, item in
-                if index > 0 {
-                    Rectangle()
-                        .fill(.white.opacity(0.08))
-                        .frame(height: 0.5)
-                        .padding(.horizontal, 14)
-                }
+                if index > 0 { cardRowDivider }
                 row(
                     item, weather: weathers[item.date], mood: moods[item.date], condition: conditions[item.date],
                     sport: sport, weathers: weathers)
@@ -1044,7 +1071,8 @@ struct PlanPage: View {
                 Text(L10n.pick(
                     zhHans: "排了 \(training.count) 天 · \(minutes) 分钟",
                     zhHant: "排了 \(training.count) 天 · \(minutes) 分鐘",
-                    en: "\(training.count) \(training.count == 1 ? "day" : "days") · \(minutes) min"
+                    // 和页头「1 down, 2 to go」一个口吻：写明是排的，不和完成数混
+                    en: "\(training.count) planned · \(minutes) min"
                 ))
                 .font(.footnote.weight(.medium))
                 .opacity(0.8)
@@ -1280,15 +1308,6 @@ struct PlanPage: View {
                      "hard", "intense", "interval", "heavy", "sprint", "hiit", "deep"]
         }
         return keywords.contains { lower.contains($0) }
-    }
-
-    private func change(
-        for item: PlanItem, weather: Weather?, mood: Mood?, condition: Condition?, sport: Profile.Sport
-    ) -> String? {
-        guard let weather, item.intensity != .rest else { return nil }
-        return adjustedNote(
-            for: PlanAdjuster.adjust(item, weather: weather, mood: mood, condition: condition, sport: sport),
-            weather: weather)
     }
 
     /// 这天按天气、身体状况被改成了休息（单日编辑里给「休息」那张卡标「建议」）
