@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+/// 全 App 唯一的主模型：三页（记录、今天、训练）和各弹窗都读它。
+/// `load()` 走一遍 `TodayPipeline`，拿到今天的天气、每日记录和本周安排；
+/// 页面改每日记录和安排只走下面「改账本和安排」那几个动作。
+/// 例外：问问偶人确认安排直接走 `PlanService.apply`，关掉对话时会重读一遍。
 @MainActor @Observable
 final class TodayViewModel {
     enum Phase: Equatable {
@@ -588,14 +592,45 @@ final class TodayViewModel {
         return WorkoutRecovery.trainedHard(on: day, markedDone: markToday, in: activeWorkouts)
     }
 
-    /// 长按建议：在练完和没练之间切换，记成自己标的（优先于「健康」）。
-    /// 先改本地记录让首页马上变，再刷新一遍让本周安排的进度跟上。不作废那句话：练没练不改天气
-    func toggleMarkedDone() async {
+    // MARK: - 改账本和安排：页面改每日记录和安排只调这几个
+
+    /// 某天练没练，记成自己标的（优先于「健康」）。首页长按、训练页点按都走这里。
+    /// 不作废那句话：练没练不改天气
+    func setDone(_ done: Bool, on date: Date) {
         UserDefaults.standard.set(true, forKey: TrainingDone.usedKey)
-        guard let date = snapshot?.summary.date else { return }
-        let done = !isDoneToday
         days = SharedStore.update(date, demo: isDemo) { $0.markedDone = done }
-        await reloadReusingRaw()
+        afterLocalChange(rewritesToday: false)
+    }
+
+    /// 存这周安排（nil 是清空）。`done` 顺手记下那天练没练（编辑某天时切过「练完」）；
+    /// 今天的安排变了就 `rewritesToday`，那句话作废重写
+    func savePlan(_ next: WeekPlan?, rewritesToday: Bool, done: (date: Date, value: Bool)? = nil) {
+        if let done {
+            days = SharedStore.update(done.date, demo: isDemo) { $0.markedDone = done.value }
+        }
+        SharedStore.savePlan(next, demo: isDemo)
+        afterLocalChange(rewritesToday: rewritesToday)
+    }
+
+    /// 偶人或模板给的安排：能用就存（规则和作废那句话都在 `PlanService.apply`），不能用返回 false
+    func applyDraft(_ draft: PlanDraft) -> Bool {
+        guard PlanService.apply(draft, demo: isDemo) else { return false }
+        afterLocalChange(rewritesToday: false)
+        return true
+    }
+
+    /// 偏好（常练类型、一周几天、目标、伤病、比赛）由各自的面板存好以后调
+    func preferencesDidChange(rewritesToday: Bool) {
+        afterLocalChange(rewritesToday: rewritesToday)
+    }
+
+    /// 本地改动的统一收尾：要的话作废今天那句话，安排马上换上（不等重读），再用刚读过的「健康」数据重算
+    private func afterLocalChange(rewritesToday: Bool) {
+        if rewritesToday {
+            days = SharedStore.update(Calendar.current.startOfDay(for: Date()), demo: isDemo) { $0.discardCopy() }
+        }
+        applyPlan(PlanState(demo: isDemo))
+        Task { await reloadReusingRaw() }
     }
 
     /// 用户说今天的心情。不改天气，但那句话要重写：心情低落时偶人换个说法。
