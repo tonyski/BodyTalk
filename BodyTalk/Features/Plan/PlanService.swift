@@ -177,26 +177,33 @@ enum PlanService {
     }
 
     /// 今天按天气调整后的安排。没有安排、今天没排、或者还出不了天气时是 nil。
+    @MainActor
     static func today(for day: DailySummary) -> PlanAdjuster.Today? {
-        today(for: day, plan: current(now: day.date), sport: SharedStore.effectiveSport(demo: demo))
+        today(for: day, plan: current(now: day.date), race: activeRace(now: day.date),
+              sport: SharedStore.effectiveSport(demo: demo))
     }
 
-    /// 已经读好了安排和主要运动时用这个，不再读盘（主屏每次加载读一次）
-    static func today(for day: DailySummary, plan: WeekPlan?, sport: Profile.Sport) -> PlanAdjuster.Today? {
-        guard let weather = day.weather, let item = plan?.item(on: day.date) else { return nil }
+    /// 已经读好了安排、比赛计划和主要运动时用这个，不再读盘（主屏每次加载读一次）。
+    /// 这周排了就只按排的（比赛那几次已经锁在里面）；还没排这周时，比赛计划这天有一次跑就按它，
+    /// 首页、小组件、推送和偶人那句话都和比赛计划一个说法，不会计划写轻松跑、首页却叫人跑间歇
+    static func today(for day: DailySummary, plan: WeekPlan?, race: GoalPlan?, sport: Profile.Sport) -> PlanAdjuster.Today? {
+        let item = plan != nil ? plan?.item(on: day.date) : race?.item(on: DayKey(day.date))
+        guard let weather = day.weather, let item else { return nil }
         return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, condition: day.trainingCondition, sport: sport)
     }
 
     /// 后台刷新用（主屏在 TodayViewModel.copy 里套，规则同一个 PlanAdjuster.finalCopy）。
+    @MainActor
     static func applied(_ copy: WeatherCopy?, for day: DailySummary) -> WeatherCopy? {
         guard let copy else { return nil }
         let sport = SharedStore.effectiveSport(demo: demo)
-        let plan = today(for: day, plan: current(now: day.date), sport: sport)
+        let plan = today(for: day)
         return PlanAdjuster.finalCopy(
             copy, plan: plan, weather: day.weather, mood: day.mood, condition: day.trainingCondition, sport: sport)
     }
 
     /// 写今天的一句话时附给模型的一行。
+    @MainActor
     static func copyHint(for day: DailySummary) -> String? {
         if let goal = SharedStore.loadMemory().race, goal.raceDay == DayKey(day.date) {
             return L10n.pick(zhHans: "今天是用户的\(goal.race.title)比赛日，为比赛说一句；身体天气不好就提醒别冲配速，跑完就好",

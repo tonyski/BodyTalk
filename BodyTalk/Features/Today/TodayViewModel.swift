@@ -945,7 +945,9 @@ final class TodayViewModel {
         lastFinishedPlan = plan == nil ? stored.flatMap { PlanService.lastFinished($0, now: now) } : nil
         conditionSpan = state.condition
         sport = state.sport
-        planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, sport: sport) }
+        // 还没排这周时按比赛计划说（会员、还没比完才算）
+        let race = PlanService.activeRace(now: now)
+        planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, race: race, sport: sport) }
     }
 
     private static func buildRecentTraining(

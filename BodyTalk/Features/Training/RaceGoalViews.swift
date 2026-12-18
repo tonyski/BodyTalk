@@ -24,6 +24,15 @@ enum RaceGoalText {
         "\(goal.race.title) · \(day(goal.raceDay))"
     }
 
+    /// 比赛几张弹窗的标题：「半马  2月16日」，名字大字，日期跟在右边小一档、淡一档，一行读完
+    static func sheetTitle(_ name: String, on raceDay: DayKey) -> Text {
+        Text(name)
+            + Text(verbatim: "  ")
+            + Text(day(raceDay))
+            .font(.system(.subheadline, design: .rounded).weight(.medium))
+            .foregroundStyle(.secondary)
+    }
+
     /// 倒计时那一句：「还有 9 周 · 长距离 60 分钟」「缓一缓」「3月1日开始」「这周比赛」「今天比赛」
     static func status(_ plan: GoalPlan) -> String {
         let goal = plan.goal
@@ -433,10 +442,13 @@ struct RaceCountdownCard: View {
 
 /// 整份计划。先回答「这周跑哪几次」（三行，和训练页的日子一个读法），
 /// 再用一排细柱看最长一次怎么一周周加上去，柱子底下标三段。数字都是本地按规则算的（`GoalPlanner`）。
-/// 改比赛在训练页「⋯」里，这里只看
+/// 改日子、换距离、取消比赛都从顶栏的「编辑」进：看着计划想改，不用先关掉再去「⋯」里找
 struct RacePlanSheet: View {
     let plan: GoalPlan
+    /// 收起这张，接着打开改比赛
+    let onEdit: () -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @State private var showingPaywall = false
 
     private var focus: GoalWeek? { plan.current ?? plan.weeks.first }
@@ -458,7 +470,18 @@ struct RacePlanSheet: View {
     }
 
     var body: some View {
-        FittedSheet(title: RaceGoalText.title(plan.goal), initialHeight: 560) {
+        // 「半马  2月16日」：比赛名大字，日期跟在右边淡一档，一行读完；顶栏还有「编辑」，英文也放得下
+        FittedSheet(
+            titleText: RaceGoalText.sheetTitle(plan.goal.race.title, on: plan.goal.raceDay),
+            initialHeight: 560,
+            // 和改比赛弹窗的「取消比赛」、补记同一个位置：不常用，不占底下的主按钮。弹窗标题已经是这场比赛，按钮只说「编辑」
+            accessory: {
+                SheetHeaderButton(title: L10n.pick(zhHans: "编辑", zhHant: "編輯", en: "Edit")) {
+                    dismiss()
+                    onEdit()
+                }
+            }
+        ) {
             if isPaused {
                 DollLine(text: pausedLine)
             }
@@ -711,9 +734,11 @@ struct RaceFinishedSheet: View {
     }
 
     var body: some View {
-        FittedSheet(title: L10n.pick(zhHans: "\(plan.goal.race.title)跑完了", zhHant: "\(plan.goal.race.title)跑完了",
-                                     en: "\(plan.goal.race.title) Done"),
-                    subtitle: RaceGoalText.day(plan.goal.raceDay), initialHeight: 400) {
+        FittedSheet(titleText: RaceGoalText.sheetTitle(
+                        L10n.pick(zhHans: "\(plan.goal.race.title)跑完了", zhHant: "\(plan.goal.race.title)跑完了",
+                                  en: "\(plan.goal.race.title) Done"),
+                        on: plan.goal.raceDay),
+                    initialHeight: 400) {
             DollLine(text: line, expression: .happy)
 
             RaceCard {

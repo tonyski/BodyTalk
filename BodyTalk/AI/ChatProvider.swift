@@ -26,7 +26,7 @@ struct ChatProvider: AIProvider {
             let prefix = L10n.pick(zhHans: "\n值得夸的事：", zhHant: "\n值得誇的事：", en: "\nHighlights: ")
             user += prefix + highlights.joined(separator: L10n.isEnglish ? "; " : "；")
         }
-        if let plan = PlanService.copyHint(for: day) {
+        if let plan = await PlanService.copyHint(for: day) {
             user += "\n" + plan
         }
         let content = try await complete(

@@ -121,7 +121,7 @@ struct ChipFlow: Layout {
 
 /// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「记一次训练」共用，统一标题栏、关闭热区与自适应高度。
 struct FittedSheet<Content: View, Accessory: View>: View {
-    let title: String
+    let title: Text
     var subtitle: String? = nil
     let closeLabel: String
     /// 段与段之间：分段卡（分组标题 + 内容）用 22，一行行的选项列表用 14
@@ -143,7 +143,21 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.title = title
+        self.init(titleText: Text(title), subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
+                  initialHeight: initialHeight, accessory: accessory, content: content)
+    }
+
+    /// 标题要混排时用：比如比赛计划「半马」后面跟一个淡一点的日期
+    init(
+        titleText: Text,
+        subtitle: String? = nil,
+        closeLabel: String? = nil,
+        spacing: CGFloat = 22,
+        initialHeight: CGFloat = 420,
+        @ViewBuilder accessory: () -> Accessory,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = titleText
         self.subtitle = subtitle
         self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
         self.spacing = spacing
@@ -155,7 +169,7 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
+                SheetHeader(title: title, titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
                 VStack(alignment: .leading, spacing: spacing, content: content)
                     .padding(.horizontal, 20)
                     // 顶栏已按 44 的关闭热区撑高，到内容只再加一点，不随段距变
@@ -204,6 +218,19 @@ extension FittedSheet where Accessory == EmptyView {
     ) {
         self.init(
             title: title, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
+            initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
+    }
+
+    init(
+        titleText: Text,
+        subtitle: String? = nil,
+        closeLabel: String? = nil,
+        spacing: CGFloat = 22,
+        initialHeight: CGFloat = 420,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            titleText: titleText, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
             initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
     }
 }
