@@ -3,28 +3,29 @@ import SwiftUI
 /// 训练页上原来用系统操作表、提示框问的几件事，改成和「单日编辑」「安排这周」同一套贴合高度的半屏卡。
 /// 系统灰框在天空上很突兀，按钮又只能是一排字；半屏卡能放图标、说明和偶人，和 App 其他弹窗一个样子。
 
-/// 「想怎么调？」：每种调法一行，带图标；会用掉免费次数时在上面说一句
+/// 「这周怎么调」：每种调法一行，图标 + 标题 + 一句说明；列表下面可有一行灰字（还剩几次、今天排满了）
 /// 每一行带着它代表的选择，点了原样传回去
 struct AdjustChoiceSheet<Choice>: View {
     struct Option: Identifiable {
         let title: String
+        var detail: String? = nil
         let icon: String
+        /// 点了会打开另一张卡（重新选、开通会员）才带箭头；点了直接让偶人调的不带
+        var opensSheet = false
         let choice: Choice
 
         var id: String { title }
     }
 
     let options: [Option]
-    let note: String?
+    let footnote: String?
     let onSelect: (Choice) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        FittedSheet(title: L10n.pick(zhHans: "想怎么调？", zhHant: "想怎麼調？", en: "How should I adjust?"), spacing: 14, initialHeight: 360) {
-            if let note {
-                PromptNote(text: note, icon: "sparkles")
-            }
+        FittedSheet(title: L10n.pick(zhHans: "这周怎么调？", zhHant: "這週怎麼調？", en: "How should we tweak this week?"),
+                    spacing: 14, initialHeight: 360) {
             VStack(spacing: 8) {
                 ForEach(options) { option in
                     Button {
@@ -35,22 +36,36 @@ struct AdjustChoiceSheet<Choice>: View {
                             Image(systemName: option.icon)
                                 .font(.system(size: 17, weight: .medium))
                                 .frame(width: 24)
-                            Text(option.title)
-                                .font(.body.weight(.medium))
-                                .multilineTextAlignment(.leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.primary.opacity(0.85))
+                                if let detail = option.detail {
+                                    Text(detail)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .multilineTextAlignment(.leading)
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                            if option.opensSheet {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
                         .foregroundStyle(.primary.opacity(0.85))
                         .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                         .frame(minHeight: 54)
                         .sheetCard(in: RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: SkyCard.stripRadius, style: .continuous))
                     }
                     .buttonStyle(PressScaleButtonStyle())
                 }
+            }
+            if let footnote {
+                SheetFootnote(text: footnote)
             }
         }
     }

@@ -161,7 +161,7 @@ struct QuickLogWorkoutSheet: View {
                 }
             }
 
-            VStack(spacing: 6) {
+            VStack(spacing: 10) {
                 if let similarNote {
                     Text(similarNote)
                         .font(.footnote)
@@ -169,22 +169,17 @@ struct QuickLogWorkoutSheet: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
-                        .padding(.bottom, 4)
                 }
                 PrimarySheetButton(title: L10n.pick(zhHans: "记好了", zhHant: "記好了", en: "Save Workout")) {
                     onSave(makeWorkout())
                     dismiss()
                 }
 
-                Text(L10n.pick(
+                SheetFootnote(text: L10n.pick(
                     zhHans: "只记在偶人里，不写入「健康」",
                     zhHant: "只記在偶人裡，不寫入「健康」",
                     en: "Saved in Dollman only. No changes to Apple Health."
                 ))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 4)
         }

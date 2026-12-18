@@ -153,14 +153,18 @@ struct DayPlanEditorSheet: View {
             onSave(draft, true)
             dismiss()
         } label: {
+            // 和顶栏其他小胶囊同高同底；练完了换成绿色实底
             Label(isDone ? "已练完" : "标记练完",
                   systemImage: isDone ? "checkmark.circle.fill" : "checkmark.circle")
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 12)
-                .frame(height: 32)
+                .padding(.vertical, 5)
+                .frame(minHeight: 30)
                 .foregroundStyle(isDone ? Color.onAccent : .primary)
-                .background(isDone ? Color.done : Color.primary.opacity(0.06), in: Capsule())
+                .background {
+                    if isDone { Capsule().fill(Color.done) } else { Color.clear.sheetSurface(in: Capsule()) }
+                }
                 .frame(minHeight: 44)
                 .contentShape(Capsule())
         }
@@ -371,10 +375,7 @@ struct DayPlanEditorSheet: View {
             .padding(.top, 4)
 
             if let swapHint {
-                Text(swapHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                SheetFootnote(text: swapHint)
                     .padding(.top, 6)
             }
 

@@ -257,6 +257,22 @@ final class AskViewModel {
         return turns.filter { $0.role == .user }.count == 1
     }
 
+    /// 复盘还没答成过（第一次问，或失败后重试）才算复盘；点过「新对话」后问的不算
+    private var isReviewTurn: Bool {
+        isWorkoutReview && !reviewDismissed && !turns.contains { $0.role == .assistant && !$0.failed }
+    }
+
+    /// 点这个问题会不会撞上今天的免费额度
+    func needsMembership(for question: String, planIntent: PlanIntent?) -> Bool {
+        questionBlocked(question, planIntent: planIntent, isReview: isReviewTurn)
+    }
+
+    /// 免费的那一问已知用完：排课（用完在本机排）、复盘（不占这一问）、上次没答完的重问（当天能免费重问）都不拦
+    private func questionBlocked(_ question: String, planIntent: PlanIntent?, isReview: Bool) -> Bool {
+        planIntent == nil && !isReview && !TodayPipeline.isDemo && !Membership.shared.isActivated
+            && Membership.shared.aiQuestionsUsedUp && UnfinishedQuestion.shared.key(for: question) == nil
+    }
+
     /// 免费用户今日提问额度已经用完且本轮刚答完：不再额外请求 AI 生成「接着问」选项，交给底部温和的会员引导
     var shouldPauseFollowUpsForFreeUser: Bool {
         !TodayPipeline.isDemo && !Membership.shared.isActivated && Membership.shared.aiQuestionsUsedUp
@@ -402,8 +418,7 @@ final class AskViewModel {
 
     private func send(_ question: String, planIntent: PlanIntent?, displayText: String? = nil) async {
         let history = self.history
-        // 复盘还没答成过（第一次问，或失败后重试）才算复盘；点过「新对话」后问的不算
-        let isReview = isWorkoutReview && !reviewDismissed && !turns.contains { $0.role == .assistant && !$0.failed }
+        let isReview = isReviewTurn
         turns.append(Turn(role: .user, text: question, displayText: displayText, planIntent: planIntent))
         let answer = Turn(role: .assistant, text: "")
         let id = answer.id
@@ -426,8 +441,7 @@ final class AskViewModel {
         // 和后台回 429 走同一条路——这一问留在对话里，下面给开通会员，开通后接着发。
         // 排课不走这里：AI 排课用完就在本机排（见 makeDraft），和训练页一样。
         // 上次没答完的那一问（断网、中途关掉）也不拦：后台认重问凭据，当天能免费重问
-        if planIntent == nil, !isReview, !TodayPipeline.isDemo, !Membership.shared.isActivated, Membership.shared.aiQuestionsUsedUp,
-           UnfinishedQuestion.shared.key(for: question) == nil {
+        if questionBlocked(question, planIntent: planIntent, isReview: isReview) {
             update(id) { fail(&$0, with: AIError.rateLimited) }
             return
         }
@@ -589,10 +603,10 @@ final class AskViewModel {
                     en: "Dollman's planned a lot today. A plan built from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
             } else {
                 turn.text = L10n.pick(
-                    zhHans: "\(freeUsed)。按你的偏好排了一份，和现在的安排一样，先照着练；开通会员可以让偶人按你说的调。",
-                    zhHant: "\(freeUsed)。按你的偏好排了一份，和現在的安排一樣，先照著練；開通會員可以讓偶人按你說的調。",
-                    en: "\(freeUsed). A plan built from your preferences matches your current one. Go Pro to have Dollman adjust it your way.")
-                // 下面给「开通会员」，开通后接着发这一问，偶人照着要求调
+                    zhHans: "\(freeUsed)。按你的偏好排了一份，和现在的安排一样，先照着练。",
+                    zhHant: "\(freeUsed)。按你的偏好排了一份，和現在的安排一樣，先照著練。",
+                    en: "\(freeUsed). A plan built from your preferences matches your current one, so keep it for now.")
+                // 下面有「开通会员，接着问」，回答里不再提会员
                 turn.blocked = .needsMembership
             }
         } catch {

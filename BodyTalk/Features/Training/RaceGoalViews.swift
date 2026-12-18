@@ -48,9 +48,16 @@ enum RaceGoalText {
     }
 
     /// 「长距离从 45 分钟慢慢加到 95 分钟，比赛前减量。」备赛弹窗和计划弹窗共用
-    static func buildUp(_ plan: GoalPlan) -> String {
+    /// `perWeek`：备赛弹窗里连着「每周跑 3 次」一起说，压成一行
+    static func buildUp(_ plan: GoalPlan, perWeek: Bool = false) -> String {
         let longs = plan.weeks.compactMap(\.longRunMinutes)
         let first = longs.first ?? 0, peak = longs.max() ?? 0
+        if perWeek {
+            return L10n.pick(
+                zhHans: "每周跑 3 次，长距离从 \(first) 加到 \(peak) 分钟，赛前减量。",
+                zhHant: "每週跑 3 次，長距離從 \(first) 加到 \(peak) 分鐘，賽前減量。",
+                en: "3 runs a week. Long run builds from \(first) to \(peak) min, then eases off.")
+        }
         return L10n.pick(
             zhHans: "长距离从 \(first) 分钟慢慢加到 \(peak) 分钟，比赛前减量。",
             zhHant: "長距離從 \(first) 分鐘慢慢加到 \(peak) 分鐘，比賽前減量。",
@@ -67,8 +74,8 @@ enum RaceGoalText {
 
 // MARK: - 共用的小件
 
-/// 偶人小头像 + 一句话：弹窗里交代数字以外的事，和训练偏好页首那句一个样子
-private struct DollLine: View {
+/// 偶人小头像 + 一句话：弹窗里交代数字以外的事
+struct DollLine: View {
     let text: String
     var expression: DollView.Expression = .normal
 
@@ -158,14 +165,20 @@ struct RaceGoalSheet: View {
 
     private var weeksAway: Int { GoalPlanner.weeksLeft(to: raceDay, from: today) }
 
+    private var needsMembership: Bool { !TodayPipeline.isDemo && !Membership.shared.hasProFeatures }
+
+    /// 「会员功能 · 可免费试用 1 周」：试用按付费墙默认选中的那一档说，没有试用资格只说「会员功能」
+    private var memberOnlyNote: String {
+        let label = L10n.pick(zhHans: "会员功能", zhHant: "會員功能", en: "Pro feature")
+        guard let trial = Membership.shared.plans.first?.trial else { return label }
+        return label + L10n.pick(zhHans: " · 可免费试用 \(trial)", zhHant: " · 可免費試用 \(trial)", en: " · Try \(trial) free")
+    }
+
     var body: some View {
         FittedSheet(
             title: current == nil
                 ? L10n.pick(zhHans: "备一场比赛", zhHant: "備一場比賽", en: "Train for a Race")
                 : L10n.pick(zhHans: "改比赛", zhHant: "改比賽", en: "Edit Race"),
-            subtitle: L10n.pick(zhHans: "每周跑 3 次，每天按身体天气调", zhHant: "每週跑 3 次，每天按身體天氣調",
-                                en: "3 runs a week, adjusted daily to your body"),
-            spacing: 20,
             initialHeight: 420,
             // 不常用、也不是这张弹窗的主事：放顶栏关闭钮左边的小胶囊（和补记、恢复购买同一个位置），
             // 底下只留一个主按钮，新建和改的时候一样高，不头轻脚重
@@ -187,17 +200,24 @@ struct RaceGoalSheet: View {
                     .padding(.horizontal, 4)
             }
 
-            PrimarySheetButton(title: current == nil
-                ? L10n.pick(zhHans: "开始备赛", zhHant: "開始備賽", en: "Start Training")
-                : L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")) {
-                if TodayPipeline.isDemo || Membership.shared.hasProFeatures {
-                    save(draft)
-                } else {
-                    showingPaywall = true
+            // 先说清再拦：要开通的话，按钮下一行灰字说是会员功能
+            VStack(spacing: 10) {
+                PrimarySheetButton(title: current == nil
+                    ? L10n.pick(zhHans: "开始备赛", zhHant: "開始備賽", en: "Start Training")
+                    : L10n.pick(zhHans: "保存", zhHant: "儲存", en: "Save")) {
+                    if needsMembership {
+                        showingPaywall = true
+                    } else {
+                        save(draft)
+                    }
+                }
+                .disabled(!canStart)
+                .opacity(canStart ? 1 : 0.4)
+                if needsMembership {
+                    SheetFootnote(text: memberOnlyNote)
                 }
             }
-            .disabled(!canStart)
-            .opacity(canStart ? 1 : 0.4)
+            .padding(.top, 4)
         }
         .sensoryFeedback(.selection, trigger: taps)
         .onChange(of: date) { taps += 1 }
@@ -339,7 +359,8 @@ struct RaceGoalSheet: View {
                     en: "The race is a while off. The plan starts \(RaceGoalText.day(start)); until then, train as usual.")
             }
             let plan = GoalPlanner.plan(for: draft, runMinutes: runMinutes, today: today)
-            return plan.isOnTrack ? RaceGoalText.buildUp(plan) : RaceGoalText.tight
+            guard plan.isOnTrack else { return RaceGoalText.tight }
+            return RaceGoalText.buildUp(plan, perWeek: true)
         case .tooSoon:
             return L10n.pick(
                 zhHans: "\(race.title)至少要 \(RaceGoalText.weeks(race.minWeeks))来准备，选晚一点的比赛吧。",
@@ -364,7 +385,6 @@ private struct RaceDateSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        // 月历自带一截上边距：标题和它之间不再加，看着和别的弹窗标题到内容一样近
         FittedSheet(title: L10n.pick(zhHans: "哪天比赛", zhHant: "哪天比賽", en: "Race Day"), spacing: 0, initialHeight: 440) {
             DatePicker(L10n.pick(zhHans: "哪天比赛", zhHant: "哪天比賽", en: "Race day"),
                        selection: $date, in: range, displayedComponents: .date)
@@ -372,6 +392,8 @@ private struct RaceDateSheet: View {
                 .labelsHidden()
                 .tint(.accentColor)
                 .onChange(of: date) { dismiss() }
+                // 月历自带一截上边距：抵掉顶栏到内容那段，看着和别的弹窗标题到内容一样近
+                .padding(.top, -fittedSheetHeaderGap)
         }
     }
 }
@@ -415,10 +437,31 @@ struct RaceCountdownCard: View {
 struct RacePlanSheet: View {
     let plan: GoalPlan
 
+    @State private var showingPaywall = false
+
     private var focus: GoalWeek? { plan.current ?? plan.weeks.first }
 
+    /// 会员到期：计划照样能看，顶上说停在哪周，底下给开通按钮；开通后两样都消失
+    private var isPaused: Bool {
+        !TodayPipeline.isDemo && !plan.isFinished && !Membership.shared.hasProFeatures
+    }
+
+    private var pausedLine: String {
+        guard let week = plan.current?.index else {
+            return L10n.pick(zhHans: "会员到期，计划先停在这里，等你回来接着练。",
+                             zhHant: "會員到期，計畫先停在這裡，等你回來接著練。",
+                             en: "Pro ended, so your plan is paused. It'll be here when you're back.")
+        }
+        return L10n.pick(zhHans: "会员到期，计划先停在第 \(week + 1) 周，等你回来接着练。",
+                         zhHant: "會員到期，計畫先停在第 \(week + 1) 週，等你回來接著練。",
+                         en: "Pro ended, so your plan is paused at week \(week + 1). It'll be here when you're back.")
+    }
+
     var body: some View {
-        FittedSheet(title: RaceGoalText.title(plan.goal), spacing: 22, initialHeight: 560) {
+        FittedSheet(title: RaceGoalText.title(plan.goal), initialHeight: 560) {
+            if isPaused {
+                DollLine(text: pausedLine)
+            }
             // 两段一个结构：卡外一行分组标题（左边说什么、右边小注），白卡里只放内容
             // 上面这周跑哪 3 次，下面离比赛还有多远。「第几周」只在下面说一次
             if let focus {
@@ -455,9 +498,20 @@ struct RacePlanSheet: View {
                 }
             }
 
-            if !plan.isOnTrack {
+            // 暂停时顶上已有偶人一句，不叠第二句
+            if !plan.isOnTrack, !isPaused {
                 DollLine(text: RaceGoalText.tight)
             }
+
+            if isPaused {
+                PrimarySheetButton(title: L10n.pick(zhHans: "开通会员，接着练", zhHant: "開通會員，接著練", en: "Go Pro to keep training")) {
+                    showingPaywall = true
+                }
+                .padding(.top, 4)
+            }
+        }
+        .sheet(isPresented: $showingPaywall) {
+            PaywallView(reason: .goal) {}
         }
     }
 
@@ -659,7 +713,7 @@ struct RaceFinishedSheet: View {
     var body: some View {
         FittedSheet(title: L10n.pick(zhHans: "\(plan.goal.race.title)跑完了", zhHant: "\(plan.goal.race.title)跑完了",
                                      en: "\(plan.goal.race.title) Done"),
-                    subtitle: RaceGoalText.day(plan.goal.raceDay), spacing: 22, initialHeight: 400) {
+                    subtitle: RaceGoalText.day(plan.goal.raceDay), initialHeight: 400) {
             DollLine(text: line, expression: .happy)
 
             RaceCard {
@@ -678,6 +732,7 @@ struct RaceFinishedSheet: View {
                 dismiss()
                 onAgain()
             }
+            .padding(.top, 4)
         }
     }
 }

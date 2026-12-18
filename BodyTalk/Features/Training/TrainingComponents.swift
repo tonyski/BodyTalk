@@ -124,7 +124,8 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     let title: String
     var subtitle: String? = nil
     let closeLabel: String
-    var spacing: CGFloat = 20
+    /// 段与段之间：分段卡（分组标题 + 内容）用 22，一行行的选项列表用 14
+    var spacing: CGFloat = 22
     /// 顶栏关闭钮左边的一个小操作（可选）
     let accessory: Accessory
     @ViewBuilder let content: () -> Content
@@ -137,7 +138,7 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         title: String,
         subtitle: String? = nil,
         closeLabel: String? = nil,
-        spacing: CGFloat = 20,
+        spacing: CGFloat = 22,
         initialHeight: CGFloat = 420,
         @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: @escaping () -> Content
@@ -153,10 +154,12 @@ struct FittedSheet<Content: View, Accessory: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: spacing) {
+            VStack(alignment: .leading, spacing: 0) {
                 SheetHeader(title: Text(title), titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
                 VStack(alignment: .leading, spacing: spacing, content: content)
                     .padding(.horizontal, 20)
+                    // 顶栏已按 44 的关闭热区撑高，到内容只再加一点，不随段距变
+                    .padding(.top, fittedSheetHeaderGap)
             }
             .padding(.bottom, 12)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -178,6 +181,9 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     }
 }
 
+/// 半屏卡顶栏到第一段内容的距离，所有 FittedSheet 一样
+let fittedSheetHeaderGap: CGFloat = 10
+
 extension FittedSheet {
     /// iOS 26 的半屏弹窗悬浮在屏幕上方，底边已经离开 Home 条：不再整段让出安全区，
     /// 只留一点，底下的空和左右边距差不多，不头重脚轻。iOS 18 的弹窗贴着屏幕底，照旧让出安全区
@@ -192,7 +198,7 @@ extension FittedSheet where Accessory == EmptyView {
         title: String,
         subtitle: String? = nil,
         closeLabel: String? = nil,
-        spacing: CGFloat = 20,
+        spacing: CGFloat = 22,
         initialHeight: CGFloat = 420,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -627,12 +633,28 @@ extension View {
     func readingList() -> some View {
         listStyle(.insetGrouped)
             .contentMargins(.top, 8, for: .scrollContent)
+            // 白卡左右和顶栏标题对齐（都是 20）
+            .contentMargins(.horizontal, 20, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Color(uiColor: .systemGroupedBackground))
     }
 
     func readingSheetBackground() -> some View {
         presentationBackground(Color(uiColor: .systemGroupedBackground))
+    }
+}
+
+/// 半屏卡底部（主按钮或选项列表下面）的一行说明，居中 caption 灰字
+struct SheetFootnote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 }
 

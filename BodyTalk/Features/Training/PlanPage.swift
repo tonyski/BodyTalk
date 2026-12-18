@@ -14,7 +14,7 @@ struct PlanPage: View {
     @State private var sheet: PlanSheet?
     /// 当前面板关掉后接力弹出的下一个面板（如排课/复盘跳对话、补记完直接看简报），避免叠双层弹窗
     @State private var nextSheet: PlanSheet?
-    /// 在已有计划时改过偏好：「调整」上挂一个小点，「想怎么调」里把「按新偏好重排」放第一个
+    /// 在已有计划时改过偏好：「调整」上挂一个小点，「这周怎么调」里把「按新偏好重排」放第一个
     @State private var preferencesChanged = false
     /// 「没有查到体能训练数据」提示被用户关掉后永久不再出现
     @AppStorage("training.workoutHintDismissed") private var workoutHintDismissed = false
@@ -25,9 +25,7 @@ struct PlanPage: View {
     @State private var confirmDelete = false
     /// 标题旁「⋯」展开的下拉面板
     @State private var showingMoreMenu = false
-    /// 页头右边那排按钮有多宽：标题照这个让位
-    @State private var headerControlsWidth: CGFloat = 0
-    /// 在「想怎么调」里选好的调法：等半屏卡收起再接着走（可能还要问联网同意或说明次数用完）
+    /// 在「这周怎么调」里选好的调法：等半屏卡收起再接着走（可能还要问联网同意或说明次数用完）
     @State private var chosenAdjustment: AdjustChoice?
     /// 原地调用 AI 排课 / 调课中（不再跳去对话页绕一圈）；planTask 非空即生成中，唯一状态源
     @State private var planTask: Task<Void, Never>?
@@ -39,18 +37,19 @@ struct PlanPage: View {
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
     @State private var showingPaywall = false
+    /// 在「调整」里开通了会员：付费墙收起后重新弹「这周怎么调」
+    @State private var reopenAdjustAfterUnlock = false
     /// 定了比赛：标题下面挂一张比赛卡，点开看整份计划；比完 7 天内是「跑完了」
     @State private var race: GoalPlan?
-    /// 会员到期后点比赛卡：开通了计划接着走
-    @State private var showingRacePaywall = false
 
     private struct Adjustment {
         let title: String
+        let detail: String
         let icon: String
         let instruction: String
     }
 
-    /// 「想怎么调」里的选择：让偶人按某种调法改，回到「安排这周」重新选类型和天数，或者 AI 排课用完时去开通会员
+    /// 「这周怎么调」里的选择：让偶人按某种调法改，回到「安排这周」重新选类型和天数，或者 AI 排课用完时去开通会员
     private enum AdjustChoice {
         case ai(Adjustment)
         case rebuild
@@ -73,7 +72,8 @@ struct PlanPage: View {
     @State private var markSuccessCount = 0
     @State private var markUnmarkCount = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .subheadline) private var dateColumnWidth: CGFloat = 76
+    /// 「今天」「周六」「Today」都放得下
+    @ScaledMetric(relativeTo: .subheadline) private var dateColumnWidth: CGFloat = 44
     @ScaledMetric(relativeTo: .caption) private var sportIconWidth: CGFloat = 16
 
     private enum PlanSheet: Identifiable {
@@ -86,7 +86,7 @@ struct PlanPage: View {
         case workoutDetail(RecentTraining.RecordedWorkout)
         case dayEditor(PlanItem)
         case ask(WorkoutReviewRequest)
-        /// 「想怎么调？」
+        /// 「这周怎么调」
         case adjust
         /// 过去的日子不开放编辑：「健康」记到了但不够算练完、或已经练完的，点按问一句要不要标或取消
         case pastMark(PlanItem)
@@ -145,12 +145,13 @@ struct PlanPage: View {
             .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
                 sheetContent(activeSheet, weathers: weathers, sport: sport)
             }
-            .sheet(isPresented: $showingRacePaywall) {
-                PaywallView(reason: .goal) { reloadPreferences() }
-            }
-            .sheet(isPresented: $showingPaywall) {
-                // 开通后刷新额度：再点「调整」，偶人的几种调法就能用了
+            .sheet(isPresented: $showingPaywall, onDismiss: {
+                guard reopenAdjustAfterUnlock else { return }
+                reopenAdjustAfterUnlock = false
+                sheet = .adjust
+            }) {
                 PaywallView(reason: .plan) {
+                    reopenAdjustAfterUnlock = true
                     Task { await Membership.shared.loadUsage() }
                 }
             }
@@ -158,6 +159,10 @@ struct PlanPage: View {
             .alert("清空这周的安排？", isPresented: $confirmDelete) {
                 Button("取消", role: .cancel) {}
                 Button("清空", role: .destructive, action: deletePlan)
+            } message: {
+                // 「练完」标记和手动记的训练存在每天的记录（DayRecord）里，清空安排不动它们
+                Text(L10n.pick(zhHans: "只清掉安排，练过的记录都还在。", zhHant: "只清掉安排，練過的記錄都還在。",
+                               en: "Only the plan is cleared. Your workout history stays."))
             }
             // 额度先取好：次数用完时「调整」里直接说明，不用先转一圈「生成中」
             .task { if !model.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() } }
@@ -240,12 +245,16 @@ struct PlanPage: View {
         !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiAdjustsUsedUp
     }
 
-    private var adjustNote: String? {
-        if adjustQuotaUsedUp { return Self.adjustQuotaNote }
-        guard !model.isDemo, AIConsent.current == .granted, let left = Membership.shared.freePlansLeft else { return nil }
-        return L10n.pick(zhHans: "免费还能让偶人排 \(left) 次。",
-                         zhHant: "免費還能讓偶人排 \(left) 次。",
-                         en: left == 1 ? "1 free Dollman plan left." : "\(left) free Dollman plans left.")
+    /// 「这周怎么调」列表下的一行灰字：只在剩最后 1 次、或会员今天排满时说。
+    /// 免费用完不说：列表本身已换成「开通会员」那一行
+    private var adjustFootnote: String? {
+        if adjustQuotaUsedUp {
+            guard Membership.shared.isActivated else { return nil }
+            return L10n.pick(zhHans: "今天让偶人排了好多回，明天再调", zhHant: "今天讓偶人排了好多回，明天再調",
+                             en: "Dollman's planned a lot today. More tomorrow")
+        }
+        guard !model.isDemo, AIConsent.current == .granted, Membership.shared.freePlansLeft == 1 else { return nil }
+        return L10n.pick(zhHans: "免费还剩 1 次", zhHant: "免費還剩 1 次", en: "1 free left")
     }
 
     /// 让偶人调整的次数用完时的说明：原安排保留，可以在本机重排
@@ -273,26 +282,34 @@ struct PlanPage: View {
                         en: "Free AI plans used. Change workouts & days to plan it yourself, or go Pro to have Dollman adjust.")
     }
 
-    /// 「想怎么调」的选项：能用 AI 时是几种调法，最后一项回到「安排这周」重新选类型和天数；
+    /// 「这周怎么调」的选项：能用 AI 时是几种调法，最后一项回到「安排这周」重新选类型和天数；
     /// 刚改过训练偏好时，这一项改叫「按新偏好重排」并放到最前面
     private var adjustOptions: [AdjustChoiceSheet<AdjustChoice>.Option] {
         let rebuild = AdjustChoiceSheet<AdjustChoice>.Option(
             title: preferencesChanged
                 ? L10n.pick(zhHans: "按新偏好重排", zhHant: "按新偏好重排", en: "Rebuild with new preferences")
                 : L10n.pick(zhHans: "重新选类型和天数", zhHant: "重新選類型和天數", en: "Change workouts & days"),
+            detail: preferencesChanged
+                ? L10n.pick(zhHans: "照刚改的训练偏好，重新排这周", zhHant: "照剛改的訓練偏好，重新排這週", en: "Replan with your updated preferences")
+                : L10n.pick(zhHans: "自己选练什么、一周几天", zhHant: "自己選練什麼、一週幾天", en: "Pick what and how many days"),
             icon: "slider.horizontal.3",
+            opensSheet: true,
             choice: .rebuild
         )
         if adjustQuotaUsedUp {
             let membership = AdjustChoiceSheet<AdjustChoice>.Option(
                 title: L10n.pick(zhHans: "开通会员，让偶人帮你调", zhHant: "開通會員，讓偶人幫你調", en: "Go Pro to have Dollman adjust"),
+                detail: L10n.pick(zhHans: "不限次，周中随时让偶人调", zhHant: "不限次，週中隨時讓偶人調", en: "Unlimited tweaks, any day of the week"),
                 icon: "crown",
+                opensSheet: true,
                 choice: .membership
             )
             return Membership.shared.isActivated ? [rebuild] : [rebuild, membership]
         }
         let ai = allowsAI
-            ? Self.adjustments.map { AdjustChoiceSheet<AdjustChoice>.Option(title: $0.title, icon: $0.icon, choice: .ai($0)) }
+            ? Self.adjustments.map {
+                AdjustChoiceSheet<AdjustChoice>.Option(title: $0.title, detail: $0.detail, icon: $0.icon, choice: .ai($0))
+            }
             : []
         return preferencesChanged ? [rebuild] + ai : ai + [rebuild]
     }
@@ -409,7 +426,7 @@ struct PlanPage: View {
                 nextSheet = .raceGoal(nil)
             }
         case .adjust:
-            AdjustChoiceSheet(options: adjustOptions, note: adjustNote) { chosenAdjustment = $0 }
+            AdjustChoiceSheet(options: adjustOptions, footnote: adjustFootnote) { chosenAdjustment = $0 }
         case let .pastMark(item):
             PastMarkSheet(title: pastMarkTitle(item), message: pastMarkMessage(item), isDone: item.trained,
                           showsDone: item.isDone) {
@@ -527,9 +544,7 @@ struct PlanPage: View {
 
     private func header(weathers: [Date: Weather]) -> some View {
         let lastFinished = plan == nil ? model.lastFinishedPlan : nil
-        // 按钮叠在标题那一行右边，不占高度：还没安排时只有「⋯」，有安排时是「调整 | ⋯」。
-        // 「排这一周」不在这儿，在下面那张邀请卡上
-        // 下面那句话整行铺开，标题和它之间和记录页一样紧
+        // 右边只有「⋯」；「调整」在周卡表头，「安排这周」在邀请卡上
         return headerText(weathers: weathers, lastFinished: lastFinished)
         // 只让文字往里缩 4pt；右侧按钮贴齐 20pt 页边
         .padding(.leading, 4)
@@ -551,62 +566,49 @@ struct PlanPage: View {
     }
 
     private func headerText(weathers: [Date: Weather], lastFinished: WeekPlan?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
-            Text(plan != nil ? "这周的安排" : "这周，等你开练")
-                .font(.system(.title2, design: .rounded).weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                // 右边的按钮叠在这一行上、不占高度，但要给标题让出它的宽：英文标题长，不让就被盖住
-                .padding(.trailing, headerControlsWidth > 0 ? headerControlsWidth + 12 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .trailing) {
-                    // 包一层 HStack：生成中按钮都收起时宽度量成 0，标题不再空着一截
-                    HStack(spacing: 0) {
-                        if plan != nil {
-                            headerControls
-                        } else if !isGeneratingPlan, preview == nil {
-                            moreButton
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerControlsWidth = $0 }
-                }
-                // 面板挂在这一行上，要盖住下面那句话
-                .zIndex(1)
+        // 「⋯」对着左边标题和那句话整块垂直居中
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                // 标题只说这周有没有安排；上一周过完了这种状态由下面那句话说
+                Text(plan != nil ? "这周的安排" : "这周，等你开练")
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
-            Text(dollText(weathers: weathers, lastFinished: lastFinished))
-                .font(.subheadline)
-                .lineSpacing(3)
-                .foregroundStyle(.white.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
+                Text(Fmt.keepingShortClauses(dollText(weathers: weathers, lastFinished: lastFinished)))
+                    .font(.subheadline)
+                    .lineSpacing(3)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // 还没安排、正在生成或预览时不放：那时候「⋯」里的事都做不了
+            if plan != nil || (!isGeneratingPlan && preview == nil) {
+                moreButton
+            }
         }
     }
 
-    /// 有安排时唯一的「改这周」入口：让偶人调、或重新选类型和天数都从这里进。
-    /// 和「⋯」同一种深色半透明底；刚改过训练偏好时右上角挂一个小橙点
+    /// 有安排时唯一的「改这周」入口，放在周卡表头：改的是这张卡，就挂在它上面。
+    /// 刚改过训练偏好时右上角挂一个小橙点
     private var adjustButton: some View {
         Button(action: openAdjust) {
-            HStack(spacing: 4) {
-                Image(systemName: "wand.and.stars")
-                    .font(.caption.weight(.semibold))
-                Text(L10n.pick(zhHans: "调整", zhHant: "調整", en: "Adjust"))
-                    .font(.footnote.weight(.semibold))
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .skyChip(in: Capsule())
-            .overlay(alignment: .topTrailing) {
-                if preferencesChanged {
-                    Circle()
-                        .fill(Color.alert)
-                        .frame(width: 7, height: 7)
-                        .offset(x: 1, y: 1)
+            // 只留图标，和左边日期同一个颜色；右边和下面各行的箭头对齐，热区 44
+            Image(systemName: "wand.and.stars")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .overlay(alignment: .topTrailing) {
+                    if preferencesChanged {
+                        Circle()
+                            .fill(Color.alert)
+                            .frame(width: 7, height: 7)
+                            .offset(x: 4, y: -2)
+                    }
                 }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+                .frame(width: 44, height: 44, alignment: .trailing)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
         .disabled(isGeneratingPlan)
@@ -616,22 +618,15 @@ struct PlanPage: View {
             ? L10n.pick(zhHans: "训练偏好已更新", zhHant: "訓練偏好已更新", en: "Preferences updated") : "")
     }
 
-    /// 标题右边：「调整」胶囊和「⋯」圆钮，各自分开
-    private var headerControls: some View {
-        HStack(spacing: 8) {
-            adjustButton
-            moreButton
-        }
-    }
-
     /// 「⋯」：有没有安排都在，比赛计划从这里定
     private var moreButton: some View {
             Button {
                 withAnimation(SkyDropdown.animation(reduceMotion: reduceMotion)) { showingMoreMenu.toggle() }
             } label: {
+                // 看得见的圆 32，热区仍是 44
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
                     .skyChip(in: Circle())
                     // 面板展开时再压深一点，看得出是它打开的
                     .background(.black.opacity(showingMoreMenu ? 0.08 : 0), in: Circle())
@@ -739,8 +734,8 @@ struct PlanPage: View {
             ))
         }
         // 「长按记一次」不好发现：这周有没记上的日子、用户还没标过或记过时，在这里多说一句。
-        // 手表或别的 App 自动记过训练的人基本用不上，不再挂着
-        if !markDoneUsed, !model.hasDeviceWorkouts,
+        // 手表或别的 App 自动记过训练的人基本用不上；正下方挂着「记一次训练」卡时也不说，同一件事不讲两遍
+        if !markDoneUsed, !model.hasDeviceWorkouts, !showsQuickLogCard,
            plan.items.contains(where: { needsLog($0, markable: canMark($0, weathers: weathersByDate)) }) {
             lines.append(L10n.pick(
                 zhHans: "练了没记上的，长按那一天，选「记一次训练」就行。",
@@ -822,10 +817,9 @@ struct PlanPage: View {
     private var topCards: some View {
         if let race {
             RaceCountdownCard(plan: race, isPaused: raceIsPaused) {
+                // 会员到期也打开计划，开通入口在计划里
                 if race.isFinished {
                     sheet = .raceFinished(race)
-                } else if raceIsPaused {
-                    showingRacePaywall = true
                 } else {
                     sheet = .racePlan(race)
                 }
@@ -834,13 +828,23 @@ struct PlanPage: View {
         latestWorkoutSection
     }
 
+    /// 页头下面挂的刚练完的那一练；没有时才可能挂「记一次训练」卡
+    private var latestReviewableWorkout: RecentTraining.RecordedWorkout? {
+        WorkoutRecovery.latestReviewable(in: model.recentTraining?.workouts)
+    }
+
+    /// 页头下面挂的是「记一次训练」卡：页头那句就不再提长按补记
+    private var showsQuickLogCard: Bool {
+        latestReviewableWorkout == nil && needsQuickLogPrompt
+    }
+
     @ViewBuilder
     private var latestWorkoutSection: some View {
-        if let latest = WorkoutRecovery.latestReviewable(in: model.recentTraining?.workouts) {
+        if let latest = latestReviewableWorkout {
             LatestWorkoutReviewCard(workout: latest) {
                 sheet = .workoutDetail(latest)
             }
-        } else if needsQuickLogPrompt {
+        } else if showsQuickLogCard {
             QuickLogPromptCard {
                 sheet = .quickLog
             }
@@ -964,6 +968,11 @@ struct PlanPage: View {
         sport: Profile.Sport
     ) -> some View {
         VStack(spacing: 0) {
+            weekHeader(plan)
+            Rectangle()
+                .fill(.white.opacity(0.08))
+                .frame(height: 0.5)
+                .padding(.horizontal, 14)
             ForEach(Array(plan.items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 {
                     Rectangle()
@@ -978,6 +987,47 @@ struct PlanPage: View {
         }
         .padding(.vertical, 4)
         .glassCard()
+    }
+
+    /// 周卡表头，和下面「近 7 天」同一种写法：左边哪几天、排了多少，右边「调整」。
+    /// 练了几天、还剩几天由页头偶人那句说，这里只写排了多少
+    private func weekHeader(_ plan: WeekPlan) -> some View {
+        let training = plan.items.filter { $0.intensity != .rest }
+        let minutes = training.compactMap(\.minutes).reduce(0, +)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let first = plan.items.first?.date, let last = plan.items.last?.date {
+                // 日期先保证放下、不折行；挤的时候让右边那段灰字去缩
+                Text(dateRange(first, last))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
+            if !training.isEmpty {
+                Text(L10n.pick(
+                    zhHans: "排了 \(training.count) 天 · \(minutes) 分钟",
+                    zhHant: "排了 \(training.count) 天 · \(minutes) 分鐘",
+                    en: "\(training.count) \(training.count == 1 ? "day" : "days") · \(minutes) min"
+                ))
+                .font(.footnote.weight(.medium))
+                .opacity(0.8)
+                .lineLimit(1)
+                // 跨月那周日期写得长，窄一点的屏放不下时缩一点，不截成省略号
+                .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+            adjustButton
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+    }
+
+    /// 「12月18日 – 24日」「Dec 18 – 24」：同一个月后半截只写日，跨月才再写月
+    private func dateRange(_ first: Date, _ last: Date) -> String {
+        let sameMonth = calendar.isDate(first, equalTo: last, toGranularity: .month)
+        let start = L10n.pick(zhHans: "M月d日", zhHant: "M月d日", en: "MMM d")
+        let end = sameMonth ? L10n.pick(zhHans: "d日", zhHant: "d日", en: "d") : start
+        return "\(Fmt.date(first, start)) – \(Fmt.date(last, end))"
     }
 
     private func row(
@@ -1025,28 +1075,28 @@ struct PlanPage: View {
         }
 
         let rowContent = HStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(isToday ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today") : Fmt.date(item.date, "EEE"))
-                    .font(.subheadline.weight(isToday ? .semibold : .regular))
-                Text(Fmt.date(item.date, "M/d"))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .opacity(0.55)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .frame(width: L10n.isEnglish ? max(dateColumnWidth, 84) : dateColumnWidth, alignment: .leading)
-            .opacity(isPast ? 0.55 : 1)
+            // 只写周几：几号表头已经写了。读屏照旧念出日期
+            let weekday = isToday ? L10n.pick(zhHans: "今天", zhHant: "今天", en: "Today") : Fmt.date(item.date, "EEE")
+            Text(weekday)
+                .font(.subheadline.weight(isToday ? .semibold : .regular))
+                .lineLimit(1)
+                .frame(width: dateColumnWidth, alignment: .leading)
+                .opacity(isPast ? 0.55 : 1)
+                .accessibilityLabel(L10n.pick(
+                    zhHans: "\(weekday)，\(Fmt.date(item.date, "M/d"))",
+                    zhHant: "\(weekday)，\(Fmt.date(item.date, "M/d"))",
+                    en: "\(weekday), \(Fmt.date(item.date, "M/d"))"
+                ))
 
             if item.intensity != .rest {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .center, spacing: 6) {
-                        if let rowSport {
-                            Image(systemName: rowSport.symbol)
-                                .font(.caption.weight(.semibold))
-                                .opacity(adjusted != nil ? 0.55 : 0.85)
-                                .frame(width: sportIconWidth)
-                        }
+                        // 自定义项目没有专门的图标，用综合训练的，每行都有图标、项目名对成一条线
+                        Image(systemName: (rowSport ?? .mixed).symbol)
+                            .font(.caption.weight(.semibold))
+                            .opacity(adjusted != nil ? 0.55 : 0.85)
+                            .frame(width: sportIconWidth)
+                            .accessibilityHidden(true)
                         Text(item.displayTitle)
                             .font(.subheadline.weight(.semibold))
                             .strikethrough(adjusted != nil)
@@ -1076,9 +1126,15 @@ struct PlanPage: View {
                 .opacity(isPast && !item.isDone && item.recordedMinutes == nil ? 0.6 : 1)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("休息")
-                        .font(.subheadline)
-                        .opacity(isPast ? 0.35 : 0.48)
+                    HStack(spacing: 6) {
+                        Image(systemName: "zzz")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: sportIconWidth)
+                            .accessibilityHidden(true)
+                        Text("休息")
+                            .font(.subheadline)
+                    }
+                    .opacity(isPast ? 0.35 : 0.48)
                     if let actualNote {
                         Text(actualNote)
                             .font(.caption)
@@ -1412,7 +1468,7 @@ struct PlanPage: View {
         // 预览卡点「取消」或下滑收起：这次的调整不用了
         if case .preview = dismissed { preview = nil }
 
-        // 「想怎么调」选好了：卡片收起后再走（可能还要问联网同意，或去开通会员）
+        // 「这周怎么调」选好了：卡片收起后再走（可能还要问联网同意，或去开通会员）
         if case .adjust = dismissed, let choice = chosenAdjustment {
             chosenAdjustment = nil
             switch choice {
@@ -1721,18 +1777,20 @@ struct PlanPage: View {
         commitPlan(nil, discardTodayCopy: true)
     }
 
-    /// 「想怎么调」里让偶人调的只有两种：按今天的状态重排、整体轻一点。
+    /// 「这周怎么调」里让偶人调的只有两种：按今天的状态重排、整体轻一点。
     /// 多练、少练一天就是改天数，交给「重新选类型和天数」，那里也能让偶人排
     private static var adjustments: [Adjustment] {
         [
             Adjustment(
                 title: L10n.pick(zhHans: "按今天的状态重排", zhHant: "按今天的狀態重排", en: "Rebuild for today's readiness"),
+                detail: L10n.pick(zhHans: "偶人照你今天的身体，重排剩下几天", zhHant: "偶人照你今天的身體，重排剩下幾天", en: "Dollman replans the days left"),
                 icon: "arrow.triangle.2.circlepath",
                 instruction: L10n.pick(zhHans: "按我今天的状态，重排这周剩下的日子", zhHant: "按我今天的狀態，重排這週剩下的日子", en: "Rebuild the rest of this week based on how my body feels today")
             ),
             Adjustment(
                 title: L10n.pick(zhHans: "这周轻一点", zhHant: "這週輕一點", en: "Lighter week"),
-                icon: "arrow.down.circle",
+                detail: L10n.pick(zhHans: "强度降一档，还太满就少练一天", zhHant: "強度降一檔，還太滿就少練一天", en: "Ease off, drop a day if still too much"),
+                icon: "leaf",
                 instruction: L10n.pick(zhHans: "把这周整体强度降轻一些，还是太满就少练一天", zhHant: "把這週整體強度降輕一些，還是太滿就少練一天", en: "Lower the overall intensity this week, and drop a workout day if it's still too much")
             ),
         ]

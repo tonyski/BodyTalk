@@ -141,26 +141,25 @@ struct PlanBuilderSheet: View {
             zhHant: "用 AI 結合近 4 週訓練來排",
             en: "AI plans from your last 4 weeks"
         )
-        // 免费用户先知道还剩几次
-        guard let left = Membership.shared.freePlansLeft else { return hint }
-        return hint + L10n.pick(zhHans: " · 免费还剩 \(left) 次", zhHant: " · 免費還剩 \(left) 次", en: " · \(left) free left")
+        // 只剩最后 1 次才提醒（和「这周怎么调」共用这 3 次）
+        guard Membership.shared.freePlansLeft == 1 else { return hint }
+        return hint + L10n.pick(zhHans: " · 免费还剩 1 次", zhHant: " · 免費還剩 1 次", en: " · 1 free left")
     }
 
-    /// 标题下面一句话，只交代格子里看不出来的事：不选会怎样，或是谁替你选的。
-    /// 以前两段右边各挂一句、底下再一句，三处灰字说的都是「按近 4 周」，看着乱；现在只在这里说一次
+    /// 「想练什么」右边一句灰字，只交代格子里看不出来的事：不选会怎样，或是谁替你选的。只占一行，每句写短
     private var headerNote: String? {
         // 备赛时跑步那几天不归这里选：先说清楚，选的类型排在别的日子
         if raceRuns > 0 {
-            return L10n.pick(zhHans: "备赛中：\(raceRuns) 次跑步按比赛计划排，这里选别的日子练什么",
-                             zhHant: "備賽中：\(raceRuns) 次跑步按比賽計畫排，這裡選別的日子練什麼",
-                             en: "Race plan sets \(raceRuns) runs; pick what to do on other days")
+            return L10n.pick(zhHans: "\(raceRuns) 次跑步按比赛计划排",
+                             zhHant: "\(raceRuns) 次跑步按比賽計畫排",
+                             en: "\(raceRuns) runs set by race plan")
         }
         if totalSelectedCount == 0 {
             if inferredSports.isEmpty {
                 return L10n.pick(zhHans: "可多选，不选就综合排", zhHant: "可多選，不選就綜合排", en: "Pick any · Mixed if none")
             }
             let list = L10n.list(inferredSports.map(\.title))
-            return L10n.pick(zhHans: "不选就按\(list)排", zhHant: "不選就按\(list)排", en: "Uses \(list) if none picked")
+            return L10n.pick(zhHans: "不选就按\(list)排", zhHant: "不選就按\(list)排", en: "Default: \(list)")
         }
         let sportsInferred = !hasProfile && selectedCustomSports.isEmpty && !inferredSports.isEmpty && orderedSports == inferredSports
         let daysInferred = inferredDays != nil && days == inferredDays
@@ -194,12 +193,10 @@ struct PlanBuilderSheet: View {
             title: hasExistingPlan
                 ? L10n.pick(zhHans: "重新安排这周", zhHant: "重新安排這週", en: "Rebuild This Week")
                 : L10n.pick(zhHans: "安排这周", zhHant: "安排這週", en: "Plan This Week"),
-            subtitle: headerNote,
-            spacing: 22,
             initialHeight: 520
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"))
+                SheetSectionHeader(title: L10n.pick(zhHans: "想练什么", zhHant: "想練什麼", en: "What to train"), hint: headerNote)
                 // 大类、具体项目（HIIT、跳绳、登山和自己加的）和「＋ 自定义」都是同一种格子，4 列排齐，不再一半方格一半胶囊
                 LazyVGrid(columns: SportTile.columns, spacing: 8) {
                     ForEach(Profile.Sport.selectableCases) { sport in
@@ -287,18 +284,14 @@ struct PlanBuilderSheet: View {
                         }
                     }
                     // 一个按钮：断网/出错时 PlanPage 自动退回本机排，等久了生成卡上能「先在本机排」；次数用完在这里提前改为本机排
-                    Text(planModeHint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                    SheetFootnote(text: planModeHint)
                     // 免费次数用完：本机照样排，只轻轻留一个会员入口，开通后回到这里就能联网排
                     if planQuotaUsedUp, !Membership.shared.isActivated {
                         Button(L10n.pick(zhHans: "开通会员，随时让偶人排", zhHant: "開通會員，隨時讓偶人排", en: "Have Dollman plan anytime with Pro")) {
                             showingPaywall = true
                         }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
@@ -310,12 +303,9 @@ struct PlanBuilderSheet: View {
         .ignoresSafeArea(.keyboard)
         // 不在输入时截断（拼音还没选字的字母也算进去），添加时再按字数截
         .alert(L10n.pick(zhHans: "添加项目", zhHant: "新增項目", en: "Add an Activity"), isPresented: $addingCustom) {
-            TextField(L10n.pick(zhHans: "例如：飞盘、攀岩", zhHant: "例如：飛盤、攀岩", en: "e.g. Climbing, Rowing"), text: $customDraft)
+            TextField(L10n.pick(zhHans: "例如：飞盘", zhHant: "例如：飛盤", en: "e.g. Climbing"), text: $customDraft)
             Button(L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"), role: .cancel) { customDraft = "" }
             Button(L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"), action: addCustomSport)
-        } message: {
-            Text(L10n.pick(zhHans: "最多 \(Self.maxCustomChars) 个字", zhHant: "最多 \(Self.maxCustomChars) 個字",
-                           en: "Up to \(Self.maxCustomChars) characters"))
         }
         .task {
             if !TodayPipeline.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() }
@@ -389,7 +379,7 @@ struct PlanDraftSheet: View {
         FittedSheet(
             title: L10n.pick(zhHans: "安排预览", zhHant: "安排預覽", en: "Plan preview"),
             closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
-            spacing: 16,
+            spacing: 14,
             initialHeight: 360
         ) {
             if let note = draft.note {

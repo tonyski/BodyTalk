@@ -5,16 +5,22 @@ import SwiftUI
 /// 版式和设置页同一套：浅灰底、左对齐大标题加关闭、白卡，组标题和说明在卡片外。
 struct TrainingView: View {
     /// 两组都是同一个规则：预设 + 自己加的选项排成一排，点一下选上/取消；
-    /// 末尾一枚「＋」只负责新加，加完的选项和预设一样点选。这里记的是哪一组的「＋」正开着
+    /// 末尾一枚「＋」只负责新加，加完的选项和预设一样点选。这里记的是哪一组的「＋」正在加
     private enum Entry: Hashable {
         case goal, limits
 
-        var anchorID: String { "entry.\(self)" }
+        var alertTitle: String {
+            switch self {
+            case .goal: L10n.pick(zhHans: "添加训练目标", zhHant: "新增訓練目標", en: "Add a Goal")
+            case .limits: L10n.pick(zhHans: "添加伤病或限制", zhHant: "新增傷病或限制", en: "Add an Injury or Limit")
+            }
+        }
 
         var placeholder: String {
             switch self {
-            case .goal: L10n.pick(zhHans: "例如：跑进 50 分、引体向上 10 个", zhHant: "例如：跑進 50 分、引體向上 10 下", en: "e.g. Sub-50 10K, 10 pull-ups")
-            case .limits: L10n.pick(zhHans: "例如：右膝半月板旧伤", zhHant: "例如：右膝半月板舊傷", en: "e.g. Right knee meniscus injury")
+            // 输入框里只有标题和示例，不写字数（超了添加时截掉）；伤病的示例写两条，看得出能一次写几条
+            case .goal: L10n.pick(zhHans: "例如：引体向上 10 个", zhHant: "例如：引體向上 10 下", en: "e.g. 10 pull-ups")
+            case .limits: L10n.pick(zhHans: "例如：右膝旧伤、不跑坡", zhHant: "例如：右膝舊傷、不跑坡", en: "e.g. Old knee injury, no hills")
             }
         }
     }
@@ -73,6 +79,8 @@ struct TrainingView: View {
 
     @State private var adding: Entry?
     @State private var draft = ""
+    /// 正好装下内容的弹层高度
+    @State private var fittedHeight: CGFloat?
 
     init() {
         let memory = SharedStore.loadMemory()
@@ -100,33 +108,23 @@ struct TrainingView: View {
         ZStack {
             SettingsBackdrop()
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 20) {
-                        dollNote
-                        goalSection
-                        limitsSection
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
+            ScrollView {
+                VStack(spacing: 20) {
+                    dollNote
+                    goalSection
+                    limitsSection
                 }
-                // 输入行展开后键盘会升起来：等键盘到位再把输入行滚到看得见的地方
-                .onChange(of: adding) { _, entry in
-                    guard let anchor = entry?.anchorID else { return }
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(350))
-                        withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(anchor, anchor: .center) }
-                    }
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .sheetHeader(Text("训练偏好"))
+            .fittingSheetHeader(Text("训练偏好"), onFittedHeight: { fittedHeight = $0 })
         }
+        .presentationDetents(fittedHeight.map { [.height($0)] } ?? [.medium])
         .onSettingsPaper()
         .sensoryFeedback(.selection, trigger: chipTaps)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: adding)
         .onChange(of: goal) { saveMemory() }
         .onChange(of: selectedLimits) { saveMemory(discardCopy: true) }
     }
@@ -139,20 +137,12 @@ struct TrainingView: View {
 
     /// 页首一句偶人的话：说清这页的用处，代替每组下面重复的「会贴合/会避开」说明
     private var dollNote: some View {
-        HStack(spacing: 12) {
-            DollAvatar(expression: hasAnyChoice ? .happy : .normal, size: 36)
-            Text(L10n.pick(
-                // 「周日来信」中间加不断行的连接符：折行时不拆成「周日 / 来信」
-                zhHans: "说说你的目标和伤病，排课、每天的建议和周\u{2060}日\u{2060}来\u{2060}信都会照着来。",
-                zhHant: "說說你的目標和傷病，排課、每天的建議和週\u{2060}日\u{2060}來\u{2060}信都會照著來。",
-                en: "Share your goal and any injuries — plans, daily tips and Sunday Letters all follow this."
-            ))
-            .font(.footnote)
-            .lineSpacing(2.5)
-            .opacity(0.7)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
+        DollLine(text: L10n.pick(
+            // 「周日来信」中间加不断行的连接符：折行时不拆成「周日 / 来信」
+            zhHans: "说说你的目标和伤病，排课、每天的建议和周\u{2060}日\u{2060}来\u{2060}信都会照着来。",
+            zhHant: "說說你的目標和傷病，排課、每天的建議和週\u{2060}日\u{2060}來\u{2060}信都會照著來。",
+            en: "Share your goal and any injuries — plans, daily tips and Sunday Letters all follow this."
+        ), expression: hasAnyChoice ? .happy : .normal)
         .padding(.horizontal, 4)
         .animation(.snappy(duration: 0.2), value: hasAnyChoice)
     }
@@ -172,7 +162,7 @@ struct TrainingView: View {
         }
     }
 
-    /// 目标和伤病同一个样子：预设 + 自己加的一排胶囊，末尾「＋ 自定义」，下面按需展开输入行
+    /// 目标和伤病同一个样子：预设 + 自己加的一排胶囊，末尾「＋ 自定义」
     private func chipSection(
         _ header: LocalizedStringKey,
         entry: Entry,
@@ -194,73 +184,49 @@ struct TrainingView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-
-            entryRow(entry)
+        }
+        // 每组各挂一个提示框：共用一个时，换一组打开示例字不刷新
+        .alert(entry.alertTitle, isPresented: Binding(get: { adding == entry }, set: { if !$0 { adding = nil } })) {
+            TextField(entry.placeholder, text: $draft)
+            Button(L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"), role: .cancel) {}
+            Button(L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add")) { add(draft, to: entry) }
         }
     }
 
-    // MARK: - 新加选项：就地展开在卡片里，不弹系统输入框
+    // MARK: - 新加选项：系统输入提示框
 
-    /// 末尾的虚线「＋ 自定义」：点开输入行，开着时变成实底 ×，再点收起（和「安排这周」里的具体项目一样）
+    /// 末尾的虚线「＋ 自定义」：点了弹输入提示框
     private func addChip(_ entry: Entry) -> some View {
-        let open = adding == entry
-        return OptionChip(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), selected: open, dashed: !open, icon: open ? "xmark" : "plus") {
-            toggleAdding(entry)
+        OptionChip(title: L10n.pick(zhHans: "自定义", zhHant: "自訂", en: "Custom"), selected: false, dashed: true) {
+            draft = ""
+            adding = entry
         }
     }
 
-    /// 某组的「＋」开着时才出现；三组共用一份草稿，同一时间只开一个
-    @ViewBuilder
-    private func entryRow(_ entry: Entry) -> some View {
-        if adding == entry {
-            VStack(spacing: 0) {
-                SettingsHairline().padding(.horizontal, 14)
-                InlineEntryField(
-                    placeholder: entry.placeholder,
-                    text: $draft,
-                    limit: Self.maxChars,
-                    submitTitle: L10n.pick(zhHans: "添加", zhHant: "新增", en: "Add"),
-                    onSubmit: { add(draft) },
-                    onCancel: { adding = nil }
-                )
-            }
-            .id(entry.anchorID)
-            .transition(.opacity)
-        }
-    }
-
-    private func toggleAdding(_ entry: Entry) {
-        draft = ""
-        adding = adding == entry ? nil : entry
-    }
-
-    /// 新加的选项马上选上；写的和已有选项（预设或加过的）一样，就直接选上那一个，不重复加
-    private func add(_ text: String) {
-        switch adding {
+    /// 新加的选项马上选上；和已有选项同名就选上那一个，不重复加。空着点「添加」什么都不做
+    private func add(_ text: String, to entry: Entry) {
+        guard let cleaned = UserMemory.clean(String(text.prefix(Self.maxChars))) else { return }
+        switch entry {
         case .goal:
-            if let cleaned = UserMemory.clean(String(text.prefix(Self.maxChars))) {
-                let option = Self.localizePreset(cleaned, in: Self.goalPresetTriples)
-                    ?? Self.existing(cleaned, in: addedGoals)
-                    ?? cleaned
-                if !Self.goalPresets.contains(option), !addedGoals.contains(option) {
-                    addedGoals.append(option)
-                }
-                goal = option
+            let option = Self.localizePreset(cleaned, in: Self.goalPresetTriples)
+                ?? Self.existing(cleaned, in: addedGoals)
+                ?? cleaned
+            if !Self.goalPresets.contains(option), !addedGoals.contains(option) {
+                addedGoals.append(option)
             }
+            goal = option
         case .limits:
-            // 一次写了好几条（用顿号、逗号隔开）就拆成几枚
-            let parsed = Self.parseLimits(UserMemory.clean(String(text.prefix(Self.maxChars))))
+            // 一次写了好几条（用顿号、逗号隔开）就拆成几枚；只写了标点拆不出东西，也当没加
+            let parsed = Self.parseLimits(cleaned)
+            guard !parsed.presets.isEmpty || !parsed.custom.isEmpty else { return }
             selectedLimits.formUnion(parsed.presets)
             for item in parsed.custom {
                 let option = Self.existing(item, in: addedLimits) ?? item
                 if !addedLimits.contains(option) { addedLimits.append(option) }
                 selectedLimits.insert(option)
             }
-        case nil:
-            break
         }
         chipTaps += 1
-        adding = nil
     }
 
     /// 不分大小写地找已经有的同名选项
@@ -397,76 +363,5 @@ private struct TrainingOptionButton<Outline: InsettableShape, Label: View>: View
                 Button(L10n.pick(zhHans: "删除", zhHant: "刪除", en: "Delete"), action: onRemove)
             }
         }
-    }
-}
-
-/// 卡片里就地展开的输入行：输入框 + 字数 + 取消/保存。
-/// 代替系统输入提示框：不挡住页面，字数限制看得见，键盘上的「完成」直接保存
-private struct InlineEntryField: View {
-    let placeholder: String
-    @Binding var text: String
-    let limit: Int
-    let submitTitle: String
-    let onSubmit: () -> Void
-    let onCancel: () -> Void
-
-    @FocusState private var focused: Bool
-
-    private var trimmedIsEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var isOverLimit: Bool { text.count > limit }
-    private var canSubmit: Bool { !isOverLimit && !trimmedIsEmpty }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                TextField(placeholder, text: $text)
-                    .font(.subheadline)
-                    .focused($focused)
-                    .submitLabel(.done)
-                    .onSubmit { if canSubmit { onSubmit() } }
-                Text("\(text.count)/\(limit)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(isOverLimit ? Color.alert : Color.settingsInk.opacity(0.4))
-                    .accessibilityLabel(L10n.pick(zhHans: "已输入 \(text.count) 个字，最多 \(limit) 个",
-                                                  zhHant: "已輸入 \(text.count) 個字，最多 \(limit) 個",
-                                                  en: "\(text.count) of \(limit) characters"))
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 42)
-            .background(Color.settingsPaper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button(action: onCancel) {
-                    Text("取消")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Color.settingsInk.opacity(0.6))
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .padding(.vertical, -5)
-                Button(action: onSubmit) {
-                    Text(submitTitle)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color.onAccent)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 34)
-                        .background(Color.accentColor, in: Capsule())
-                        .opacity(canSubmit ? 1 : 0.4)
-                        // 点击区 44pt，排版仍按 34pt 算
-                        .padding(.vertical, 5)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .padding(.vertical, -5)
-                .disabled(!canSubmit)
-            }
-        }
-        .padding(14)
-        // 不在输入时截断：拼音输入法打字时还没选字的字母也算进 text，截了就打不出字。
-        // 超了只把字数标红、先不让保存，选完字自然就回到限额以内
-        .task { focused = true }
     }
 }
