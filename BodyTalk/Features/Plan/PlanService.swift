@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// 把本周安排接到主屏、推送和 AI 上。规则在 PlanAdjuster（纯函数），这里只管读存储。
 enum PlanService {
@@ -41,7 +42,7 @@ enum PlanService {
         memory.race = race
         SharedStore.saveMemory(memory)
         #if DEBUG
-        debugRaceReleased = true
+        debugRaceReleased.store(true, ordering: .relaxed)
         #endif
     }
 
@@ -58,13 +59,13 @@ enum PlanService {
     }
 
     #if DEBUG
-    nonisolated(unsafe) private static var debugRaceReleased = false
+    private static let debugRaceReleased = Atomic(false)
     #endif
 
     /// 调试：演示模式下 `-debug.race tenK|half` 直接挂一场 9 周后的比赛、已经练了 3 周，不用先去「⋯」里定
     private static func debugRace(today: DayKey) -> RaceGoal? {
         #if DEBUG
-        guard demo, !debugRaceReleased, let raw = UserDefaults.standard.string(forKey: "debug.race"), let race = RaceGoal.Race(rawValue: raw)
+        guard demo, !debugRaceReleased.load(ordering: .relaxed), let raw = UserDefaults.standard.string(forKey: "debug.race"), let race = RaceGoal.Race(rawValue: raw)
         else { return nil }
         return RaceGoal(race: race, raceDay: today.adding(days: 7 * 9 - 3), createdOn: today.adding(days: -21))
         #else

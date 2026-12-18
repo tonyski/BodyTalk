@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// 自建后台 /chat 的客户端。请求体是 OpenAI 兼容格式，后台补上模型和 Key 后转发给 DeepSeek。
 struct ChatProvider: AIProvider {
@@ -281,7 +282,7 @@ struct ChatProvider: AIProvider {
                     var cachedRaw: RawHealthData?
                     var turnKey: String?
                     // 上次这个问题没答完（断网、中途关掉、答了个空）：带上那次的凭据重问，后台不另算一问
-                    let retryKey = UnfinishedQuestion.shared.key(for: question)
+                    let retryKey = UnfinishedQuestion.key(for: question)
                     var answered = false
                     for round in 0 ..< 4 {
                         // 后续轮次必须带首轮的 turn 令牌：后台不认没令牌的追问，与其多扣次数，不如直接说出错
@@ -291,7 +292,7 @@ struct ChatProvider: AIProvider {
                             messages, allowTools: round < 3, usage: usage, turnKey: turnKey,
                             retryKey: round == 0 ? retryKey : nil,
                             // 后台一回应就已经算了这一问：拿到凭据马上记下，中途断网也能重问；答完整了再清
-                            onTurn: round == 0 ? { UnfinishedQuestion.shared.remember(question, key: $0) } : nil
+                            onTurn: round == 0 ? { UnfinishedQuestion.remember(question, key: $0) } : nil
                         ) {
                             if !$0.isEmpty { answered = true }
                             continuation.yield($0)
@@ -310,7 +311,7 @@ struct ChatProvider: AIProvider {
                             messages.append(Message(role: "tool", content: output.json, tool_call_id: call.id))
                         }
                     }
-                    if answered { UnfinishedQuestion.shared.forget(question) }
+                    if answered { UnfinishedQuestion.forget(question) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -592,21 +593,19 @@ struct ChatProvider: AIProvider {
 /// 没答完的那一问：后台在首轮就算了次数，免费每天只有一问，断网或中途关掉不该白白用掉。
 /// 记下那次首轮拿到的凭据，同一个问题再问时带上；后台只认当天、同一个问题，最多重问两次。
 /// 只留在内存里：App 重启后就按新的一问算
-final class UnfinishedQuestion: @unchecked Sendable {
-    static let shared = UnfinishedQuestion()
+enum UnfinishedQuestion {
+    /// 对话页在主线程查，问答在后台记和清，所以放在锁里
+    private static let pending = Mutex<(question: String, key: String)?>(nil)
 
-    private let lock = NSLock()
-    private var pending: (question: String, key: String)?
-
-    func key(for question: String) -> String? {
-        lock.withLock { pending?.question == question ? pending?.key : nil }
+    static func key(for question: String) -> String? {
+        pending.withLock { $0?.question == question ? $0?.key : nil }
     }
 
-    func remember(_ question: String, key: String) {
-        lock.withLock { pending = (question, key) }
+    static func remember(_ question: String, key: String) {
+        pending.withLock { $0 = (question, key) }
     }
 
-    func forget(_ question: String) {
-        lock.withLock { if pending?.question == question { pending = nil } }
+    static func forget(_ question: String) {
+        pending.withLock { if $0?.question == question { $0 = nil } }
     }
 }

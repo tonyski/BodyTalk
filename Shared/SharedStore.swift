@@ -5,7 +5,8 @@ import Foundation
 enum SharedStore {
     static let appGroup = "group.com.bodytalk.app"
 
-    /// 写过会同步到 iCloud 的那几份真实数据后调一下：App 用它提醒 iCloud 同步看看有没有要上传的。小组件和手表扩展里不设
+    /// 写过会同步到 iCloud 的那几份真实数据后调一下：App 用它提醒 iCloud 同步看看有没有要上传的。小组件和手表扩展里不设。
+    /// 这两个钩子在 App 启动时、任何用到它们的读写之前设好，之后只读，所以不加锁（`nonisolated(unsafe)`）
     nonisolated(unsafe) static var onWrite: (@Sendable () -> Void)?
     /// 现在是不是演示：App 启动时接上。演示里点的训练偏好和偶人记得的事单独存，不进真实数据和 iCloud
     nonisolated(unsafe) static var isDemo: @Sendable () -> Bool = { false }

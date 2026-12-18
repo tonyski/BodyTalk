@@ -1,10 +1,11 @@
 import Foundation
+import Synchronization
 import UIKit
 import WatchConnectivity
 
 /// iPhone 和 Apple Watch 之间的同步（WatchConnectivity）。
 /// 发给手表：今天的快照，只留最新一份。收手表回传的记录（体感、训练、练后感受）：手表逐条排队，iPhone 存好后才回执确认。
-final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
+final class WatchSync: NSObject, WCSessionDelegate, Sendable {
     static let shared = WatchSync()
 
     private enum Update {
@@ -12,9 +13,8 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
         case clear
     }
 
-    private let lock = NSLock()
-    /// 会话可用前只保留最新的一份，含清除指令。
-    private var pending: Update?
+    /// 会话可用前只保留最新的一份，含清除指令。首页和 WatchConnectivity 的回调线程都会发，所以放在锁里
+    private let pending = Mutex<Update?>(nil)
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -29,10 +29,10 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
     }
 
     private func flush(_ session: WCSession, replacing update: Update? = nil) {
-        lock.withLock {
-            if let update { pending = update }
+        pending.withLock { latest in
+            if let update { latest = update }
             guard session.activationState == .activated, session.isPaired,
-                  session.isWatchAppInstalled, let pending else { return }
+                  session.isWatchAppInstalled, let pending = latest else { return }
             do {
                 let data = switch pending {
                 case let .snapshot(snapshot): try JSONEncoder().encode(snapshot)
@@ -40,7 +40,7 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
                 }
                 let receipts = try JSONEncoder().encode(SharedStore.loadWatchReceipts())
                 try session.updateApplicationContext([WatchChannel.snapshot: data, WatchChannel.receipts: receipts])
-                self.pending = nil
+                latest = nil
             } catch {
                 // 配对状态可能在检查后变化，等下次状态变化或刷新时再试。
             }

@@ -270,7 +270,7 @@ final class AskViewModel {
     /// 免费的那一问已知用完：排课（用完在本机排）、复盘（不占这一问）、上次没答完的重问（当天能免费重问）都不拦
     private func questionBlocked(_ question: String, planIntent: PlanIntent?, isReview: Bool) -> Bool {
         planIntent == nil && !isReview && !TodayPipeline.isDemo && !Membership.shared.isActivated
-            && Membership.shared.aiQuestionsUsedUp && UnfinishedQuestion.shared.key(for: question) == nil
+            && Membership.shared.aiQuestionsUsedUp && UnfinishedQuestion.key(for: question) == nil
     }
 
     /// 免费用户今日提问额度已经用完且本轮刚答完：不再额外请求 AI 生成「接着问」选项，交给底部温和的会员引导

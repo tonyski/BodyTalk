@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// App 支持的语言：简体中文（默认源语言）、繁体中文、英语。
 /// 运行时跟随系统偏好语言（`Bundle.main.preferredLocalizations`）；测试可临时覆写。
@@ -7,34 +8,21 @@ enum AppLanguage: String, CaseIterable, Sendable {
     case zhHant = "zh-Hant"
     case en = "en"
 
-    private final class OverrideBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value: AppLanguage?
-
-        func get() -> AppLanguage? {
-            lock.withLock { value }
-        }
-
-        func set(_ newValue: AppLanguage?) -> AppLanguage? {
-            lock.withLock {
-                let old = value
-                value = newValue
-                return old
-            }
-        }
-    }
-
-    private static let overrideBox = OverrideBox()
+    /// 测试临时覆写的语言。只有测试会改，但 App 里各线程都会读（比如后台拼问答的提示），所以放在锁里
+    private static let override = Mutex<AppLanguage?>(nil)
 
     /// 供单元测试在同一进程里验证不同语言输出。
     static func withOverride<T>(_ language: AppLanguage?, perform work: () throws -> T) rethrows -> T {
-        let previous = overrideBox.set(language)
-        defer { _ = overrideBox.set(previous) }
+        let previous = override.withLock { value in
+            defer { value = language }
+            return value
+        }
+        defer { override.withLock { $0 = previous } }
         return try work()
     }
 
     static var current: AppLanguage {
-        overrideBox.get() ?? system
+        override.withLock { $0 } ?? system
     }
 
     /// 系统给这个 App 定的语言。换语言时系统会重启 App，进程里不会变：只算一次，
