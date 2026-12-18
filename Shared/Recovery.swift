@@ -20,12 +20,15 @@ enum RecoveryRules {
     /// `records`：近 30 天的每日记录（`BodyPatterns.slice`），不要求排好序。
     /// 回晴之前又练了重的不算（分不清是哪次累的）；回晴以后再练不影响，隔天练一次的人也算得出来。
     /// 回晴之前碰到没天气的日子（没记、还没到）也不算。
+    /// 连练第 3 天往后的重课也不算：缓不过来分不清是这次练重了还是连练拖的，那是「连练容易掉状态」那条规律管的。
     /// 取中位数，偶数个时取偏大的那个：宁可多歇一天。样本不到 3 次是 nil，用 `defaultDays`
     static func estimate(in records: [DayRecord], calendar: Calendar = .current) -> Estimate? {
         let byDay = Dictionary(records.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
         var samples: [Int] = []
         for record in records where record.trained && record.hardSession == true {
             let key = record.dayKey(in: calendar)
+            let streakEnd = [1, 2].allSatisfy { byDay[key.adding(days: -$0)]?.trained == true }
+            guard !streakEnd else { continue }
             let following = (1 ... maxDays).map { byDay[key.adding(days: $0)] }
             if let days = daysUntilFair(following) { samples.append(days) }
         }

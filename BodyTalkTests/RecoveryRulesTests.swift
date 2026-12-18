@@ -133,9 +133,9 @@ struct RecoveryRulesTests {
         #expect(pattern?.topic == .trainingStreak)
     }
 
-    @Test func slowRecoveryDoesNotHideStreakCaution() {
-        // 每 4 天一轮：连练 3 天、最后一天练得重，第二天阵雨，第三天回晴。恢复算出来 2 天（不算提醒），
-        // 但真正的原因是连练：「连练容易掉状态」的提醒要留着
+    @Test func streakEndHardSessionsDoNotCountTowardRecovery() {
+        // 每 4 天一轮：连练 3 天、最后一天练得重，第二天阵雨，第三天回晴。分不清是练重了还是连练拖的：
+        // 这几次不算进恢复天数，排课照默认间隔；记录页说「连练容易掉状态」，几处一个说法
         let records = (0 ... 27).reversed().map { offset -> DayRecord in
             let phase = offset % 4
             var record = day(offset, phase == 0 ? .showers : (phase == 3 ? .cloudy : .sunny), hard: phase == 1)
@@ -143,7 +143,8 @@ struct RecoveryRulesTests {
             if phase != 0, phase != 1 { record.hardSession = false }
             return record
         }
-        #expect(RecoveryRules.estimate(in: records, calendar: calendar)?.days == 2)
+        #expect(RecoveryRules.estimate(in: records, calendar: calendar) == nil)
+        #expect(RecoveryRules.hardSpacing(in: records, today: today, calendar: calendar) == 2)
         let pattern = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .training }
         #expect(pattern?.topic == .trainingStreak)
     }
