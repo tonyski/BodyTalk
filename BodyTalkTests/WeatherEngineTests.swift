@@ -178,6 +178,73 @@ struct WeatherEngineTests {
         #expect(WeatherEngine.assess(input).abnormalCount == 0)
         #expect(WeatherEngine.assess(input, config: strict).abnormalCount == 1)
     }
+    /// 「身体压力」和天气同一个判断：略偏一点不再另算分，晴天不会冒出「压力中」；原因只列天气里偏了的项
+    @Test func bodyStressFollowsWeather() {
+        func snapshot(_ input: WeatherInput) -> TodaySnapshot {
+            let assessment = WeatherEngine.assess(input)
+            let summary = DailySummary(
+                date: Date(), hrv3d: input.hrv3d, hrvBaseline: input.hrvBaseline,
+                restingHR: input.restingHR, restingHRBaseline: input.restingHRBaseline,
+                sleepHours: input.sleepHours, deepSleepRatio: nil,
+                load7d: input.load7d, load28dAvg: input.load28dAvg,
+                weather: assessment.weather, feeling: input.feeling, workouts28d: input.workouts28d)
+            return TodaySnapshot(summary: summary, assessment: assessment,
+                                 baselineDays: input.baselineDays, hasWatchData: true)
+        }
+
+        // HRV 低了 6%、体感「一般」：旧算法记 2 分是「中」，天气仍是晴
+        var slightlyOff = healthy()
+        slightlyOff.hrv3d = 52 * 0.94
+        slightlyOff.feeling = .ok
+        let calm = BodyStress.estimate(snapshot(slightlyOff))
+        #expect(WeatherEngine.assess(slightlyOff).weather == .cloudy)
+        #expect(calm.level == .low)
+        #expect(!calm.factors.contains { $0.status == .off })
+
+        // 两项偏了是阵雨：压力中，偏的正好是那两项
+        var twoOff = healthy()
+        twoOff.hrv3d = 40
+        twoOff.sleepHours = 5
+        let strained = BodyStress.estimate(snapshot(twoOff))
+        #expect(WeatherEngine.assess(twoOff).weather == .showers)
+        #expect(strained.level == .medium)
+        #expect(strained.factors.filter { $0.status == .off }.count == 2)
+        #expect(strained.note == nil)
+
+        // 经前 HRV 和静息心率一起偏只算一项：多云、压力低，两项照样标偏，附一句为什么
+        var premenstrual = healthy()
+        premenstrual.hrv3d = 40
+        premenstrual.restingHR = 64
+        premenstrual.premenstrual = true
+        let cycle = BodyStress.estimate(snapshot(premenstrual))
+        #expect(WeatherEngine.assess(premenstrual).weather == .cloudy)
+        #expect(cycle.level == .low)
+        #expect(cycle.factors.filter { $0.status == .off }.count == 2)
+        #expect(cycle.note != nil)
+
+        // 简化判定下还没说体感：出不了天气，也不估压力
+        var noFeeling = healthy()
+        noFeeling.baselineDays = 0
+        let unavailable = BodyStress.estimate(snapshot(noFeeling))
+        #expect(unavailable.level == .unavailable)
+        #expect(unavailable.note != nil)
+
+        // 简化判定按体感起步：「一般」加睡少了是阵雨、压力中，偏的只有睡眠一项，说明里写按「一般」定的
+        var simplified = noFeeling
+        simplified.feeling = .ok
+        simplified.sleepHours = 5
+        let fromFeeling = BodyStress.estimate(snapshot(simplified))
+        #expect(fromFeeling.level == .medium)
+        #expect(fromFeeling.factors.filter { $0.status == .off }.map(\.name) == ["睡眠"])
+        #expect(fromFeeling.note?.contains(Feeling.ok.title) == true)
+
+        // 训练太少先不看训练量：和天气页一样标「不参与判定」，不说成没数据
+        var fewWorkouts = healthy()
+        fewWorkouts.workouts28d = 2
+        let load = BodyStress.estimate(snapshot(fewWorkouts)).factors.first { $0.name == "训练量" }
+        #expect(load?.status == .missing)
+        #expect(load?.status.title == "不参与判定")
+    }
 }
 
 struct SummaryBuilderTests {

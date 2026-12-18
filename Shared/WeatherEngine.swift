@@ -115,7 +115,7 @@ enum WeatherEngine {
         case .ok: 1
         case .tired: 2
         }
-        // 体感已经算在 base 里；HRV 没有基线，本来就不会偏离
+        // 体感已经算在 base 里；HRV 只要算得出平时值（有一天记录就有）也照样算偏离
         let others = signals.filter { $0.isAbnormal && $0.kind != .feeling }.count
         return [Weather.sunny, .cloudy, .showers, .storm][min(base + others, 3)]
     }

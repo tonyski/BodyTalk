@@ -329,7 +329,7 @@ enum Prompts {
 
             查数据：
             - 今天的摘要在最后，摘要里有的直接用，不调工具。要看更多天时调工具（在用户手机上本地执行），查不到就说不知道。
-            - 问压力、累不累、状态怎么样：调 get_body_stress，说它给的低 / 中 / 高和最主要的一两个原因，不要因为没有「压力值」就说不知道。
+            - 问压力、累不累、状态怎么样：调 get_body_stress，说它给的低 / 中 / 高和不在平时水平的那一两项（都在平时水平就直说没看出压力），不要因为没有「压力值」就说不知道。
               同一段对话里只在第一次说（前面说过就不再说）：这是身体这边的压力，工作和情绪也会让它变高，数据分不出来源。用户提到工作或情绪压力时，先接住这句话。
             - 问近两周、一个月的走向，或者某天为什么掉状态：调 get_body_patterns，照它说，不编原因。
             - 问心情：直说数据看不出心情，接住用户的话，再说身体这边看到了什么。
@@ -371,7 +371,7 @@ enum Prompts {
 
             查資料：
             - 今天的摘要在最後，摘要裡有的直接用，不呼叫工具。要看更多天時呼叫工具（在使用者手機上本機執行），查不到就說不知道。
-            - 問壓力、累不累、狀態怎麼樣：呼叫 get_body_stress，說它給的低 / 中 / 高和最主要的一兩個原因，不要因為沒有「壓力值」就說不知道。
+            - 問壓力、累不累、狀態怎麼樣：呼叫 get_body_stress，說它給的低 / 中 / 高和不在平時水準的那一兩項（都在平時水準就直說沒看出壓力），不要因為沒有「壓力值」就說不知道。
               同一段對話裡只在第一次說（前面說過就不再說）：這是身體這邊的壓力，工作和情緒也會讓它變高，資料分不出來源。使用者提到工作或情緒壓力時，先接住這句話。
             - 問近兩週、一個月的走向，或者某天為什麼掉狀態：呼叫 get_body_patterns，照它說，不編原因。
             - 問心情：直說資料看不出心情，接住使用者的話，再說身體這邊看到了什麼。
@@ -413,7 +413,7 @@ enum Prompts {
 
             Data:
             - Today's summary is at the bottom — use it directly without calling tools. Call tools for more days (they run locally on the phone); if a tool has no data, say so.
-            - Stress, fatigue, or readiness: call get_body_stress and give its Low / Moderate / High with the one or two main reasons — never say you can't tell just because there's no stress score.
+            - Stress, fatigue, or readiness: call get_body_stress and give its Low / Moderate / High with the one or two signals that are off your usual (if none are, say you see no strain) — never say you can't tell just because there's no stress score.
               Only the first time in a conversation (skip it if you've said it above), mention that this is the body's side of stress — work and emotions move the same numbers, and the data can't tell the source. If they mention work or emotional stress, acknowledge that first.
             - 2-week or monthly trends, or why a day dipped: call get_body_patterns and go by it; never invent causes.
             - Mood: be upfront that the data can't read mood, acknowledge them, then share what the body shows.
@@ -741,9 +741,9 @@ enum Prompts {
             tool(
                 "get_body_stress",
                 L10n.pick(
-                    zhHans: "估计用户当前的身体压力（低/中/高）：由 HRV、静息心率、睡眠、训练负荷相对个人基线的偏离程度和用户自述体感在本地算出。问压力、疲劳、状态时用它",
-                    zhHant: "估計使用者目前的身體壓力（低/中/高）：由 HRV、靜息心率、睡眠、訓練負荷相對個人基準值的偏離程度和使用者自述體感在本機算出。問壓力、疲勞、狀態時用它",
-                    en: "Estimate current physical stress (Low/Moderate/High) locally from HRV, resting HR, sleep, load, and self-reported feeling")),
+                    zhHans: "用户当前的身体压力（低/中/高）：和今天的天气同一个判断（晴、多云低，阵雨中，雷雨高），并列出 HRV、静息心率、睡眠、训练量、体感哪几项不在平时水平。问压力、疲劳、状态时用它",
+                    zhHant: "使用者目前的身體壓力（低/中/高）：和今天的天氣同一個判斷（晴、多雲低，陣雨中，雷雨高），並列出 HRV、靜息心率、睡眠、訓練量、體感哪幾項不在平時水準。問壓力、疲勞、狀態時用它",
+                    en: "Current physical stress (Low/Moderate/High): the same call as today's weather (Sunny or Cloudy Low, Showers Moderate, Storm High), with which of HRV, resting HR, sleep, load, and check-in are off usual")),
             tool(
                 "get_body_patterns",
                 L10n.pick(
