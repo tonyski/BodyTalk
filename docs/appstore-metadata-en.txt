@@ -1,9 +1,9 @@
 # App Store Connect 英文元数据（1.6 起；已填入 ASC 1.6）
 
 名称：Dollman: Body Weather
-副标题：Your body's daily forecast
-关键词：hrv,sleep,recovery,readiness,heart rate,stress,running,10k,half marathon,race,training plan,coach,ai
-推广文本：I'm Dollman. I read your sleep, heart rate and training, then tell you one thing each morning: sunny or rainy? Push on sunny days, ease off when it rains.
+副标题：AI coach: train or rest today?
+关键词：ai,hrv,sleep,recovery,readiness,heart,rate,stress,running,marathon,half,10k,race,plan,workout,period
+推广文本：Train or rest? Dollman uses AI to read your HRV, sleep and workouts, then makes the call. Hand it your weekly plan, your half marathon prep and your workout reviews.
 辅助功能（iPhone）：Differentiate without color, Reduce Motion
 营销网址：https://bodytalk.twomoro.com/en/
 支持网址：https://bodytalk.twomoro.com/en/support
@@ -11,29 +11,23 @@
 
 ## 描述
 
-Hi, I'm Dollman, your body's weather forecaster.
+Dollman uses AI to look at your training and your recovery together, so every session lands just right.
 
-Each morning I tell you one thing: is your body sunny or rainy today?
+It reads body data (HRV, resting heart rate, sleep) and training data from Apple Health to:
+· Plan your week around how fast you recover, with hard days spaced out
+· Build a week-by-week plan for a 10K or half marathon
+· Answer "Why am I always tired?", with sources
+· Review every workout, and write you a letter each Sunday
 
-· Sunny - well recovered, go for it
-· Cloudy - all normal, stick to the plan
-· Showers - still recovering, take it easy
-· Storm - today's a rest day
+Every morning there's also your Body Weather:
+Sunny: fully recovered, go for it
+Cloudy: all normal, stick to the plan
+Showers: not recovered yet, dial it down
+Storm: today's real job is rest
 
-I read your sleep, HRV, resting heart rate and training load, and compare them only with your own normal - nobody else's. Watch or no watch, just tell me how you feel and I'll still give you a forecast.
+Chatty, never nosy: Body Weather is worked out on your iPhone, your raw health data never leaves it, and the AI only sees a summary. No account, works without a watch, with widgets and Apple Watch support.
 
-You can also ask me to:
-· Plan your week - tell me what you like and how often; I'll fit it to the weather and to how fast you recover, without cramming in hard days
-· Get you race-ready - pick a 10K or half marathon and I'll plan every week around your Body Weather until race day
-· Talk through a workout - how it went, and what to do next time
-· Answer your questions - why you're tired, whether to train today, always with sources
-· Write to you every Sunday - a letter about your week
-· Spot your patterns - 30 days of ups and downs and the habits your body keeps
-· Get your cycle - I read the period data in Apple Health, so normal pre-period dips don't turn into false storms
-
-Body Weather shows up in Home Screen widgets and on Apple Watch too. Your raw health data stays on your iPhone, the weather is worked out on device, and there's no account to create.
-
-Dollman Pro: race plans, AI plans you can redo anytime, unlimited Ask Dollman, and all of your personal patterns. New subscribers get the first week free, then it renews monthly or yearly until you cancel in your App Store account settings. Without Pro, Body Weather, plans from your picks, workout reviews, Sunday Letters and one question a day are always free, and you can try AI planning 3 times on us.
+Dollman Pro: race plans, AI plans you can redo anytime, unlimited questions, and all your personal patterns. New subscribers get the first week free, then it renews monthly or yearly until you cancel in your App Store account settings. Free includes Body Weather, plans, workout reviews, Sunday Letters and one question a day.
 
 Dollman is not a medical device. If you feel unwell, please see a doctor.
 
@@ -41,12 +35,11 @@ Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/st
 
 ## 此版本的新增内容（1.6）
 
-Dollman learned a few things:
-· Race plans: pick a 10K or half marathon and get every week planned around your Body Weather
-· Plans that respect your recovery: hard days are spaced by how fast you bounce back
-· Period-aware: Dollman reads your Apple Health cycle data, so pre-period dips aren't misread
-· Easier chats in Ask Dollman: questions arrive together, and the data shows up right in the answer
-· A cleaner Training page and polished sheets throughout
+· New AI race plans: 10K and half marathon, planned week by week
+· AI plans space hard days by how fast you recover
+· Period-aware: normal pre-period dips are no longer misread
+· Ask Dollman: questions arrive as a set, with your data in the answer
+· Data syncs on its own, no more pull to refresh
 
 ## 此版本的新增内容（1.5）
 
