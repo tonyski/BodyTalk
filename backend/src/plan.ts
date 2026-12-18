@@ -17,7 +17,8 @@ interface PlanValidation {
   // Minimum day gap between two hard sessions (the user's recovery days + 1). Older clients omit it: 2.
   minHardSpacing?: number;
   // Whole-week training minutes, locked days included. The app already raised it to the user's own choice
-  // and the current week, so it only stops the model from adding volume. Omitted: no limit.
+  // and the current week, so it only stops the model from adding volume. Omitted: no limit. No upper bound:
+  // a cap above what 7 days can hold just never bites, and rejecting it would fail the whole request.
   weeklyMinutesCap?: number;
 }
 
@@ -54,8 +55,7 @@ export function planValidation(value: unknown): PlanValidation | undefined {
         !editableDates.includes(date) || (limit !== "rest" && limit !== "easy")) ||
       (adjustment !== undefined && typeof adjustment !== "boolean") ||
       (minHardSpacing !== undefined && (!Number.isInteger(minHardSpacing) || minHardSpacing < 2 || minHardSpacing > 7)) ||
-      (weeklyMinutesCap !== undefined &&
-        (!Number.isInteger(weeklyMinutesCap) || weeklyMinutesCap < 1 || weeklyMinutesCap > 7 * 300))) {
+      (weeklyMinutesCap !== undefined && (!Number.isInteger(weeklyMinutesCap) || weeklyMinutesCap < 1))) {
     return undefined;
   }
   return { editableDates, originalDays, trainingDays, intensityLimits, adjustment, minHardSpacing, weeklyMinutesCap };

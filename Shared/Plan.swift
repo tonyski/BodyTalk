@@ -728,15 +728,16 @@ enum PlanAdjuster {
     /// 挪课建议：今天排的高强度被身体天气或身体状态改掉了，在这周后面挑一天挪过去，和那天的安排对调。
     /// 那天要：至少隔一天（给身体缓一缓）、还没练、本来是休息或轻松的、不是比赛计划定的跑步（`fixedDates`），
     /// 而且和这周别的高强度隔得够远（`hardSpacing`）。生病改掉的不挪。先挑最早的休息日，没有再挑轻松日
-    /// （对调后那天的轻松课会落到今天被一起改掉，等于少练一次）；都没有就不建议
+    /// （对调后那天的轻松课会落到今天被一起改掉，等于少练一次）；都没有就不建议。
+    /// `loadHigh`：天气里「训练量」那一项偏多（`SignalKind.load`）。是练多了才变天，该少练一次，不劝人保住这次重课
     static func moveTarget(
-        for today: Today, in plan: WeekPlan, hardSpacing: Int, fixedDates: Set<Date> = [],
+        for today: Today, in plan: WeekPlan, hardSpacing: Int, fixedDates: Set<Date> = [], loadHigh: Bool = false,
         calendar: Calendar = .current
     ) -> Date? {
         let item = today.planned
         // 生病不建议：病好之前排不了高强度，「那天多半缓过来」也说不准
         guard item.intensity == .hard, today.changed, let reason = today.reason, reason != .condition(.sick),
-              item.isRace != true, !item.trained else { return nil }
+              !loadHigh, item.isRace != true, !item.trained else { return nil }
         let todayKey = item.resolvedDayKey(in: calendar)
         let otherHard = plan.items.filter { $0.intensity == .hard && $0.date != item.date }.map { $0.resolvedDayKey(in: calendar) }
         let candidates = plan.items.filter { candidate in
@@ -769,7 +770,7 @@ enum PlanAdjuster {
               [1, 2].allSatisfy({ byKey[key.adding(days: -$0)]?.summary.weather == .sunny }),
               let cap = WeeklyVolume.cap(in: days, today: item.date, calendar: calendar)
         else { return nil }
-        let recent = (1 ... 6).reduce(0) { $0 + (byKey[key.adding(days: -$1)]?.workoutMinutes ?? 0) }
+        let recent = (1 ... 6).reduce(0) { $0 + (byKey[key.adding(days: -$1)].flatMap(WeeklyVolume.minutes(of:)) ?? 0) }
         return recent + minutes + extraStep <= cap ? extraStep : nil
     }
 

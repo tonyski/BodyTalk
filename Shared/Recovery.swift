@@ -61,18 +61,24 @@ enum WeeklyVolume {
     static let growth = 1.1
     static let minimumRoom = 30
 
-    /// 今天之前 28 天里练过的日子不满 4 天（和天气判定「负荷突增」同一个门槛）时不设上限：量太少看不出平时练多少
+    /// 今天之前 28 天里练过的日子不满 4 天（和天气判定「负荷突增」同一个门槛）时不设上限：量太少看不出平时练多少。
+    /// 练没练按 `DayRecord.trained`（`minutes(of:)`）：自己标了没练的，「健康」记的分钟不算
     static func cap(in records: [DayRecord], today: Date, calendar: Calendar = .current) -> Int? {
         let todayKey = DayKey(today, calendar: calendar)
         let start = todayKey.adding(days: -28)
         let minutes = records.compactMap { record -> Int? in
             let key = record.dayKey(in: calendar)
-            guard key >= start, key < todayKey, let minutes = record.workoutMinutes, minutes > 0 else { return nil }
+            guard key >= start, key < todayKey, let minutes = Self.minutes(of: record), minutes > 0 else { return nil }
             return minutes
         }
         guard minutes.count >= WeatherConfig.standard.minWorkoutsForLoad else { return nil }
         let average = Double(minutes.reduce(0, +)) / 4
         return Int(max(average * growth, average + Double(minimumRoom)).rounded())
+    }
+
+    /// 这天算进周量的分钟：练了才算（`DayRecord.trained`），自己标了没练的不算
+    static func minutes(of record: DayRecord) -> Int? {
+        record.trained ? record.workoutMinutes : nil
     }
 
     /// 一份安排里训练日一共几分钟

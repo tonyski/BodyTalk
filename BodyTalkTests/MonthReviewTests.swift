@@ -131,6 +131,18 @@ struct MonthReviewTests {
         #expect(!MonthReviewTemplate.nextStep(twicePerWeek, pattern: nil, nextMonthName: "十二月").hasPrefix(weekly))
     }
 
+    @Test func nextStepFollowsRecoveryDays() {
+        func line(_ topic: BodyPatterns.Pattern.Topic) -> MonthReview.PatternLine {
+            MonthReview.PatternLine(icon: "figure.run", title: "", detail: "", topic: topic.rawValue)
+        }
+        let stats = MonthReview.Stats(sunny: 20, trainedDays: 12)
+        // 恢复要 2 天以上：和规律、排课一个说法，不劝「留一天」
+        let slow = MonthReviewTemplate.nextStep(stats, pattern: line(.recoverySlow), nextMonthName: "十二月")
+        #expect(slow == "十二月两次重的之间，留两三天轻松或休息给身体。")
+        let streak = MonthReviewTemplate.nextStep(stats, pattern: line(.trainingStreak), nextMonthName: "十二月")
+        #expect(streak.contains("留一天轻松的"))
+    }
+
     @Test func vitalsCompareMonthAveragesWithLastMonth() {
         var days: [DayRecord] = []
         for day in 1 ... 30 {

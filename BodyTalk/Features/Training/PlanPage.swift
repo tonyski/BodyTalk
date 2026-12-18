@@ -839,8 +839,9 @@ struct PlanPage: View {
         else { return nil }
         let spacing = RecoveryRules.hardSpacing(in: model.days, today: today)
         let fixed = Set(race?.weeks.flatMap(\.sessions).map { $0.day.startOfDay(in: calendar) } ?? [])
+        let loadHigh = model.snapshot?.assessment.signals.contains { $0.kind == .load && $0.isAbnormal } == true
         guard let date = PlanAdjuster.moveTarget(
-            for: planToday, in: plan, hardSpacing: spacing, fixedDates: fixed, calendar: calendar)
+            for: planToday, in: plan, hardSpacing: spacing, fixedDates: fixed, loadHigh: loadHigh, calendar: calendar)
         else { return nil }
         return (planToday.planned, planToday.restsInstead, date)
     }

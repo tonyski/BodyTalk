@@ -326,9 +326,10 @@ enum BodyPatterns {
             result.append(sleep)
         }
         // 有够多次高强度时说恢复天数（分了轻重，更准）；没有时退回只看练没练的那条。
+        // 恢复慢（要 2 天以上）就只说它：排课间隔按这个数，复盘也要用它，不能让笼统的那条盖掉。
         // 恢复得快是好消息，但不能盖掉「连练容易掉状态」这类提醒：那是另一回事，提醒优先
         let recovery = recoveryPattern(in: records, calendar: calendar)
-        let trained = recovery?.isCaution == true ? nil : trainingPattern(in: records, calendar: calendar)
+        let trained = recovery?.topic == .recoverySlow ? nil : trainingPattern(in: records, calendar: calendar)
         if let training = trained?.isCaution == true ? trained : recovery ?? trained {
             result.append(training)
         }
@@ -472,7 +473,8 @@ enum BodyPatterns {
                 zhHant: "近 30 天 \(n) 次練得重的，一般第 \(d) 天才回到晴或多雲，兩次重的之間留 \(d) 天輕鬆或休息更穩。",
                 en: "After \(n) hard sessions in the last 30 days, you were usually fair again on day \(d). Leave \(d) easy or rest days between hard ones."
             ),
-            isCaution: true
+            // 隔一天才缓过来是多数人的常态，照着排就行；拖到第 3 天（`maxDays`）还没回晴才算要留意
+            isCaution: d >= RecoveryRules.maxDays
         )
     }
 

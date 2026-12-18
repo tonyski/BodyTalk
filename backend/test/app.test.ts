@@ -1321,6 +1321,8 @@ test("排课按用户的恢复天数校验两次高强度的间隔，并拦住�
   upstream.content = JSON.stringify({ days: [{ ...editable, minutes: 60 }] });
   assert.equal((await post("/chat", body({ weeklyMinutesCap: 100 }), headers)).status, 502);
   assert.equal((await post("/chat", body({ weeklyMinutesCap: 105 }), headers)).status, 200);
+  // 量特别大的人上限超过一周装得下的量：照样放行，不能整份请求失败
+  assert.equal((await post("/chat", body({ weeklyMinutesCap: 2500 }), headers)).status, 200);
   // 不合法的参数整份校验作废
   assert.notEqual((await post("/chat", body({ minHardSpacing: 1 }), headers)).status, 200);
 });

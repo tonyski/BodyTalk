@@ -33,6 +33,10 @@ struct TrainingRulesTests {
         // 不满 4 天看不出平时练多少，不设上限；今天练的不算平时
         let few = [record(-1, minutes: 60), record(-2, minutes: 60), record(-3, minutes: 60), record(0, minutes: 60)]
         #expect(WeeklyVolume.cap(in: few, today: today, calendar: calendar) == nil)
+        // 自己标了没练的不算：8 天里 5 天标了没练，只剩 3 天，看不出平时练多少
+        var marked = light
+        for index in 0 ..< 5 { marked[index].markedDone = false }
+        #expect(WeeklyVolume.cap(in: marked, today: today, calendar: calendar) == nil)
     }
 
     @Test func minutesCapNeverBelowUsersOwnChoiceOrCurrentWeek() {
@@ -92,6 +96,8 @@ struct TrainingRulesTests {
         // 比赛计划定的那天不动
         #expect(PlanAdjuster.moveTarget(for: stormed, in: plan, hardSpacing: 2, fixedDates: [date(2)],
                                         calendar: calendar) == nil)
+        // 练多了才变天：该少练一次，不劝人挪
+        #expect(PlanAdjuster.moveTarget(for: stormed, in: plan, hardSpacing: 2, loadHigh: true, calendar: calendar) == nil)
         // 没被改掉的不挪
         let sunny = PlanAdjuster.adjust(plan.items[0], weather: .sunny, sport: .running)
         #expect(PlanAdjuster.moveTarget(for: sunny, in: plan, hardSpacing: 2, calendar: calendar) == nil)
@@ -135,5 +141,12 @@ struct TrainingRulesTests {
         let long = PlanAdjuster.adjust(item(0, .moderate, minutes: 70), weather: .sunny, sport: .running)
         #expect(PlanAdjuster.extraMinutes(long, weather: .sunny, mood: nil, condition: nil, days: days,
                                           calendar: calendar) == nil)
+        // 4 天前「健康」记了 60 分钟：45 + 60 + 30 + 10 超上限不说；自己标了没练就不算，照样说
+        var walked = record(-4, minutes: 60)
+        #expect(PlanAdjuster.extraMinutes(easy, weather: .sunny, mood: nil, condition: nil, days: days + [walked],
+                                          calendar: calendar) == nil)
+        walked.markedDone = false
+        #expect(PlanAdjuster.extraMinutes(easy, weather: .sunny, mood: nil, condition: nil, days: days + [walked],
+                                          calendar: calendar) == 10)
     }
 }

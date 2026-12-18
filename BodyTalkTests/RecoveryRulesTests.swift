@@ -42,12 +42,24 @@ struct RecoveryRulesTests {
         let pattern = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .training }
         #expect(pattern?.topic == .recoverySlow)
         #expect(pattern?.title == "练得重，一般要 2 天才缓过来")
-        #expect(pattern?.isCaution == true)
+        // 隔一天才缓过来是常态，不算提醒
+        #expect(pattern?.isCaution == false)
+    }
+
+    @Test func slowRecoveryIsNotHiddenByVaguerTrainingPattern() {
+        // 4 次练重、第二天都是阵雨：「练完第二天常缓不过来」也成立，但要说更准的恢复天数，不被它盖掉
+        let records = weeks(count: 4, after: [.showers, .cloudy, .sunny])
+        let pattern = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .training }
+        #expect(pattern?.topic == .recoverySlow)
+        #expect(pattern?.isCaution == false)
     }
 
     @Test func neverFairWithinThreeDaysCapsAtThree() {
         let records = weeks(after: [.storm, .showers, .showers])
         #expect(RecoveryRules.estimate(in: records, calendar: calendar)?.days == 3)
+        let pattern = BodyPatterns.patterns(in: records, calendar: calendar).first { $0.kind == .training }
+        #expect(pattern?.topic == .recoverySlow)
+        #expect(pattern?.isCaution == true)
     }
 
     @Test func medianLeansToMoreRest() {
