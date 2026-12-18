@@ -459,7 +459,7 @@ struct FeelingTile: View {
                     }
                 }
                 .font(.subheadline.weight(.medium))
-                .opacity(0.75)
+                .opacity(SkyText.secondary)
                 // title2：和左边 largeTitle 的天气拉开明显的一档，天气才是结论；没说体感时用淡横杠占位
                 Text(summary.feeling?.title ?? "—")
                     .font(.system(.title2, design: .rounded).weight(.bold))
@@ -535,14 +535,14 @@ struct ConditionSign: View {
                 Text(title)
                     .font(.system(.caption, design: .rounded).weight(.semibold))
             }
-            .foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(.white.opacity(SkyText.subtitle))
             .lineLimit(1)
             .padding(.horizontal, 9)
             .frame(height: 26)
             .glassCard(cornerRadius: 7)
             // 木桩：和牌子同色
             Capsule()
-                .fill(.black.opacity(0.26))
+                .fill(.black.opacity(SkyCard.glassFill))
                 .frame(width: 3, height: postHeight)
                 .accessibilityHidden(true)
         }
@@ -792,7 +792,7 @@ struct NotifyBanner: View {
         HStack(spacing: 8) {
             Text(denied ? "通知没打开，早上的提醒送不到" : "每天早上提醒你看身体天气？")
                 .font(.footnote.weight(.medium))
-                .opacity(0.9)
+                .opacity(SkyText.subtitle)
                 .lineLimit(2)
                 .minimumScaleFactor(0.82)
             Spacer(minLength: 4)
@@ -909,7 +909,7 @@ struct CheckInView: View {
                     )
                     Text("HRV 数据 \(min(snapshot.baselineDays, needed)) / \(needed) 天，攒够了我直接看数据")
                         .font(.footnote)
-                        .opacity(0.85)
+                        .opacity(SkyText.subtitle)
                 }
                 .padding(.horizontal, 40)
                 .padding(.top, 6)
@@ -938,7 +938,7 @@ struct CheckInView: View {
                 }
                 .font(.footnote)
                 .multilineTextAlignment(.center)
-                .opacity(0.85)
+                .opacity(SkyText.subtitle)
                 .padding(.top, 6)
             }
         }
@@ -953,11 +953,10 @@ struct AskBar: View {
         Button(action: onTap) {
             // 对话页里只能点问题选项，不能打字：入口不再画成输入框（占位字 + 发送箭头）
             HStack {
+                // 入口的字和记录页「偶人写给你的信」这类入口一样用正文白
                 Image(systemName: "bubble.left.and.text.bubble.right.fill")
                     .font(.body)
-                    .opacity(0.9)
                 Text("问问偶人")
-                    .opacity(0.9)
                 Spacer()
                 Image(systemName: "chevron.up")
                     .font(.footnote.weight(.semibold))
@@ -967,7 +966,7 @@ struct AskBar: View {
             .padding(.leading, 18)
             .padding(.trailing, 8)
             .padding(.vertical, 9)
-            .background(.black.opacity(0.28), in: Capsule())
+            .background(.black.opacity(SkyCard.glassFill), in: Capsule())
             .overlay { Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1) }
         }
         .buttonStyle(PressScaleButtonStyle())

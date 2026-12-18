@@ -938,7 +938,7 @@ struct TwoLineCardButton: View {
                         .minimumScaleFactor(0.85)
                     Text(subtitle)
                         .font(.footnote)
-                        .opacity(0.75)
+                        .opacity(SkyText.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
@@ -1052,7 +1052,7 @@ struct RecentTrainingCard: View {
                     .lineLimit(1)
                 Text(summaryText)
                     .font(.footnote.weight(.medium))
-                    .opacity(0.8)
+                    .opacity(SkyText.subtitle)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
@@ -1091,11 +1091,11 @@ struct RecentTrainingCard: View {
                                     .font(.system(size: 10, weight: .medium, design: .rounded))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
-                                    .opacity(0.65)
+                                    .opacity(SkyText.secondary)
                             } else if day.markedDone {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 8, weight: .bold))
-                                    .opacity(0.65)
+                                    .opacity(SkyText.secondary)
                             } else {
                                 Color.clear
                             }
@@ -1114,7 +1114,7 @@ struct RecentTrainingCard: View {
                         .frame(maxWidth: 16)
                         Text(isToday ? L10n.pick(zhHans: "今", zhHant: "今", en: "T") : Fmt.date(day.date, "EEEEE"))
                             .font(.caption2.weight(isToday ? .bold : .regular))
-                            .opacity(isToday ? 1 : 0.6)
+                            .opacity(isToday ? 1 : SkyText.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)

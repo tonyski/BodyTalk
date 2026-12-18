@@ -80,7 +80,7 @@ struct BodyPatternsTests {
     }
 
     @Test func steadyBaselinePatternStaysQuietWhenVerdictSaysDrained() {
-        // 顶上说「这几天有点偏消耗」时，规律里不能同时说「心率和 HRV 一直很稳……没有明显透支迹象」
+        // 顶上说「这几天有点偏消耗」时，规律里不能同时说「心率和 HRV 整体平稳」
         let steady = (3 ... 29).reversed().map { day($0, weather: .sunny, hrv: 54, sleep: 7.4) }
         let crash = (0 ... 2).reversed().map { day($0, weather: .storm, hrv: 42, hrvBase: 52, rhr: 63, sleep: 5.0) }
         #expect(!BodyPatterns.patterns(in: steady + crash, calendar: calendar).contains { $0.topic == .baselineSteady })

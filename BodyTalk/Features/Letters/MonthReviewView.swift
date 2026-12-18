@@ -143,7 +143,7 @@ struct MonthReviewView: View {
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
             Text(summary)
                 .font(.subheadline.weight(.medium))
-                .opacity(0.8)
+                .opacity(SkyText.subtitle)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 4)
@@ -162,7 +162,7 @@ struct MonthReviewView: View {
                     en: "Body baseline vs \(previousMonthName)"
                 ))
                 .font(.caption.weight(.medium))
-                .opacity(0.7)
+                .opacity(SkyText.secondary)
                 ForEach(Array(changes.enumerated()), id: \.offset) { index, change in
                     if index > 0 { Divider().overlay(.white.opacity(0.18)) }
                     vitalRow(change)
@@ -182,7 +182,7 @@ struct MonthReviewView: View {
                     .font(.subheadline.weight(.semibold))
                 Text(change.phrase)
                     .font(.footnote)
-                    .opacity(0.75)
+                    .opacity(SkyText.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -192,11 +192,11 @@ struct MonthReviewView: View {
                         .font(.system(.title3, design: .rounded).weight(.bold))
                     Text(change.unit)
                         .font(.caption.weight(.medium))
-                        .opacity(0.75)
+                        .opacity(SkyText.secondary)
                 }
                 Text(change.diffText)
                     .font(.caption2.weight(.medium))
-                    .opacity(0.7)
+                    .opacity(SkyText.secondary)
             }
             .lineLimit(1)
             .fixedSize()
@@ -265,7 +265,7 @@ struct MonthCalendarGrid: View {
                 ForEach(Array(symbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
                         .font(.caption2.weight(.medium))
-                        .opacity(0.6)
+                        .opacity(SkyText.secondary)
                 }
             }
             // 1 号前的空格和日期放进同一列格子、各用不重复的编号：分成两个 ForEach 时编号会撞，前几天会被丢掉
@@ -293,7 +293,7 @@ struct MonthCalendarGrid: View {
                     HStack(spacing: 5) {
                         // 只淡化字，色点要和月历上的一样亮，不然对不上
                         Circle().fill(weather.barColor).frame(width: 9, height: 9)
-                        Text(weather.name).opacity(0.75)
+                        Text(weather.name).opacity(SkyText.secondary)
                     }
                 }
             }
@@ -361,7 +361,7 @@ struct MonthReviewShareCard: View {
                     // 标题已经有月份，副标题不再说一遍
                     Text(L10n.pick(zhHans: "我的身体天气", zhHant: "我的身體天氣", en: "My body weather"))
                         .font(.system(size: 14, weight: .medium))
-                        .opacity(0.8)
+                        .opacity(SkyText.subtitle)
                 }
                 Spacer(minLength: 0)
                 DollView(pose: .init(weather: dominant), size: 56)

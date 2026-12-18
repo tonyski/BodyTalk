@@ -551,7 +551,7 @@ struct HeartbeatTag: View {
                 .monospacedDigit()
             Text(L10n.pick(zhHans: "你的心跳", zhHant: "你的心跳", en: "your heart"))
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.white.opacity(SkyText.secondary))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)

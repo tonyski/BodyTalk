@@ -555,7 +555,7 @@ struct LettersArchiveSheet: View {
                 }
             } header: {
                 if !monthReviews.isEmpty {
-                    Text("周日来信")
+                    sectionHeader(L10n.pick(zhHans: "周日来信", zhHant: "週日來信", en: "Sunday Letters"))
                 }
             }
             if !monthReviews.isEmpty {
@@ -564,15 +564,26 @@ struct LettersArchiveSheet: View {
                         monthRow(review, isUnread: idx == 0 && hasUnreadMonthReview)
                     }
                 } header: {
-                    Text(L10n.pick(zhHans: "月度回顾", zhHant: "月度回顧", en: "Monthly Reviews"))
+                    sectionHeader(L10n.pick(zhHans: "月度回顾", zhHant: "月度回顧", en: "Monthly Reviews"))
                 }
             }
         }
+        // 带小标题的段落之间 22，和半屏卡一样
+        .listSectionSpacing(22)
         .readingList()
         // 和记录页那张入口卡同名：点什么，打开的就叫什么
         .sheetHeader(Text(L10n.pick(zhHans: "偶人写给你的信", zhHant: "偶人寫給你的信", en: "Letters from Dollman")))
         .presentationDetents([.medium, .large])
         .readingSheetBackground()
+    }
+
+    /// 分组小标题和半屏卡同一种（`SheetSectionHeader`）：和白卡左边对齐、到卡 10，不用系统缩进的灰色小字
+    private func sectionHeader(_ title: String) -> some View {
+        SheetSectionHeader(title: title)
+            // 列表会给分组标题套一层灰，先把底色还成正文色，和半屏卡里的小标题一样深
+            .foregroundStyle(Color.primary)
+            .textCase(nil)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
     }
 
     private func monthRow(_ review: MonthReview, isUnread: Bool) -> some View {

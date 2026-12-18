@@ -231,7 +231,7 @@ struct RecordsPage: View {
             Text(verdict.summary)
                 .font(.subheadline)
                 .lineSpacing(3)
-                .opacity(0.85)
+                .opacity(SkyText.subtitle)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
         }
@@ -246,7 +246,7 @@ struct RecordsPage: View {
                 .font(.system(.title2, design: .rounded).weight(.bold))
             Text("每天出了身体天气，这里会帮你看出长期的恢复规律。")
                 .font(.subheadline)
-                .opacity(0.85)
+                .opacity(SkyText.subtitle)
         }
         .padding(.horizontal, 4)
     }
@@ -258,7 +258,7 @@ struct RecordsPage: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("偶人观察到的规律")
                 .font(.caption.weight(.semibold))
-                .opacity(0.75)
+                .opacity(SkyText.secondary)
 
             if patterns.isEmpty {
                 let target = Self.patternTargetDays
@@ -270,7 +270,7 @@ struct RecordsPage: View {
                          ? LocalizedStringKey("这段时间波动不大，继续记录会看到更细的个人规律。")
                          : LocalizedStringKey("这段时间状态挺平稳，没看出明显的规律。"))
                         .font(.subheadline.weight(.medium))
-                        .opacity(0.85)
+                        .opacity(SkyText.subtitle)
                     if sampleDays < target {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
@@ -320,7 +320,7 @@ struct RecordsPage: View {
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.semibold))
                             }
-                            .opacity(0.6)
+                            .opacity(SkyText.muted)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 8)
                             .contentShape(Rectangle())
@@ -359,7 +359,7 @@ struct RecordsPage: View {
                     Text(pattern.detail)
                         .font(.caption)
                         .lineSpacing(2.5)
-                        .opacity(0.75)
+                        .opacity(SkyText.secondary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -386,7 +386,7 @@ struct RecordsPage: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("值得回看的日子")
                 .font(.caption.weight(.semibold))
-                .opacity(0.75)
+                .opacity(SkyText.secondary)
 
             VStack(spacing: 0) {
                 ForEach(Array(keyDays.enumerated()), id: \.element.id) { idx, item in
@@ -407,7 +407,7 @@ struct RecordsPage: View {
                                     .lineLimit(1)
                                 Text(RecordsFormat.keyDayDate(item, today: today, calendar: calendar))
                                     .font(.caption)
-                                    .opacity(0.65)
+                                    .opacity(SkyText.secondary)
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 4)
@@ -538,7 +538,7 @@ struct RecordsPage: View {
                                ? L10n.pick(zhHans: "这周已记 \(recorded) 天。", zhHant: "這週已記 \(recorded) 天。", en: " \(recorded) so far this week.")
                                : ""))
                         .font(.footnote)
-                        .opacity(0.7)
+                        .opacity(SkyText.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)

@@ -199,7 +199,7 @@ struct RhythmChartCard: View {
             if let first = records.first?.id {
                 Text(Fmt.date(first, "M/d"))
                     .font(.caption2.monospacedDigit())
-                    .opacity(0.5)
+                    .opacity(SkyText.secondary)
             }
             Spacer(minLength: 0)
             HStack(spacing: 10) {
@@ -239,13 +239,13 @@ struct RhythmChartCard: View {
                 }
             }
             .font(.caption2)
-            .opacity(0.55)
+            .opacity(SkyText.secondary)
             .accessibilityHidden(true)
             Spacer(minLength: 0)
             if let last = records.last?.id {
                 Text(endDateLabel(last))
                     .font(.caption2.monospacedDigit())
-                    .opacity(0.5)
+                    .opacity(SkyText.secondary)
             }
         }
         // ViewThatFits 按这一排的理想宽度（各段不折行、中间不留空）挑能放下的一档，放下后两个 Spacer 再撑开
@@ -280,12 +280,12 @@ struct RhythmChartCard: View {
                         }
                         Text(dateTitle)
                             .font(.caption.weight(.semibold))
-                            .opacity(0.85)
+                            .opacity(SkyText.subtitle)
                             .lineLimit(1)
                         if let weather = record.summary.weather {
                             Text(weather.name)
                                 .font(.caption)
-                                .opacity(0.65)
+                                .opacity(SkyText.secondary)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 4)
@@ -298,7 +298,7 @@ struct RhythmChartCard: View {
                                     .font(.caption2.weight(.bold))
                             }
                             .font(.caption.weight(.semibold))
-                            .opacity(0.85)
+                            .opacity(SkyText.subtitle)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
                             .background(.white.opacity(0.14), in: Capsule())
@@ -316,11 +316,11 @@ struct RhythmChartCard: View {
                             .foregroundStyle(isAlert ? Color.alertOnSky : .white)
                         Text(metric.unit)
                             .font(.caption)
-                            .opacity(0.7)
+                            .opacity(SkyText.secondary)
                         if isPartial {
                             Text(L10n.pick(zhHans: "截至现在", zhHant: "截至現在", en: "so far"))
                                 .font(.caption)
-                                .opacity(0.7)
+                                .opacity(SkyText.secondary)
                         }
                         if let alertWord {
                             Text(alertWord)
@@ -333,7 +333,7 @@ struct RhythmChartCard: View {
                         if let workout = RecordsFormat.workoutText(record) {
                             Text("· \(workout)")
                                 .font(.caption)
-                                .opacity(0.75)
+                                .opacity(SkyText.secondary)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -351,7 +351,7 @@ struct RhythmChartCard: View {
                     HStack {
                         Text(spanLabel)
                             .font(.caption.weight(.medium))
-                            .opacity(0.65)
+                            .opacity(SkyText.secondary)
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -361,12 +361,12 @@ struct RhythmChartCard: View {
                                 .monospacedDigit()
                             Text(metric.unit)
                                 .font(.caption)
-                                .opacity(0.7)
+                                .opacity(SkyText.secondary)
                         }
                         Spacer()
                         Text("点图表查单日")
                             .font(.caption2)
-                            .opacity(0.45)
+                            .opacity(SkyText.muted)
                     }
                 }
                 .transition(.opacity)
@@ -559,7 +559,7 @@ struct RhythmChartCard: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("天色节奏")
                 .font(.caption.weight(.semibold))
-                .opacity(0.75)
+                .opacity(SkyText.secondary)
             HStack(spacing: 3) {
                 ForEach(records) { record in
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -586,7 +586,7 @@ struct RhythmChartCard: View {
                 }
             }
             .font(.caption.weight(.medium))
-            .opacity(0.8)
+            .opacity(SkyText.secondary)
         }
         .padding(.horizontal, SkyCard.paddingH)
         .padding(.vertical, SkyCard.paddingV)
