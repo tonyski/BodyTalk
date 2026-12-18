@@ -23,6 +23,8 @@ enum BodyPatterns {
             case trainingStreak
             case trainingSteady
             case trainingSlowRecovery
+            case recoveryQuick
+            case recoverySlow
             case hrvRising
             case hrvDropping
             case rhrDropping
@@ -323,7 +325,11 @@ enum BodyPatterns {
         if let sleep = sleepPattern(in: records, sleepBaseline: sleepBaseline, config: config) {
             result.append(sleep)
         }
-        if let training = trainingPattern(in: records, calendar: calendar) {
+        // 有够多次高强度时说恢复天数（分了轻重，更准）；没有时退回只看练没练的那条。
+        // 恢复得快是好消息，但不能盖掉「连练容易掉状态」这类提醒：那是另一回事，提醒优先
+        let recovery = recoveryPattern(in: records, calendar: calendar)
+        let trained = recovery?.isCaution == true ? nil : trainingPattern(in: records, calendar: calendar)
+        if let training = trained?.isCaution == true ? trained : recovery ?? trained {
             result.append(training)
         }
         if let baseline = baselinePattern(in: records) {
@@ -430,7 +436,47 @@ enum BodyPatterns {
         return nil
     }
 
-    /// 规律 2：训练节奏与次日恢复的关系
+    /// 规律 2a：高强度之后几天缓过来（`RecoveryRules`，排课间隔也用这个数）
+    private static func recoveryPattern(in records: [DayRecord], calendar: Calendar) -> Pattern? {
+        guard let estimate = RecoveryRules.estimate(in: records, calendar: calendar) else { return nil }
+        let n = estimate.samples, d = estimate.days
+        if d <= 1 {
+            return Pattern(
+                kind: .training,
+                topic: .recoveryQuick,
+                icon: "figure.run",
+                title: L10n.pick(
+                    zhHans: "练得重，第二天就能缓过来",
+                    zhHant: "練得重，隔天就能緩過來",
+                    en: "You bounce back the day after hard sessions"
+                ),
+                detail: L10n.pick(
+                    zhHans: "近 30 天 \(n) 次练得重的，第二天多半就回到晴或多云，两次重的之间隔一天就够。",
+                    zhHant: "近 30 天 \(n) 次練得重的，隔天多半就回到晴或多雲，兩次重的之間隔一天就夠。",
+                    en: "After \(n) hard sessions in the last 30 days, you were usually fair again the next day. One day between hard sessions is enough."
+                ),
+                isCaution: false
+            )
+        }
+        return Pattern(
+            kind: .training,
+            topic: .recoverySlow,
+            icon: "figure.run",
+            title: L10n.pick(
+                zhHans: "练得重，一般要 \(d) 天才缓过来",
+                zhHant: "練得重，一般要 \(d) 天才緩過來",
+                en: "Hard sessions take you about \(d) days to recover"
+            ),
+            detail: L10n.pick(
+                zhHans: "近 30 天 \(n) 次练得重的，一般第 \(d) 天才回到晴或多云，两次重的之间留 \(d) 天轻松或休息更稳。",
+                zhHant: "近 30 天 \(n) 次練得重的，一般第 \(d) 天才回到晴或多雲，兩次重的之間留 \(d) 天輕鬆或休息更穩。",
+                en: "After \(n) hard sessions in the last 30 days, you were usually fair again on day \(d). Leave \(d) easy or rest days between hard ones."
+            ),
+            isCaution: true
+        )
+    }
+
+    /// 规律 2b：训练节奏与次日恢复的关系（高强度次数不够、算不出恢复天数时用）
     private static func trainingPattern(in records: [DayRecord], calendar: Calendar) -> Pattern? {
         let trainedDays = records.filter(\.trained)
         guard trainedDays.count >= 4 else { return nil }
@@ -901,6 +947,12 @@ enum BodyPatterns {
                 zhHant: "我連練 3 天容易掉狀態，以後怎麼排更穩？",
                 en: "Training 3+ days straight wears me down — how should I schedule?"
             )
+        case .recoverySlow:
+            L10n.pick(
+                zhHans: "我练得重以后要隔几天才缓过来，训练怎么排更合适？",
+                zhHant: "我練得重以後要隔幾天才緩過來，訓練怎麼排更合適？",
+                en: "Hard sessions take me a few days to recover — how should I schedule training?"
+            )
         case .trainingSlowRecovery:
             L10n.pick(
                 zhHans: "我练完第二天常缓不过来，训练怎么调？",
@@ -925,7 +977,7 @@ enum BodyPatterns {
                 zhHant: "我每週總有一天特別容易累，安排上怎麼避開？",
                 en: "One day each week always leaves me tired — how should I plan around it?"
             )
-        case .sleepSteady, .trainingSteady, .hrvRising, .rhrDropping, .baselineSteady, .conditionRecovery:
+        case .sleepSteady, .trainingSteady, .recoveryQuick, .hrvRising, .rhrDropping, .baselineSteady, .conditionRecovery:
             L10n.pick(
                 zhHans: "结合我最近的身体规律，接下来怎么安排更好？",
                 zhHant: "結合我最近的身體規律，接下來怎麼安排更好？",

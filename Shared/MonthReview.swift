@@ -428,7 +428,7 @@ enum MonthReviewTemplate {
                 zhHant: "\(nextMonthName)試試固定一個上床時間，看看晴天會不會更多。",
                 en: "In \(nextMonthName), try a fixed bedtime and see if the sunny days add up."
             )
-        case .trainingSlowRecovery, .trainingStreak:
+        case .trainingSlowRecovery, .trainingStreak, .recoverySlow:
             return L10n.pick(
                 zhHans: "\(nextMonthName)练完重的那天之后，留一天轻松的给身体。",
                 zhHant: "\(nextMonthName)練完重的那天之後，留一天輕鬆的給身體。",

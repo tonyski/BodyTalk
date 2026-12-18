@@ -291,6 +291,14 @@ enum LocalTemplates {
                     en: "Slept \(h) hours last night, more than usual — fully charged today."
                 )
             }
+            // 没别的可夸时才说多练：值得夸的事优先，也免得连着几天都是同一句
+            if let extra = plan?.extraMinutes {
+                return L10n.pick(
+                    zhHans: "连着几天都是晴，想多练的话今天可以多 \(extra) 分钟。",
+                    zhHant: "連著幾天都是晴，想多練的話今天可以多 \(extra) 分鐘。",
+                    en: "Sunny for days — add \(extra) minutes today if you feel like it."
+                )
+            }
             return L10n.pick(
                 zhHans: "各项都在线，恢复得很足，今天我不拦你。",
                 zhHant: "各項都很穩，恢復得很足，今天我不攔你。",

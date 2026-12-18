@@ -333,6 +333,10 @@ struct PlanPage: View {
                     .zIndex(showingMoreMenu ? 1 : 0)
                 // 刚练完最想看的就是这一练，放在最上面
                 topCards
+                if let move = moveSuggestion {
+                    moveCard(move)
+                        .transition(.opacity)
+                }
                 if isGeneratingPlan {
                     generatingPlanCard
                         .transition(.opacity)
@@ -826,6 +830,39 @@ struct PlanPage: View {
             }
         }
         latestWorkoutSection
+    }
+
+    /// 今天的高强度被身体天气或身体状态改掉了：这周后面挑一天挪过去（规则在 `PlanAdjuster.moveTarget`）
+    private var moveSuggestion: (planned: PlanItem, restsInstead: Bool, date: Date)? {
+        guard let plan, let planToday = model.planToday,
+              calendar.isDate(planToday.planned.date, inSameDayAs: today)
+        else { return nil }
+        let spacing = RecoveryRules.hardSpacing(in: model.days, today: today)
+        let fixed = Set(race?.weeks.flatMap(\.sessions).map { $0.day.startOfDay(in: calendar) } ?? [])
+        guard let date = PlanAdjuster.moveTarget(
+            for: planToday, in: plan, hardSpacing: spacing, fixedDates: fixed, calendar: calendar)
+        else { return nil }
+        return (planToday.planned, planToday.restsInstead, date)
+    }
+
+    /// 挪课卡：点一下就和那天对调，周卡跟着变；不想挪就不点，过了今天自己就没了
+    private func moveCard(_ move: (planned: PlanItem, restsInstead: Bool, date: Date)) -> some View {
+        let title = move.planned.displayTitle
+        let day = Fmt.weekdayName(move.date)
+        return TwoLineCardButton(
+            icon: "calendar.badge.clock",
+            title: L10n.pick(zhHans: "把\(title)挪到\(day)", zhHant: "把\(title)挪到\(day)", en: "Move \(title) to \(day)"),
+            subtitle: move.restsInstead
+                ? L10n.pick(zhHans: "今天先歇着，那天多半缓过来了", zhHant: "今天先歇著，那天多半緩過來了",
+                            en: "Rest today, likely recovered by then")
+                : L10n.pick(zhHans: "今天先练轻松的，那天多半缓过来了", zhHant: "今天先練輕鬆的，那天多半緩過來了",
+                            en: "Go easy today, likely recovered by then"),
+            actionLabel: L10n.pick(zhHans: "挪过去", zhHant: "挪過去", en: "Move")
+        ) {
+            guard let current = plan else { return }
+            planNote = nil
+            commitPlan(current.swapping(today, with: move.date), discardTodayCopy: true)
+        }
     }
 
     /// 页头下面挂的刚练完的那一练；没有时才可能挂「记一次训练」卡

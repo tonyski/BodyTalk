@@ -915,6 +915,8 @@ struct TwoLineCardButton: View {
     let icon: String
     let title: String
     let subtitle: String
+    /// 点一下就直接生效（不是点开新页面）时给个动词，右边换成白底小按钮，不画箭头
+    var actionLabel: String? = nil
     let action: () -> Void
 
     @ScaledMetric(relativeTo: .body) private var iconCircle: CGFloat = 32
@@ -938,9 +940,19 @@ struct TwoLineCardButton: View {
                         .minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .opacity(0.4)
+                if let actionLabel {
+                    Text(actionLabel)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(.white, in: Capsule())
+                        .fixedSize()
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.4)
+                }
             }
             .padding(.horizontal, SkyCard.paddingH)
             .padding(.vertical, SkyCard.paddingV)

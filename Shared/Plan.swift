@@ -473,13 +473,19 @@ struct PlanDraft: Sendable, Equatable {
         /// 比赛计划定死的那几天跑步（落在能改的日子里的）：排课不碰它们，只排别的日子
         let fixed: [PlanItem]
         let calendar: Calendar
+        /// 两次高强度最少隔几天（日期差，`RecoveryRules.hardSpacing`）：2 是中间至少歇一天
+        var hardSpacing = 2
+        /// 近 4 周平时的周量多一成（`WeeklyVolume.cap`）：偶人排课不能加过它，后台校验。nil 不限
+        var volumeCap: Int? = nil
 
         init(
             original: WeekPlan?, now: Date, trainingDays: Int? = nil,
             nextWorkoutOnly: Bool = false, protectedDates: Set<Date> = [], weather: Weather? = nil,
-            fixed: [PlanItem] = [], calendar: Calendar = .current
+            fixed: [PlanItem] = [], hardSpacing: Int = 2, volumeCap: Int? = nil, calendar: Calendar = .current
         ) {
             let today = calendar.startOfDay(for: now)
+            self.hardSpacing = max(hardSpacing, 2)
+            self.volumeCap = volumeCap
             self.original = original
             self.today = today
             self.calendar = calendar
@@ -522,6 +528,15 @@ struct PlanDraft: Sendable, Equatable {
                 !editable.contains($0.date) && !fixedDates.contains($0.date)
             }
             return (kept + fixed).sorted { $0.date < $1.date }
+        }
+
+        /// 偶人排课这周最多几分钟：平时周量多一成（`volumeCap`），但不少于本机照用户选的排出来的量（`localDraft`），
+        /// 也不少于原来这周已有的量——用户自己选的听用户的，只拦偶人主动往上加的。没有 `volumeCap` 时不限
+        func minutesCap(localDraft: PlanDraft?) -> Int? {
+            guard let volumeCap else { return nil }
+            let local = localDraft.map { WeeklyVolume.minutes(of: $0.plan.items) } ?? 0
+            let current = WeeklyVolume.minutes(of: isAdjustment ? original?.items ?? [] : fixed)
+            return max(volumeCap, local, current)
         }
 
         var lockedTrainingDays: Int {
@@ -572,11 +587,11 @@ struct PlanDraft: Sendable, Equatable {
             guard items.count < 7 || training.count < items.count,
                   trainingDays.map({ training.count == $0 }) ?? true
             else { throw ValidationError.invalidSchedule }
-            for (first, second) in zip(items, items.dropFirst()) {
-                guard first.intensity == .hard, second.intensity == .hard,
-                      changedDates.contains(first.date) || changedDates.contains(second.date)
-                else { continue }
-                if first.resolvedDayKey(in: calendar).days(to: second.resolvedDayKey(in: calendar)) == 1 {
+            // 两次高强度至少隔 `hardSpacing` 天；只管这次改到的，原来就挨着的不算这次的错
+            let hard = items.filter { $0.intensity == .hard }
+            for (first, second) in zip(hard, hard.dropFirst()) {
+                guard changedDates.contains(first.date) || changedDates.contains(second.date) else { continue }
+                if first.resolvedDayKey(in: calendar).days(to: second.resolvedDayKey(in: calendar)) < hardSpacing {
                     throw ValidationError.invalidSchedule
                 }
             }
@@ -624,6 +639,8 @@ enum PlanAdjuster {
         var adjustedMinutes: Int? = nil
         /// 没改是 nil
         var reason: Reason? = nil
+        /// 状态好、这周量也不多时可以多练几分钟（`PlanAdjuster.extraMinutes`）：只在偶人那句话里说，不改安排
+        var extraMinutes: Int? = nil
         var changed: Bool { action.caseInsensitiveCompare(planned.text) != .orderedSame }
         /// 改成了休息（雷雨、生病）：不算该练，也不自动打勾
         var restsInstead: Bool { changed && adjustedMinutes == nil && planned.intensity != .rest }
@@ -706,6 +723,54 @@ enum PlanAdjuster {
         default:
             return Today(planned: item, action: item.text, adjustedMinutes: item.intensity == .rest ? nil : item.minutes)
         }
+    }
+
+    /// 挪课建议：今天排的高强度被身体天气或身体状态改掉了，在这周后面挑一天挪过去，和那天的安排对调。
+    /// 那天要：至少隔一天（给身体缓一缓）、还没练、本来是休息或轻松的、不是比赛计划定的跑步（`fixedDates`），
+    /// 而且和这周别的高强度隔得够远（`hardSpacing`）。生病改掉的不挪。先挑最早的休息日，没有再挑轻松日
+    /// （对调后那天的轻松课会落到今天被一起改掉，等于少练一次）；都没有就不建议
+    static func moveTarget(
+        for today: Today, in plan: WeekPlan, hardSpacing: Int, fixedDates: Set<Date> = [],
+        calendar: Calendar = .current
+    ) -> Date? {
+        let item = today.planned
+        // 生病不建议：病好之前排不了高强度，「那天多半缓过来」也说不准
+        guard item.intensity == .hard, today.changed, let reason = today.reason, reason != .condition(.sick),
+              item.isRace != true, !item.trained else { return nil }
+        let todayKey = item.resolvedDayKey(in: calendar)
+        let otherHard = plan.items.filter { $0.intensity == .hard && $0.date != item.date }.map { $0.resolvedDayKey(in: calendar) }
+        let candidates = plan.items.filter { candidate in
+            let key = candidate.resolvedDayKey(in: calendar)
+            return todayKey.days(to: key) >= 2 && !candidate.trained && candidate.isRace != true
+                && (candidate.intensity == .rest || candidate.intensity == .easy)
+                && !fixedDates.contains(candidate.date)
+                && otherHard.allSatisfy { abs($0.days(to: key)) >= hardSpacing }
+        }
+        return (candidates.first { $0.intensity == .rest } ?? candidates.first)?.date
+    }
+
+    /// 「可以多练一点」一次多几分钟
+    static let extraStep = 10
+
+    /// 状态好可以多练一点：今天和前两天都是晴、今天照原安排练轻松或中等的、今天还没练，
+    /// 而且近 6 天加今天再多 10 分钟也不超过周量上限（`WeeklyVolume.cap`）。心情低落、说了最近这阵子都不说。
+    /// 只说，不改安排；多练不多练用户自己定
+    static func extraMinutes(
+        _ today: Today, weather: Weather, mood: Mood?, condition: Condition?, days: [DayRecord],
+        calendar: Calendar = .current
+    ) -> Int? {
+        let item = today.planned
+        guard weather == .sunny, mood != .low, condition == nil, today.reason == nil, item.isRace != true,
+              item.intensity == .easy || item.intensity == .moderate, let minutes = today.adjustedMinutes
+        else { return nil }
+        let key = item.resolvedDayKey(in: calendar)
+        let byKey = Dictionary(days.map { ($0.dayKey(in: calendar), $0) }, uniquingKeysWith: { $1 })
+        guard byKey[key]?.trained != true,
+              [1, 2].allSatisfy({ byKey[key.adding(days: -$0)]?.summary.weather == .sunny }),
+              let cap = WeeklyVolume.cap(in: days, today: item.date, calendar: calendar)
+        else { return nil }
+        let recent = (1 ... 6).reduce(0) { $0 + (byKey[key.adding(days: -$1)]?.workoutMinutes ?? 0) }
+        return recent + minutes + extraStep <= cap ? extraStep : nil
     }
 
     /// 降成轻松时的建议时长，与 easyVersion 里的分钟数口径一致
@@ -898,7 +963,8 @@ enum PlanTemplate {
             guard let workout = training[date] else {
                 return PlanItem(date: date, title: PlanIntensity.rest.title, minutes: nil, intensity: .rest, dayKey: key)
             }
-            let neighbors = [-1, 1].compactMap { target.calendar.date(byAdding: .day, value: $0, to: date) }
+            let near = Array(1 ..< target.hardSpacing)
+            let neighbors = (near.map { -$0 } + near).compactMap { target.calendar.date(byAdding: .day, value: $0, to: date) }
             let intensity: PlanIntensity
             if target.intensityLimits[date] == .easy || (date == target.today && todayWeather == .showers) {
                 intensity = .easy

@@ -14,6 +14,11 @@ interface PlanValidation {
   // Whether this edits an existing week. A new week can still carry locked days (race-plan runs), so
   // "no original days" no longer means "new week". Older clients omit it; for them it is original-days-empty.
   adjustment?: boolean;
+  // Minimum day gap between two hard sessions (the user's recovery days + 1). Older clients omit it: 2.
+  minHardSpacing?: number;
+  // Whole-week training minutes, locked days included. The app already raised it to the user's own choice
+  // and the current week, so it only stops the model from adding volume. Omitted: no limit.
+  weeklyMinutesCap?: number;
 }
 
 const intensities = new Set(["rest", "easy", "moderate", "hard"]);
@@ -34,7 +39,9 @@ function planTitle(value: string): string {
 
 export function planValidation(value: unknown): PlanValidation | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { editableDates, originalDays, trainingDays, intensityLimits = {}, adjustment } = value as Partial<PlanValidation>;
+  const {
+    editableDates, originalDays, trainingDays, intensityLimits = {}, adjustment, minHardSpacing, weeklyMinutesCap,
+  } = value as Partial<PlanValidation>;
   if (!Array.isArray(editableDates) || editableDates.length < 1 || editableDates.length > 7 ||
       !editableDates.every((day) => typeof day === "string" && dayPattern.test(day)) ||
       new Set(editableDates).size !== editableDates.length || !Array.isArray(originalDays) ||
@@ -45,10 +52,13 @@ export function planValidation(value: unknown): PlanValidation | undefined {
       !intensityLimits || typeof intensityLimits !== "object" || Array.isArray(intensityLimits) ||
       Object.entries(intensityLimits).some(([date, limit]) =>
         !editableDates.includes(date) || (limit !== "rest" && limit !== "easy")) ||
-      (adjustment !== undefined && typeof adjustment !== "boolean")) {
+      (adjustment !== undefined && typeof adjustment !== "boolean") ||
+      (minHardSpacing !== undefined && (!Number.isInteger(minHardSpacing) || minHardSpacing < 2 || minHardSpacing > 7)) ||
+      (weeklyMinutesCap !== undefined &&
+        (!Number.isInteger(weeklyMinutesCap) || weeklyMinutesCap < 1 || weeklyMinutesCap > 7 * 300))) {
     return undefined;
   }
-  return { editableDates, originalDays, trainingDays, intensityLimits, adjustment };
+  return { editableDates, originalDays, trainingDays, intensityLimits, adjustment, minHardSpacing, weeklyMinutesCap };
 }
 
 // "unchanged": a valid adjustment that keeps every editable day as it was. The app says the plan
@@ -60,7 +70,8 @@ export function checkPlan(days: unknown, validation: PlanValidation | undefined)
   // Older clients only send the model prompt.
   if (!validation) return days.length > 0 ? "ok" : "invalid";
 
-  const { editableDates, originalDays, trainingDays, intensityLimits, adjustment } = validation;
+  const { editableDates, originalDays, trainingDays, intensityLimits, adjustment, minHardSpacing = 2, weeklyMinutesCap } =
+    validation;
   const allowed = new Set(editableDates);
   const original = new Map(originalDays.map((day) => [day.date, day]));
   const proposed = new Map<string, PlanDay>();
@@ -103,14 +114,23 @@ export function checkPlan(days: unknown, validation: PlanValidation | undefined)
   if ((result.length >= 7 && count === result.length) || (trainingDays !== undefined && count !== trainingDays)) {
     return "invalid";
   }
-  const broken = result.some((day, index) => {
+  if (result.some((day) => {
     const limit = intensityLimits[day.date];
-    if (limit && day.intensity !== "rest" && day.intensity !== limit) return true;
-    const previous = result[index - 1];
-    return previous?.intensity === "hard" && day.intensity === "hard" &&
-      (changed.has(previous.date) || changed.has(day.date)) &&
-      Date.parse(day.date) - Date.parse(previous.date) === 86_400_000;
-  });
-  if (broken) return "invalid";
+    return limit && day.intensity !== "rest" && day.intensity !== limit;
+  })) {
+    return "invalid";
+  }
+  // Two hard sessions at least minHardSpacing days apart; only pairs this result touched count.
+  const hard = result.filter((day) => day.intensity === "hard");
+  if (hard.some((day, index) => {
+    const previous = hard[index - 1];
+    return previous !== undefined && (changed.has(previous.date) || changed.has(day.date)) &&
+      Math.round((Date.parse(day.date) - Date.parse(previous.date)) / 86_400_000) < minHardSpacing;
+  })) {
+    return "invalid";
+  }
+  const minutes = result.reduce((sum, day) =>
+    sum + (day.intensity !== "rest" && typeof day.minutes === "number" ? day.minutes : 0), 0);
+  if (weeklyMinutesCap !== undefined && minutes > weeklyMinutesCap) return "invalid";
   return changed.size === 0 ? "unchanged" : "ok";
 }

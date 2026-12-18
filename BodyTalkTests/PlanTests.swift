@@ -17,6 +17,7 @@ func testDayRecords(
             record.workoutMinutes = workout.minutes
             record.workoutSports = workout.sports.isEmpty ? nil : workout.sports
             record.workoutLabel = workout.label
+            record.hardSession = workout.hard
         }
         return record
     }

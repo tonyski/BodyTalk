@@ -87,7 +87,7 @@ struct ChatProvider: AIProvider {
                 en: "\nThis week's plan: completed \(planProgress.done) of \(planProgress.due) scheduled days"
             )
         }
-        let patterns = Self.recentPatterns(today: week.last?.date ?? Date()).map(\.promptLine)
+        let patterns = await Self.recentPatterns(today: week.last?.date ?? Date()).map(\.promptLine)
         if !patterns.isEmpty {
             let prefix = L10n.pick(
                 zhHans: "\n近 30 天观察到的个人身体规律：",
@@ -148,7 +148,7 @@ struct ChatProvider: AIProvider {
         let summaryHeader = L10n.pick(zhHans: "\n今天的摘要：\n", zhHant: "\n今天的摘要：\n", en: "\nToday's summary:\n")
         var user = today.calendar + today.memory + summaryHeader + today.summary
         if history.isEmpty {
-            let cautions = Self.recentPatterns(days: today.days).filter(\.isCaution).map(\.title)
+            let cautions = await Self.recentPatterns(days: today.days).filter(\.isCaution).map(\.title)
             if !cautions.isEmpty {
                 let prefix = L10n.pick(
                     zhHans: "\n近期需要留意的个人规律：",
@@ -205,7 +205,7 @@ struct ChatProvider: AIProvider {
         let workoutsHeader = L10n.pick(zhHans: "\n近 28 天训练摘要：\n", zhHant: "\n近 28 天訓練摘要：\n", en: "\nLast 28-day workouts:\n")
         var user = today.calendar + today.memory + summaryHeader + today.summary
         user += workoutsHeader + workouts.json
-        let patterns = Self.recentPatterns(today: target.today, days: today.days).map(\.promptLine)
+        let patterns = await Self.recentPatterns(today: target.today, days: today.days).map(\.promptLine)
         if !patterns.isEmpty {
             let prefix = L10n.pick(
                 zhHans: "\n近 30 天观察到的个人身体规律：\n",
@@ -236,8 +236,11 @@ struct ChatProvider: AIProvider {
             )
         }
 
-        user += PlanService.draftScope(target)
-        let validation = PlanValidation(target)
+        let localDraft = try? PlanTemplate.draft(
+            for: target, sports: sports, customSports: customSports, daysPerWeek: daysPerWeek, note: nil)
+        let minutesCap = target.minutesCap(localDraft: localDraft)
+        user += PlanService.draftScope(target, minutesCap: minutesCap)
+        let validation = PlanValidation(target, minutesCap: minutesCap)
         let content = try await complete(
             [
                 Message(role: "system", content: Prompts.weekPlan),
@@ -266,7 +269,9 @@ struct ChatProvider: AIProvider {
             let task = Task {
                 do {
                     let today = try Self.todayContext()
-                    let system = Prompts.ask(today: today.summary, calendar: today.calendar, context: today.memory)
+                    let recovery = await Self.recoveryLine(days: today.days)
+                    let system = Prompts.ask(
+                        today: today.summary, calendar: today.calendar, context: today.memory + recovery)
                     var messages = [Message(role: "system", content: system)]
                     // 只带最近几轮，控制 token
                     messages += history.suffix(8).map { Message(role: $0.role.rawValue, content: $0.content) }
@@ -323,15 +328,23 @@ struct ChatProvider: AIProvider {
         return (calendarLine(days: days), PlanService.askContext(), summary, days)
     }
 
-    /// 近 30 天本地身体规律；调用方已读过 `days` 时直接复用，避免重复读盘。
-    private static func recentPatterns(today: Date = Date(), days: [DayRecord]? = nil) -> [BodyPatterns.Pattern] {
+    /// 问问偶人和练完复盘带的一行恢复规律（「练得重，一般要 2 天才缓过来」）：复盘时说下次重课隔几天。
+    /// 和别的规律一样只给用户看得到的（免费只有第一条，多半是睡眠）；算不出恢复天数时是空的
+    private static func recoveryLine(days: [DayRecord]) async -> String {
+        let topics: Set<BodyPatterns.Pattern.Topic> = [.recoveryQuick, .recoverySlow]
+        guard let pattern = await recentPatterns(days: days).first(where: { topics.contains($0.topic) }) else { return "" }
+        return "\n" + L10n.pick(zhHans: "恢复规律：", zhHant: "恢復規律：", en: "Recovery pattern: ") + pattern.promptLine
+    }
+
+    /// 近 30 天本地身体规律，只给用户能看到的那几条（`PlanService.visiblePatterns`）；调用方已读过 `days` 时直接复用，避免重复读盘。
+    private static func recentPatterns(today: Date = Date(), days: [DayRecord]? = nil) async -> [BodyPatterns.Pattern] {
         let demo = TodayPipeline.isDemo
         let allDays = days ?? SharedStore.loadDays(demo: demo)
         let sleepBaseline = SharedStore.loadToday(demo: demo)?.summary.sleepBaseline
-        return BodyPatterns.patterns(
+        return await PlanService.visiblePatterns(BodyPatterns.patterns(
             in: BodyPatterns.slice(allDays, windowDays: 30, today: today),
             sleepBaseline: sleepBaseline
-        )
+        ))
     }
 
     /// 给模型的日期背景：今天几号星期几，最近 7 天各是什么天气。
@@ -391,8 +404,12 @@ struct ChatProvider: AIProvider {
         let intensityLimits: [String: PlanIntensity]
         /// 是不是在改已有的一周：新排一周也可能带着比赛定死的跑步，后台不能再拿「有没有原有安排」来猜
         let adjustment: Bool
+        /// 两次高强度最少隔几天（日期差）
+        let minHardSpacing: Int
+        /// 整周（含改不了的日子）最多几分钟；nil 不发，后台不查
+        let weeklyMinutesCap: Int?
 
-        init(_ target: PlanDraft.Target) {
+        init(_ target: PlanDraft.Target, minutesCap: Int?) {
             func dateKey(_ date: Date) -> String { Fmt.isoDate(date, timeZone: target.calendar.timeZone) }
             editableDates = target.dates.map(dateKey)
             // 比赛计划定死的跑步也当成「原有的、改不了的」交给后台，训练天数一起数
@@ -405,6 +422,8 @@ struct ChatProvider: AIProvider {
             trainingDays = target.trainingDays
             intensityLimits = Dictionary(uniqueKeysWithValues: target.intensityLimits.map { (dateKey($0.key), $0.value) })
             adjustment = target.isAdjustment
+            minHardSpacing = target.hardSpacing
+            weeklyMinutesCap = minutesCap
         }
     }
 

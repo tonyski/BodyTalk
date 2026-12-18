@@ -105,7 +105,7 @@ enum TodayPipeline {
             conditions: conditions, periodDismissedDay: periodDismissedDay)
         // 把回填窗口内的真实训练摘要与每日摘要在同一次加锁读写里落盘，减少重复序列化与 I/O
         let syncWindow = Set((0 ... historyDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: startOfToday) })
-        var workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:]
+        var workoutSummaries: [Date: SummaryBuilder.DailyWorkout] = [:]
         for day in syncWindow {
             if let summary = SummaryBuilder.dailyWorkoutSummary(from: effectiveRaw.workouts, on: day, calendar: calendar) {
                 workoutSummaries[day] = summary
