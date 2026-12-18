@@ -95,12 +95,12 @@ struct MetricsCard: View {
                         Text(flag)
                             .foregroundStyle(Color.alertOnSky)
                         Text("·")
-                            .opacity(0.6)
+                            .opacity(SkyText.muted)
                     }
                     Text(summary.weather.map {
                         L10n.pick(zhHans: "为什么是\($0.name)", zhHant: "為什麼是\($0.name)", en: "Why \($0.name)")
                     } ?? L10n.pick(zhHans: "为什么", zhHant: "為什麼", en: "Why"))
-                        .opacity(0.75)
+                        .opacity(SkyText.secondary)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.bold))
                         .opacity(0.75)
@@ -155,7 +155,7 @@ struct MetricsCard: View {
         return VStack(spacing: 3) {
             Text(item.title)
                 .font(.caption.weight(.medium))
-                .opacity(0.8)
+                .opacity(SkyText.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -166,7 +166,7 @@ struct MetricsCard: View {
                 if !item.unit.isEmpty {
                     Text(item.unit)
                         .font(.caption2)
-                        .opacity(0.75)
+                        .opacity(SkyText.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }

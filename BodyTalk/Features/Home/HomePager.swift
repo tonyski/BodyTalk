@@ -554,6 +554,21 @@ enum SkyCard {
     /// 内容卡的内边距
     static let paddingH: CGFloat = 16
     static let paddingV: CGFloat = 14
+    /// 卡片垫的黑：要轻，透得出天空色（加深到 0.4 试过，晴天发褐、多云发沉）。一整条的提问栏和卡片同一种
+    static let glassFill: Double = 0.28
+    /// 浮着的小按钮、小胶囊：比卡片浅一档
+    static let chipFill: Double = 0.24
+}
+
+/// 天空上文字的深浅一共四档（白字降透明度，叠在天空或 glassCard 上都一样）：
+/// 正文不降；下面三档按角色挑，新写的字照这几档，不另起数。箭头、装饰小图标不算字，不用这几档
+enum SkyText {
+    /// 副标题：标题下那句话、偶人的话、卡片表头的汇总（「排了 4 天 · 145 分钟」）、提示条的字
+    static let subtitle: Double = 0.85
+    /// 次要字：小标签、说明、单位、日期、图例
+    static let secondary: Double = 0.75
+    /// 弱化的状态和提示：休息日、过去的日子、没练、「点图表查单日」「解锁全部规律」
+    static let muted: Double = 0.6
 }
 
 extension View {
@@ -577,7 +592,7 @@ extension View {
     /// 天空上的半透明深色卡片：和首页的数字卡片同一种，字多的地方垫上它就看得清。
     /// 圆角只用两档：内容卡 `SkyCard.radius`，一行高的提示条 `SkyCard.stripRadius`
     func glassCard(cornerRadius: CGFloat = SkyCard.radius) -> some View {
-        background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        background(.black.opacity(SkyCard.glassFill), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(.white.opacity(0.1), lineWidth: 1)
@@ -587,11 +602,11 @@ extension View {
     /// 天空上浮着的小按钮、小胶囊（顶栏按钮、呼吸、信封、不能打勾的建议、心跳标签）：
     /// 比卡片浅一档（卡片垫的是字，要更深），描一圈淡白边，各处同一种深浅
     func skyChip<S: InsettableShape>(in shape: S) -> some View {
-        background(shape.fill(.black.opacity(0.24)))
+        background(shape.fill(.black.opacity(SkyCard.chipFill)))
             .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
     }
 
-    /// 记录、训练两页铺在天空上：一律白字（次要文字用 .secondary 按白字降透明度）。
+    /// 记录、训练两页铺在天空上：一律白字，次要文字按 `SkyText` 的几档降透明度，不用系统的 .secondary。
     /// 不切深色配色：App 只做浅色，切了深色会让页面里的系统底色、按钮、菜单都变成深色版
     func onSky() -> some View {
         foregroundStyle(.white)
