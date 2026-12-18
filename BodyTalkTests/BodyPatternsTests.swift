@@ -302,6 +302,23 @@ struct BodyPatternsTests {
         #expect(!BodyPatterns.flags(for: day(10, sleep: 6.2)).sleepShort)
     }
 
+    // MARK: - 回看某天训练量偏不偏多：和那天的天气判定同一口径
+
+    @Test func pastDayLoadFlagFollowsWeatherMinimumWorkouts() {
+        // 近 7 天 100、4 周均值 60：多了六成多
+        var few = day(10, load7d: 100, load28dAvg: 60)
+        few.summary.workouts28d = 3
+        // 4 周只练了 3 次：判定时不看训练量，记录页也不能标「训练量偏多」
+        #expect(!BodyPatterns.flags(for: few).loadHigh)
+
+        var enough = few
+        enough.summary.workouts28d = 4
+        #expect(BodyPatterns.flags(for: enough).loadHigh)
+
+        // 旧记录没记次数：照旧标
+        #expect(BodyPatterns.flags(for: day(10, load7d: 100, load28dAvg: 60)).loadHigh)
+    }
+
     @Test func summaryRecordsSleepBaselineOnlyOnceEnoughNights() {
         let now = calendar.date(byAdding: .hour, value: 9, to: today)!
         var raw = RawHealthData()

@@ -93,18 +93,18 @@ struct DollEasterEggTests {
 
     @Test func newsComesInOrder() {
         let firstMet = calendar.date(byAdding: .day, value: -6, to: noon)!
-        let news = DollEasterEgg.news([.sleepStreak(4)], firstMet: firstMet, today: noon)
+        let news = DollEasterEgg.newsItems([.sleepStreak(4)], firstMet: firstMet, today: noon).map(\.text)
         #expect(news == ["今天是我们认识的第 7 天。往后的路，也一起走。", DollEasterEgg.line(for: .sleepStreak(4))])
         // 特别的日子排最前
         let nov8 = calendar.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: 9))!
-        #expect(DollEasterEgg.news([], firstMet: nil, today: nov8).first?.hasPrefix("11 月 8 日") == true)
+        #expect(DollEasterEgg.newsItems([], firstMet: nil, today: nov8).first?.text.hasPrefix("11 月 8 日") == true)
     }
 
     @Test func anniversaries() {
         let met = calendar.date(from: DateComponents(year: 2025, month: 11, day: 16, hour: 20))!
         let oneYear = calendar.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 8))!
-        #expect(DollEasterEgg.anniversary(since: met, today: oneYear) == "我们认识 1 年了。这一路，谢谢你背着我。")
-        #expect(DollEasterEgg.anniversary(since: met, today: met) == nil)
+        #expect(DollEasterEgg.anniversaryItem(since: met, today: oneYear)?.text == "我们认识 1 年了。这一路，谢谢你背着我。")
+        #expect(DollEasterEgg.anniversaryItem(since: met, today: met) == nil)
     }
 
     @Test func toldIsRememberedForTheDayOnly() {
@@ -131,8 +131,8 @@ struct DollEasterEggTests {
         let lunar = Calendar(identifier: .chinese)
         let springFestival = lunar.date(from: DateComponents(year: 43, month: 1, day: 1, hour: 10))!
         let midAutumn = lunar.date(from: DateComponents(year: 43, month: 8, day: 15, hour: 20))!
-        #expect(DollEasterEgg.specialDay(springFestival)?.contains("过年好") == true)
-        #expect(DollEasterEgg.specialDay(midAutumn)?.contains("月饼") == true)
+        #expect(DollEasterEgg.specialDayItem(springFestival)?.text.contains("过年好") == true)
+        #expect(DollEasterEgg.specialDayItem(midAutumn)?.text.contains("月饼") == true)
     }
 
     @Test func heartbeatComparesWithUsual() {
@@ -176,11 +176,11 @@ struct DollEasterEggTests {
 
     @Test func newsSkipsWhatTheHeadlineAlreadySaid() {
         let headline = "HRV 回到平时了，身体归队，今天可以放开练。"
-        let news = DollEasterEgg.news([.hrvBack(52), .sleepStreak(3)], firstMet: nil, headline: headline, today: noon)
+        let news = DollEasterEgg.newsItems([.hrvBack(52), .sleepStreak(3)], firstMet: nil, headline: headline, today: noon).map(\.text)
         #expect(news == [DollEasterEgg.line(for: .sleepStreak(3))])
         // 回响已经写进那句话：好消息里不再说第二遍
-        #expect(DollEasterEgg.news([.clearedUp], firstMet: nil,
-                                   headline: "昨天歇了一天，今天就放晴了，可以上强度。", today: noon).isEmpty)
+        #expect(DollEasterEgg.newsItems([.clearedUp], firstMet: nil,
+                                        headline: "昨天歇了一天，今天就放晴了，可以上强度。", today: noon).isEmpty)
         #expect(DollEasterEgg.headlineCovers(.clearedUp, "Rainy yesterday, bounced right back today"))
         // 晴天的话里有「晴」「clear」不等于说了雨停
         #expect(!DollEasterEgg.headlineCovers(.clearedUp, "今天晴空万里，放开练。"))

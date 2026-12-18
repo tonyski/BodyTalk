@@ -299,23 +299,3 @@ struct SourcesButton<Label: View>: View {
         }
     }
 }
-
-/// 从别的页面放出「依据与参考」的一行链接：在 List 里用
-struct SourcesLink: View {
-    var focus: [SourceTopic] = []
-
-    var body: some View {
-        SourcesButton(focus: focus) {
-            HStack {
-                Text("依据与参考")
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
-        }
-        .foregroundStyle(.primary)
-    }
-}

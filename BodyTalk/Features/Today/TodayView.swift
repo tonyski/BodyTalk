@@ -421,7 +421,6 @@ struct TodayView: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
-                .refreshable { await model.load() }
             }
         }
     }

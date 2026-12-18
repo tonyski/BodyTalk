@@ -95,7 +95,7 @@ final class TodayViewModel {
     /// 用户忽略的体能训练 ID 缓存，避免首页重绘时反复读盘
     private var ignoredWorkoutIDs: Set<String> = []
 
-    /// 正在跑的那次刷新。刷新途中又有人要刷新（点了体感、下拉、回到前台），
+    /// 正在跑的那次刷新。刷新途中又有人要刷新（点了体感、「健康」来了新数据、回到前台），
     /// 不直接丢掉，记一笔，等这次跑完立刻再跑一次，调用方也一直等到最新结果出来。
     private var loadTask: Task<Void, Never>?
     private var didLoadInitialCache = false
@@ -105,7 +105,7 @@ final class TodayViewModel {
     /// 上次从「健康」读到的原始数据。只改了体感或心情时拿它重算，不再查一遍「健康」：点完马上出结果
     /// 按演示场景记：换了场景（或真实 / 演示切换）就不能再用
     private var lastRaw: (raw: RawHealthData, at: Date, scenario: DemoScenario)?
-    /// 下一次刷新可以用 lastRaw（体感、心情变了）。下拉、回到前台这些要看新数据的刷新不设它
+    /// 下一次刷新可以用 lastRaw（体感、心情变了）。「健康」来了新数据、回到前台这些要看新数据的刷新不设它
     private var reuseRawRequested = false
     /// 超过这么久的原始数据不再拿来用，照常重新读
     private static let rawReuseWindow: TimeInterval = 120
@@ -1034,8 +1034,9 @@ final class TodayViewModel {
         } else {
             nil
         }
+        // 看不看训练量已经由 loadText（跟着判定）定了；这里的量含今天，只比数，不再套判定的门槛
         let loadIsHigh = loadText != nil
-            && snapshot.summary.load28dAvg.map { load > $0 * (1 + WeatherConfig.standard.loadSpikeRatio) } == true
+            && snapshot.summary.load28dAvg.map { WeatherEngine.isLoadSpike(load, avg28d: $0) } == true
         return RecentTraining(days: days, loadText: loadText, loadIsHigh: loadIsHigh, workouts: recentWorkouts, language: L10n.code)
     }
 

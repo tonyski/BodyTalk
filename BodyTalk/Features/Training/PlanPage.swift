@@ -365,7 +365,6 @@ struct PlanPage: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
-        .refreshable { await model.load() }
         .onSky()
         .skyEdgeFade()
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1053,7 +1052,7 @@ struct PlanPage: View {
     /// 练了几天、还剩几天由页头偶人那句说，这里只写排了多少
     private func weekHeader(_ plan: WeekPlan) -> some View {
         let training = plan.items.filter { $0.intensity != .rest }
-        let minutes = training.compactMap(\.minutes).reduce(0, +)
+        let minutes = WeeklyVolume.minutes(of: plan.items)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             if let first = plan.items.first?.date, let last = plan.items.last?.date {
                 // 日期先保证放下、不折行；挤的时候让右边那段灰字去缩

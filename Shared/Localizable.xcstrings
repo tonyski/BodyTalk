@@ -76,38 +76,12 @@
     "· %@" : {
       "shouldTranslate" : false
     },
-    "「天气」只是身体状态的比喻，和真实的天气无关。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "\"Weather\" is a metaphor for your physical readiness, unrelated to outdoor weather."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「天气」只是身体状态的比喻，和真实的天气无关。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「天氣」只是身體狀態的比喻，和真實的天氣無關。"
-          }
-        }
-      }
-    },
     "%@" : {
       "shouldTranslate" : false
     },
     "%@ %@" : {
       "shouldTranslate" : false
     },
-    "%@ km" : {
-
-},
     "%@/%@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -118,9 +92,6 @@
         }
       }
     },
-    "%@%%" : {
-
-},
     "%@走势图，共 %lld 天" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -179,52 +150,6 @@
         }
       }
     },
-    "%lld 次" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / day"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 次"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 次"
-          }
-        }
-      }
-    },
-    "HRV 和静息心率会受训练、睡眠、喝酒、生病影响，工作和情绪上的压力也会影响它们。数据能看出身体在扛事，但分不出扛的是哪件事，也看不出心情好坏。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HRV and resting heart rate respond to workouts, sleep, alcohol, illness, and work or emotional stress. Metrics show your body is under load, but can't identify the cause or read your mood."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HRV 和静息心率会受训练、睡眠、喝酒、生病影响，工作和情绪上的压力也会影响它们。数据能看出身体在扛事，但分不出扛的是哪件事，也看不出心情好坏。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HRV 和靜息心率會受訓練、睡眠、喝酒、生病影響，工作和情緒上的壓力也會影響它們。資料能看出身體在扛事，但分不出扛的是哪件事，也看不出心情好壞。"
-          }
-        }
-      }
-    },
     "HRV 数据 %@ / %@ 天，攒够了我直接看数据" : {
       "localizations" : {
         "en" : {
@@ -272,29 +197,6 @@
     },
     "z" : {
       "shouldTranslate" : false
-    },
-    "上一周的安排过完了" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last Week Wrapped Up"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一周的安排过完了"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上一週的安排過完了"
-          }
-        }
-      }
     },
     "不再提示" : {
       "extractionState" : "manual",
@@ -384,29 +286,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不計入訓練"
-          }
-        }
-      }
-    },
-    "不限" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unlimited"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限"
           }
         }
       }
@@ -595,29 +474,6 @@
         }
       }
     },
-    "你自己说的" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your Own Check-ins"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你自己说的"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你自己說的"
-          }
-        }
-      }
-    },
     "依据与参考" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -660,29 +516,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "儲存"
-          }
-        }
-      }
-    },
-    "修改" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修改"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修改"
           }
         }
       }
@@ -848,29 +681,6 @@
         }
       }
     },
-    "偶人 %@ · 不是医疗产品，身体不舒服请去看医生。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dollman %@ · Not a medical device. Please see a doctor if you feel unwell."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人 %@ · 不是医疗产品，身体不舒服请去看医生。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人 %@ · 不是醫療產品，身體不舒服請去看醫生。"
-          }
-        }
-      }
-    },
     "偶人 AI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -982,52 +792,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "偶人會員"
-          }
-        }
-      }
-    },
-    "偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dollman sends health summaries and the information you provide to an online AI service to plan workouts and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人会把健康摘要和你提供的信息发给在线 AI，用来排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人會把健康摘要和你提供的資訊傳給線上 AI，用來安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
-          }
-        }
-      }
-    },
-    "偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dollman sends health summaries and the information you provide to an online AI service. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "偶人會把健康摘要和你提供的資訊傳給線上 AI。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
           }
         }
       }
@@ -1239,29 +1003,6 @@
         }
       }
     },
-    "关闭提示" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dismiss"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭提示"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉提示"
-          }
-        }
-      }
-    },
     "内部测试" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1419,29 +1160,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除全部資料？"
-          }
-        }
-      }
-    },
-    "删除这条记录" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete Workout"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除这条记录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除這條記錄"
           }
         }
       }
@@ -1607,52 +1325,6 @@
         }
       }
     },
-    "可多选。排训练、每天的话和周日来信都会贴合这些类型。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multi-select. Plans, daily messages, and Sunday Letters will match your picks."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多选。排训练、每天的话和周日来信都会贴合这些类型。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多選。排訓練、每天的話和週日來信都會貼合這些類型。"
-          }
-        }
-      }
-    },
-    "可多选。排训练、每天的话和周日来信都会避开这里选的限制。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multi-select. Plans, daily messages, and Sunday Letters avoid these."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多选。排训练、每天的话和周日来信都会避开这里选的限制。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可多選。排訓練、每天的話和週日來信都會避開這裡選的限制。"
-          }
-        }
-      }
-    },
     "同意下面的说明，我马上回答这个问题" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1722,29 +1394,6 @@
         }
       }
     },
-    "周日来信，有新信" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sunday Letters, unread"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "周日来信，有新信"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "週日來信，有新信"
-          }
-        }
-      }
-    },
     "哪些信息会发给在线 AI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1764,52 +1413,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "哪些資訊會傳給線上 AI"
-          }
-        }
-      }
-    },
-    "哪些算「不在平时水平」" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What Counts as Off Your Usual"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "哪些算「不在平时水平」"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "哪些算「不在平時水準」"
-          }
-        }
-      }
-    },
-    "四种天气" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Four Weather Levels"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "四种天气"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "四種天氣"
           }
         }
       }
@@ -1998,29 +1601,6 @@
         }
       }
     },
-    "它做不到的" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What It Can't Do"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它做不到的"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它做不到的"
-          }
-        }
-      }
-    },
     "完成" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2109,41 +1689,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已經有裝置？去「健康」裡檢查權限"
-          }
-        }
-      }
-    },
-    "已经连着 %lld 天雷雨了。身体不舒服的话，去看看医生。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Storm day in a row. If you’re feeling unwell, please see a doctor."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Storm days in a row. If you’re feeling unwell, please see a doctor."
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已经连着 %lld 天雷雨了。身体不舒服的话，去看看医生。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已經連著 %lld 天雷雨了。身體不舒服的話，去看看醫生。"
           }
         }
       }
@@ -2286,52 +1831,6 @@
         }
       }
     },
-    "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When enabled, Dollman sends health summaries and the information you provide to an online AI service to answer questions, plan workouts, and write daily notes and Sunday Letters. Raw health data stays on your iPhone. Turn off Dollman AI anytime in Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启后，偶人会把健康摘要和你提供的信息发给在线 AI，用来回答提问、排训练、写每天的话和周日来信。原始健康数据留在手机上。随时可以在设置里关闭偶人 AI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI，用來回答問題、安排訓練，以及撰寫每天的話和週日來信。原始健康資料留在手機上。你可以隨時在設定裡關閉偶人 AI。"
-          }
-        }
-      }
-    },
-    "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When enabled, Dollman sends health summaries and the information you provide to an online AI service. Raw health data stays on your iPhone."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启后，偶人会把健康摘要和你提供的信息发给在线 AI。原始健康数据留在手机上。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟後，偶人會把健康摘要和你提供的資訊傳給線上 AI。原始健康資料留在手機上。"
-          }
-        }
-      }
-    },
     "开始" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2374,29 +1873,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "怎麼了？"
-          }
-        }
-      }
-    },
-    "怎么出天气" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How Weather Is Decided"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "怎么出天气"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "怎麼出天氣"
           }
         }
       }
@@ -2470,29 +1946,6 @@
         }
       }
     },
-    "想怎么调？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How would you like to adjust?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "想怎么调？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "想怎麼調？"
-          }
-        }
-      }
-    },
     "想想你还会问什么…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2535,52 +1988,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "想問什麼？"
-          }
-        }
-      }
-    },
-    "戴上能记录 HRV 的手表或手环睡觉，我会判断得更准。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wear an HRV-capable watch overnight for more accurate readings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "戴上能记录 HRV 的手表或手环睡觉，我会判断得更准。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "戴上能記錄 HRV 的手錶或手環睡覺，我會判斷得更準。"
-          }
-        }
-      }
-    },
-    "所有判定都在你的手机上完成。偶人不是医疗产品，身体不舒服请去看医生。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All calculations happen on your iPhone. Dollman is not a medical device — please consult a doctor if you feel unwell."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有判定都在你的手机上完成。偶人不是医疗产品，身体不舒服请去看医生。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有判定都在你的手機上完成。偶人不是醫療產品，身體不舒服請去看醫生。"
           }
         }
       }
@@ -2769,29 +2176,6 @@
         }
       }
     },
-    "数据不够的时候" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When Data Is Still Building"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "数据不够的时候"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "資料不夠的時候"
-          }
-        }
-      }
-    },
     "新对话" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2880,29 +2264,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更多"
-          }
-        }
-      }
-    },
-    "更新于 %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Updated at %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新于 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更新於 %@"
           }
         }
       }
@@ -3229,64 +2590,6 @@
         }
       }
     },
-    "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A morning nudge to check Body Weather. If the week has enough data for a letter, a Sunday 8 PM reminder to read it too."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天早上提醒你看身体天气。这周记录够写信的话，周日晚上 8 点也提醒你来看信。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天早上提醒你看身體天氣。這週記錄夠寫信的話，週日晚上 8 點也提醒你來看信。"
-          }
-        }
-      }
-    },
-    "每天能问 %lld 次" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Up to %lld question/day"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Up to %lld questions/day"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天能问 %lld 次"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天能問 %lld 次"
-          }
-        }
-      }
-    },
     "没练" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3329,29 +2632,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增"
-          }
-        }
-      }
-    },
-    "添加训练类型" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Workout Type"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加训练类型"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新增訓練類型"
           }
         }
       }
@@ -3444,29 +2724,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空這週的安排？"
-          }
-        }
-      }
-    },
-    "清除" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除"
           }
         }
       }
@@ -3793,75 +3050,6 @@
         }
       }
     },
-    "补标这天练完了" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mark Done"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "补标这天练完了"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "補標這天練完了"
-          }
-        }
-      }
-    },
-    "补记一次训练" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log a Workout"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "补记一次训练"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "補記一次訓練"
-          }
-        }
-      }
-    },
-    "让偶人调整" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ask Dollman to Adjust"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "让偶人调整"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "讓偶人調整"
-          }
-        }
-      }
-    },
     "训练" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3927,29 +3115,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訓練偏好已更新"
-          }
-        }
-      }
-    },
-    "训练和记录" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Training & Log"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "训练和记录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "訓練和記錄"
           }
         }
       }
@@ -4046,29 +3211,6 @@
         }
       }
     },
-    "误记的散步可以不计入，不影响「健康」里的原记录。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can exclude accidental walks without changing your Apple Health records."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "误记的散步可以不计入，不影响「健康」里的原记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "誤記的散步可以不計入，不影響「健康」裡的原記錄。"
-          }
-        }
-      }
-    },
     "跟我呼吸 1 分钟" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4088,29 +3230,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跟我呼吸 1 分鐘"
-          }
-        }
-      }
-    },
-    "身体天气" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Body Weather"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "身体天气"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "身體天氣"
           }
         }
       }
@@ -4272,29 +3391,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個版本還不能提問。"
-          }
-        }
-      }
-    },
-    "这些判断参考了哪些研究和指南。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Research and guidelines behind these rules."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这些判断参考了哪些研究和指南。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這些判斷參考了哪些研究和指南。"
           }
         }
       }
@@ -4479,52 +3575,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出示範"
-          }
-        }
-      }
-    },
-    "通知" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知"
-          }
-        }
-      }
-    },
-    "通知没打开，去系统设置开启" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications are off — enable in Settings"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知没打开，去系统设置开启"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知沒打開，去系統設定開啟"
           }
         }
       }

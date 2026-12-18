@@ -218,7 +218,7 @@ struct LocalizationTests {
             #expect(msg?.contains("swapped today to something light") == true)
             let t = DollVoice.readingTime("Short English sentence here.")
             #expect(t == 3.5)
-            let anniv = DollEasterEgg.anniversary(since: makeDate(2026, 11, 1), today: makeDate(2026, 11, 7), calendar: calendar)
+            let anniv = DollEasterEgg.anniversaryItem(since: makeDate(2026, 11, 1), today: makeDate(2026, 11, 7), calendar: calendar)?.text
             #expect(anniv?.contains("Day 7") == true)
         }
 
@@ -230,23 +230,18 @@ struct LocalizationTests {
 
     @Test func stringCatalogResourcesCompileForAllThreeLanguages() {
         AppLanguage.withOverride(.en) {
-            #expect(L10n.raw("通知") == "Notifications")
-            #expect(L10n.raw("偶人") == "Dollman")
-            #expect(L10n.raw("问问偶人") == "Ask Dollman")
-            #expect(L10n.raw("偶人会员") == "Dollman Pro")
-            #expect(L10n.raw("不限") == "Unlimited")
-            #expect(L10n.raw("训练和记录") == "Training & Log")
+            #expect(L10n.t("偶人") == "Dollman")
+            #expect(L10n.t("问问偶人") == "Ask Dollman")
+            #expect(L10n.t("偶人会员") == "Dollman Pro")
         }
         AppLanguage.withOverride(.zhHant) {
-            #expect(L10n.raw("偶人") == "偶人")
-            #expect(L10n.raw("问问偶人") == "問問偶人")
-            #expect(L10n.raw("偶人会员") == "偶人會員")
-            #expect(L10n.raw("训练和记录") == "訓練和記錄")
+            #expect(L10n.t("偶人") == "偶人")
+            #expect(L10n.t("问问偶人") == "問問偶人")
+            #expect(L10n.t("偶人会员") == "偶人會員")
         }
         AppLanguage.withOverride(.zhHans) {
-            #expect(L10n.raw("通知") == "通知")
-            #expect(L10n.raw("偶人") == "偶人")
-            #expect(L10n.raw("偶人会员") == "偶人会员")
+            #expect(L10n.t("偶人") == "偶人")
+            #expect(L10n.t("偶人会员") == "偶人会员")
         }
     }
 
@@ -254,17 +249,6 @@ struct LocalizationTests {
         let enPath = try #require(L10n.moduleBundle.path(forResource: "en", ofType: "lproj"))
         let enBundle = try #require(Bundle(path: enPath))
         let enLocale = Locale(identifier: "en_US")
-        let oneQ = String(
-            format: NSLocalizedString("每天能问 %lld 次", bundle: enBundle, comment: ""),
-            locale: enLocale, 1
-        )
-        let fiveQ = String(
-            format: NSLocalizedString("每天能问 %lld 次", bundle: enBundle, comment: ""),
-            locale: enLocale, 5
-        )
-        #expect(oneQ == "Up to 1 question/day")
-        #expect(fiveQ == "Up to 5 questions/day")
-
         let oneChart = String(
             format: NSLocalizedString("%@走势图，共 %lld 天", bundle: enBundle, comment: ""),
             locale: enLocale, "HRV", 1

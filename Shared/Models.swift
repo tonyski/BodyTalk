@@ -170,6 +170,8 @@ struct DailySummary: Codable, Sendable, Equatable {
     var sleepBaseline: Double? = nil
     /// 不带时区的日历日主键；旧版本记录没有这一项，读取时按 `date` 回退推导
     var dayKey: DayKey? = nil
+    /// 判定时近 28 天练了几次（不够 `minWorkoutsForLoad` 次不看训练量）。回看时照它标，和当天天气一致；旧记录没有这一项
+    var workouts28d: Int? = nil
 
     func resolvedDayKey(in calendar: Calendar = .current) -> DayKey {
         dayKey ?? DayKey(date, calendar: calendar)
@@ -209,13 +211,11 @@ struct DailySummary: Codable, Sendable, Equatable {
 
     /// HRV 有没有数据、有没有跌破门槛：nil 是没数据
     private func hrvOff(_ c: WeatherConfig) -> Bool? {
-        guard let hrv = hrv3d, let base = hrvBaseline, base > 0 else { return nil }
-        return hrv < base * (1 - c.hrvDropRatio)
+        WeatherEngine.isHRVLow(hrv3d, baseline: hrvBaseline, c)
     }
 
     private func restingHROff(_ c: WeatherConfig) -> Bool? {
-        guard let hr = judgedRestingHR, let base = restingHRBaseline else { return nil }
-        return hr > base + c.restingHRRise
+        WeatherEngine.isRestingHRHigh(judgedRestingHR, baseline: restingHRBaseline, c)
     }
 }
 

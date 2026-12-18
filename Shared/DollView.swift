@@ -665,7 +665,7 @@ struct DollView: View {
     }
 }
 
-/// 偶人的节日装扮：只在几个有节日台词的日子戴（见 DollEasterEgg.specialDay），不攒、不解锁，过了那天就摘
+/// 偶人的节日装扮：只在几个有节日台词的日子戴（见 DollEasterEgg.specialDayItem），不攒、不解锁，过了那天就摘
 enum Outfit: Equatable, Sendable {
     /// 圣诞：和围巾一套的毛线帽（围巾也织上条纹），12 月 24、25 日
     case beanie

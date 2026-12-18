@@ -91,7 +91,8 @@ enum SummaryBuilder {
                 on: today, flowDays: raw.menstrualFlowDays, dismissedDay: periodDismissedDay, calendar: calendar) ? true : nil,
             weatherRestingHR: restingHR,
             sleepBaseline: input.sleepBaseline,
-            dayKey: DayKey(today, calendar: calendar)
+            dayKey: DayKey(today, calendar: calendar),
+            workouts28d: input.workouts28d
         )
         return TodaySnapshot(
             summary: summary,
