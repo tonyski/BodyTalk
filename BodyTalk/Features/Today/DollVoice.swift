@@ -283,14 +283,14 @@ final class DollVoice {
         case .mood(.low):
             return actionChanged
                 ? L10n.pick(
-                    zhHans: "心情不改天气。今天不上强度，换成轻松的，动一动会好受些。",
-                    zhHant: "心情不改天氣。今天不上強度，換成輕鬆的，動一動會好受些。",
-                    en: "Mood doesn't change the weather, but I swapped today to something light — gentle movement helps."
+                    zhHans: "知道了，今天不上强度，换成轻松的，动一动会好受些。",
+                    zhHant: "知道了，今天不上強度，換成輕鬆的，動一動會好受些。",
+                    en: "Got it. I swapped today to something light — gentle movement helps."
                 )
                 : L10n.pick(
-                    zhHans: "心情不改天气。今天对自己好一点。",
-                    zhHant: "心情不改天氣。今天對自己好一點。",
-                    en: "Mood doesn't change the weather. Be kind to yourself today."
+                    zhHans: "知道了，今天对自己好一点。",
+                    zhHant: "知道了，今天對自己好一點。",
+                    en: "Got it. Be kind to yourself today."
                 )
         case .mood:
             return actionChanged

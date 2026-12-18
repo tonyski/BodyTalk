@@ -115,8 +115,8 @@ struct DollVoiceTests {
     @Test func lowMoodMentionsLighterAction() {
         let changed = DollVoice.result(of: .mood(.low), before: .sunny, after: .sunny, isSimplified: false, actionChanged: true)
         let same = DollVoice.result(of: .mood(.low), before: .storm, after: .storm, isSimplified: false, actionChanged: false)
-        #expect(changed == "心情不改天气。今天不上强度，换成轻松的，动一动会好受些。")
-        #expect(same == "心情不改天气。今天对自己好一点。")
+        #expect(changed == "知道了，今天不上强度，换成轻松的，动一动会好受些。")
+        #expect(same == "知道了，今天对自己好一点。")
     }
 
     @Test func explainsOnlyFreshCheckIn() {
