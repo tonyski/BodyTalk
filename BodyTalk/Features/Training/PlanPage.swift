@@ -39,10 +39,10 @@ struct PlanPage: View {
     @State private var offersLocalFallback = false
     @State private var generationID = UUID()
     @State private var showingPaywall = false
+    /// 在「调整」里开通了会员：付费墙收起后重新弹「想怎么调」
+    @State private var reopenAdjustAfterUnlock = false
     /// 定了比赛：标题下面挂一张比赛卡，点开看整份计划；比完 7 天内是「跑完了」
     @State private var race: GoalPlan?
-    /// 会员到期后点比赛卡：开通了计划接着走
-    @State private var showingRacePaywall = false
 
     private struct Adjustment {
         let title: String
@@ -145,12 +145,13 @@ struct PlanPage: View {
             .sheet(item: $sheet, onDismiss: sheetDismissed) { activeSheet in
                 sheetContent(activeSheet, weathers: weathers, sport: sport)
             }
-            .sheet(isPresented: $showingRacePaywall) {
-                PaywallView(reason: .goal) { reloadPreferences() }
-            }
-            .sheet(isPresented: $showingPaywall) {
-                // 开通后刷新额度：再点「调整」，偶人的几种调法就能用了
+            .sheet(isPresented: $showingPaywall, onDismiss: {
+                guard reopenAdjustAfterUnlock else { return }
+                reopenAdjustAfterUnlock = false
+                sheet = .adjust
+            }) {
                 PaywallView(reason: .plan) {
+                    reopenAdjustAfterUnlock = true
                     Task { await Membership.shared.loadUsage() }
                 }
             }
@@ -158,6 +159,10 @@ struct PlanPage: View {
             .alert("清空这周的安排？", isPresented: $confirmDelete) {
                 Button("取消", role: .cancel) {}
                 Button("清空", role: .destructive, action: deletePlan)
+            } message: {
+                // 「练完」标记和手动记的训练存在每天的记录（DayRecord）里，清空安排不动它们
+                Text(L10n.pick(zhHans: "只清掉安排，练过的记录都还在。", zhHant: "只清掉安排，練過的記錄都還在。",
+                               en: "Only the plan is cleared. Your workout history stays."))
             }
             // 额度先取好：次数用完时「调整」里直接说明，不用先转一圈「生成中」
             .task { if !model.isDemo, AIAccess.isReady { await Membership.shared.loadUsage() } }
@@ -240,12 +245,16 @@ struct PlanPage: View {
         !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiAdjustsUsedUp
     }
 
-    private var adjustNote: String? {
-        if adjustQuotaUsedUp { return Self.adjustQuotaNote }
-        guard !model.isDemo, AIConsent.current == .granted, let left = Membership.shared.freePlansLeft else { return nil }
-        return L10n.pick(zhHans: "免费还能让偶人排 \(left) 次。",
-                         zhHant: "免費還能讓偶人排 \(left) 次。",
-                         en: left == 1 ? "1 free Dollman plan left." : "\(left) free Dollman plans left.")
+    /// 「想怎么调？」列表下的一行灰字：只在剩最后 1 次、或会员今天排满时说。
+    /// 免费用完不说：列表本身已换成「开通会员」那一行
+    private var adjustFootnote: String? {
+        if adjustQuotaUsedUp {
+            guard Membership.shared.isActivated else { return nil }
+            return L10n.pick(zhHans: "今天让偶人排了好多回，明天再调", zhHant: "今天讓偶人排了好多回，明天再調",
+                             en: "Dollman's planned a lot today. More tomorrow")
+        }
+        guard !model.isDemo, AIConsent.current == .granted, Membership.shared.freePlansLeft == 1 else { return nil }
+        return L10n.pick(zhHans: "免费还剩 1 次", zhHant: "免費還剩 1 次", en: "1 free left")
     }
 
     /// 让偶人调整的次数用完时的说明：原安排保留，可以在本机重排
@@ -409,7 +418,7 @@ struct PlanPage: View {
                 nextSheet = .raceGoal(nil)
             }
         case .adjust:
-            AdjustChoiceSheet(options: adjustOptions, note: adjustNote) { chosenAdjustment = $0 }
+            AdjustChoiceSheet(options: adjustOptions, footnote: adjustFootnote) { chosenAdjustment = $0 }
         case let .pastMark(item):
             PastMarkSheet(title: pastMarkTitle(item), message: pastMarkMessage(item), isDone: item.trained,
                           showsDone: item.isDone) {
@@ -822,10 +831,9 @@ struct PlanPage: View {
     private var topCards: some View {
         if let race {
             RaceCountdownCard(plan: race, isPaused: raceIsPaused) {
+                // 会员到期也打开计划，开通入口在计划里
                 if race.isFinished {
                     sheet = .raceFinished(race)
-                } else if raceIsPaused {
-                    showingRacePaywall = true
                 } else {
                     sheet = .racePlan(race)
                 }

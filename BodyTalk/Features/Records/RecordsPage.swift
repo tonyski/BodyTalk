@@ -150,7 +150,8 @@ struct RecordsPage: View {
             showingPaywall = false
         }
         .sheet(isPresented: $showingPaywall) {
-            PaywallView(reason: .patterns)
+            // 传了回调：开通后付费墙自己收起
+            PaywallView(reason: .patterns) {}
         }
         .onChange(of: sheet?.id) { _, _ in
             if let sheet {
@@ -305,38 +306,29 @@ struct RecordsPage: View {
                             patternRow(pattern, tappable: false)
                         }
                     }
-                    // 真有没显示的规律才引导解锁：只有这一条时，开通了页面也不会变
-                    let hidden = patterns.count - visible.count
-                    if hidden > 0 {
+                    // 真有藏着的规律才放；不写条数（最多藏一两条）
+                    if !showsAllPatterns, patterns.count > visible.count {
                         Rectangle()
                             .fill(.white.opacity(0.08))
                             .frame(height: 0.5)
-                            .padding(.vertical, 11)
+                            .padding(.top, 9)
                         Button {
                             showingPaywall = true
                         } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "lock.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .opacity(0.75)
-                                // 不写条数：最多只藏一两条，写出来显得小气
-                                Text(L10n.pick(
-                                    zhHans: "更多个人规律 · 会员解锁",
-                                    zhHant: "更多個人規律 · 會員解鎖",
-                                    en: "More body patterns · Pro"
-                                ))
-                                    .font(.footnote.weight(.medium))
-                                    .opacity(0.85)
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 4)
+                            HStack(spacing: 3) {
+                                Text(L10n.pick(zhHans: "解锁全部规律", zhHant: "解鎖全部規律", en: "Unlock all patterns"))
+                                    .font(.caption.weight(.medium))
                                 Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .opacity(0.4)
+                                    .font(.caption2.weight(.semibold))
                             }
-                            .frame(minHeight: 34)
+                            .opacity(0.6)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 8)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(PressScaleButtonStyle())
+                        .accessibilityLabel(L10n.pick(zhHans: "开通会员，看全部规律", zhHant: "開通會員，看全部規律",
+                                                      en: "Go Pro to see all patterns"))
                     }
                 }
             }

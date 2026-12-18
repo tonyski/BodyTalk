@@ -15,7 +15,7 @@ struct PaywallView: View {
     @AppStorage(AIConsent.storageKey) private var aiConsentRaw = AIConsent.unknown.rawValue
     @State private var isSyncing = false
     @State private var didUnlock = false
-    @State private var feedback: String?
+    @State private var feedback: Feedback?
     @State private var showingManageSubscriptions = false
     @State private var selectedPlanID: String?
     @State private var isPurchasing = false
@@ -49,8 +49,10 @@ struct PaywallView: View {
         }
         // 恢复、购买的结果用系统弹窗说：和苹果自己的恢复购买一样，点「好」就收起；
         // 不在底部挂提示条——那会把底下的方案和按钮往上顶，还一直不消失
-        .alert(feedback ?? "", isPresented: Binding(get: { feedback != nil }, set: { if !$0 { feedback = nil } })) {
+        .alert(feedback?.title ?? "", isPresented: Binding(get: { feedback != nil }, set: { if !$0 { feedback = nil } })) {
             Button(L10n.pick(zhHans: "好", zhHant: "好", en: "OK"), role: .cancel) {}
+        } message: {
+            if let message = feedback?.message { Text(message) }
         }
         // 顶部动画只在这里跑一个循环；
         // 会员页偶人站在球顶眯眼笑，不用跑（在这页买完变成会员时也跟着停）
@@ -256,7 +258,8 @@ struct PaywallView: View {
             } else if isLoadingPlans {
                 ProgressView().frame(height: 50)
             } else {
-                Text(unavailableMessage)
+                Text(L10n.pick(zhHans: "暂时连不上，请稍后再试。", zhHant: "暫時連不上，請稍後再試。",
+                               en: "Couldn't connect. Try again shortly."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 PrimarySheetButton(title: L10n.pick(zhHans: "再试一次", zhHant: "再試一次", en: "Try Again")) {
@@ -360,8 +363,10 @@ struct PaywallView: View {
                 }
                 if await syncing({ await membership.handle(verification) }) { unlocked() }
             case .pending:
-                feedback = L10n.pick(zhHans: "购买还在等待批准，批准后会员自动生效。", zhHant: "購買仍在等待批准，批准後會員自動生效。",
-                                     en: "Your purchase is awaiting approval. Dollman Pro activates once it's approved.")
+                feedback = Feedback(
+                    title: L10n.pick(zhHans: "购买在等待批准", zhHant: "購買在等待批准", en: "Awaiting Approval"),
+                    message: L10n.pick(zhHans: "批准后会员自动生效。", zhHant: "批准後會員自動生效。",
+                                       en: "Dollman Pro activates once your purchase is approved."))
             case .userCancelled:
                 break
             @unknown default:
@@ -733,15 +738,22 @@ struct PaywallView: View {
 
     // MARK: - 购买和恢复
 
-    private var unavailableMessage: String {
-        L10n.pick(zhHans: "暂时连不上，请稍后再试。", zhHant: "暫時連不上，請稍後再試。",
-                  en: "Couldn't connect. Try again shortly.")
+    /// 购买、恢复的结果提示：短标题 + 一句说明（整句放标题会折成几行粗体）
+    struct Feedback {
+        let title: String
+        let message: String
+    }
+
+    private var unavailableMessage: Feedback {
+        Feedback(title: L10n.pick(zhHans: "暂时连不上", zhHant: "暫時連不上", en: "Couldn't Connect"),
+                 message: L10n.pick(zhHans: "请稍后再试。", zhHant: "請稍後再試。", en: "Try again shortly."))
     }
 
     /// 购买没成：不说成「连不上」，那样分不清有没有扣费；真扣了的话恢复购买能找回来
-    private var purchaseFailedMessage: String {
-        L10n.pick(zhHans: "这次没有买成。如果已经扣费，点「恢复购买」。", zhHant: "這次沒有買成。如果已經扣款，點「恢復購買」。",
-                  en: "The purchase didn't go through. If you were charged, tap Restore Purchases.")
+    private var purchaseFailedMessage: Feedback {
+        Feedback(title: L10n.pick(zhHans: "这次没有买成", zhHant: "這次沒有買成", en: "Purchase Didn't Go Through"),
+                 message: L10n.pick(zhHans: "如果已经扣费，点「恢复购买」。", zhHant: "如果已經扣款，點「恢復購買」。",
+                                    en: "If you were charged, tap Restore Purchases."))
     }
 
     /// 和后台确认期间顶栏转圈（同时挡住再点一次）
@@ -757,17 +769,20 @@ struct PaywallView: View {
         } else if !membership.isPro {
             feedback = noSubscriptionMessage
         } else if membership.activationRejected {
-            feedback = L10n.pick(zhHans: "没能确认这笔订阅。可以点「管理订阅」看看状态，一直不行的话在设置的「反馈与支持」里告诉我们。",
-                                 zhHant: "沒能確認這筆訂閱。可以點「管理訂閱」看看狀態，一直不行的話在設定的「回饋與支援」裡告訴我們。",
-                                 en: "We couldn't confirm this subscription. Check it in Manage subscription, or reach us via Feedback & Support in Settings.")
+            feedback = Feedback(
+                title: L10n.pick(zhHans: "没能确认这笔订阅", zhHant: "沒能確認這筆訂閱", en: "Couldn't Confirm Subscription"),
+                message: L10n.pick(zhHans: "可以点「管理订阅」看看状态，一直不行的话在设置的「反馈与支持」里告诉我们。",
+                                   zhHant: "可以點「管理訂閱」看看狀態，一直不行的話在設定的「回饋與支援」裡告訴我們。",
+                                   en: "Check it in Manage subscription, or reach us via Feedback & Support in Settings."))
         } else {
             feedback = unavailableMessage
         }
     }
 
-    private var noSubscriptionMessage: String {
-        L10n.pick(zhHans: "这个 Apple 账户下没有有效的订阅。", zhHant: "這個 Apple 帳戶下沒有有效的訂閱。",
-                  en: "There is no active subscription for this Apple Account.")
+    private var noSubscriptionMessage: Feedback {
+        Feedback(title: L10n.pick(zhHans: "没有找到订阅", zhHant: "沒有找到訂閱", en: "No Subscription Found"),
+                 message: L10n.pick(zhHans: "这个 Apple 账户下没有有效的订阅。", zhHant: "這個 Apple 帳戶下沒有有效的訂閱。",
+                                    en: "There is no active subscription for this Apple Account."))
     }
 
     private func restore() async {

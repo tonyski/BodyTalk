@@ -3,7 +3,7 @@ import SwiftUI
 /// 训练页上原来用系统操作表、提示框问的几件事，改成和「单日编辑」「安排这周」同一套贴合高度的半屏卡。
 /// 系统灰框在天空上很突兀，按钮又只能是一排字；半屏卡能放图标、说明和偶人，和 App 其他弹窗一个样子。
 
-/// 「想怎么调？」：每种调法一行，带图标；会用掉免费次数时在上面说一句
+/// 「想怎么调？」：每种调法一行，带图标；列表下面可有一行灰字（还剩几次、今天排满了）
 /// 每一行带着它代表的选择，点了原样传回去
 struct AdjustChoiceSheet<Choice>: View {
     struct Option: Identifiable {
@@ -15,16 +15,14 @@ struct AdjustChoiceSheet<Choice>: View {
     }
 
     let options: [Option]
-    let note: String?
+    let footnote: String?
     let onSelect: (Choice) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        FittedSheet(title: L10n.pick(zhHans: "想怎么调？", zhHant: "想怎麼調？", en: "How should I adjust?"), spacing: 14, initialHeight: 360) {
-            if let note {
-                PromptNote(text: note, icon: "sparkles")
-            }
+        FittedSheet(title: L10n.pick(zhHans: "想怎么调？", zhHant: "想怎麼調？", en: "How should I adjust?"),
+                    spacing: 14, initialHeight: 360) {
             VStack(spacing: 8) {
                 ForEach(options) { option in
                     Button {
@@ -51,6 +49,9 @@ struct AdjustChoiceSheet<Choice>: View {
                     }
                     .buttonStyle(PressScaleButtonStyle())
                 }
+            }
+            if let footnote {
+                SheetFootnote(text: footnote)
             }
         }
     }

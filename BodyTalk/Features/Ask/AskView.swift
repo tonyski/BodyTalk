@@ -22,6 +22,8 @@ struct AskView: View {
     @State private var position = ScrollPosition(edge: .top)
     @State private var showingBreathe = false
     @State private var showingPaywall = false
+    /// 今天那一问问过了以后点的选项：开通会员后接着发
+    @State private var optionAwaitingMembership: SuggestedQuestion?
     @State private var optionTaps = 0
     /// 避免从「依据与参考」等子页返回时重复发送带入的 initialQuestion
     @State private var initialQuestionSent = false
@@ -107,10 +109,13 @@ struct AskView: View {
         .sheet(isPresented: $showingBreathe) {
             BreatheView(context: breatheContext)
         }
-        .sheet(isPresented: $showingPaywall) {
+        .sheet(isPresented: $showingPaywall, onDismiss: { optionAwaitingMembership = nil }) {
             // 开通后：有等着的那一问就接着发，否则出下一组选项
             PaywallView(reason: .questions) {
-                if let waiting = model.questionAwaitingMembership {
+                if let option = optionAwaitingMembership {
+                    optionAwaitingMembership = nil
+                    submitOption(option)
+                } else if let waiting = model.questionAwaitingMembership {
                     model.submit(waiting.text, planIntent: waiting.planIntent)
                 } else {
                     model.loadOptions()
@@ -365,8 +370,9 @@ struct AskView: View {
         }
         // 没有选项可点时不说
         guard !shownOptions.isEmpty else { return nil }
-        return L10n.pick(zhHans: "今天这一问问过了，会员可以接着问", zhHant: "今天這一問問過了，會員可以接著問",
-                         en: "You've asked today — go Pro to keep asking")
+        // 这里只说什么时候能再问，不推销：点选项时会弹付费墙
+        return L10n.pick(zhHans: "今天这一问问过了，明天再聊", zhHant: "今天這一問問過了，明天再聊",
+                         en: "You've asked today. Let's talk tomorrow")
     }
 
     /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
@@ -542,6 +548,12 @@ struct AskView: View {
 
     /// 提交用户点选的选项：优先使用结构化 `planIntent`。免费额度用完时也照常发，由 model 直接按撞上额度处理
     private func submitOption(_ option: SuggestedQuestion) {
+        // 今天那一问已用完：先开通会员，开通后再发；不开通对话里不留这一问
+        if model.needsMembership(for: option.text, planIntent: option.planIntent) {
+            optionAwaitingMembership = option
+            showingPaywall = true
+            return
+        }
         model.submit(option.text, planIntent: option.planIntent, displayText: option.displayText)
     }
 
