@@ -651,9 +651,9 @@ struct PlanPage: View {
                                      en: "Nailed every session last week!")
                 }
                 if progress.due > 0 {
-                    return L10n.pick(zhHans: "上周练了 \(progress.done) / \(progress.due) 天，这周再加把劲！",
-                                     zhHant: "上週練了 \(progress.done) / \(progress.due) 天，這週再加把勁！",
-                                     en: "\(progress.done) of \(progress.due) last week. Push a little more!")
+                    return L10n.pick(zhHans: "上周练了 \(progress.done) / \(progress.due) 天，这周接着来。",
+                                     zhHant: "上週練了 \(progress.done) / \(progress.due) 天，這週接著來。",
+                                     en: "\(progress.done) of \(progress.due) last week. Keep going this week.")
                 }
                 return L10n.pick(zhHans: "上周翻篇，这周重新出发！",
                                  zhHant: "上週翻篇，這週重新出發！",
@@ -1690,7 +1690,7 @@ struct PlanPage: View {
     private func applyDraft(_ draft: PlanDraft, request: PlanRequest) {
         preview = nil
         guard model.saveDraft(draft) else {
-            planNote = L10n.pick(zhHans: "安排有更新，请重新排一次。", zhHant: "安排有更新，請重新排一次。", en: "Your plan changed. Please plan again.")
+            planNote = L10n.pick(zhHans: "安排刚变过，再排一次吧。", zhHant: "安排剛變過，再排一次吧。", en: "Your plan just changed. Try again.")
             return
         }
         if request.adjustment == nil {
