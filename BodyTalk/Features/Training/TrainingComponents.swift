@@ -120,9 +120,9 @@ struct ChipFlow: Layout {
 }
 
 /// 贴合内容高度的轻量半屏弹窗骨架：「安排这周」「单日编辑」「记一次训练」共用，统一标题栏、关闭热区与自适应高度。
+/// 标题只一行：补充说明挂到它说的那段右边（`SheetSectionHeader` 的 hint）或放到底部，不在标题下加小字。
 struct FittedSheet<Content: View, Accessory: View>: View {
     let title: Text
-    var subtitle: String? = nil
     let closeLabel: String
     /// 段与段之间：分段卡（分组标题 + 内容）用 22，一行行的选项列表用 14
     var spacing: CGFloat = 22
@@ -136,21 +136,19 @@ struct FittedSheet<Content: View, Accessory: View>: View {
 
     init(
         title: String,
-        subtitle: String? = nil,
         closeLabel: String? = nil,
         spacing: CGFloat = 22,
         initialHeight: CGFloat = 420,
         @ViewBuilder accessory: () -> Accessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.init(titleText: Text(title), subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
+        self.init(titleText: Text(title), closeLabel: closeLabel, spacing: spacing,
                   initialHeight: initialHeight, accessory: accessory, content: content)
     }
 
     /// 标题要混排时用：比如比赛计划「半马」后面跟一个淡一点的日期
     init(
         titleText: Text,
-        subtitle: String? = nil,
         closeLabel: String? = nil,
         spacing: CGFloat = 22,
         initialHeight: CGFloat = 420,
@@ -158,7 +156,6 @@ struct FittedSheet<Content: View, Accessory: View>: View {
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = titleText
-        self.subtitle = subtitle
         self.closeLabel = closeLabel ?? L10n.pick(zhHans: "关闭", zhHant: "關閉", en: "Close")
         self.spacing = spacing
         self.accessory = accessory()
@@ -169,7 +166,7 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SheetHeader(title: title, titleStyle: .title3, subtitle: subtitle, closeLabel: closeLabel) { accessory }
+                SheetHeader(title: title, titleStyle: .title3, closeLabel: closeLabel) { accessory }
                 VStack(alignment: .leading, spacing: spacing, content: content)
                     .padding(.horizontal, 20)
                     // 顶栏已按 44 的关闭热区撑高，到内容只再加一点，不随段距变
@@ -195,8 +192,10 @@ struct FittedSheet<Content: View, Accessory: View>: View {
     }
 }
 
-/// 半屏卡顶栏到第一段内容的距离，所有 FittedSheet 一样
-let fittedSheetHeaderGap: CGFloat = 10
+/// 半屏卡顶栏到第一段内容的距离，所有 FittedSheet 一样。
+/// 半屏卡标题小一号，在 44 高的标题行里字下面本来就空得多：加 6 之后，标题字到内容约 24，
+/// 和阅读类弹层（列表顶上留 8）看着一样，也比段距 22 略大一点
+let fittedSheetHeaderGap: CGFloat = 6
 
 extension FittedSheet {
     /// iOS 26 的半屏弹窗悬浮在屏幕上方，底边已经离开 Home 条：不再整段让出安全区，
@@ -210,27 +209,25 @@ extension FittedSheet {
 extension FittedSheet where Accessory == EmptyView {
     init(
         title: String,
-        subtitle: String? = nil,
         closeLabel: String? = nil,
         spacing: CGFloat = 22,
         initialHeight: CGFloat = 420,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
-            title: title, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
+            title: title, closeLabel: closeLabel, spacing: spacing,
             initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
     }
 
     init(
         titleText: Text,
-        subtitle: String? = nil,
         closeLabel: String? = nil,
         spacing: CGFloat = 22,
         initialHeight: CGFloat = 420,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.init(
-            titleText: titleText, subtitle: subtitle, closeLabel: closeLabel, spacing: spacing,
+            titleText: titleText, closeLabel: closeLabel, spacing: spacing,
             initialHeight: initialHeight, accessory: { EmptyView() }, content: content)
     }
 }
@@ -910,8 +907,14 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// 两行卡放进同一张卡里当一行（训练页顶上比赛 + 今天）：不画自己的底，外面那张卡统一画
+    @Entry var twoLineCardInGroup = false
+}
+
 /// 训练页上的两行轻卡：圆形图标 + 标题 + 一行说明 + 右箭头，整张可点
 struct TwoLineCardButton: View {
+    @Environment(\.twoLineCardInGroup) private var inGroup
     let icon: String
     let title: String
     let subtitle: String
@@ -944,8 +947,8 @@ struct TwoLineCardButton: View {
             }
             .padding(.horizontal, SkyCard.paddingH)
             .padding(.vertical, SkyCard.paddingV)
-            .glassCard()
-            .contentShape(RoundedRectangle(cornerRadius: SkyCard.radius, style: .continuous))
+            .background { if !inGroup { Color.clear.glassCard() } }
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(L10n.clauseJoin([title, subtitle]))

@@ -15,7 +15,7 @@ struct QuickLogWorkoutSheet: View {
     let customSports: [String]
     /// 从训练页某天进来：记的就是那天，不再让选
     let fixedDay: Date?
-    /// 那天原本安排的什么（「节奏跑 40 分钟」），和日子一起放在标题下面
+    /// 那天原本安排的什么（「节奏跑 40 分钟」），和日子一起挂在「练了什么」右边
     let planText: String?
     /// 读到的训练：补记过去某天时，那天「健康」里已有相近的一场就提示一句，免得同一场记两遍
     let existingWorkouts: [WorkoutEntry]
@@ -63,7 +63,7 @@ struct QuickLogWorkoutSheet: View {
     }
 
     /// 安排的时长不在常用档里（节奏跑 40 分钟）：替掉离它最近的那一档（20/30/40/60/90），
-    /// 不然标题下写着 40、下面却默认选中 45，不留意就多记了。档数不变，顺序也不会乱
+    /// 不然上面写着 40、下面却默认选中 45，不留意就多记了。档数不变，顺序也不会乱
     private static func options(including minutes: Int) -> [Int] {
         guard minutes > 0, !standardMinutes.contains(minutes),
               let nearest = standardMinutes.indices.min(by: {
@@ -82,7 +82,8 @@ struct QuickLogWorkoutSheet: View {
         return calendar.date(byAdding: .day, value: dayOffset, to: today) ?? today
     }
 
-    private var subtitle: String? {
+    /// 从某天进来：记的哪天、那天安排了什么，挂在「练了什么」右边
+    private var dayHint: String? {
         guard let fixedDay else { return nil }
         let dayText = Fmt.workoutTime(fixedDay, timeUnknown: true, calendar: calendar)
         return planText.map { "\(dayText) · \($0)" } ?? dayText
@@ -98,7 +99,6 @@ struct QuickLogWorkoutSheet: View {
     var body: some View {
         FittedSheet(
             title: L10n.pick(zhHans: "记一次训练", zhHant: "記一次訓練", en: "Log a Workout"),
-            subtitle: subtitle,
             closeLabel: L10n.pick(zhHans: "取消", zhHant: "取消", en: "Cancel"),
             initialHeight: fixedDay == nil ? 580 : 500
         ) {
@@ -113,7 +113,7 @@ struct QuickLogWorkoutSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                SheetSectionHeader(title: L10n.pick(zhHans: "练了什么", zhHant: "練了什麼", en: "What did you do"))
+                SheetSectionHeader(title: L10n.pick(zhHans: "练了什么", zhHant: "練了什麼", en: "What did you do"), hint: dayHint)
                 SportTileGrid(sports: Self.sportOptions, isSelected: { custom == nil && sport == $0 }) { option in
                     taps += 1
                     sport = option
