@@ -430,21 +430,16 @@ struct DemoAskProvider: AIProvider {
                             zhHant: "示範資料裡這幾天平均每晚只睡 \(hours) 小時，比 7 小時少。今晚試著提前半小時躺下，睡前一小時放下手機，先把差的那點補回來。",
                             en: "In this demo you've averaged only \(hours) hrs a night — under 7. Try getting to bed 30 minutes earlier tonight and put the phone down an hour before.")
         case .stress, .rest:
-            guard let hrv = today?.hrv3d, let base = today?.hrvBaseline, base > 0 else { break }
-            let drop = Int(((base - hrv) / base * 100).rounded())
-            if drop <= 0 {
-                return L10n.pick(zhHans: "演示数据里 HRV 比平时还高一些，身体没有明显压力。按平常的节奏练和休息就好。",
-                                 zhHant: "示範資料裡 HRV 比平時還高一些，身體沒有明顯壓力。按平常的節奏練和休息就好。",
-                                 en: "In this demo HRV is a bit above usual — no real strain. Keep your normal rhythm.")
-            }
-            if drop < 5 {
-                return L10n.pick(zhHans: "演示数据里 HRV 和平时差不多，身体没有明显压力。按平常的节奏练和休息就好。",
-                                 zhHant: "示範資料裡 HRV 和平時差不多，身體沒有明顯壓力。按平常的節奏練和休息就好。",
-                                 en: "In this demo HRV is about usual — no real strain. Keep your normal rhythm.")
-            }
-            return L10n.pick(zhHans: "演示数据里 HRV 比平时低了 \(drop)%，身体在扛压力。先休息一两天，等 HRV 和静息心率回到平时附近再恢复训练，回来第一练从轻松的开始。",
-                             zhHant: "示範資料裡 HRV 比平時低了 \(drop)%，身體在扛壓力。先休息一兩天，等 HRV 和靜息心率回到平時附近再恢復訓練，回來第一練從輕鬆的開始。",
-                             en: "In this demo HRV is \(drop)% below usual — your body is under strain. Rest a day or two until HRV and resting heart rate settle back, then ease in.")
+            // 和「身体压力」工具一样只看今天的天气，不另比一遍 HRV：阵雨、雷雨才说在扛压力
+            guard today?.hrv3d != nil, today?.hrvBaseline != nil else { break }
+            let name = weather.name
+            return easyDay
+                ? L10n.pick(zhHans: "演示数据里今天是\(name)，身体在扛压力。今天放轻一点，等 HRV 和静息心率回到平时附近再上强度。",
+                            zhHant: "示範資料裡今天是\(name)，身體在扛壓力。今天放輕一點，等 HRV 和靜息心率回到平時附近再上強度。",
+                            en: "In this demo today is \(name) — your body is under strain. Go easy today, and wait for HRV and resting heart rate to settle before pushing hard.")
+                : L10n.pick(zhHans: "演示数据里今天是\(name)，身体没有明显压力。按平常的节奏练和休息就好。",
+                            zhHant: "示範資料裡今天是\(name)，身體沒有明顯壓力。按平常的節奏練和休息就好。",
+                            en: "In this demo today is \(name) — no real strain. Keep your normal rhythm.")
         case .heart:
             guard let hr = today?.restingHR, let base = today?.restingHRBaseline else { break }
             let rise = Int((hr - base).rounded())

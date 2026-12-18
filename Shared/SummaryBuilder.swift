@@ -169,15 +169,13 @@ enum SummaryBuilder {
         return Profile.normalized(Array(picked))
     }
 
-    /// 从近 28 天的训练记录推断平时每周练几天（夹在 1...6 天）；记录不足或时间跨度太短返回 nil。
-    /// 哪天算练了和全 App 一个规则（见 `TrainingDone`）
-    static func inferDaysPerWeek(from workouts: [WorkoutEntry], now: Date, calendar: Calendar = .current) -> Int? {
+    /// 从近 28 天的每日记录推断平时每周练几天（夹在 1...6 天）；记录不足或时间跨度太短返回 nil。
+    /// 哪天算练了直接读账本（`DayRecord.trained`：自己标的优先，忽略的训练不算）
+    static func inferDaysPerWeek(from days: [DayRecord], now: Date, calendar: Calendar = .current) -> Int? {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -27, to: today) else { return nil }
-        let minutesByDay = workouts
-            .filter { $0.date >= start && $0.isFormal }
-            .reduce(into: [Date: Double]()) { $0[calendar.startOfDay(for: $1.date), default: 0] += $1.minutes }
-        let activeDays = Set(minutesByDay.filter { TrainingDone.counts($0.value) }.keys)
+        let activeDays = Set(days.filter(\.trained).map { $0.dayKey(in: calendar).startOfDay(in: calendar) })
+            .filter { $0 >= start && $0 <= today }
         guard activeDays.count >= 4, let earliest = activeDays.min() else { return nil }
         let spanDays = (calendar.dateComponents([.day], from: earliest, to: today).day ?? 0) + 1
         guard spanDays >= 8 else { return nil }

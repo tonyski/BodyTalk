@@ -453,10 +453,9 @@ final class TodayViewModel {
             self.days = days
             let ignored = SharedStore.loadIgnoredWorkoutIDs(demo: isDemo)
             ignoredWorkoutIDs = ignored
-            let active = raw.workouts.filter { !ignored.contains($0.stableID) }
             hasWorkoutHistory = !raw.workouts.isEmpty
             hasDeviceWorkouts = raw.workouts.contains { !ManualWorkout.isManualID($0.stableID) }
-            inferredDaysPerWeek = SummaryBuilder.inferDaysPerWeek(from: active, now: Date())
+            inferredDaysPerWeek = SummaryBuilder.inferDaysPerWeek(from: days, now: Date())
             recentTraining = Self.buildRecentTraining(
                 from: raw.workouts, ignored: ignored, days: days, snapshot: snapshot)
             SharedStore.saveRecentTraining(recentTraining, demo: isDemo)

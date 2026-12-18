@@ -62,7 +62,7 @@ final class AskViewModel {
         let todayRecord = record.flatMap { Calendar.current.isDateInToday($0.id) ? $0 : nil }
         let workoutMinutes = todayRecord?.workoutMinutes.map(String.init) ?? "-"
         let marked = todayRecord?.markedDone.map { $0 ? "1" : "0" } ?? "-"
-        return [Fmt.isoDate(Date()), L10n.code, mode, fallback.joined(),
+        return [DayKey(Date()).rawValue, L10n.code, mode, fallback.joined(),
                 today?.feeling?.rawValue ?? "-", today?.mood?.rawValue ?? "-",
                 today?.condition?.rawValue ?? "-",
                 workoutMinutes, marked].joined(separator: "|")
@@ -83,7 +83,7 @@ final class AskViewModel {
     private let reviewKey: String?
 
     private static var sessionKey: String {
-        "\(Fmt.isoDate(Date()))|\(modeKey)"
+        "\(DayKey(Date()).rawValue)|\(modeKey)"
     }
 
     private static var modeKey: String {
@@ -143,6 +143,9 @@ final class AskViewModel {
     /// 只有这一个来源，按钮的可用状态和 submit 的判断不会对不上。
     var isAnswering: Bool { answering != nil }
 
+    /// 免费用户答完后正在向后台确认剩余次数：这时还不知道今天那一问用没用完，先不给「新对话」
+    private var confirmingUsage = false
+
     /// 发给 AI 的对话历史：没答上来的不算
     private var history: [ChatMessage] {
         zip(turns, turns.dropFirst()).flatMap { user, answer -> [ChatMessage] in
@@ -177,7 +180,11 @@ final class AskViewModel {
             // 会员不受这一问限制，不用等这次请求，选项先出，次数随后刷新
             let demo = TodayPipeline.isDemo
             let waitsForUsage = !demo && !Membership.shared.isActivated
-            if waitsForUsage { await Membership.shared.loadUsage() }
+            if waitsForUsage {
+                self?.confirmingUsage = true
+                await Membership.shared.loadUsage()
+                self?.confirmingUsage = false
+            }
             guard !Task.isCancelled else { return }
             self?.saveSession()
             self?.loadOptions()
@@ -270,6 +277,11 @@ final class AskViewModel {
     private func questionBlocked(_ question: String, planIntent: PlanIntent?, isReview: Bool) -> Bool {
         planIntent == nil && !isReview && !TodayPipeline.isDemo && !Membership.shared.isActivated
             && Membership.shared.aiQuestionsUsedUp && UnfinishedQuestion.key(for: question) == nil
+    }
+
+    /// 免费用户今天那一问用完了就不给「新对话」：清掉的是今天唯一的回答，新出的问题点了也只能撞上额度（用完只说「明天再聊」）
+    var canStartNewConversation: Bool {
+        TodayPipeline.isDemo || (!confirmingUsage && !Membership.shared.aiQuestionsUsedUp)
     }
 
     /// 免费用户今日提问额度已经用完且本轮刚答完：不再额外请求 AI 生成「接着问」选项，交给底部温和的会员引导
@@ -540,7 +552,7 @@ final class AskViewModel {
         func planLocally() {
             update(answerID) { localDraft(&$0, target: target, profile: profile, trainingDays: trainingDays) }
         }
-        if !demo, Membership.shared.aiAdjustsUsedUp {
+        if !demo, Membership.shared.aiPlansUsedUp {
             planLocally()
             return
         }

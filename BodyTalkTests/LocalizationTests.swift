@@ -14,13 +14,10 @@ struct LocalizationTests {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
     }
 
-    @Test func dateFormattingRespectsLanguageAndKeepsISOPosix() {
+    @Test func dateFormattingRespectsLanguage() {
         let d = makeDate(2026, 11, 17, hour: 8)
-        for lang in AppLanguage.allCases {
-            AppLanguage.withOverride(lang) {
-                #expect(Fmt.isoDate(d, timeZone: calendar.timeZone) == "2026-11-17")
-            }
-        }
+        // 给机器用的日期键和界面语言无关，月日补零
+        #expect(DayKey(d, calendar: calendar).rawValue == "2026-11-17")
         AppLanguage.withOverride(.zhHans) {
             #expect(Fmt.monthDay(d, timeZone: calendar.timeZone) == "11月17日")
             #expect(Fmt.monthDayWeekday(d, timeZone: calendar.timeZone) == "11月17日 周二")

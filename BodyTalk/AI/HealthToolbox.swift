@@ -235,26 +235,33 @@ enum HealthToolbox {
             )
         }
         let stress = BodyStress.estimate(snapshot)
-        let object: [String: Any] = [
+        let weather = snapshot.summary.weather
+        var object: [String: Any] = [
             "estimate": stress.level.title,
             "note": L10n.pick(
-                zhHans: "由恢复指标在本地推算的身体压力。工作和情绪压力也会影响这些指标，但分不出来源",
-                zhHant: "由恢復指標在本機推算的身體壓力。工作和情緒壓力也會影響這些指標，但分不出來源",
-                en: "Physical stress estimated locally from recovery metrics. Work and emotional stress affect the same metrics, though their source cannot be separated."
+                zhHans: "和今天的天气是同一个判断：晴、多云是低，阵雨是中，雷雨是高。工作和情绪压力也会影响这些指标，但分不出来源",
+                zhHant: "和今天的天氣是同一個判斷：晴、多雲是低，陣雨是中，雷雨是高。工作和情緒壓力也會影響這些指標，但分不出來源",
+                en: "Same call as today's weather: Sunny or Cloudy is Low, Showers Moderate, Storm High. Work and emotional stress affect the same metrics, though their source cannot be separated."
             ),
             "factors": stress.factors.map { ["name": $0.name, "status": $0.status.title, "detail": $0.detail] },
         ]
-        let lines = [L10n.pick(
-            zhHans: "估计：\(stress.level.title)",
-            zhHant: "估計：\(stress.level.title)",
-            en: "Estimate: \(stress.level.title)"
-        )] + stress.factors
+        if let weather { object["weather"] = weather.name }
+        if let basis = stress.note { object["basis"] = basis }
+        let today = weather.map {
+            L10n.pick(zhHans: "（今天\($0.name)）", zhHant: "（今天\($0.name)）", en: " (today: \($0.name))")
+        } ?? ""
+        let estimateLine = L10n.pick(
+            zhHans: "估计：\(stress.level.title)\(today)",
+            zhHant: "估計：\(stress.level.title)\(today)",
+            en: "Estimate: \(stress.level.title)\(today)"
+        )
+        let lines = [estimateLine] + stress.factors
             .filter { $0.status != .missing }
             .map { factor in
                 L10n.isEnglish
                     ? "\(factor.name) (\(factor.status.title)): \(factor.detail)"
                     : "\(factor.name)（\(factor.status.title)）：\(factor.detail)"
-            }
+            } + [stress.note].compactMap { $0 }
         let title = L10n.pick(zhHans: "身体压力 · 估计", zhHant: "身體壓力 · 估計", en: "Body Stress · Estimate")
         return Output(
             json: json(object),
@@ -369,146 +376,5 @@ enum HealthToolbox {
     /// 用十进制数输出，避免 JSON 里出现 6.9000000000000004 这种二进制浮点尾巴
     private static func round1(_ value: Double) -> NSDecimalNumber {
         NSDecimalNumber(string: String(format: "%.1f", value))
-    }
-}
-
-/// 「身体压力」的本地估计：和天气判定用同一批数字，但分得更细（略偏也算分），
-/// 用来回答「我最近压力大吗」。健康数据里没有压力值，这是从恢复指标推出来的，不是心理压力的测量。
-enum BodyStress {
-    enum FactorStatus: String, Sendable, Equatable {
-        case missing, normal, mild, marked
-
-        var title: String {
-            switch self {
-            case .missing: L10n.pick(zhHans: "无数据", zhHant: "無資料", en: "No data")
-            case .normal: L10n.pick(zhHans: "正常", zhHant: "正常", en: "Normal")
-            case .mild: L10n.pick(zhHans: "略有偏差", zhHant: "略有偏差", en: "Slightly off")
-            case .marked: L10n.pick(zhHans: "偏差明显", zhHant: "偏差明顯", en: "Notable dip")
-            }
-        }
-    }
-
-    enum Level: String, Sendable, Equatable {
-        case unavailable, low, medium, high
-
-        var isElevated: Bool { self == .medium || self == .high }
-
-        var title: String {
-            switch self {
-            case .unavailable: L10n.pick(zhHans: "无法估计", zhHant: "無法估計", en: "Unavailable")
-            case .low: L10n.pick(zhHans: "低", zhHant: "低", en: "Low")
-            case .medium: L10n.pick(zhHans: "中", zhHant: "中", en: "Moderate")
-            case .high: L10n.pick(zhHans: "高", zhHant: "高", en: "High")
-            }
-        }
-    }
-
-    struct Factor: Sendable, Equatable {
-        let name: String
-        let status: FactorStatus
-        let detail: String
-        let points: Int
-    }
-
-    struct Estimate: Sendable, Equatable {
-        let level: Level
-        let factors: [Factor]
-    }
-
-    static func estimate(_ snapshot: TodaySnapshot, config: WeatherConfig = .standard) -> Estimate {
-        let s = snapshot.summary
-        var factors: [Factor] = []
-
-        func add(_ name: String, _ points: Int?, _ detail: String) {
-            guard let points else {
-                factors.append(Factor(name: name, status: .missing, detail: "", points: 0))
-                return
-            }
-            let status: FactorStatus = switch points {
-            case 2: .marked
-            case 1: .mild
-            default: .normal
-            }
-            factors.append(Factor(name: name, status: status, detail: detail, points: points))
-        }
-
-        if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0 {
-            let drop = 1 - hrv / base
-            let h = Fmt.int(hrv), b = Fmt.int(base)
-            add("HRV", drop >= config.hrvDropRatio ? 2 : drop >= config.hrvDropRatio / 2 ? 1 : 0,
-                L10n.pick(
-                    zhHans: "3 日均值 \(h) ms，平时 \(b) ms",
-                    zhHant: "3 日均值 \(h) ms，平時 \(b) ms",
-                    en: "3-day avg \(h) ms · usual \(b) ms"
-                ))
-        } else {
-            add("HRV", nil, "")
-        }
-
-        let rhrName = L10n.pick(zhHans: "静息心率", zhHant: "靜息心率", en: "Resting HR")
-        if let hr = s.restingHR, let base = s.restingHRBaseline {
-            let rise = hr - base
-            let h = Fmt.int(hr), b = Fmt.int(base)
-            add(rhrName, rise > config.restingHRRise ? 2 : rise >= config.restingHRRise / 2 ? 1 : 0,
-                L10n.pick(
-                    zhHans: "\(h) bpm，平时 \(b) bpm",
-                    zhHant: "\(h) bpm，平時 \(b) bpm",
-                    en: "\(h) bpm · usual \(b) bpm"
-                ))
-        } else {
-            add(rhrName, nil, "")
-        }
-
-        let sleepName = L10n.pick(zhHans: "睡眠", zhHant: "睡眠", en: "Sleep")
-        if let sleep = s.sleepHours {
-            let threshold = WeatherEngine.sleepThreshold(baseline: snapshot.summary.sleepBaseline, config)
-            let usual = snapshot.summary.sleepBaseline
-            let short = usual.map { sleep < $0 - 0.5 } ?? (sleep < threshold + 0.5)
-            let sh = Fmt.one(sleep)
-            let detail = if let usual {
-                L10n.pick(
-                    zhHans: "昨晚 \(sh) 小时，平时 \(Fmt.one(usual))",
-                    zhHant: "昨晚 \(sh) 小時，平時 \(Fmt.one(usual))",
-                    en: "Last night \(sh)h · usual \(Fmt.one(usual))h"
-                )
-            } else {
-                L10n.pick(zhHans: "昨晚 \(sh) 小时", zhHant: "昨晚 \(sh) 小時", en: "Last night \(sh)h")
-            }
-            add(sleepName, sleep < threshold ? 2 : short ? 1 : 0, detail)
-        } else {
-            add(sleepName, nil, "")
-        }
-
-        let loadName = L10n.pick(zhHans: "训练量", zhHant: "訓練量", en: "Training load")
-        if let load = s.load7d, let average = s.load28dAvg, average > 0 {
-            let ratio = load / average - 1
-            let pct = Int((abs(ratio) * 100).rounded())
-            add(loadName, ratio > config.loadSpikeRatio ? 2 : ratio > config.loadSpikeRatio / 2 ? 1 : 0,
-                L10n.pick(
-                    zhHans: "近 7 天比 4 周均值\(ratio >= 0 ? "高" : "低") \(pct)%",
-                    zhHant: "近 7 天比 4 週均值\(ratio >= 0 ? "高" : "低") \(pct)%",
-                    en: "7-day load is \(pct)% \(ratio >= 0 ? "above" : "below") 4-week avg"
-                ))
-        } else {
-            add(loadName, nil, "")
-        }
-
-        let feelName = L10n.pick(zhHans: "你说的体感", zhHant: "你說的體感", en: "Your check-in")
-        if let feeling = s.feeling {
-            add(feelName, feeling == .tired ? 2 : feeling == .ok ? 1 : 0,
-                L10n.pick(
-                    zhHans: "你说今天「\(feeling.title)」",
-                    zhHant: "你說今天「\(feeling.title)」",
-                    en: "Checked in as \"\(feeling.title)\""
-                ))
-        } else {
-            add(feelName, nil, "")
-        }
-
-        guard factors.contains(where: { $0.status != .missing }) else {
-            return Estimate(level: .unavailable, factors: factors)
-        }
-        let total = factors.reduce(0) { $0 + $1.points }
-        return Estimate(level: total >= 4 ? .high : total >= 2 ? .medium : .low, factors: factors)
     }
 }

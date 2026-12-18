@@ -238,7 +238,7 @@ struct PlanPage: View {
     /// 让偶人调整的次数已知用完（演示不限）：「调整」里不放偶人的几种调法，只说一句、留「重新选类型和天数」在本机排。
     /// 免费用户的调整和排课共用一次性的那几次
     private var adjustQuotaUsedUp: Bool {
-        !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiAdjustsUsedUp
+        !model.isDemo && allowsAI && AIConsent.current == .granted && Membership.shared.aiPlansUsedUp
     }
 
     /// 「这周怎么调」列表下的一行灰字：只在剩最后 1 次、或会员今天排满时说。
