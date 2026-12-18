@@ -2,10 +2,10 @@ import Foundation
 import UIKit
 import WatchConnectivity
 
-/// 快照采用最新值。记录单独排队回传，以持久化确认作为送达依据。
+/// iPhone 和 Apple Watch 之间的同步（WatchConnectivity）。
+/// 发给手表：今天的快照，只留最新一份。收手表回传的记录（体感、训练、练后感受）：手表逐条排队，iPhone 存好后才回执确认。
 final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
     static let shared = WatchSync()
-    static let didImportRecord = Notification.Name("BodyTalk.didImportWatchRecord")
 
     private enum Update {
         case snapshot(WidgetSnapshot)
@@ -79,7 +79,7 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
         receipts.acknowledge(record, at: now)
         guard SharedStore.saveWatchReceipts(receipts) else { return }
         send(SharedStore.loadWidgetSnapshot())
-        NotificationCenter.default.post(name: Self.didImportRecord, object: nil)
+        NotificationCenter.default.post(name: Outputs.dataDidChange, object: nil)
         if !TodayPipeline.isDemo, UIApplication.shared.applicationState != .active {
             await Outputs.refreshInBackground()
         }

@@ -288,7 +288,6 @@ struct TodayView: View {
                 weather: model.snapshot?.summary.weather,
                 mood: model.snapshot?.summary.mood,
                 isEvening: model.isEvening,
-                planProgress: model.planWithProgress,
                 onViewPlan: {
                     // 提前触发刷新，避免收起对话并切到训练页的瞬间闪一下旧空态
                     Task { await model.load() }
@@ -1000,13 +999,15 @@ struct TodayView: View {
     }
 
     private func toggleDone() {
-        if !model.isDoneToday {
+        guard let snapshot = model.snapshot else { return }
+        let done = !model.isDoneToday
+        if done {
             celebrations += 1
             // 气泡里正在问体感时不夸：话会被问题盖住，偶人蹦一下就够了
-            if let snapshot = model.snapshot, !showsQuestion(snapshot) {
+            if !showsQuestion(snapshot) {
                 voice.cheerDone()
             }
         }
-        Task { await model.toggleMarkedDone() }
+        model.setDone(done, on: snapshot.summary.date)
     }
 }

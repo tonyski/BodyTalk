@@ -30,13 +30,11 @@ struct AskView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let planProgress: (WeekPlan) -> WeekPlan
-
     init(
         suggestions: [String], initialQuestion: String? = nil, initialQuestionLabel: String? = nil,
         isWorkoutReview: Bool = false,
         reviewedWorkoutID: String? = nil, weather: Weather? = nil, mood: Mood? = nil, isEvening: Bool = false,
-        planProgress: @escaping (WeekPlan) -> WeekPlan, onViewPlan: (() -> Void)? = nil
+        onViewPlan: (() -> Void)? = nil
     ) {
         self.suggestions = suggestions
         self.initialQuestion = initialQuestion
@@ -46,7 +44,6 @@ struct AskView: View {
         self.mood = mood
         self.isEvening = isEvening
         self.onViewPlan = onViewPlan
-        self.planProgress = planProgress
         _model = State(initialValue: AskViewModel(isWorkoutReview: isWorkoutReview, reviewedWorkoutID: reviewedWorkoutID))
     }
 
@@ -237,8 +234,8 @@ struct AskView: View {
     /// 答完一轮后接着问的选项：靠右放，和用户自己的问题同一边，点了就是用户说的话。
     @ViewBuilder private var followUps: some View {
         if let draft = model.turns.last?.draft {
-            PlanDraftCard(draft: draft, onApply: { model.finishDraft(applying: true, progress: planProgress) }, onDiscard: {
-                model.finishDraft(applying: false, progress: planProgress)
+            PlanDraftCard(draft: draft, onApply: { model.finishDraft(applying: true) }, onDiscard: {
+                model.finishDraft(applying: false)
             })
             .padding(.leading, 38)
         } else {

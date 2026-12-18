@@ -111,15 +111,14 @@ enum PlanService {
     }
 
     @MainActor
-    static func apply(_ draft: PlanDraft, demo: Bool, progress: (WeekPlan) -> WeekPlan = { $0 }) -> WeekPlan? {
-        guard draft.canApply(to: SharedStore.loadPlan(demo: demo)) else { return nil }
+    static func apply(_ draft: PlanDraft, demo: Bool) -> Bool {
+        guard draft.canApply(to: SharedStore.loadPlan(demo: demo)) else { return false }
         if draft.target.isAdjustment, !draft.changedDates.isDisjoint(with: protectedDates(now: Date(), demo: demo)) {
-            return nil
+            return false
         }
-        let plan = progress(draft.plan)
-        SharedStore.savePlan(plan, demo: demo)
+        SharedStore.savePlan(draft.plan, demo: demo)
         SharedStore.discardCopy(on: Calendar.current.startOfDay(for: Date()), demo: demo)
-        return plan
+        return true
     }
 
     /// `minutesCap`：这周最多几分钟（`PlanDraft.Target.minutesCap`），nil 不限

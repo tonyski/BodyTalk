@@ -397,9 +397,9 @@ final class AskViewModel {
         return SuggestedQuestion(text: question.text, planIntent: question.planIntent)
     }
 
-    func finishDraft(applying: Bool, progress: (WeekPlan) -> WeekPlan) {
+    func finishDraft(applying: Bool) {
         guard let turn = turns.last, let draft = turn.draft else { return }
-        let saved = applying && PlanService.apply(draft, demo: TodayPipeline.isDemo, progress: progress) != nil
+        let saved = applying && PlanService.apply(draft, demo: TodayPipeline.isDemo)
         update(turn.id) {
             $0.draft = nil
             $0.savedPlan = saved

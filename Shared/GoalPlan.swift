@@ -143,7 +143,6 @@ struct GoalPlan: Sendable, Equatable {
 
     /// 今天在哪一周；还没开始或已经比完是 nil
     var current: GoalWeek? { weeks.first { $0.contains(today) } }
-    var hasStarted: Bool { weeks.first.map { $0.start <= today } ?? false }
     var isFinished: Bool { today > goal.raceDay }
 
     /// 照现在练的推下去，减量前那周的长距离能不能到目标的八成；到不了就照实说「有点赶」

@@ -135,11 +135,6 @@ enum MonthReviewRules {
         calendar.date(bySettingHour: releaseHour, minute: 0, second: 0, of: releaseDay(for: first, calendar: calendar))
     }
 
-    /// 现在该有哪个月的回顾了（那个月的 1 号）：最近一个已经到了寄出时间的月份
-    static func dueMonth(now: Date, calendar: Calendar = .current) -> DayKey? {
-        latestMonth(now: now, calendar: calendar) { releaseDate(for: $0, calendar: calendar) }
-    }
-
     /// 现在可以先写哪个月的回顾了：寄出那天一打开 App 就写好收着，到 20:00 才露出来。
     /// 点通知进来时多半已经写好，不用当场等 AI（和周日来信 18 点先写、20 点才提醒一个道理）
     static func writableMonth(now: Date, calendar: Calendar = .current) -> DayKey? {
