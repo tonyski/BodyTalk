@@ -1033,7 +1033,8 @@ struct PlanPage: View {
                 Text(L10n.pick(
                     zhHans: "排了 \(training.count) 天 · \(minutes) 分钟",
                     zhHant: "排了 \(training.count) 天 · \(minutes) 分鐘",
-                    en: "\(training.count) \(training.count == 1 ? "day" : "days") · \(minutes) min"
+                    // 和页头「1 down, 2 to go」一个口吻：写明是排的，不和完成数混
+                    en: "\(training.count) planned · \(minutes) min"
                 ))
                 .font(.footnote.weight(.medium))
                 .opacity(0.8)
