@@ -25,6 +25,8 @@ struct AskView: View {
     /// 今天那一问问过了以后点的选项：开通会员后接着发
     @State private var optionAwaitingMembership: SuggestedQuestion?
     @State private var optionTaps = 0
+    /// 一组问题出好了：开场的偶人蹦一下
+    @State private var dollJumps = 0
     /// 避免从「依据与参考」等子页返回时重复发送带入的 initialQuestion
     @State private var initialQuestionSent = false
     @Environment(\.dismiss) private var dismiss
@@ -120,6 +122,11 @@ struct AskView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: optionTaps)
+        // 开场想好了一组问题：偶人蹦一下。换不出来（有提示）时不蹦
+        .onChange(of: model.isSuggesting) { was, now in
+            guard was, !now, model.turns.isEmpty, !model.options.isEmpty, model.note == nil else { return }
+            dollJumps += 1
+        }
         .sheetHeader(Text("问问偶人")) {
             if !model.turns.isEmpty, !model.isAnswering {
                 SheetHeaderButton(title: String(localized: "新对话")) {
@@ -165,7 +172,8 @@ struct AskView: View {
     private var emptyState: some View {
         let pendingQuestion = gate == .consent ? initialQuestion : nil
         return VStack(spacing: 14) {
-            AnimatedDoll(pose: .waving, size: 96)
+            // 一组问题出好了蹦一下
+            AnimatedDoll(pose: .waving, size: 96, jumps: dollJumps)
                 .padding(18)
                 .background(
                     LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom),
@@ -175,19 +183,23 @@ struct AskView: View {
                 .multilineTextAlignment(.center)
             // 保持单行简短，让 5 个问题和「换一批」一屏稳稳放下
             Group {
-                // 免费每天一问：还能问几次、今天问过了没有，放在选题之前最显眼的这一行，
-                // 不留在选项底下最淡的那行（见 actionRow）
-                if let left = questionsLeftNote, pendingQuestion == nil, gate == .open,
-                   !(model.isSuggesting && !model.isRefreshing) {
-                    Text(left)
+                if pendingQuestion == nil, gate == .open, !model.isSuggesting {
+                    if let left = questionsLeftNote {
+                        // 免费每天一问：还能问几次、今天问过了没有，放在选题之前最显眼的这一行，
+                        // 不留在选项底下最淡的那行（见 actionRow）
+                        Text(left)
+                    } else if let weather {
+                        // 带上今天的状态（和首页天气下那句同一个说法），每天读起来不一样
+                        Text("今天\(weather.stateText)，挑了几个你可能想问的")
+                    } else {
+                        Text("挑了几个你可能想问的")
+                    }
                 } else {
                     Text(pendingQuestion != nil
-                         ? "同意下面的说明后，会立刻发出这个问题"
+                         ? "同意下面的说明，我马上回答这个问题"
                          : gate != .open
-                             ? "开启后，按你今天的身体出几个问题"
-                             : model.isSuggesting && !model.isRefreshing
-                                 ? "正在按你今天的身体想几个问题…"
-                                 : "按你今天的身体想了几个问题")
+                             ? "开启后，我按你今天的状态出几个问题"
+                             : "我想想你今天可能想问什么…")
                 }
             }
                 .font(.subheadline)
@@ -204,7 +216,7 @@ struct AskView: View {
                         .opacity(0.45)
                         .accessibilityHidden(true)
                 } else {
-                    ForEach(model.options, id: \.text) { option in
+                    ForEach(shownOptions, id: \.text) { option in
                         Button {
                             optionTaps += 1
                             submitOption(option)
@@ -213,9 +225,9 @@ struct AskView: View {
                         }
                         .buttonStyle(PressScaleButtonStyle())
                     }
-                    // 还在出：出好后留着的先能点，剩下的位置用骨架占满 5 行，出好时高度不变
-                    ForEach(0 ..< placeholderCount(total: 5), id: \.self) { _ in
-                        optionLabel("这里是一个推荐的问题", fullWidth: true)
+                    // 还在出（含换一批）：整组换成 5 行骨架，出好后一起换上
+                    ForEach(0 ..< placeholderCount(total: 5), id: \.self) { index in
+                        optionLabel(["这里是一个推荐的问题", "这是一个稍长一点的推荐问题", "这是问题"][index % 3], fullWidth: true)
                             .redacted(reason: .placeholder)
                     }
                     .accessibilityHidden(true)
@@ -249,22 +261,20 @@ struct AskView: View {
         } else if shouldOfferBreathe {
             breatheLink
         }
-        // 免费额度用完只有一个出口：开通会员。刚撞上额度的那一问，回答里已经说了「今天这一问问过了」；
+        // 免费额度用完只有一个出口：开通会员。刚撞上额度的那一问，回答里已经说了「今天已经问过啦」；
         // 刚答完今天那一问的，在按钮上面补这一句
         if model.questionAwaitingMembership != nil, !Membership.shared.isActivated {
             membershipOffer(explains: false)
         } else if model.shouldPauseFollowUpsForFreeUser {
-            // 复盘对话里不说「今天这一问问过了」：复盘本身不占这一问，用户在这里没问过，这句会让人以为复盘用掉了次数
+            // 复盘对话里不说「今天已经问过啦」：复盘本身不占这一问，用户在这里没问过，这句会让人以为复盘用掉了次数
             membershipOffer(explains: !isWorkoutReview)
         }
         if model.offersWorkoutPlan {
             workoutPlanAction
         }
-        let loading = model.isSuggesting && !model.isRefreshing
-        // 用 isSuggesting 而不是 loading：选项为空时点「换一批」，转着的箭头也要留在原处
         if model.isSuggesting || !shownOptions.isEmpty || model.note != nil {
             VStack(alignment: .trailing, spacing: 8) {
-                if loading {
+                if model.isSuggesting {
                     Text("想想你还会问什么…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -296,9 +306,12 @@ struct AskView: View {
         }
     }
 
+    /// 页面上能点的选项。正在出（含换一批）时一个都不放，整组用骨架占位：
+    /// 一组问题一起出现，不会出现一半能点、一半还在转。
     /// 有了上面的排课入口，「接着问」里就不再放排课类问题（如「帮我排这周的训练」）：同一屏只留一个排课入口
     private var shownOptions: [SuggestedQuestion] {
-        model.offersWorkoutPlan ? model.options.filter { $0.planIntent == nil } : model.options
+        guard !model.isSuggesting else { return [] }
+        return model.offersWorkoutPlan ? model.options.filter { $0.planIntent == nil } : model.options
     }
 
     @ViewBuilder private var workoutPlanAction: some View {
@@ -368,14 +381,13 @@ struct AskView: View {
         // 没有选项可点时不说
         guard !shownOptions.isEmpty else { return nil }
         // 这里只说什么时候能再问，不推销：点选项时会弹付费墙
-        return L10n.pick(zhHans: "今天这一问问过了，明天再聊", zhHant: "今天這一問問過了，明天再聊",
-                         en: "You've asked today. Let's talk tomorrow")
+        return L10n.pick(zhHans: "今天已经问过啦，明天再来聊", zhHant: "今天已經問過啦，明天再來聊",
+                         en: "That's today's question — talk tomorrow")
     }
 
-    /// 还在出选项（不是换一批）时，补几行骨架凑满 total 行
+    /// 还在出选项时放几行骨架：开场 5 行，接着问 3 行
     private func placeholderCount(total: Int) -> Int {
-        guard model.isSuggesting, !model.isRefreshing else { return 0 }
-        return max(0, total - shownOptions.count)
+        model.isSuggesting ? total : 0
     }
 
     /// 选项下面：提示和「换一批」。淡的文字按钮，不和选项抢眼。
@@ -403,9 +415,9 @@ struct AskView: View {
                     Label {
                         Text("换一批")
                     } icon: {
-                        // 换的时候箭头一直转：点了就知道在换
+                        // 出选项时箭头一直转，和上面的骨架一起说「在换」
                         Image(systemName: "arrow.clockwise")
-                            .symbolEffect(.rotate, options: .repeat(.continuous), isActive: model.isRefreshing)
+                            .symbolEffect(.rotate, options: .repeat(.continuous), isActive: model.isSuggesting)
                     }
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -643,27 +655,38 @@ private struct TurnView: View {
                 // 顺序和实际过程一致：先是查了哪些数据，再是回答。
                 // 这样内容只会往下长，不会有东西事后插进来把别的顶开。
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(turn.evidence) { evidence in
-                        EvidenceCard(evidence: evidence)
-                            .transition(.opacity)
-                    }
-                    Group {
-                        if isWaiting {
-                            // 等待时用和回答同样的气泡，文字来了只是内容变化，不会换一个东西
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(turn.evidence.isEmpty ? "想一想…" : "查到了，整理一下…")
-                                    .foregroundStyle(.secondary)
+                    // 查了的数据和回答是同一个气泡：上半截数据、分隔线、下半截回答，不再叠成几块灰
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !turn.evidence.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(turn.evidence) { evidence in
+                                    EvidenceRow(evidence: evidence)
+                                        .transition(.opacity)
+                                }
                             }
-                        } else {
-                            Text(turn.text)
-                                .lineSpacing(3)
-                                .foregroundStyle(turn.failed ? .secondary : .primary)
-                                .textSelection(.enabled)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            Divider()
+                                .padding(.horizontal, 14)
                         }
+                        Group {
+                            if isWaiting {
+                                // 等待时就在这个气泡里，文字来了只是内容变化，不会换一个东西
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text(turn.evidence.isEmpty ? "想一想…" : "查到了，整理一下…")
+                                        .foregroundStyle(.secondary)
+                                }
+                            } else {
+                                Text(turn.text)
+                                    .lineSpacing(3)
+                                    .foregroundStyle(turn.failed ? .secondary : .primary)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                     .background(
                         Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -697,8 +720,8 @@ private struct TurnView: View {
     }
 }
 
-/// 依据卡片：这次回答查了哪些本地数据。用柔和浅底与可点击的描边问题选项区分。
-private struct EvidenceCard: View {
+/// 依据：这次回答查了哪些本地数据，排在回答气泡的上半截。不垫底色，和可点击的描边问题选项区分开
+private struct EvidenceRow: View {
     let evidence: Evidence
 
     var body: some View {
@@ -711,11 +734,7 @@ private struct EvidenceCard: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(.tertiarySystemFill).opacity(0.55),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

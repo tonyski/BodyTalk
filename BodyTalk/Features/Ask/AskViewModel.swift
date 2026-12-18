@@ -36,16 +36,15 @@ final class AskViewModel {
 
     /// 给用户点的问题选项。不让打字，接下来问什么全靠它。
     private(set) var options: [SuggestedQuestion] = []
-    /// 正在请 AI 出选项。刚打开或答完一轮时空位放骨架；「换一批」时旧选项留着（见 isRefreshing）
+    /// 正在请 AI 出选项：页面整组换成骨架，出好后一起出现。
+    /// 「换一批」也一样，旧的那批先留在 options 里，换不出来时原样放回去
     private(set) var isSuggesting = false
-    /// 正在出的是「换一批」：旧的那批留着照样能点，只让「换一批」的箭头转起来
-    private(set) var isRefreshing = false
     private var suggesting: Task<Void, Never>?
     /// 这一组选项是 AI 出的，可以「换一批」。本地兜底的、「再问一次」的不能换
     private(set) var canRefresh = false
     /// 这一轮里已经出过的选项：换一批时都避开，连换几次也不会换回来
     private var shownThisRound: [String] = []
-    /// 选项旁边的一行提示：没换出来、今天换不了了
+    /// 选项旁边的一行提示：没换出来、今天换得够多了
     private(set) var note: String?
     /// AI 出不了选项时（没开通、没连上、次数用完）用的本地推荐问题，按当天天气写好的
     var fallback: [String] = []
@@ -159,6 +158,7 @@ final class AskViewModel {
         guard answering == nil else { return }
         stopSuggesting()
         options = []
+        canRefresh = false
         shownThisRound = []
         let intent = planIntent ?? (turns.last?.failed == true && turns.dropLast().last?.text == question
             ? turns.dropLast().last?.planIntent : nil)
@@ -233,18 +233,17 @@ final class AskViewModel {
         }
     }
 
-    /// 停掉正在出的选项，清掉跟着这组选项的状态（能不能换、提示）
+    /// 停掉正在出的选项和它的提示。能不能「换一批」跟着 options 走，不在这里清：
+    /// 换到一半关掉页面，旧的那批连同「换一批」都留着
     private func stopSuggesting() {
         suggesting?.cancel()
         suggesting = nil
         isSuggesting = false
-        isRefreshing = false
-        canRefresh = false
         note = nil
     }
 
     /// 骨架和转圈至少留这么久：出得很快时不会一闪而过
-    private static let minimumLoading: Duration = .milliseconds(300)
+    private static let minimumLoading: Duration = .milliseconds(500)
 
     /// 本地兜底问题带上结构化排课意图
     private func localSuggested(_ text: String) -> SuggestedQuestion {
@@ -284,9 +283,9 @@ final class AskViewModel {
     func loadOptions(refresh: Bool = false) {
         guard !refresh || canRefresh else { return }
         stopSuggesting()
+        if !refresh { canRefresh = false }
         let asked = Set(turns.filter { $0.role == .user }.map(\.text))
         let localLeft = fallback.filter { !asked.contains($0) }.map(localSuggested)
-        let previous = options
 
         // 上一问没答上来：断网时给一个「再问一次」；次数用完时再问也是失败，什么都不放，回答里已经说了明天再聊
         if turns.last?.draft != nil { return }
@@ -314,9 +313,7 @@ final class AskViewModel {
         // 只算一次：openingKey 要读两份本地 JSON
         let key = openingKey
         if !refresh, turns.isEmpty, let cached = Self.openingCache, cached.key == key {
-            let quick = Array(localLeft.prefix(2))
-            let quickTexts = Set(quick.map(\.text))
-            options = Array((quick + cached.questions.filter { !quickTexts.contains($0.text) }).prefix(5))
+            options = cached.questions
             shownThisRound = options.map(\.text)
             canRefresh = true
             return
@@ -326,11 +323,10 @@ final class AskViewModel {
         let isOpening = turns.isEmpty
         // 只带最近几个，提示词不会越换越长
         let avoid = refresh ? Array(shownThisRound.suffix(15)) : []
-        // 出的时候只放出好后还会留着的：开场的头两个本地问题、钉住的那个；其余位置由页面放骨架，
-        // 不先放一会儿就被换掉的问题，免得正要点时被换走
-        options = refresh ? previous : isOpening ? Array(localLeft.prefix(2)) : []
+        // 一组选项只有一个来源、一起出现：出的时候页面整组放骨架，不先摆出几个再陆续补齐。
+        // 换一批时旧的那批留在 options 里不动，换不出来就还是它
+        if !refresh { options = [] }
         isSuggesting = true
-        isRefreshing = refresh
         suggesting = Task { [weak self] in
             let started = ContinuousClock.now
             var generated: [SuggestedQuestion] = []
@@ -345,14 +341,17 @@ final class AskViewModel {
                 try? await Task.sleep(for: Self.minimumLoading - elapsed)
             }
             guard !Task.isCancelled, let self else { return }
-            let fresh = generated.filter { !asked.contains($0.text) && !avoid.contains($0.text) }
-            // 换一批出了新的，下次打开对话页就显示这批
-            if isOpening, !fresh.isEmpty { Self.openingCache = (key, fresh) }
+            var fresh = generated.filter { !asked.contains($0.text) && !avoid.contains($0.text) }
+            // 出来的都是这一轮出过的（演示的问题就那么多，AI 也可能只会这几个）：从头再轮一遍，
+            // 只避开眼前这一批。不然一直说「过会儿再点」，其实再点也换不出新的
+            if refresh, fresh.isEmpty {
+                let current = Set(self.options.map(\.text))
+                fresh = generated.filter { !asked.contains($0.text) && !current.contains($0.text) }
+                if !fresh.isEmpty { self.shownThisRound = [] }
+            }
             withAnimation(.easeOut(duration: 0.25)) {
                 if !fresh.isEmpty {
-                    let quick = isOpening && !refresh ? Array(localLeft.prefix(2)) : []
-                    let quickTexts = Set(quick.map(\.text))
-                    var list = quick + fresh.filter { !quickTexts.contains($0.text) }
+                    var list = fresh
                     // 复盘下面已经有排课入口：去掉排课类问题，少了的用本地问题补上，仍凑满 3 个
                     if self.offersWorkoutPlan {
                         list = list.filter { $0.planIntent == nil }
@@ -360,17 +359,18 @@ final class AskViewModel {
                         list += localLeft.filter { $0.planIntent == nil && !texts.contains($0.text) }
                     }
                     self.options = Array(list.prefix(isOpening ? 5 : 3))
+                    // 记下页面上这一批：关掉再打开，看到的和刚才一模一样
+                    if isOpening { Self.openingCache = (key, self.options) }
                     self.shownThisRound += fresh.map(\.text)
                     self.canRefresh = true
                 } else if refresh {
                     // 换不出来：原来那批还能点，留着；按了没反应会以为按钮坏了，所以说一声。
                     // 出选项的次数和提问的次数分开算，出不了选项时提问多半还能问
-                    self.options = previous
                     self.canRefresh = !limited
                     self.note = limited
-                        ? (previous.isEmpty
-                            ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "今天换不了了，先从这几个里挑", zhHant: "今天換不了了，先從這幾個裡挑", en: "No more refreshes today — pick from these"))
+                        ? (self.options.isEmpty
+                            ? L10n.pick(zhHans: "今天换得够多啦", zhHant: "今天換得夠多啦", en: "That's all the refreshes for today")
+                            : L10n.pick(zhHans: "今天换得够多啦，先从这几个里挑", zhHant: "今天換得夠多啦，先從這幾個裡挑", en: "That's all the refreshes for today — pick from these"))
                         : L10n.pick(zhHans: "这批没想出来，过会儿再点", zhHant: "這批沒想出來，過會兒再點", en: "Came up empty — try again in a bit")
                 } else {
                     self.options = localLeft
@@ -378,12 +378,11 @@ final class AskViewModel {
                     self.canRefresh = !limited
                     if self.options.isEmpty {
                         self.note = limited
-                            ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "这批问题没送到，点换一批再试", zhHant: "這批問題沒送到，點換一批再試", en: "This batch of questions didn't get delivered — tap Refresh to try again")
+                            ? L10n.pick(zhHans: "今天换得够多啦", zhHant: "今天換得夠多啦", en: "That's all the refreshes for today")
+                            : L10n.pick(zhHans: "这批问题没送到，点换一批再试", zhHant: "這批問題沒送到，點換一批再試", en: "Couldn't load new ones — tap Refresh to try again")
                     }
                 }
                 self.isSuggesting = false
-                self.isRefreshing = false
                 self.saveSession()
             }
             self.suggesting = nil
@@ -404,9 +403,9 @@ final class AskViewModel {
             $0.draft = nil
             $0.savedPlan = saved
             if saved {
-                $0.text = L10n.pick(zhHans: "安排已更新。", zhHant: "安排已更新。", en: "Plan updated.")
+                $0.text = L10n.pick(zhHans: "好，安排改好了。", zhHant: "好，安排改好了。", en: "Done — your plan's updated.")
             } else if !applying {
-                $0.text = L10n.pick(zhHans: "原安排保留。", zhHant: "原安排保留。", en: "Keeping your current plan.")
+                $0.text = L10n.pick(zhHans: "好，还按原来的练。", zhHant: "好，還按原來的練。", en: "Okay, sticking with your current plan.")
             }
         }
         saveSession()
@@ -587,9 +586,9 @@ final class AskViewModel {
                 todayWeather: SharedStore.loadToday(demo: demo)?.summary.weather,
                 avoidHard: SharedStore.loadMemory().limits != nil, note: nil)
             turn.text = Membership.shared.isActivated
-                ? L10n.pick(zhHans: "今天让偶人排了好多回，这份是按你的偏好排的，先看看。",
-                            zhHant: "今天讓偶人排了好多回，這份是按你的偏好排的，先看看。",
-                            en: "Dollman's planned a lot today, so this draft was built from your preferences.")
+                ? L10n.pick(zhHans: "我今天已经排了好多回，这份是按你的偏好排的，先看看。",
+                            zhHant: "我今天已經排了好多回，這份是按你的偏好排的，先看看。",
+                            en: "I've made a lot of plans today, so this draft was built from your preferences.")
                 : L10n.pick(zhHans: "\(freeUsed)，这份是按你的偏好排的，先看看。",
                             zhHant: "\(freeUsed)，這份是按你的偏好排的，先看看。",
                             en: "\(freeUsed), so this draft was built from your preferences.")
@@ -598,9 +597,9 @@ final class AskViewModel {
             // unchangedNote 只留给 AI 真看过要求、判断不用改的时候
             if Membership.shared.isActivated {
                 turn.text = L10n.pick(
-                    zhHans: "今天让偶人排了好多回。按你的偏好排了一份，和现在的安排一样，先照着练；明天再让偶人按你说的调。",
-                    zhHant: "今天讓偶人排了好多回。按你的偏好排了一份，和現在的安排一樣，先照著練；明天再讓偶人按你說的調。",
-                    en: "Dollman's planned a lot today. A plan built from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
+                    zhHans: "我今天已经排了好多回。按你的偏好排了一份，和现在的安排一样，先照着练；明天再让我按你说的调。",
+                    zhHant: "我今天已經排了好多回。按你的偏好排了一份，和現在的安排一樣，先照著練；明天再讓我按你說的調。",
+                    en: "I've made a lot of plans today. A plan built from your preferences matches your current one, so keep it for now and ask me to adjust tomorrow.")
             } else {
                 turn.text = L10n.pick(
                     zhHans: "\(freeUsed)。按你的偏好排了一份，和现在的安排一样，先照着练。",
@@ -625,8 +624,8 @@ final class AskViewModel {
 
     /// 免费的那一问问过了：撞上额度的回答、刚答完时按钮上面都说这一句
     static var questionUsedToday: String {
-        L10n.pick(zhHans: "今天这一问问过了，明天再聊。", zhHant: "今天這一問問過了，明天再聊。",
-                  en: "That was today's question — let's chat tomorrow.")
+        L10n.pick(zhHans: "今天已经问过啦，明天再来聊。", zhHant: "今天已經問過啦，明天再來聊。",
+                  en: "That's today's question — talk tomorrow.")
     }
 
     /// 没答上来：写上原因，撞上额度的记下今天还能不能接着问
@@ -678,9 +677,9 @@ final class AskViewModel {
             )
         case .registrationPaused:
             return L10n.pick(
-                zhHans: "今天来找偶人的新朋友太多，我这边排满了，明天再来问我。",
-                zhHant: "今天來找偶人的新朋友太多，我這邊排滿了，明天再來問我。",
-                en: "Too many new friends showed up today and I'm all booked — come ask me tomorrow."
+                zhHans: "今天来的新朋友太多，我这边排满了，明天再来问我吧。",
+                zhHant: "今天來的新朋友太多，我這邊排滿了，明天再來問我吧。",
+                en: "Too many new friends today and I'm all booked — ask me tomorrow."
             )
         case .unauthorized:
             return L10n.pick(
