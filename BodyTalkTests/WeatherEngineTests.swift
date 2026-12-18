@@ -543,4 +543,15 @@ struct SummaryBuilderTests {
         #expect(hiitSummary?.sports.isEmpty == true)
         #expect(hiitSummary?.label == "HIIT")
     }
+
+    /// 训练卡的量含今天，可能超过判定用的 4 周总量：判定的门槛会拦，只比数的不拦
+    @Test func loadSpikeIgnoresJudgingGateWhileLoadHighApplies() {
+        // 4 周总量 120（均值 30），今天又练了 60，卡上近 7 天 150
+        #expect(WeatherEngine.isLoadHigh(load7d: 150, avg28d: 30, workouts28d: 4) == nil)
+        #expect(WeatherEngine.isLoadSpike(150, avg28d: 30))
+        // 正常情况两者一致
+        #expect(WeatherEngine.isLoadHigh(load7d: 90, avg28d: 30, workouts28d: 4) == true)
+        #expect(WeatherEngine.isLoadSpike(90, avg28d: 30))
+        #expect(!WeatherEngine.isLoadSpike(39, avg28d: 30))
+    }
 }

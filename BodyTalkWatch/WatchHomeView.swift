@@ -19,7 +19,7 @@ private enum WatchHomeMode: Equatable {
             self = .completed
         } else if snapshot?.showsEvening == true {
             self = .evening
-        } else if snapshot?.watchRest == true || snapshot?.weather == .storm {
+        } else if snapshot?.watchRest == true {
             self = .rest
         } else if let action = snapshot?.watchAction {
             self = .training(action, advice: snapshot?.action)

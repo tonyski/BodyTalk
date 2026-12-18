@@ -121,24 +121,41 @@ enum WeatherEngine {
     }
 
     private static func hrvSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
-        guard let hrv = i.hrv3d, let base = i.hrvBaseline, base > 0 else {
-            return Signal(kind: .hrv, hasData: false, isAbnormal: false)
-        }
-        return Signal(kind: .hrv, hasData: true, isAbnormal: hrv < base * (1 - c.hrvDropRatio))
+        let low = isHRVLow(i.hrv3d, baseline: i.hrvBaseline, c)
+        return Signal(kind: .hrv, hasData: low != nil, isAbnormal: low == true)
     }
 
     private static func restingHRSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
-        guard let hr = i.restingHR, let base = i.restingHRBaseline else {
-            return Signal(kind: .restingHR, hasData: false, isAbnormal: false)
-        }
-        return Signal(kind: .restingHR, hasData: true, isAbnormal: hr > base + c.restingHRRise)
+        let high = isRestingHRHigh(i.restingHR, baseline: i.restingHRBaseline, c)
+        return Signal(kind: .restingHR, hasData: high != nil, isAbnormal: high == true)
     }
 
     private static func sleepSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
-        guard let sleep = i.sleepHours else {
-            return Signal(kind: .sleep, hasData: false, isAbnormal: false)
-        }
-        return Signal(kind: .sleep, hasData: true, isAbnormal: sleep < sleepThreshold(baseline: i.sleepBaseline, c))
+        let short = isSleepShort(i.sleepHours, baseline: i.sleepBaseline, c)
+        return Signal(kind: .sleep, hasData: short != nil, isAbnormal: short == true)
+    }
+
+    private static func loadSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
+        let high = isLoadHigh(load7d: i.load7d, avg28d: i.load28dAvg, workouts28d: i.workouts28d, c)
+        return Signal(kind: .load, hasData: high != nil, isAbnormal: high == true)
+    }
+
+    // MARK: - 单项偏没偏：天气判定、记录页标橙、那句话要不要重写都只调这几个，阈值不在别处再比一遍
+    // 返回 nil 是没数据或这项不看
+
+    static func isHRVLow(_ hrv: Double?, baseline: Double?, _ c: WeatherConfig = .standard) -> Bool? {
+        guard let hrv, let baseline, baseline > 0 else { return nil }
+        return hrv < baseline * (1 - c.hrvDropRatio)
+    }
+
+    static func isRestingHRHigh(_ hr: Double?, baseline: Double?, _ c: WeatherConfig = .standard) -> Bool? {
+        guard let hr, let baseline else { return nil }
+        return hr > baseline + c.restingHRRise
+    }
+
+    static func isSleepShort(_ hours: Double?, baseline: Double?, _ c: WeatherConfig = .standard) -> Bool? {
+        guard let hours else { return nil }
+        return hours < sleepThreshold(baseline: baseline, c)
     }
 
     /// 平时就睡得少的人不该天天被扣一项：门槛跟着个人基线走，但夹在 [floor, min] 之间。
@@ -147,14 +164,18 @@ enum WeatherEngine {
         return max(min(baseline - c.sleepDropHours, c.minSleepHours), c.sleepFloorHours)
     }
 
-    private static func loadSignal(_ i: WeatherInput, _ c: WeatherConfig) -> Signal {
-        // 训练记录太少时，一周多练一次就会被当成「突增」，所以先不判断
-        // 4 周里只有最近 7 天有训练（刚开始记录）时，「近 7 天」必然远高于均值，这不是突增
-        guard let load = i.load7d, let avg = i.load28dAvg, avg > 0, i.workouts28d >= c.minWorkoutsForLoad,
+    /// 训练记录太少时，一周多练一次就会被当成「突增」，所以先不判断；
+    /// 4 周里只有最近 7 天有训练（刚开始记录）时，「近 7 天」必然远高于均值，这不是突增。
+    /// `workouts28d` 是 nil（旧记录没记次数）时不按次数拦，和当时记录页的标法一样
+    static func isLoadHigh(load7d: Double?, avg28d: Double?, workouts28d: Int?, _ c: WeatherConfig = .standard) -> Bool? {
+        guard let load = load7d, let avg = avg28d, avg > 0, (workouts28d ?? c.minWorkoutsForLoad) >= c.minWorkoutsForLoad,
               avg * 4 - load > 0.001
-        else {
-            return Signal(kind: .load, hasData: false, isAbnormal: false)
-        }
-        return Signal(kind: .load, hasData: true, isAbnormal: load > avg * (1 + c.loadSpikeRatio))
+        else { return nil }
+        return isLoadSpike(load, avg28d: avg, c)
+    }
+
+    /// 只比数：一周的量比平时一周多出 `loadSpikeRatio` 以上。要不要看训练量由调用方定（判定、回看走 `isLoadHigh`）
+    static func isLoadSpike(_ load: Double, avg28d: Double, _ c: WeatherConfig = .standard) -> Bool {
+        load > avg28d * (1 + c.loadSpikeRatio)
     }
 }

@@ -216,13 +216,6 @@ enum DollEasterEgg {
         return items
     }
 
-    /// 今天值得说的事，偶人的口吻，按先后排：特别的日子、纪念日、身体数据
-    static func news(
-        _ highlights: [Highlights.Moment], firstMet: Date?, headline: String? = nil, today: Date = .now
-    ) -> [String] {
-        newsItems(highlights, firstMet: firstMet, headline: headline, today: today).map(\.text)
-    }
-
     /// 那句话里已经说了这件好消息：本地模板和 AI 写的都按字面认（HRV 回到平时会提 HRV）。
     /// 雨过天晴只认「缓过来、放晴、雨停」这类说法，不认单个「晴」「雨」：晴天的话里常有「晴」，不等于说了雨停
     static func headlineCovers(_ moment: Highlights.Moment, _ headline: String) -> Bool {
@@ -276,11 +269,7 @@ enum DollEasterEgg {
     }
 
     /// 认识满一周、一个月、一百天、每一年
-    static func anniversary(since firstMet: Date, today: Date, calendar: Calendar = .current) -> String? {
-        anniversaryItem(since: firstMet, today: today, calendar: calendar)?.text
-    }
-
-    private static func anniversaryItem(since firstMet: Date, today: Date, calendar: Calendar = .current) -> NewsItem? {
+    static func anniversaryItem(since firstMet: Date, today: Date, calendar: Calendar = .current) -> NewsItem? {
         let start = calendar.startOfDay(for: firstMet), end = calendar.startOfDay(for: today)
         guard let days = calendar.dateComponents([.day], from: start, to: end).day, days > 0 else { return nil }
         let years = calendar.dateComponents([.year], from: start, to: end).year ?? 0
@@ -329,11 +318,7 @@ enum DollEasterEgg {
         }
     }
 
-    static func specialDay(_ date: Date) -> String? {
-        specialDayItem(date)?.text
-    }
-
-    private static func specialDayItem(_ date: Date) -> NewsItem? {
+    static func specialDayItem(_ date: Date) -> NewsItem? {
         let day = Calendar.current.dateComponents([.month, .day], from: date)
         switch (day.month, day.day) {
         case (11, 8):

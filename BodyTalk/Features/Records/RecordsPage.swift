@@ -122,7 +122,6 @@ struct RecordsPage: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
-            .refreshable { await model.load() }
             .onSky()
             // 顶部导航由 HomePager 固定画在上面，这里让出高度，内容滑到它下面时淡出，字不叠在一起
             .skyEdgeFade()

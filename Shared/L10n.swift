@@ -110,11 +110,6 @@ enum L10n {
         String(localized: value, bundle: bundle, locale: locale)
     }
 
-    /// 按字符串 key 查表（用于静态/动态非字面量 key）。
-    static func raw(_ key: String) -> String {
-        String(localized: String.LocalizationValue(key), bundle: bundle, locale: locale)
-    }
-
     /// 针对语序、标点或语气差异较大的三语文案直接按语言选取。
     static func pick(zhHans: String, zhHant: String, en: String) -> String {
         language.pick(zhHans: zhHans, zhHant: zhHant, en: en)

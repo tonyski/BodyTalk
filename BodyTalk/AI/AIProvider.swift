@@ -457,7 +457,7 @@ struct DemoAskProvider: AIProvider {
                             en: "In this demo resting heart rate is up \(rise) bpm — common after poor sleep, hard training, or a bug coming on. Go easy today, hydrate, and sleep early.")
         case .load:
             guard let load = today?.load7d, let avg = today?.load28dAvg, avg > 0 else { break }
-            let high = load > avg * (1 + WeatherConfig.standard.loadSpikeRatio)
+            let high = WeatherEngine.isLoadHigh(load7d: load, avg28d: avg, workouts28d: today?.workouts28d) == true
             return high
                 ? L10n.pick(zhHans: "演示数据里这 7 天的训练量比平时一周多出一截，偏多了。接下来两天放轻一点，让身体跟上。",
                             zhHant: "示範資料裡這 7 天的訓練量比平時一週多出一截，偏多了。接下來兩天放輕一點，讓身體跟上。",

@@ -84,8 +84,7 @@ enum Highlights {
         // HRV 回到平时：今天不低于平时，而之前 7 天里有一天低了一成以上
         if let today = chain.last, let hrv = today.hrv3d, let base = today.hrvBaseline, hrv >= base {
             let dipped = chain.dropLast().suffix(7).contains { day in
-                guard let h = day.hrv3d, let b = day.hrvBaseline else { return false }
-                return h < b * (1 - WeatherConfig.standard.hrvDropRatio)
+                WeatherEngine.isHRVLow(day.hrv3d, baseline: day.hrvBaseline) == true
             }
             if dipped { result.append(.hrvBack(Int(hrv.rounded()))) }
         }

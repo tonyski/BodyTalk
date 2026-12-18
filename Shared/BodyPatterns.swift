@@ -121,29 +121,14 @@ enum BodyPatterns {
         config: WeatherConfig = .standard
     ) -> DayFlags {
         let s = record.summary
-        let hrvLow = if let hrv = s.hrv3d, let base = s.hrvBaseline, base > 0 {
-            hrv < base * (1 - config.hrvDropRatio)
-        } else {
-            false
-        }
-        let rhrHigh = if let hr = s.restingHR, let base = s.restingHRBaseline {
-            hr > base + config.restingHRRise
-        } else {
-            false
-        }
-        // 用这天自己记下的平时，和当天的天气判定一致（不满 7 晚没有平时，当天也是按固定门槛判的）
-        let sleepThreshold = WeatherEngine.sleepThreshold(baseline: s.sleepBaseline, config)
-        let sleepShort = s.sleepHours.map { $0 < sleepThreshold } ?? false
-        let loadHigh = if let load = s.load7d, let avg = s.load28dAvg, avg > 0, avg * 4 - load > 0.001 {
-            load > avg * (1 + config.loadSpikeRatio)
-        } else {
-            false
-        }
         return DayFlags(
-            hrvLow: hrvLow,
-            rhrHigh: rhrHigh,
-            sleepShort: sleepShort,
-            loadHigh: loadHigh,
+            hrvLow: WeatherEngine.isHRVLow(s.hrv3d, baseline: s.hrvBaseline, config) == true,
+            // 静息心率按这天自己的值标：记录页画的就是它（判定用的是 `weatherRestingHR`）
+            rhrHigh: WeatherEngine.isRestingHRHigh(s.restingHR, baseline: s.restingHRBaseline, config) == true,
+            // 用这天自己记下的平时，和当天的天气判定一致（不满 7 晚没有平时，当天也是按固定门槛判的）
+            sleepShort: WeatherEngine.isSleepShort(s.sleepHours, baseline: s.sleepBaseline, config) == true,
+            loadHigh: WeatherEngine.isLoadHigh(
+                load7d: s.load7d, avg28d: s.load28dAvg, workouts28d: s.workouts28d, config) == true,
             tired: s.feeling == .tired
         )
     }

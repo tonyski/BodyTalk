@@ -7,8 +7,6 @@ struct ChoiceChip: View {
     let selected: Bool
     var dashed = false
     let action: () -> Void
-    /// 放在 `ChipGrid` 里时由网格统一撑满列宽，这里只负责居中、放不下就略缩字号
-    @Environment(\.chipFillsColumn) private var fillsColumn
 
     var body: some View {
         Button(action: action) {
@@ -21,14 +19,11 @@ struct ChoiceChip: View {
                         .font(.caption.weight(.semibold))
                 }
                 Text(title)
-                    // 网格里一行、放不下略缩字号，格子高度保持一致
                     .lineLimit(1)
-                    .minimumScaleFactor(fillsColumn ? 0.68 : 1)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
-            .padding(.horizontal, fillsColumn ? 8 : 12)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .frame(maxWidth: fillsColumn ? .infinity : nil)
             .foregroundStyle(selected ? Color.onAccent : (dashed ? .secondary : .primary))
             .background {
                 if selected {
@@ -43,34 +38,6 @@ struct ChoiceChip: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// 等宽三列的胶囊网格：选项多时比流式排列整齐，列和行都对得上
-struct ChipGrid<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        LazyVGrid(
-            columns: Array(
-                repeating: GridItem(.flexible(), spacing: 8),
-                count: 3),
-            spacing: 8
-        ) {
-            content
-        }
-        .environment(\.chipFillsColumn, true)
-    }
-}
-
-private struct ChipFillsColumnKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var chipFillsColumn: Bool {
-        get { self[ChipFillsColumnKey.self] }
-        set { self[ChipFillsColumnKey.self] = newValue }
     }
 }
 
@@ -852,39 +819,6 @@ struct PrimarySheetButton: View {
                 .background(Color.accentColor, in: Capsule())
         }
         .buttonStyle(PressScaleButtonStyle())
-    }
-}
-
-/// 列表详情页里的「问偶人…」入口分组（单次训练简报、单日记录详情共用）：
-/// 复用系统 insetGrouped 卡片外观，左对齐圆底图标 + 文案、右侧轻箭头，与上方建议卡视觉同源。
-struct AskDollListSection: View {
-    let title: String
-    let action: () -> Void
-
-    @ScaledMetric(relativeTo: .body) private var badgeSize: CGFloat = 32
-
-    var body: some View {
-        Section {
-            Button(action: action) {
-                HStack(spacing: 12) {
-                    Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: badgeSize, height: badgeSize)
-                        .background(Color.accentColor.opacity(0.10), in: Circle())
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-            }
-            .foregroundStyle(.primary)
-        }
     }
 }
 

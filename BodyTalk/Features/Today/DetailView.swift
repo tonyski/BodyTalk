@@ -613,7 +613,7 @@ private struct SignalReading {
                 let center = usual ?? line + 1
                 gauge = GaugeModel(delta: sleep - center, limit: center - line, offIsLow: true, hasUsual: usual != nil)
             } else {
-                caption = L10n.pick(zhHans: "还没同步过来，晚点回首页下拉刷新", zhHant: "還沒同步過來，晚點回首頁下拉重新整理", en: "Not synced yet — pull to refresh later")
+                caption = L10n.pick(zhHans: "还没同步过来，同步好会自动更新", zhHant: "還沒同步過來，同步好會自動更新", en: "Not synced yet — it'll update automatically")
             }
         case .load:
             name = L10n.pick(zhHans: "训练量", zhHant: "訓練量", en: "Training Load")
