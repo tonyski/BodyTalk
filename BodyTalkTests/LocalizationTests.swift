@@ -27,12 +27,10 @@ struct LocalizationTests {
         }
         AppLanguage.withOverride(.zhHant) {
             #expect(Fmt.monthDay(d, timeZone: calendar.timeZone) == "11月17日")
-            #expect(Fmt.monthTitle(d, includeYear: true, timeZone: calendar.timeZone) == "2026年11月")
         }
         AppLanguage.withOverride(.en) {
             #expect(Fmt.monthDay(d, timeZone: calendar.timeZone) == "Nov 17")
             #expect(Fmt.monthDayWeekday(d, timeZone: calendar.timeZone) == "Tue, Nov 17")
-            #expect(Fmt.monthTitle(d, includeYear: true, timeZone: calendar.timeZone) == "Nov 2026")
         }
     }
 

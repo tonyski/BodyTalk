@@ -537,7 +537,7 @@ final class TodayViewModel {
     }
 
     /// 给安排挂上进度（规则见 `WeekPlan.withProgress`）：存盘的安排只有「排了什么」
-    func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
+    private func planWithProgress(_ plan: WeekPlan) -> WeekPlan {
         plan.withProgress(days: days, workouts: activeWorkouts, today: Date())
     }
 
@@ -613,19 +613,15 @@ final class TodayViewModel {
     }
 
     /// 偶人或模板给的安排：能用就存（规则和作废那句话都在 `PlanService.apply`），不能用返回 false
-    func applyDraft(_ draft: PlanDraft) -> Bool {
+    func saveDraft(_ draft: PlanDraft) -> Bool {
         guard PlanService.apply(draft, demo: isDemo) else { return false }
         afterLocalChange(rewritesToday: false)
         return true
     }
 
-    /// 偏好（常练类型、一周几天、目标、伤病、比赛）由各自的面板存好以后调
-    func preferencesDidChange(rewritesToday: Bool) {
-        afterLocalChange(rewritesToday: rewritesToday)
-    }
-
-    /// 本地改动的统一收尾：要的话作废今天那句话，安排马上换上（不等重读），再用刚读过的「健康」数据重算
-    private func afterLocalChange(rewritesToday: Bool) {
+    /// 本地改动的统一收尾：要的话作废今天那句话，安排马上换上（不等重读），再用刚读过的「健康」数据重算。
+    /// 上面几个动作都以它收尾；偏好（常练类型、目标、伤病、比赛）由各自的面板存好后直接调它
+    func afterLocalChange(rewritesToday: Bool) {
         if rewritesToday {
             days = SharedStore.update(Calendar.current.startOfDay(for: Date()), demo: isDemo) { $0.discardCopy() }
         }

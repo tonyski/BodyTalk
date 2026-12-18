@@ -46,7 +46,7 @@ DayRecord 每日记录（账本，SharedStore 存成 App Group 里的 JSON）
 ```
 
 - **一个事实只在一处算。** 练没练只看 `TrainingDone`；恢复天数、周量上限、比赛进度都从每日记录现算，不另存。
-- **写入有固定入口。** 页面改每日记录和安排，只调 `TodayViewModel` 的 `setDone`、`savePlan`、`applyDraft`、`preferencesDidChange`。它们统一收尾：要的话作废今天那句话 → 安排马上换上 → 复用刚读过的「健康」数据重算。例外：问问偶人里确认安排是直接存的（`AskViewModel.finishDraft` → `PlanService.apply`），关掉对话时主模型会重读一遍。
+- **写入有固定入口。** 页面改每日记录和安排，只调 `TodayViewModel` 的 `setDone`、`savePlan`、`saveDraft`；偏好由各自的面板存好后调 `afterLocalChange`。它们统一收尾：要的话作废今天那句话 → 安排马上换上 → 复用刚读过的「健康」数据重算。例外：问问偶人里确认安排是直接存的（`AskViewModel.finishDraft` → `PlanService.apply`），关掉对话时主模型会重读一遍。
 - **外面改了数据只发一个通知。** 「健康」、手表、推送上答体感、iCloud 改了本地数据，都发 `Outputs.dataDidChange`；App 开着时首页重读。
 - **演示数据单独存**（`*-demo.json`），不进 iCloud。
 

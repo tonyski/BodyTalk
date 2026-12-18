@@ -73,11 +73,6 @@ enum Fmt {
         localized(date, template: "MdEEE", timeZone: timeZone)
     }
 
-    /// 面向用户的月份分组标题：中「11月」/「2026年11月」，英「Nov」/「Nov 2026」
-    static func monthTitle(_ date: Date, includeYear: Bool, timeZone: TimeZone = .current) -> String {
-        localized(date, template: includeYear ? "yMMM" : "MMM", timeZone: timeZone)
-    }
-
     /// 按 ICU 本地化日期模板格式化（无需为每种语言手写 `dateFormat` 顺序与标点）。
     static func localized(_ date: Date, template: String, timeZone: TimeZone = .current) -> String {
         formatterCache.string(

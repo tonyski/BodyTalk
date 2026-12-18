@@ -878,7 +878,7 @@ struct PlanPage: View {
         ) {
             guard let current = plan else { return }
             planNote = nil
-            commitPlan(current.swapping(today, with: move.date), discardTodayCopy: true)
+            commitPlan(current.swapping(today, with: move.date), rewritesToday: true)
         }
     }
 
@@ -1466,7 +1466,7 @@ struct PlanPage: View {
         // 这周还没排：首页照比赛计划说（`PlanService.today` 兜底），定、改、取消后让首页跟着换；
         // 今天要跑的那次变了，今天那句话也重写，和改安排时一样
         guard plan != nil else {
-            model.preferencesDidChange(rewritesToday: PlanService.activeRace()?.item(on: todayKey) != runToday)
+            model.afterLocalChange(rewritesToday: PlanService.activeRace()?.item(on: todayKey) != runToday)
             return
         }
         guard !isGeneratingPlan, saved != nil || hasRaceDayAhead else { return }
@@ -1529,7 +1529,7 @@ struct PlanPage: View {
         if preferenceChanged {
             if plan != nil { preferencesChanged = true }
             // 伤病变了，今天那句话要重写
-            model.preferencesDidChange(rewritesToday: latestMemory.limits != memoryBeforeEdit.limits)
+            model.afterLocalChange(rewritesToday: latestMemory.limits != memoryBeforeEdit.limits)
         }
 
         // 预览卡点「取消」或下滑收起：这次的调整不用了
@@ -1689,7 +1689,7 @@ struct PlanPage: View {
 
     private func applyDraft(_ draft: PlanDraft, request: PlanRequest) {
         preview = nil
-        guard model.applyDraft(draft) else {
+        guard model.saveDraft(draft) else {
             planNote = L10n.pick(zhHans: "安排有更新，请重新排一次。", zhHant: "安排有更新，請重新排一次。", en: "Your plan changed. Please plan again.")
             return
         }
@@ -1719,16 +1719,16 @@ struct PlanPage: View {
     }
 
     /// 存安排交给主模型（落盘、作废那句话、重算都在那里），这里只管动画
-    private func commitPlan(_ next: WeekPlan?, discardTodayCopy: Bool, done: (date: Date, value: Bool)? = nil) {
+    private func commitPlan(_ next: WeekPlan?, rewritesToday: Bool, done: (date: Date, value: Bool)? = nil) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            model.savePlan(next, rewritesToday: discardTodayCopy, done: done)
+            model.savePlan(next, rewritesToday: rewritesToday, done: done)
         }
     }
 
     private func updateDay(_ date: Date, with draft: PlanItem.Draft, toggleDone: Bool = false) {
         guard let current = plan else { return }
         planNote = nil
-        commitPlan(current.replacing(date, with: draft), discardTodayCopy: date == today,
+        commitPlan(current.replacing(date, with: draft), rewritesToday: date == today,
                    done: doneToggle(on: date, in: current, toggle: toggleDone))
     }
 
@@ -1736,7 +1736,7 @@ struct PlanPage: View {
         guard let current = plan else { return }
         planNote = nil
         commitPlan(current.replacing(source, with: draft).swapping(source, with: target),
-                   discardTodayCopy: source == today || target == today,
+                   rewritesToday: source == today || target == today,
                    done: doneToggle(on: source, in: current, toggle: toggleDone))
     }
 
@@ -1783,7 +1783,7 @@ struct PlanPage: View {
                     preview = (draft, request)
                 } else {
                     saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
-                    commitPlan(model.planWithProgress(draft.plan), discardTodayCopy: true)
+                    commitPlan(draft.plan, rewritesToday: true)
                 }
             } catch PlanDraft.ValidationError.stormNeedsRest {
                 planNote = L10n.pick(zhHans: "今天雷雨，先休息。可以少排一天训练。",
@@ -1810,14 +1810,14 @@ struct PlanPage: View {
             avoidHard: hasLimits
         )
         saveBuilderSelection(sports: request.sports, customSports: request.customSports, days: request.days)
-        commitPlan(model.planWithProgress(made), discardTodayCopy: true)
+        commitPlan(made, rewritesToday: true)
     }
 
     private func deletePlan() {
         cancelPlanGeneration()
         clearPendingResult()
         preferencesChanged = false
-        commitPlan(nil, discardTodayCopy: true)
+        commitPlan(nil, rewritesToday: true)
     }
 
     /// 「这周怎么调」里让偶人调的只有两种：按今天的状态重排、整体轻一点。

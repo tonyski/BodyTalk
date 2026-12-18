@@ -16,8 +16,6 @@ final class Membership {
     struct Usage: Decodable, Equatable {
         let questionsRemaining: Int
         let plansRemaining: Int
-        let memberQuestionsLimit: Int
-        let memberPlansLimit: Int
         let freeQuestionsLimit: Int?
         let freePlansLimit: Int?
         /// 让偶人调整已有安排还剩几次：和排课共用次数，后台给的和 `plansRemaining` 是同一个数
