@@ -1653,25 +1653,25 @@
         }
       }
     },
-    "同意下面的说明后，会立刻发出这个问题" : {
+    "同意下面的说明，我马上回答这个问题" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agree below to send this question right away"
+            "value" : "Agree below and I'll answer right away"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同意下面的说明后，会立刻发出这个问题"
+            "value" : "同意下面的说明，我马上回答这个问题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同意下面的說明後，會立刻發出這個問題"
+            "value" : "同意下面的說明，我馬上回答這個問題"
           }
         }
       }
@@ -2585,25 +2585,25 @@
         }
       }
     },
-    "开启后，按你今天的身体出几个问题" : {
+    "开启后，我按你今天的状态出几个问题" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Once enabled, I'll suggest questions tailored to today's body"
+            "value" : "Turn it on and I'll suggest a few for today"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，按你今天的身体出几个问题"
+            "value" : "开启后，我按你今天的状态出几个问题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟後，按你今天的身體出幾個問題"
+            "value" : "開啟後，我按你今天的狀態出幾個問題"
           }
         }
       }
@@ -2631,25 +2631,25 @@
         }
       }
     },
-    "按你今天的身体想了几个问题" : {
+    "挑了几个你可能想问的" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suggested for today's body"
+            "value" : "A few ideas for today"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按你今天的身体想了几个问题"
+            "value" : "挑了几个你可能想问的"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按你今天的身體想了幾個問題"
+            "value" : "挑了幾個你可能想問的"
           }
         }
       }
@@ -3137,25 +3137,25 @@
         }
       }
     },
-    "正在按你今天的身体想几个问题…" : {
+    "我想想你今天可能想问什么…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thinking of questions for today's body…"
+            "value" : "Thinking of a few for you…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在按你今天的身体想几个问题…"
+            "value" : "我想想你今天可能想问什么…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在按你今天的身體想幾個問題…"
+            "value" : "我想想你今天可能想問什麼…"
           }
         }
       }
@@ -4686,6 +4686,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隨時可關可刪"
+          }
+        }
+      }
+    },
+    "今天%@，挑了几个你可能想问的" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A few ideas for how you're doing today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天%@，挑了几个你可能想问的"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天%@，挑了幾個你可能想問的"
           }
         }
       }

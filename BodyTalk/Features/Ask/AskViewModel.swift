@@ -44,7 +44,7 @@ final class AskViewModel {
     private(set) var canRefresh = false
     /// 这一轮里已经出过的选项：换一批时都避开，连换几次也不会换回来
     private var shownThisRound: [String] = []
-    /// 选项旁边的一行提示：没换出来、今天换不了了
+    /// 选项旁边的一行提示：没换出来、今天换得够多了
     private(set) var note: String?
     /// AI 出不了选项时（没开通、没连上、次数用完）用的本地推荐问题，按当天天气写好的
     var fallback: [String] = []
@@ -369,8 +369,8 @@ final class AskViewModel {
                     self.canRefresh = !limited
                     self.note = limited
                         ? (self.options.isEmpty
-                            ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "今天换不了了，先从这几个里挑", zhHant: "今天換不了了，先從這幾個裡挑", en: "No more refreshes today — pick from these"))
+                            ? L10n.pick(zhHans: "今天换得够多啦", zhHant: "今天換得夠多啦", en: "That's all the refreshes for today")
+                            : L10n.pick(zhHans: "今天换得够多啦，先从这几个里挑", zhHant: "今天換得夠多啦，先從這幾個裡挑", en: "That's all the refreshes for today — pick from these"))
                         : L10n.pick(zhHans: "这批没想出来，过会儿再点", zhHant: "這批沒想出來，過會兒再點", en: "Came up empty — try again in a bit")
                 } else {
                     self.options = localLeft
@@ -378,8 +378,8 @@ final class AskViewModel {
                     self.canRefresh = !limited
                     if self.options.isEmpty {
                         self.note = limited
-                            ? L10n.pick(zhHans: "今天换不了了", zhHant: "今天換不了了", en: "No more refreshes today")
-                            : L10n.pick(zhHans: "这批问题没送到，点换一批再试", zhHant: "這批問題沒送到，點換一批再試", en: "This batch of questions didn't get delivered — tap Refresh to try again")
+                            ? L10n.pick(zhHans: "今天换得够多啦", zhHant: "今天換得夠多啦", en: "That's all the refreshes for today")
+                            : L10n.pick(zhHans: "这批问题没送到，点换一批再试", zhHant: "這批問題沒送到，點換一批再試", en: "Couldn't load new ones — tap Refresh to try again")
                     }
                 }
                 self.isSuggesting = false
@@ -403,15 +403,15 @@ final class AskViewModel {
             $0.draft = nil
             $0.savedPlan = saved
             if saved {
-                $0.text = L10n.pick(zhHans: "安排已更新。", zhHant: "安排已更新。", en: "Plan updated.")
+                $0.text = L10n.pick(zhHans: "好，安排改好了。", zhHant: "好，安排改好了。", en: "Done — your plan's updated.")
             } else if !applying {
-                $0.text = L10n.pick(zhHans: "原安排保留。", zhHant: "原安排保留。", en: "Keeping your current plan.")
+                $0.text = L10n.pick(zhHans: "好，还按原来的练。", zhHant: "好，還按原來的練。", en: "Okay, sticking with your current plan.")
             }
         }
         saveSession()
         loadOptions()
         if applying && !saved {
-            note = L10n.pick(zhHans: "安排刚变过，请重新排一次。", zhHant: "安排剛變過，請重新排一次。", en: "Your plan just changed. Please plan again.")
+            note = L10n.pick(zhHans: "安排刚刚变了，再让我排一次吧。", zhHant: "安排剛剛變了，再讓我排一次吧。", en: "Your plan just changed — ask me to plan again.")
         }
     }
 
@@ -586,9 +586,9 @@ final class AskViewModel {
                 todayWeather: SharedStore.loadToday(demo: demo)?.summary.weather,
                 avoidHard: SharedStore.loadMemory().limits != nil, note: nil)
             turn.text = Membership.shared.isActivated
-                ? L10n.pick(zhHans: "今天让偶人排了好多回，这份是按你的偏好排的，先看看。",
-                            zhHant: "今天讓偶人排了好多回，這份是按你的偏好排的，先看看。",
-                            en: "Dollman's planned a lot today, so this draft was built from your preferences.")
+                ? L10n.pick(zhHans: "我今天已经排了好多回，这份是按你的偏好排的，先看看。",
+                            zhHant: "我今天已經排了好多回，這份是按你的偏好排的，先看看。",
+                            en: "I've made a lot of plans today, so this draft was built from your preferences.")
                 : L10n.pick(zhHans: "\(freeUsed)，这份是按你的偏好排的，先看看。",
                             zhHant: "\(freeUsed)，這份是按你的偏好排的，先看看。",
                             en: "\(freeUsed), so this draft was built from your preferences.")
@@ -597,9 +597,9 @@ final class AskViewModel {
             // unchangedNote 只留给 AI 真看过要求、判断不用改的时候
             if Membership.shared.isActivated {
                 turn.text = L10n.pick(
-                    zhHans: "今天让偶人排了好多回。按你的偏好排了一份，和现在的安排一样，先照着练；明天再让偶人按你说的调。",
-                    zhHant: "今天讓偶人排了好多回。按你的偏好排了一份，和現在的安排一樣，先照著練；明天再讓偶人按你說的調。",
-                    en: "Dollman's planned a lot today. A plan built from your preferences matches your current one, so keep it for now and ask Dollman to adjust tomorrow.")
+                    zhHans: "我今天已经排了好多回。按你的偏好排了一份，和现在的安排一样，先照着练；明天再让我按你说的调。",
+                    zhHant: "我今天已經排了好多回。按你的偏好排了一份，和現在的安排一樣，先照著練；明天再讓我按你說的調。",
+                    en: "I've made a lot of plans today. A plan built from your preferences matches your current one, so keep it for now and ask me to adjust tomorrow.")
             } else {
                 turn.text = L10n.pick(
                     zhHans: "\(freeUsed)。按你的偏好排了一份，和现在的安排一样，先照着练。",
@@ -624,8 +624,8 @@ final class AskViewModel {
 
     /// 免费的那一问问过了：撞上额度的回答、刚答完时按钮上面都说这一句
     static var questionUsedToday: String {
-        L10n.pick(zhHans: "今天这一问问过了，明天再聊。", zhHant: "今天這一問問過了，明天再聊。",
-                  en: "That was today's question — let's chat tomorrow.")
+        L10n.pick(zhHans: "今天已经问过啦，明天再来聊。", zhHant: "今天已經問過啦，明天再來聊。",
+                  en: "That's today's question — talk tomorrow.")
     }
 
     /// 没答上来：写上原因，撞上额度的记下今天还能不能接着问
@@ -677,9 +677,9 @@ final class AskViewModel {
             )
         case .registrationPaused:
             return L10n.pick(
-                zhHans: "今天来找偶人的新朋友太多，我这边排满了，明天再来问我。",
-                zhHant: "今天來找偶人的新朋友太多，我這邊排滿了，明天再來問我。",
-                en: "Too many new friends showed up today and I'm all booked — come ask me tomorrow."
+                zhHans: "今天来的新朋友太多，我这边排满了，明天再来问我吧。",
+                zhHant: "今天來的新朋友太多，我這邊排滿了，明天再來問我吧。",
+                en: "Too many new friends today and I'm all booked — ask me tomorrow."
             )
         case .unauthorized:
             return L10n.pick(
