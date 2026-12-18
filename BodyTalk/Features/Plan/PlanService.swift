@@ -84,12 +84,15 @@ enum PlanService {
         nextWorkoutOnly: Bool = false, usesWeatherLimits: Bool = false, demo: Bool
     ) -> PlanDraft.Target {
         // 已经练过的日子不让改：进度从每日记录现算
-        let original = SharedStore.loadPlan(demo: demo)?.withProgress(days: SharedStore.loadDays(demo: demo), today: now)
+        let days = SharedStore.loadDays(demo: demo)
+        let original = SharedStore.loadPlan(demo: demo)?.withProgress(days: days, today: now)
         let summary = usesWeatherLimits ? SharedStore.loadToday(demo: demo)?.summary : nil
         let weather = summary.flatMap { Calendar.current.isDate($0.date, inSameDayAs: now) ? $0.weather : nil }
         return PlanDraft.Target(original: original, now: now, trainingDays: trainingDays,
                                 nextWorkoutOnly: nextWorkoutOnly, protectedDates: protectedDates(now: now, demo: demo),
-                                weather: weather, fixed: raceItems(now: now))
+                                weather: weather, fixed: raceItems(now: now),
+                                hardSpacing: RecoveryRules.hardSpacing(in: days, today: now),
+                                volumeCap: WeeklyVolume.cap(in: days, today: now))
     }
 
     /// 比赛计划定死的跑步：从今天起两周内的，落不落在这次能改的日子里由 `PlanDraft.Target` 自己筛
@@ -119,7 +122,8 @@ enum PlanService {
         return plan
     }
 
-    static func draftScope(_ target: PlanDraft.Target) -> String {
+    /// `minutesCap`：这周最多几分钟（`PlanDraft.Target.minutesCap`），nil 不限
+    static func draftScope(_ target: PlanDraft.Target, minutesCap: Int? = nil) -> String {
         func dateList(_ dates: [Date]) -> String {
             dates.map { Fmt.isoDate($0, timeZone: target.calendar.timeZone) }.joined(separator: ", ")
         }
@@ -138,6 +142,15 @@ enum PlanService {
         let easy = target.dates.filter { target.intensityLimits[$0] == .easy }
         if !rest.isEmpty { scope += " Required rest dates: \(dateList(rest))." }
         if !easy.isEmpty { scope += " Easy or rest dates: \(dateList(easy))." }
+        scope += " Hard sessions must be at least \(target.hardSpacing) days apart (Monday to Wednesday is 2)."
+        // 比默认的「中间歇一天」隔得远：这是偶人按用户恢复快慢排的，让 note 顺口说出来，用户才知道偶人懂他。
+        // 原因（恢复天数）只在规律里给，免费用户看不到那条规律时 note 就只说隔开了
+        if target.hardSpacing > 2 {
+            scope += " If this spacing changes where a hard session goes, say so in note in a few words."
+        }
+        if let minutesCap {
+            scope += " Keep the whole week's training minutes, locked days included, at or under \(minutesCap)."
+        }
         return scope
     }
 
@@ -180,16 +193,22 @@ enum PlanService {
     @MainActor
     static func today(for day: DailySummary) -> PlanAdjuster.Today? {
         today(for: day, plan: current(now: day.date), race: activeRace(now: day.date),
-              sport: SharedStore.effectiveSport(demo: demo))
+              sport: SharedStore.effectiveSport(demo: demo), days: SharedStore.loadDays(demo: demo))
     }
 
     /// 已经读好了安排、比赛计划和主要运动时用这个，不再读盘（主屏每次加载读一次）。
     /// 这周排了就只按排的（比赛那几次已经锁在里面）；还没排这周时，比赛计划这天有一次跑就按它，
     /// 首页、小组件、推送和偶人那句话都和比赛计划一个说法，不会计划写轻松跑、首页却叫人跑间歇
-    static func today(for day: DailySummary, plan: WeekPlan?, race: GoalPlan?, sport: Profile.Sport) -> PlanAdjuster.Today? {
+    /// `days` 是每日记录，用来看能不能「多练一点」（`PlanAdjuster.extraMinutes`）；不传就不说
+    static func today(
+        for day: DailySummary, plan: WeekPlan?, race: GoalPlan?, sport: Profile.Sport, days: [DayRecord] = []
+    ) -> PlanAdjuster.Today? {
         let item = plan != nil ? plan?.item(on: day.date) : race?.item(on: DayKey(day.date))
         guard let weather = day.weather, let item else { return nil }
-        return PlanAdjuster.adjust(item, weather: weather, mood: day.mood, condition: day.trainingCondition, sport: sport)
+        var today = PlanAdjuster.adjust(item, weather: weather, mood: day.mood, condition: day.trainingCondition, sport: sport)
+        today.extraMinutes = PlanAdjuster.extraMinutes(
+            today, weather: weather, mood: day.mood, condition: day.trainingCondition, days: days)
+        return today
     }
 
     /// 后台刷新用（主屏在 TodayViewModel.copy 里套，规则同一个 PlanAdjuster.finalCopy）。
@@ -240,12 +259,27 @@ enum PlanService {
                 en: "Today's plan: originally \"\(planned)\", changed to \"\(action)\" due to \(condition.summaryText.lowercased())"
             )
         case nil:
-            L10n.pick(
-                zhHans: "今天的安排：「\(action)」，照原安排",
-                zhHant: "今天的安排：「\(action)」，照原安排",
-                en: "Today's plan: \"\(action)\" (unchanged)"
-            )
+            if let extra = today.extraMinutes {
+                L10n.pick(
+                    zhHans: "今天的安排：「\(action)」，照原安排。连着几天都是晴，顺口说一句想多练的话今天可以多练 \(extra) 分钟",
+                    zhHant: "今天的安排：「\(action)」，照原安排。連著幾天都是晴，順口說一句想多練的話今天可以多練 \(extra) 分鐘",
+                    en: "Today's plan: \"\(action)\" (unchanged). Several sunny days in a row: mention they can add \(extra) minutes today if they feel like it"
+                )
+            } else {
+                L10n.pick(
+                    zhHans: "今天的安排：「\(action)」，照原安排",
+                    zhHant: "今天的安排：「\(action)」，照原安排",
+                    en: "Today's plan: \"\(action)\" (unchanged)"
+                )
+            }
         }
+    }
+
+    /// 用户能看到的个人规律：会员和演示看全部，免费只看第一条（和记录页一致）。
+    /// 发给 AI 的规律也只给这些，免得偶人把用户还没解锁的那几条说出来
+    @MainActor
+    static func visiblePatterns(_ patterns: [BodyPatterns.Pattern]) -> [BodyPatterns.Pattern] {
+        demo || Membership.shared.hasProFeatures ? patterns : Array(patterns.prefix(1))
     }
 
     /// 问问偶人时附在系统提示词里：偶人记得的事和当前的安排。

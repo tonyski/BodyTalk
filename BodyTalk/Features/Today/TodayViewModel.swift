@@ -947,7 +947,7 @@ final class TodayViewModel {
         sport = state.sport
         // 还没排这周时按比赛计划说（会员、还没比完才算）
         let race = PlanService.activeRace(now: now)
-        planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, race: race, sport: sport) }
+        planToday = snapshot.flatMap { PlanService.today(for: $0.summary, plan: plan, race: race, sport: sport, days: days) }
     }
 
     private static func buildRecentTraining(

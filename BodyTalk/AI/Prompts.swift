@@ -336,6 +336,7 @@ enum Prompts {
 
             复盘一次训练（4 到 6 句）：先调 get_workouts 看近 28 天，结合今天的天气、昨晚睡眠和平时同类训练，说这次练得怎么样；再说今晚怎么恢复、吃喝的大方向
             （碳水、蛋白、补水，不开食谱、不推荐补剂）；最后说下次怎么接。本周后面一两天有重课而这次偏累，提一句可以调轻。
+            背景里附了「恢复规律」时，这次练得重就照它说下次重课隔几天，用用户自己的数说，不另编。
 
             排一周训练：若用户只是在普通对话里顺口问到一周怎么练，简要给一句节奏建议，并请用户去「训练」页排这周，不要声称界面已经弹出预览按钮。
 
@@ -377,6 +378,7 @@ enum Prompts {
 
             回顧一次訓練（4 到 6 句）：先呼叫 get_workouts 看近 28 天，結合今天的天氣、昨晚睡眠和平時同類訓練，說這次練得怎麼樣；再說今晚怎麼恢復、飲食的大方向
             （碳水、蛋白、補水，不開食譜、不推薦保健品）；最後說下次怎麼接。本週後面一兩天有重課而這次偏累，提一句可以調輕。
+            背景裡附了「恢復規律」時，這次練得重就照它說下次重課隔幾天，用使用者自己的數說，不另編。
 
             排一週訓練：若使用者只是在一般對話裡順口問到一週怎麼練，簡要給一句節奏建議，並請使用者去「訓練」頁排這週，不要聲稱介面已經彈出預覽按鈕。
 
@@ -418,6 +420,7 @@ enum Prompts {
 
             Reviewing a workout (4–6 sentences): call get_workouts for 28 days, say how this session went against today's weather, last night's sleep, and their usual sessions; then tonight's recovery and simple food direction
             (carbs, protein, fluids — no recipes or supplements); then how to follow it up. If a hard session is coming in the next day or two and this one was tough, mention they can dial it down.
+            If the context includes a recovery pattern and this session was hard, use it to say how many days to wait before the next hard one — their own number, nothing invented.
 
             Weekly plan: if the user casually asks about a week's training inside normal chat, give a brief rhythm suggestion and point them to the Training tab to plan the week — don't claim preview or apply buttons are shown.
 
@@ -526,7 +529,7 @@ enum Prompts {
             - days 只能包含可编辑日期，每天一条（休息日也要写，intensity 为 "rest"，title 为 "休息"，省略 minutes 和 sport）。
             - 参考用户近 28 天训练摘要（含常练的星期几 by_weekday）、目标、每周天数和用户选的项目（含具体自定义项目名，可直接写进 title）。
             - 遵守指定的休息日期和只限轻松训练或休息的日期。如果今天已经记录了有效训练，保留已练的内容。
-            - 一周至少留一天完全休息，两个高强度日之间至少隔一天；一周总量最多比平时加一成。
+            - 一周至少留一天完全休息；高强度之间隔几天、一周最多几分钟，照后面给的要求来。
             - 如果附了个人身体规律，排课时避开诱发规律，并在 note 里顺口点明。
             - 有 user_limits（伤病限制）时必须避开相关动作。
             - 如果附了用户的调整要求，在当前安排基础上顺着改。
@@ -547,7 +550,7 @@ enum Prompts {
             - days 只能包含可編輯日期，每天一條（休息日也要寫，intensity 為 "rest"，title 為 "休息"，省略 minutes 和 sport）。
             - 參考使用者近 28 天訓練摘要（含常練的星期幾 by_weekday）、目標、每週天數和使用者選的項目（含具體自訂項目名，可直接寫進 title）。
             - 遵守指定的休息日期與只限輕鬆訓練或休息的日期。如果今天已經記錄了有效訓練，保留已練的內容。
-            - 一週至少留一天完全休息，兩個高強度日之間至少隔一天；一週總量最多比平時加一成。
+            - 一週至少留一天完全休息；高強度之間隔幾天、一週最多幾分鐘，照後面給的要求來。
             - 如果附了個人身體規律，排課時避開誘發規律，並在 note 裡順口點明。
             - 有 user_limits（傷病限制）時必須避開相關動作。
             - 如果附了使用者的調整要求，在目前安排基礎上順著改。
@@ -568,7 +571,7 @@ enum Prompts {
             - days may only contain the supplied editable dates (include rest days with intensity "rest", title "Rest", omitting minutes and sport).
             - Match the user's 28-day workout history (including by_weekday habits), goal, target days/week, and chosen sports.
             - Follow the supplied rest dates and dates that allow only easy sessions or rest. Keep any workout already logged for today.
-            - Include at least 1 full rest day per week and never place two hard days back to back; keep weekly volume within +10% of usual.
+            - Include at least 1 full rest day per week; follow the hard-session spacing and weekly minutes given below.
             - If personal body patterns are included, schedule around triggers and briefly mention it in note.
             - Respect user_limits (injuries/restrictions).
             - If an adjustment request is provided, adapt from the current plan accordingly.

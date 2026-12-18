@@ -285,10 +285,10 @@ enum SummaryBuilder {
     }
 
     /// 某天的正式训练摘要（总分钟数、按时长降序排列的主要类型，及无大类归属时的活动名），存进 `DayRecord`。
-    /// 只算正式训练：这天算不算练了（`DayRecord.trained`）就看这里的分钟数
+    /// 只算正式训练：这天算不算练了（`DayRecord.trained`）就看这里的分钟数；`hard` 是其中有没有较重的一次
     static func dailyWorkoutSummary(
         from workouts: [WorkoutEntry], on day: Date, calendar: Calendar = .current
-    ) -> (minutes: Int, sports: [Profile.Sport], label: String?)? {
+    ) -> DailyWorkout? {
         let dayWorkouts = TrainingDone.formalWorkouts(on: day, in: workouts, calendar: calendar)
         guard !dayWorkouts.isEmpty else { return nil }
         let duration = dayWorkouts.reduce(0) { $0 + $1.minutes }
@@ -308,8 +308,10 @@ enum SummaryBuilder {
             }
             .map(\.key)
         let label = sports.isEmpty ? dayWorkouts.max(by: { $0.minutes < $1.minutes })?.displayName : nil
-        return (total, sports, label)
+        return (total, sports, label, dayWorkouts.contains(where: \.isHardSession))
     }
+
+    typealias DailyWorkout = (minutes: Int, sports: [Profile.Sport], label: String?, hard: Bool)
 
     /// 从近 28 天的训练记录判断是否习惯晚间训练（19 点及以后开始，至少 4 次训练且占一半以上）。
     /// 晚练党 21 点可能还没练或刚练完，晚间模式推迟到 22:30 再切换。

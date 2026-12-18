@@ -20,7 +20,7 @@ enum HealthToolbox {
     ) async -> Output {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
         if name == "get_body_patterns" {
-            return bodyPatterns(args, now: now)
+            return await bodyPatterns(args, now: now)
         }
         if name == "get_body_stress" {
             return bodyStress()
@@ -269,14 +269,15 @@ enum HealthToolbox {
 
     // MARK: - 身体规律
 
-    private static func bodyPatterns(_ args: [String: Any], now: Date) -> Output {
+    private static func bodyPatterns(_ args: [String: Any], now: Date) async -> Output {
         let demo = TodayPipeline.isDemo
         let windowDays = min(max((args["days"] as? Int) ?? 30, 7), 30)
         let allDays = SharedStore.loadDays(demo: demo)
         let sleepBaseline = SharedStore.loadToday(demo: demo)?.summary.sleepBaseline
         let slice = BodyPatterns.slice(allDays, windowDays: windowDays, today: now)
         let verdict = BodyPatterns.verdict(for: slice, windowDays: windowDays)
-        let patterns = BodyPatterns.patterns(in: slice, sleepBaseline: sleepBaseline)
+        // 只给用户能看到的那几条规律
+        let patterns = await PlanService.visiblePatterns(BodyPatterns.patterns(in: slice, sleepBaseline: sleepBaseline))
         let keyDays = BodyPatterns.keyDays(in: slice)
 
         let object: [String: Any] = [

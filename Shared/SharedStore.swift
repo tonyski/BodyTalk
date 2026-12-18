@@ -127,7 +127,7 @@ enum SharedStore {
     static func merge(
         _ snapshots: [TodaySnapshot],
         today: Date,
-        workoutSummaries: [Date: (minutes: Int, sports: [Profile.Sport], label: String?)] = [:],
+        workoutSummaries: [Date: SummaryBuilder.DailyWorkout] = [:],
         steps: [Date: Int] = [:],
         in window: Set<Date> = [],
         demo: Bool = false
@@ -147,12 +147,15 @@ enum SharedStore {
                     let minutes = summary?.minutes
                     let sports: [Profile.Sport]? = (summary?.sports.isEmpty == false) ? summary?.sports : nil
                     let label = sports == nil ? summary?.label : nil
+                    let hard = summary?.hard
                     if days[index].workoutMinutes != minutes
                         || days[index].workoutSports != sports
-                        || days[index].workoutLabel != label {
+                        || days[index].workoutLabel != label
+                        || days[index].hardSession != hard {
                         days[index].workoutMinutes = minutes
                         days[index].workoutSports = sports
                         days[index].workoutLabel = label
+                        days[index].hardSession = hard
                     }
                     // 步数随数据更新，不动那天的天气和那句话；这次没读到（锁屏时读不了「健康」）就保留上次的
                     if let count = stepsByKey[key], days[index].steps != count { days[index].steps = count }

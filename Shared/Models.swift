@@ -612,6 +612,9 @@ struct DayRecord: Codable, Sendable, Equatable, Identifiable {
     var workoutSports: [Profile.Sport]? = nil
     /// 无具体大类归属时保留可读活动名（如「HIIT」「划船机」「椭圆机」）
     var workoutLabel: String? = nil
+    /// 这天的正式训练里有没有较重的一次（`WorkoutMetrics.isHard`）；nil 是没有正式训练，或这个字段加上之前记的日子。
+    /// 恢复天数（`RecoveryRules`）从这里看高强度之后身体几天缓过来
+    var hardSession: Bool? = nil
 
     var id: Date { summary.date }
     var dayKey: DayKey { summary.resolvedDayKey() }

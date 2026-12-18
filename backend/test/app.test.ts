@@ -1302,3 +1302,27 @@ test("运营统计：汇总时跳过终身次数、追问和重问的计数键�
   });
   assert.deepEqual(mergeDay(day!, day!).requests, { plan: 2, chat: 8 });
 });
+
+test("排课按用户的恢复天数校验两次高强度的间隔，并拦住超过周量上限的稿子", async () => {
+  const { post, signIn, upstream } = setup();
+  const { auth } = await signIn();
+  const headers = { ...auth, "x-bodytalk-purpose": "plan" };
+  const locked = { date: "2026-12-01", title: "Intervals", intensity: "hard", minutes: 45, sport: "running" };
+  const editable = { date: "2026-12-03", title: "Ride", intensity: "easy", minutes: 30, sport: "cycling" };
+  const body = (validation: Record<string, unknown>) => ({
+    ...chatBody, stream: false,
+    plan_validation: { editableDates: [editable.date], originalDays: [locked, editable], adjustment: true, ...validation },
+  });
+  // 隔一天（周二到周四）再练重：默认间隔 2 可以，恢复要 2 天（间隔 3）的人不行
+  upstream.content = JSON.stringify({ days: [{ ...editable, intensity: "hard", minutes: 40 }] });
+  assert.equal((await post("/chat", body({}), headers)).status, 200);
+  assert.equal((await post("/chat", body({ minHardSpacing: 3 }), headers)).status, 502);
+  // 整周 45 + 60 = 105 分钟：上限 100 拦下，上限 105 放行
+  upstream.content = JSON.stringify({ days: [{ ...editable, minutes: 60 }] });
+  assert.equal((await post("/chat", body({ weeklyMinutesCap: 100 }), headers)).status, 502);
+  assert.equal((await post("/chat", body({ weeklyMinutesCap: 105 }), headers)).status, 200);
+  // 量特别大的人上限超过一周装得下的量：照样放行，不能整份请求失败
+  assert.equal((await post("/chat", body({ weeklyMinutesCap: 2500 }), headers)).status, 200);
+  // 不合法的参数整份校验作废
+  assert.notEqual((await post("/chat", body({ minHardSpacing: 1 }), headers)).status, 200);
+});
